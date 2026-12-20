@@ -248,8 +248,9 @@ given value, key order irrelevant). Paths not listed are not checked, except for
 - **Account gate** (ops that take an account `name` and read or write inside it): validate grammar
   (`INVALID_NAME`), then `default` is always present; otherwise the account must be discovered
   (`ACCOUNT_NOT_FOUND`, path = `join(home, ".claude-"+name)`), and not dangling or unreadable
-  (`ACCOUNT_UNAVAILABLE`, same path). Pure ops (`canonical_path`, `env`, `credential_locations`, `os_dirs`, `project_slug`) do
-  not gate.
+  (`ACCOUNT_UNAVAILABLE`, same path). Pure ops (`canonical_path`, `env`, `credential_locations`, `os_dirs`, `project_slug`, `parse_session_ref`,
+  `format_session_ref`, `limit_from_status_line`, `limit_from_stop_failure`) do not gate; `locate_session` and
+  `sessions_for_all` search every `ok` account instead of taking one.
 - **Config home** of an account: `default` is `join(home, ".claude")`, a named account is its
   canonical path. All reads inside an account go through that path (links followed by the FS).
 - **Global config file** of an account (A1): if `<config home>/.config.json` exists (`stat` ok and a
@@ -284,7 +285,9 @@ given value, key order irrelevant). Paths not listed are not checked, except for
   involved when known, else null).
 - **Session liveness** (shared by `live_sessions`, `handover_session`, `adopt`, `activate`):
   a block means `SESSION_LIVE`. A session blocks when its status is `live`, or `unknown` and the
-  op's `force` is not true. `force` never overrides `live`.
+  op's `force` is not true. `force` never overrides `live`. `adopt` and `activate` first drop the session
+records whose pid is in their `exemptPids` (matched on the pid of the file name, never on the session id),
+then apply this rule to the rest.
 - **Reserved names**: the list from `spec/reserved.json` (`names[].name`) or the case's `reserved`.
 
 ## 5. Operations
@@ -464,6 +467,17 @@ counts; on a case-insensitive fs a differently-cased entry counts), path = that 
 JSON `{"version": 1, "createdAt": "<now>"}`. Result `{"name": name, "configDir": "<canonical path>"}`.
 Error `path` for `INVALID_NAME` and `RESERVED_NAME` is null.
 
+### A6 session references
+
+**`parse_session_ref`** args `{ref}`. Pure; no account, no fs. `ref` splits at its first `:`. The part
+before must fully match the name grammar (`default` is a valid name; reserved names are accepted) and the
+part after must fully match the session id grammar `[A-Za-z0-9][A-Za-z0-9_-]{0,127}` (ASCII only). A
+string without `:`, or whose parts fail, is `INVALID_SESSION_REF` (path null). Nothing is trimmed or case
+folded, a trailing newline fails. Result `{"account": str, "sessionId": str}`.
+
+**`format_session_ref`** args `{account, sessionId}`. Pure. The same two checks on the arguments
+(`INVALID_SESSION_REF` for either). Result `{"ref": "<account>:<sessionId>"}`.
+
 ### The walk (A4 step 2)
 
 1. `start = normalize(cwd)`. Levels: `start`, then each parent up to the root. If `ceilingDirs` is
@@ -534,9 +548,10 @@ whose `apiKeyHelper` is a non-empty string). Each name at most once.
 `oauthAccount` from that account's global config. With `resolve: true`: runs `resolve` (its errors
 are the result) and reads its `globalConfig`; a null `globalConfig` gives `null` and no gate runs.
 Result `null` when there is no data or no `oauthAccount` object, else
-`{"email", "orgName", "orgUuid", "organizationType", "billingType", "userRateLimitTier",
-"organizationRateLimitTier"}` from `oauthAccount` keys `emailAddress`, `organizationName`,
-`organizationUuid`, and the other four by the same name; a missing key is `null`.
+`{"email", "accountUuid", "orgName", "orgUuid", "organizationType", "billingType", "userRateLimitTier",
+"organizationRateLimitTier"}` from `oauthAccount` keys `emailAddress`, `accountUuid`, `organizationName`,
+`organizationUuid`, and the other four by the same name; a missing key, or a value that is not a string
+(number, boolean, array, object, `null`), is `null`. An empty string is a string and is kept.
 
 **`usage`** args `{name}` or `{"resolve": true}` (as `identity`). Reads `cachedUsageUtilization` from
 the global config. Result `null` when absent or not an object, else `{"fetchedAt": <string|null>,
@@ -571,7 +586,7 @@ process's `procStart`, else `dead`; else (the pid exists but the file has no sta
 `unknown`. An entry with `lookupError: true` gives `unknown` (checked after the domain test and after
 the absent-pid test, before any marker comparison). A missing `sessions` dir gives an empty list.
 
-**`handover_session`** args `{id, from, to, overwrite?, force?}`. Write op. Order of checks:
+**`handover_session`** args `{id, from, to, overwrite?, force?, fastForward?}`. Write op. Order of checks:
 
 1. `id` must fully match `[A-Za-z0-9][A-Za-z0-9_-]{0,127}`: else `INVALID_SESSION_ID`.
 2. Gate `from`, then `to`.
@@ -593,7 +608,22 @@ the absent-pid test, before any marker comparison). A missing `sessions` dir giv
    not reported.
 7. Destination locations: the five kinds under the union of the plain-dir slugs of `from` and of `to`
    (slugs that are links in `to` excluded), by `lstat` (a link at the location counts). If any exists
-   and not `overwrite`: `SESSION_EXISTS`.
+   and not `overwrite`: with `fastForward` (below) the existing locations may be replaced, otherwise
+   `SESSION_EXISTS`.
+
+   **Fast-forward** (`fastForward` true and `overwrite` not true). Take the source slugs (the plain-dir
+   slugs of `from` that hold a location of the id) sorted bytewise. A slug is a pair when
+   `projects/<slug>/<id>.jsonl` is a regular file by `lstat` in `from` and also in `to` (a link, a directory
+   or anything else at the destination is not a pair). For each pair, in slug order, read both files
+   whole (`O_NOFOLLOW`; a read error is `IO_ERROR`, path = the file that failed). The destination is a
+   prefix when its bytes equal the first `len(destination)` bytes of the source (equal content and an empty
+   destination are prefixes; a longer destination is not; the comparison is bytewise, not by line or
+   character). The first pair whose destination is not a prefix fails with `SESSION_DIVERGED`, path =
+   that destination transcript (`join(<to config home>, "projects", <slug>, <id> + ".jsonl")`), and
+   nothing is changed. If there is at least one pair and none diverged, the handover proceeds as if
+   `overwrite` were set (step 9 removes every destination location of the id). With no pair step 7
+   applies unchanged (`SESSION_EXISTS` when any location exists). With `overwrite` true `fastForward`
+   is ignored and nothing is compared.
 8. Plan the copy by walking every source location with `lstat` (links are never followed): a
    directory is walked in `readdir` order, a regular file is read and kept with its mode, anything
    else (symlink, junction, fifo, device) is recorded in `skipped` and not copied. A read error
@@ -671,6 +701,20 @@ Result `{"availableAt": <string|null>}`: `null` when no applying entry has `unti
 such `until` as UTC `YYYY-MM-DDTHH:MM:SSZ`, with `.fff` (milliseconds, truncated) added only when the
 instant has non-zero milliseconds.
 
+**`limit_from_status_line`** args `{payload}`. Pure; `now` is the case's `now`. Never fails. Result
+`{"entries": [...]}`. Look at `payload.rate_limits.five_hour`, then `payload.rate_limits.seven_day`
+(`payload` and `rate_limits` must be JSON objects, else no entries). A window gives an entry when it is
+an object whose `used_percentage` is a number (not a boolean) of at least 100 and whose `resets_at` is a
+number (not a boolean) strictly later than `now` in Unix epoch seconds and whose whole-second part
+`floor(resets_at)` is at most 253402300799 (the last second of year 9999). The entry is `{"window":
+"five_hour"|"seven_day", "model": null, "until": <floor(resets_at) as UTC YYYY-MM-DDTHH:MM:SSZ>,
+"reason": "rate_limit"}`. Entries are in the order five_hour, seven_day. Anything else (strings,
+booleans, null, missing keys, a window below 100) gives no entry for that window.
+
+**`limit_from_stop_failure`** args `{input, lastPayload}`. Pure. Result `{"entries": [...]}`: the entries of
+`limit_from_status_line` for `lastPayload` when `input` is an object whose `error` is the string
+`rate_limit`, else `[]` (also for a `null` or non-object `lastPayload`).
+
 **`pool_members`** args `{pool}`. Result `{"members": [names]}`: the members of `pick`, in `pick`
 order, without availability. Same errors as `pick` (`INVALID_NAME`, `SPEC_FILE_INVALID`).
 
@@ -699,6 +743,37 @@ one). Entries of `readdir(d)` named `<id>.jsonl` with `<id>` fitting the session
 `lstat` giving a regular file (not a link) are listed. Result `{"sessions": [{"id", "mtime"}]}`,
 `mtime` the file's mtime as UTC with exactly three fractional digits, sorted by mtime descending then
 id ascending bytewise.
+
+**`locate_session`** args `{id}`. No account gate; read only. `id` must fully match the session id grammar,
+else `INVALID_SESSION_ID`. The account set is the discovered accounts with state `ok`, one per alias group
+(its representative: the first named member, `default` only when alone); spec files are never read. In each
+account `projects` must be a plain dir by `lstat` (else the account has no entry; so if `readdir` fails) and
+each `projects/<slug>` must be a plain dir by `lstat`; a slug whose `<id>.jsonl` is a regular file by `lstat`
+(not a link, not a dir) gives one entry. Result `{"entries": [...]}`, each
+`{"account", "slug", "transcriptPath", "mtime", "cwd", "status", "owner", "orgsSeen"}`:
+
+- `account`: the representative's name. `slug`: the folder name. `transcriptPath`:
+  `join(<config home of account>, "projects", slug, id + ".jsonl")`. `mtime`: as `sessions_for` (UTC, three
+  fractional digits).
+- `status`: from the records of `live_sessions(account)` whose `sessionId` equals `id`: `live` if any is live,
+  else `unknown` if any is unknown, else `dead` if any is dead, else `none`.
+- The transcript is read whole (`O_NOFOLLOW`; a read failure is `IO_ERROR`, path = the transcript) and split
+  on byte `\n`; the last segment (after the final `\n`, or the whole file when it has none) is never a line.
+  A line of more than 65536 bytes (the bytes before its `\n`; a `\r` counts) is skipped. The other lines
+  are decoded as strict UTF-8 and parsed as strict JSON (no `NaN`, no trailing commas, no BOM; blank lines
+  fail); a line that is not valid UTF-8, not JSON, or not a JSON object is skipped, and the scan goes on.
+- `cwd`: the first (in line order) string value of a top-level `cwd` key whose `project_slug` equals `slug`,
+  else `null`.
+- `owner`: for the last line whose `type` is the string `session-owner`: `{"accountUuid", "organizationUuid"}`,
+  each the string value of that key or `null` (absent or not a string); `null` when there is no such line.
+- `orgsSeen`: in line order, the string `organizationUuid` of every line whose `type` is the string
+  `session-owner` or `credential_org`, each organization once (first occurrence). An empty string is kept.
+
+Entries are sorted by `mtime` descending, then `account` bytewise, then `slug` bytewise.
+
+**`sessions_for_all`** args `{cwd}`. No account gate. For the same account set as `locate_session`, the
+`sessions_for(account, cwd)` listing. Result `{"sessions": [{"account", "id", "mtime"}]}` sorted by `mtime`
+descending, then `account` bytewise, then `id` bytewise.
 
 **`spec_file`** args `{name}`. Account gate. Result: the spec file object verbatim if valid (A3 rules
 as in `discover`), `null` if absent, else error `SPEC_FILE_INVALID` (path = the file).
@@ -747,7 +822,7 @@ str|null}` (`name` only for `managed`). Let `L = join(home,".claude")`, `J = joi
    hold: `managed` with `name`, else `broken`.
 4. Anything else (`L` a file, fifo...): `broken`.
 
-**`adopt`** args `{name, force?}`. Write op. Checks in order: slot `unsupported` gives
+**`adopt`** args `{name, force?, exemptPids?}` (`exemptPids`: array of integers, default empty). Write op. Checks in order: slot `unsupported` gives
 `SLOT_UNSUPPORTED`; `INVALID_NAME` (grammar, and `default`); `RESERVED_NAME`; slot state not
 `unmanaged` gives `SLOT_STATE`; `ACCOUNT_EXISTS` if `lstat(join(home,".claude-"+name))` succeeds
 (path = that); `SLOT_CONFLICT` if `J` exists (`lstat`) and `L/.claude.json` exists (path =
@@ -760,7 +835,7 @@ A)`, else `mkdir(A, 0700)`; if `J` exists `rename(J, A/.claude.json)`; `symlink(
 `symlink(A/.claude.json, J, file)` (absolute targets). Then `rmdir` the lock. Result: the recomputed
 `slot()`.
 
-**`activate`** args `{name, force?}`. Write op. Checks in order: `SLOT_UNSUPPORTED`; `INVALID_NAME`
+**`activate`** args `{name, force?, exemptPids?}` (as `adopt`). Write op. Checks in order: `SLOT_UNSUPPORTED`; `INVALID_NAME`
 (grammar, and `default`); the account gate for the target (`ACCOUNT_NOT_FOUND` path = its path,
 `ACCOUNT_UNAVAILABLE`); slot state not `managed` gives `SLOT_STATE`; `SLOT_TARGET_INVALID` if the
 target's `.credentials.json` is a link or its `.claude.json` exists and is not a regular file (path
@@ -777,6 +852,6 @@ Spec codes (SPEC.md A4 table): `INVALID_NAME`, `RESERVED_NAME`, `ACCOUNT_NOT_FOU
 `ACCOUNT_UNAVAILABLE`, `ACCOUNT_EXISTS`, `ENV_CONFLICT`, `MARKER_INVALID`, `CLAIM_CONFLICT`,
 `SPEC_FILE_INVALID`, `INVALID_SESSION_ID`, `SAME_ACCOUNT`, `SESSION_NOT_FOUND`, `SESSION_LIVE`,
 `SESSION_EXISTS`, `STATE_FILE_INVALID`, `INVALID_ENTRY`, `SLOT_UNSUPPORTED`, `SLOT_STATE`,
-`SLOT_CONFLICT`, `SLOT_TARGET_INVALID`, `DESTINATION_BLOCKED`, `LOCK_BUSY`, `IO_ERROR`. Warning codes: `EMPTY_ENV`,
+`SLOT_CONFLICT`, `SLOT_TARGET_INVALID`, `DESTINATION_BLOCKED`, `SESSION_DIVERGED`, `INVALID_SESSION_REF`, `LOCK_BUSY`, `IO_ERROR`. Warning codes: `EMPTY_ENV`,
 `ENV_NOT_APPLIED`, `NON_CANONICAL_CONFIG_DIR`, `NOT_A_DIRECTORY`, `MARKER_IGNORED_IN_REPO`,
 `CANDIDATE_UNAVAILABLE`, `RESERVED_NAME`.

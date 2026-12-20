@@ -17,6 +17,7 @@ import {
   projectSlug,
   sessionOfPid,
   sessionsFor,
+  sessionsForAll,
   specFile,
   unclaim,
   updateSpecFile,
@@ -26,7 +27,11 @@ import {
   clearLimited,
   credentials,
   FakeFs,
+  formatSessionRef,
   handoverSession,
+  limitFromStatusLine,
+  limitFromStopFailure,
+  locateSession,
   markLimited,
   next,
   nextFrom,
@@ -39,6 +44,7 @@ import {
   mapConfigDir,
   MultiAccountError,
   parseMarker,
+  parseSessionRef,
   reservedNames,
   resolve,
   usage,
@@ -109,7 +115,20 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
       return handoverSession(inputs, a["id"] as string, a["from"] as string, a["to"] as string, {
         overwrite: a["overwrite"] === true,
         force: a["force"] === true,
+        fastForward: a["fastForward"] === true,
       });
+    case "parse_session_ref":
+      return parseSessionRef(a["ref"] as string);
+    case "format_session_ref":
+      return { ref: formatSessionRef(a["account"] as string, a["sessionId"] as string) };
+    case "locate_session":
+      return { entries: await locateSession(inputs, a["id"] as string) };
+    case "sessions_for_all":
+      return { sessions: await sessionsForAll(inputs, a["cwd"] as string) };
+    case "limit_from_status_line":
+      return { entries: limitFromStatusLine(a["payload"], new Date(c.now)) };
+    case "limit_from_stop_failure":
+      return { entries: limitFromStopFailure(a["input"], a["lastPayload"], new Date(c.now)) };
     case "mark_limited":
       return markLimited(inputs, name, a["entry"] as LimitInput);
     case "clear_limited":
@@ -159,9 +178,9 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
     case "slot":
       return slot(inputs);
     case "adopt":
-      return adopt(inputs, name, { force: a["force"] === true });
+      return adopt(inputs, name, { force: a["force"] === true, exemptPids: (a["exemptPids"] as number[] | undefined) ?? [] });
     case "activate":
-      return activate(inputs, name, { force: a["force"] === true });
+      return activate(inputs, name, { force: a["force"] === true, exemptPids: (a["exemptPids"] as number[] | undefined) ?? [] });
     default:
       throw new Error(`operation not implemented in this library yet: ${c.op.name}`);
   }

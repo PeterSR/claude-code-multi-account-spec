@@ -1,0 +1,36 @@
+{
+  "id": "b5-status-line-reset-missing-ignored",
+  "description": "a missing resets_at",
+  "spec": [
+    "B5"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "limit_from_status_line",
+    "args": {
+      "payload": {
+        "rate_limits": {
+          "five_hour": {
+            "used_percentage": 100
+          }
+        }
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": []
+    }
+  }
+}

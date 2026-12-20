@@ -1,0 +1,46 @@
+{
+  "id": "b4-locate-win32",
+  "description": "win32 paths",
+  "spec": [
+    "B4"
+  ],
+  "platform": "win32",
+  "caseInsensitive": true,
+  "home": "C:\\Users\\p",
+  "cwd": "C:\\Users\\p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "C:\\Users\\p": {
+      "type": "dir"
+    },
+    "C:\\Users\\p\\.claude-a\\projects\\C--src-r\\sess-1.jsonl": {
+      "type": "file",
+      "content": "{\"cwd\": \"C:\\\\src\\\\r\"}\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    }
+  },
+  "op": {
+    "name": "locate_session",
+    "args": {
+      "id": "sess-1"
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": [
+        {
+          "account": "a",
+          "slug": "C--src-r",
+          "transcriptPath": "C:\\Users\\p\\.claude-a\\projects\\C--src-r\\sess-1.jsonl",
+          "mtime": "2026-10-01T10:00:00.000Z",
+          "cwd": "C:\\src\\r",
+          "status": "none",
+          "owner": null,
+          "orgsSeen": []
+        }
+      ]
+    }
+  }
+}

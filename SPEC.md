@@ -834,8 +834,11 @@ In each, every slug under `projects/` that passes the linked-parent rule (step 4
   `sessionId` is live, else `unknown` if any is unknown, else `dead` if any is dead, else `none`.
 - `cwd`, `owner` and `orgsSeen` come from one scan of the transcript. The file is split on `\n`;
   a last segment without a trailing `\n` is ignored (it may be half written). A line longer than
-  65 536 bytes, not strict UTF-8 JSON, or not an object is skipped. `cwd` is the value of the
-  first string `cwd` field, on any line, whose `projectSlug` equals the slug, else `null`; it is
+  65 536 bytes (counted before the `\n`, so a `\r` counts), not strict UTF-8 JSON, or not an
+  object is skipped; one bad line never rejects the file. A transcript that cannot be read is
+  `IO_ERROR` (path: the transcript); an unreadable `projects` or slug folder is skipped, as in
+  `sessionsFor`. `cwd` is the value of the first top-level string `cwd` field, on any line, whose
+  `projectSlug` equals the slug, else `null`; it is
   where `claude --resume` must run. `owner` is the last line with `type` `session-owner`, as
   `{accountUuid, organizationUuid}` (each `null` when absent or not a string), or `null` when
   there is none. `orgsSeen` lists the string `organizationUuid` values of lines with `type`
@@ -843,8 +846,10 @@ In each, every slug under `projects/` that passes the linked-parent rule (step 4
   the conversation has been sent to.
 
 Entries are sorted by `mtime` newest first, then account name, then slug, bytewise. No match is an
-empty list, not an error. `sessionsForAll(cwd)` returns `sessionsFor(name, cwd)` for the same set
-of accounts, each entry `{account, id, mtime}`, in the same order.
+empty list, not an error. In both operations `default` is listed under the name of its group's
+representative. `sessionsForAll(cwd)` returns `sessionsFor(name, cwd)` for the same set of
+accounts, each entry `{account, id, mtime}`, sorted by `mtime` newest first, then account name,
+then id, bytewise.
 
 Claude Code handles the account change itself: on resume it appends a `credential_org` record for
 the new org. It may warn that thinking blocks from another org cannot be reused; whether it does
@@ -906,9 +911,10 @@ no entries.
 - `limitFromStatusLine(payload, now)` looks at `payload.rate_limits.five_hour` and then
   `payload.rate_limits.seven_day`. A window gives an entry when it is an object whose
   `used_percentage` is a number of at least 100 and whose `resets_at` is a number of Unix epoch
-  seconds later than `now`: `{window: "five_hour" | "seven_day", model: null, until, reason:
-  "rate_limit"}`, with `until` the reset instant (fractional seconds dropped) formatted as UTC
-  `YYYY-MM-DDTHH:MM:SSZ`. A window below 100 is never limited, whatever extra usage allows.
+  seconds later than `now` (compared before rounding): `{window: "five_hour" | "seven_day", model:
+  null, until, reason: "rate_limit"}`, with `until` the reset instant truncated to whole seconds
+  and formatted as UTC `YYYY-MM-DDTHH:MM:SSZ`. Booleans and non-finite values are not numbers, and
+  a reset after year 9999 is ignored. A window below 100 is never limited, whatever extra usage allows.
 - `limitFromStopFailure(input, lastPayload, now)` returns `limitFromStatusLine(lastPayload, now)`
   when `input.error` is the string `rate_limit`, else no entries. The hook carries no reset time,
   and a `rate_limit` stop with no window at 100 percent may be a short-lived refusal, so the status

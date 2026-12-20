@@ -112,7 +112,7 @@ mk('b1-cred-invalid-name', 'invalid name', 'B1', op('credential_locations', name
 OA = {'emailAddress': 'a@b.c', 'organizationName': 'Acme', 'organizationUuid': 'org-1', 'organizationType': 'claude_max',
       'billingType': 'stripe_subscription', 'userRateLimitTier': 'default_claude_max_5x', 'organizationRateLimitTier': 'default_claude_max_5x',
       'accountUuid': 'acc-1'}
-IDENT = {'email': 'a@b.c', 'orgName': 'Acme', 'orgUuid': 'org-1', 'organizationType': 'claude_max', 'billingType': 'stripe_subscription',
+IDENT = {'email': 'a@b.c', 'accountUuid': 'acc-1', 'orgName': 'Acme', 'orgUuid': 'org-1', 'organizationType': 'claude_max', 'billingType': 'stripe_subscription',
          'userRateLimitTier': 'default_claude_max_5x', 'organizationRateLimitTier': 'default_claude_max_5x'}
 GC = '/home/p/.claude-work/.claude.json'
 mk('b2-identity-basic', 'oauthAccount fields from the account global config', 'B2', op('identity', name='work'), ok(IDENT),

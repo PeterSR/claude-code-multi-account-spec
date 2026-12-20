@@ -1,0 +1,54 @@
+{
+  "id": "b4-sessions-for-all-skips-accounts-that-are-not-ok",
+  "description": "dangling and unreadable accounts are skipped",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-gone": {
+      "type": "symlink",
+      "target": "/mnt/gone"
+    },
+    "/home/p/.claude-un": {
+      "type": "symlink",
+      "target": "/data/un",
+      "unreadable": true
+    },
+    "/data/un/projects/-home-p-proj/hid.jsonl": {
+      "type": "file",
+      "content": "x"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/one.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    }
+  },
+  "op": {
+    "name": "sessions_for_all",
+    "args": {
+      "cwd": "/home/p/proj"
+    }
+  },
+  "expect": {
+    "result": {
+      "sessions": [
+        {
+          "account": "a",
+          "id": "one",
+          "mtime": "2026-10-01T10:00:00.000Z"
+        }
+      ]
+    }
+  }
+}

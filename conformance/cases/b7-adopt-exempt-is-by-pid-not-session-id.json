@@ -1,0 +1,70 @@
+{
+  "id": "b7-adopt-exempt-is-by-pid-not-session-id",
+  "description": "a record with the same session id under another pid still blocks",
+  "spec": [
+    "B7"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude/.credentials.json": {
+      "type": "file",
+      "content": "cred"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"a\":1}"
+    },
+    "/home/p/.claude/sessions/55.json": {
+      "type": "file",
+      "content": "{\"pid\": 55, \"sessionId\": \"same\", \"procStart\": \"T1\", \"pidDomain\": \"host-1\"}"
+    },
+    "/home/p/.claude/sessions/56.json": {
+      "type": "file",
+      "content": "{\"pid\": 56, \"sessionId\": \"same\", \"procStart\": \"T1\", \"pidDomain\": \"host-1\"}"
+    }
+  },
+  "processes": {
+    "55": {
+      "procStart": "T1",
+      "pidDomain": "host-1"
+    },
+    "56": {
+      "procStart": "T1",
+      "pidDomain": "host-1"
+    }
+  },
+  "op": {
+    "name": "adopt",
+    "args": {
+      "name": "work",
+      "exemptPids": [
+        55
+      ]
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "SESSION_LIVE",
+      "path": null
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": null,
+    "/home/p/.claude-slot.lock": null
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "id": "b4-locate-equal-mtime-account-bytewise",
+  "description": "equal mtimes sort by account name bytewise (default is just a name)",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-zed/projects/-home-p-proj/sess-1.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude/projects/-home-p-proj/sess-1.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-abc/projects/-home-p-proj/sess-1.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a-b/projects/-home-p-proj/sess-1.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    }
+  },
+  "op": {
+    "name": "locate_session",
+    "args": {
+      "id": "sess-1"
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": [
+        {
+          "account": "a-b",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-a-b/projects/-home-p-proj/sess-1.jsonl",
+          "mtime": "2026-10-01T10:00:00.000Z",
+          "cwd": null,
+          "status": "none",
+          "owner": null,
+          "orgsSeen": []
+        },
+        {
+          "account": "abc",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-abc/projects/-home-p-proj/sess-1.jsonl",
+          "mtime": "2026-10-01T10:00:00.000Z",
+          "cwd": null,
+          "status": "none",
+          "owner": null,
+          "orgsSeen": []
+        },
+        {
+          "account": "default",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude/projects/-home-p-proj/sess-1.jsonl",
+          "mtime": "2026-10-01T10:00:00.000Z",
+          "cwd": null,
+          "status": "none",
+          "owner": null,
+          "orgsSeen": []
+        },
+        {
+          "account": "zed",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-zed/projects/-home-p-proj/sess-1.jsonl",
+          "mtime": "2026-10-01T10:00:00.000Z",
+          "cwd": null,
+          "status": "none",
+          "owner": null,
+          "orgsSeen": []
+        }
+      ]
+    }
+  }
+}

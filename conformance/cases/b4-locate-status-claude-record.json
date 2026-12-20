@@ -1,0 +1,57 @@
+{
+  "id": "b4-locate-status-claude-record",
+  "description": "a Claude shaped live record",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/sess-1.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a/sessions/4242.json": {
+      "type": "file",
+      "content": "{\"pid\": 4242, \"sessionId\": \"sess-1\", \"cwd\": \"/home/p/proj\", \"startedAt\": 1759752000000, \"version\": \"2.1.292\", \"kind\": \"interactive\", \"entrypoint\": \"cli\", \"status\": \"idle\", \"updatedAt\": 1759752100000, \"pidDomain\": \"linux:11111111111111111111111111111111:pid:[1234567890]\", \"procStart\": \"12345678\"}"
+    }
+  },
+  "processes": {
+    "4242": {
+      "procStart": "12345678",
+      "pidDomain": "linux:11111111111111111111111111111111:pid:[1234567890]"
+    }
+  },
+  "callerPidDomain": "linux:11111111111111111111111111111111:pid:[1234567890]",
+  "op": {
+    "name": "locate_session",
+    "args": {
+      "id": "sess-1"
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": [
+        {
+          "account": "a",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-a/projects/-home-p-proj/sess-1.jsonl",
+          "mtime": "2026-10-01T10:00:00.000Z",
+          "cwd": null,
+          "status": "live",
+          "owner": null,
+          "orgsSeen": []
+        }
+      ]
+    }
+  }
+}

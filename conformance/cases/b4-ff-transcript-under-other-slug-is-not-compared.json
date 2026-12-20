@@ -1,0 +1,54 @@
+{
+  "id": "b4-ff-transcript-under-other-slug-is-not-compared",
+  "description": "a destination transcript under a slug the source does not have is not compared: SESSION_EXISTS",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-x/sess-1.jsonl": {
+      "type": "file",
+      "content": "a"
+    },
+    "/home/p/.claude-b/projects/-y/sess-1.jsonl": {
+      "type": "file",
+      "content": "zzz"
+    }
+  },
+  "op": {
+    "name": "handover_session",
+    "args": {
+      "id": "sess-1",
+      "from": "a",
+      "to": "b",
+      "fastForward": true
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "SESSION_EXISTS",
+      "path": null
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-b/projects/-y/sess-1.jsonl": {
+      "content": "zzz"
+    },
+    "/home/p/.claude-b/projects/-x": null
+  }
+}

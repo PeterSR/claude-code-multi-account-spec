@@ -1,0 +1,41 @@
+{
+  "id": "b2-identity-non-string-values-null",
+  "description": "a value that is not a string is null in every field",
+  "spec": [
+    "B2"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"emailAddress\": 5, \"accountUuid\": true, \"organizationName\": [\"x\"], \"organizationUuid\": {\"a\": 1}, \"organizationType\": 1.5, \"billingType\": false, \"userRateLimitTier\": 0, \"organizationRateLimitTier\": null}}"
+    }
+  },
+  "op": {
+    "name": "identity",
+    "args": {
+      "name": "work"
+    }
+  },
+  "expect": {
+    "result": {
+      "email": null,
+      "accountUuid": null,
+      "orgName": null,
+      "orgUuid": null,
+      "organizationType": null,
+      "billingType": null,
+      "userRateLimitTier": null,
+      "organizationRateLimitTier": null
+    }
+  }
+}

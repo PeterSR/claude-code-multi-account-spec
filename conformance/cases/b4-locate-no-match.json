@@ -1,0 +1,39 @@
+{
+  "id": "b4-locate-no-match",
+  "description": "no account holds the id: an empty list",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/other-1.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-b/tasks/sess-1/t.json": {
+      "type": "file",
+      "content": "{}"
+    }
+  },
+  "op": {
+    "name": "locate_session",
+    "args": {
+      "id": "sess-1"
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": []
+    }
+  }
+}

@@ -1,6 +1,7 @@
 package multiaccount
 
 import (
+	"bytes"
 	"io"
 	"regexp"
 	"slices"
@@ -14,6 +15,11 @@ type HandoverOptions struct {
 	Overwrite bool
 	// Force proceeds although B3 reports an unknown session. It never overrides a live one.
 	Force bool
+	// FastForward moves a session back to an account that still holds an older copy: when every
+	// destination transcript that has a source counterpart is a byte prefix of it (equal counts), every
+	// destination location of the id is replaced as with Overwrite, otherwise the error is
+	// SESSION_DIVERGED. It is ignored with Overwrite; with no pair of transcripts SESSION_EXISTS applies.
+	FastForward bool
 }
 
 // HandoverResult is the result of HandoverSession. Copied lists the files copied and Skipped the
@@ -202,6 +208,26 @@ func (w *world) stage(src, dstPath, rel string, copied, skipped *[]string) error
 	return nil
 }
 
+// isRegularNoFollow reports whether lstat says path is a regular file (a link is not).
+func (w *world) isRegularNoFollow(path string) bool {
+	fi, err := w.fs.Lstat(path)
+	return err == nil && fi.Type == TypeFile
+}
+
+// readNoFollow reads a whole file opened with O_NOFOLLOW and O_NONBLOCK; a failure is IO_ERROR naming path.
+func (w *world) readNoFollow(path string) ([]byte, error) {
+	f, err := w.fs.Open(path, OpenRead|OpenNoFollow|OpenNonBlock, 0)
+	if err != nil {
+		return nil, ioPath(err, path)
+	}
+	defer f.Close()
+	b, err := io.ReadAll(f)
+	if err != nil {
+		return nil, ioPath(err, path)
+	}
+	return b, nil
+}
+
 // ioPath makes an IO_ERROR with the given path.
 func ioPath(err error, path string) error {
 	return &Error{Code: CodeIOError, Path: path, Message: err.Error(), cause: err}
@@ -277,7 +303,33 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 			dstLocs = append(dstLocs, l)
 		}
 	}
-	if len(dstLocs) > 0 && !opts.Overwrite {
+	overwrite := opts.Overwrite
+	if len(dstLocs) > 0 && !overwrite && opts.FastForward {
+		pairs := 0
+		slugs := slices.Clone(sl.slugs)
+		sort.Strings(slugs)
+		for _, slug := range slugs {
+			rel := "projects/" + slug + "/" + id + ".jsonl"
+			sp, dp := w.relPath(src, rel), w.relPath(dst, rel)
+			if !w.isRegularNoFollow(sp) || !w.isRegularNoFollow(dp) {
+				continue
+			}
+			pairs++
+			sb, err := w.readNoFollow(sp)
+			if err != nil {
+				return nil, err
+			}
+			db, err := w.readNoFollow(dp)
+			if err != nil {
+				return nil, err
+			}
+			if !bytes.HasPrefix(sb, db) {
+				return nil, newError(CodeSessionDiverged, dp, "%s is not a prefix of the source transcript", dp)
+			}
+		}
+		overwrite = pairs > 0
+	}
+	if len(dstLocs) > 0 && !overwrite {
 		return nil, newError(CodeSessionExists, "", "session %q already exists in %q", id, to)
 	}
 	copied, skipped := []string{}, []string{}
@@ -332,7 +384,7 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 	}
 	// with overwrite every existing destination location goes, also those that got no replacement
 	// (the source had a link there, or nothing)
-	if opts.Overwrite {
+	if overwrite {
 		for _, l := range dstLocs {
 			if !slices.ContainsFunc(stagedAll, func(s staged) bool { return s.rel == l.rel }) {
 				if err := w.removeAll(w.relPath(dst, l.rel)); err != nil {

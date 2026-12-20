@@ -1,0 +1,33 @@
+{
+  "id": "b5-stop-failure-last-payload-not-an-object",
+  "description": "a last payload that is not an object",
+  "spec": [
+    "B5"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "limit_from_stop_failure",
+    "args": {
+      "input": {
+        "error": "rate_limit"
+      },
+      "lastPayload": "x"
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": []
+    }
+  }
+}

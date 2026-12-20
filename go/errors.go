@@ -28,6 +28,8 @@ const (
 	CodeSlotConflict       = "SLOT_CONFLICT"
 	CodeSlotTargetInvalid  = "SLOT_TARGET_INVALID"
 	CodeDestinationBlocked = "DESTINATION_BLOCKED"
+	CodeSessionDiverged    = "SESSION_DIVERGED"
+	CodeInvalidSessionRef  = "INVALID_SESSION_REF"
 	CodeLockBusy           = "LOCK_BUSY"
 	CodeIOError            = "IO_ERROR"
 

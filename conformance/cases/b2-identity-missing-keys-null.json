@@ -29,6 +29,7 @@
   "expect": {
     "result": {
       "email": "a@b.c",
+      "accountUuid": null,
       "orgName": null,
       "orgUuid": null,
       "organizationType": null,

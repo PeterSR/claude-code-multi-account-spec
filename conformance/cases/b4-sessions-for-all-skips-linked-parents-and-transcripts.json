@@ -1,0 +1,65 @@
+{
+  "id": "b4-sessions-for-all-skips-linked-parents-and-transcripts",
+  "description": "linked parents and transcripts are not listed",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects": {
+      "type": "symlink",
+      "target": "/data/pp"
+    },
+    "/data/pp/-home-p-proj/x1.jsonl": {
+      "type": "file",
+      "content": "x"
+    },
+    "/home/p/.claude-b/projects/-home-p-proj": {
+      "type": "symlink",
+      "target": "/data/p"
+    },
+    "/data/p/x2.jsonl": {
+      "type": "file",
+      "content": "x"
+    },
+    "/home/p/.claude-c/projects/-home-p-proj/x3.jsonl": {
+      "type": "symlink",
+      "target": "/data/t.jsonl"
+    },
+    "/data/t.jsonl": {
+      "type": "file",
+      "content": "x"
+    },
+    "/home/p/.claude-d/projects/-home-p-proj/ok-1.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    }
+  },
+  "op": {
+    "name": "sessions_for_all",
+    "args": {
+      "cwd": "/home/p/proj"
+    }
+  },
+  "expect": {
+    "result": {
+      "sessions": [
+        {
+          "account": "d",
+          "id": "ok-1",
+          "mtime": "2026-10-01T10:00:00.000Z"
+        }
+      ]
+    }
+  }
+}

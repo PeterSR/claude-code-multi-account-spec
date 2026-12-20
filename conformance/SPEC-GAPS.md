@@ -40,3 +40,11 @@ is sufficient on its own. What is left:
     spec does not read (the library sees no status line payload).
 11. `claim` compares a missing directory by normalised path only; two different spellings that become the
     same directory later are not seen as a conflict until both exist.
+
+## Added in v0.3.0
+
+12. A transcript `cwd` containing a lone surrogate escape (`\ud800`) may be reported differently by
+    Go (its JSON decoder substitutes U+FFFD) than by TypeScript and Python. No case covers it;
+    Claude Code does not write such paths.
+13. Two accounts in one organization could not be tested: whether Claude Code refuses a resume on a
+    different account in the same organization is inferred from the refusal text, not observed.

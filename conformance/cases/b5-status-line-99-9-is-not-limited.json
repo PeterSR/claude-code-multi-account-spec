@@ -1,0 +1,41 @@
+{
+  "id": "b5-status-line-99-9-is-not-limited",
+  "description": "99.9 percent is not limited",
+  "spec": [
+    "B5"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "limit_from_status_line",
+    "args": {
+      "payload": {
+        "rate_limits": {
+          "five_hour": {
+            "used_percentage": 99.9,
+            "resets_at": 1791291600
+          },
+          "seven_day": {
+            "used_percentage": 99.9,
+            "resets_at": 1791374400
+          }
+        }
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": []
+    }
+  }
+}

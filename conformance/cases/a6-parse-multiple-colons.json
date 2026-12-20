@@ -1,0 +1,31 @@
+{
+  "id": "a6-parse-multiple-colons",
+  "description": "it splits at the first colon, then the id part fails",
+  "spec": [
+    "A6"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "parse_session_ref",
+    "args": {
+      "ref": "work:abc:def"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "INVALID_SESSION_REF",
+      "path": null
+    }
+  }
+}

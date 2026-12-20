@@ -1,0 +1,48 @@
+{
+  "id": "b5-status-line-reset-in-the-past",
+  "description": "a reset in the past gives no entry",
+  "spec": [
+    "B5"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "limit_from_status_line",
+    "args": {
+      "payload": {
+        "rate_limits": {
+          "five_hour": {
+            "used_percentage": 100,
+            "resets_at": 1791287999
+          },
+          "seven_day": {
+            "used_percentage": 100,
+            "resets_at": 1791374400
+          }
+        }
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": [
+        {
+          "window": "seven_day",
+          "model": null,
+          "until": "2026-10-07T12:00:00Z",
+          "reason": "rate_limit"
+        }
+      ]
+    }
+  }
+}

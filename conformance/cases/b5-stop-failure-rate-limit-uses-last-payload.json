@@ -1,0 +1,57 @@
+{
+  "id": "b5-stop-failure-rate-limit-uses-last-payload",
+  "description": "a rate_limit stop reads the last status line payload",
+  "spec": [
+    "B5"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "limit_from_stop_failure",
+    "args": {
+      "input": {
+        "error": "rate_limit"
+      },
+      "lastPayload": {
+        "rate_limits": {
+          "five_hour": {
+            "used_percentage": 100,
+            "resets_at": 1791291600
+          },
+          "seven_day": {
+            "used_percentage": 100,
+            "resets_at": 1791374400
+          }
+        }
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": [
+        {
+          "window": "five_hour",
+          "model": null,
+          "until": "2026-10-06T13:00:00Z",
+          "reason": "rate_limit"
+        },
+        {
+          "window": "seven_day",
+          "model": null,
+          "until": "2026-10-07T12:00:00Z",
+          "reason": "rate_limit"
+        }
+      ]
+    }
+  }
+}

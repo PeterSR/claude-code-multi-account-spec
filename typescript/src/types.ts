@@ -169,6 +169,7 @@ export type CredentialLocation =
 
 export interface Identity {
   email: string | null;
+  accountUuid: string | null;
   orgName: string | null;
   orgUuid: string | null;
   organizationType: string | null;

@@ -33,15 +33,21 @@ from . import (
     create,
     credential_locations,
     env,
+    format_session_ref,
     handover_session,
     identity,
     identity_for,
+    limit_from_status_line,
+    limit_from_stop_failure,
     limits,
+    locate_session,
+    parse_session_ref,
     pool_members,
     os_dirs,
     project_slug,
     session_of_pid,
     sessions_for,
+    sessions_for_all,
     spec_file,
     unclaim,
     update_spec_file,
@@ -115,6 +121,10 @@ def _entry(e: Mapping[str, Any]) -> LimitEntry:
     return LimitEntry(e.get("window"), e.get("model"), e.get("until"), e.get("reason"), e.get("updatedBy"))  # type: ignore[arg-type]
 
 
+def _signal(e: LimitEntry) -> dict[str, Any]:
+    return {"window": e.window, "model": e.model, "until": e.until, "reason": e.reason}
+
+
 def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
     op = case["op"]["name"]
     args = case["op"].get("args", {})
@@ -152,16 +162,25 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
             "account": next_from(inp, args["candidates"], args["current"], args.get("model"))
         },
         "handover_session": lambda: handover_session(
-            inp, args["id"], args["from"], args["to"], bool(args.get("overwrite")), bool(args.get("force"))
+            inp, args["id"], args["from"], args["to"], bool(args.get("overwrite")), bool(args.get("force")),
+            bool(args.get("fastForward")),
         ),
+        "parse_session_ref": lambda: parse_session_ref(args["ref"]),
+        "format_session_ref": lambda: {"ref": format_session_ref(args["account"], args["sessionId"])},
+        "locate_session": lambda: {"entries": locate_session(inp, args["id"])},
+        "sessions_for_all": lambda: {"sessions": sessions_for_all(inp, args["cwd"])},
+        "limit_from_status_line": lambda: {"entries": [_signal(e) for e in limit_from_status_line(args["payload"], parse_time(case["now"]))]},
+        "limit_from_stop_failure": lambda: {
+            "entries": [_signal(e) for e in limit_from_stop_failure(args["input"], args["lastPayload"], parse_time(case["now"]))]
+        },
         "mark_limited": lambda: mark_limited(inp, args["name"], _entry(args["entry"])),
         "clear_limited": lambda: clear_limited(inp, args["name"], args["window"], args.get("model")),
         "available": lambda: {"available": available(inp, args["name"], args.get("model"))},
         "pick": lambda: {"account": pick(inp, args["pool"], args.get("model"))},
         "next": lambda: {"account": next_in_pool(inp, args["pool"], args["current"], args.get("model"))},
         "slot": lambda: slot(inp),
-        "adopt": lambda: adopt(inp, args["name"], bool(args.get("force"))),
-        "activate": lambda: activate(inp, args["name"], bool(args.get("force"))),
+        "adopt": lambda: adopt(inp, args["name"], bool(args.get("force")), args.get("exemptPids", [])),
+        "activate": lambda: activate(inp, args["name"], bool(args.get("force")), args.get("exemptPids", [])),
         "live_sessions": lambda: {"sessions": live_sessions(inp, args["name"])},
     }
     if op not in ops:

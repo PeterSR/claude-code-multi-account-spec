@@ -1,0 +1,71 @@
+{
+  "id": "b4-sessions-for-all-equal-mtime-account-then-id",
+  "description": "equal mtimes: account bytewise, then id bytewise",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b/projects/-home-p-proj/x1.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/z9.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/y1.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-z/projects/-home-p-proj/k.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    }
+  },
+  "op": {
+    "name": "sessions_for_all",
+    "args": {
+      "cwd": "/home/p/proj"
+    }
+  },
+  "expect": {
+    "result": {
+      "sessions": [
+        {
+          "account": "a",
+          "id": "y1",
+          "mtime": "2026-10-01T10:00:00.000Z"
+        },
+        {
+          "account": "a",
+          "id": "z9",
+          "mtime": "2026-10-01T10:00:00.000Z"
+        },
+        {
+          "account": "b",
+          "id": "x1",
+          "mtime": "2026-10-01T10:00:00.000Z"
+        },
+        {
+          "account": "z",
+          "id": "k",
+          "mtime": "2026-10-01T10:00:00.000Z"
+        }
+      ]
+    }
+  }
+}

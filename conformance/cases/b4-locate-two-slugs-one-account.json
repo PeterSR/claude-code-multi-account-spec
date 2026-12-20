@@ -1,0 +1,61 @@
+{
+  "id": "b4-locate-two-slugs-one-account",
+  "description": "the same id under two projects gives one entry per slug, cwd per slug",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/sess-1.jsonl": {
+      "type": "file",
+      "content": "{\"cwd\": \"/home/p/proj\"}\n",
+      "mtime": "2026-10-02T10:00:00Z"
+    },
+    "/home/p/.claude-a/projects/-home-p-other/sess-1.jsonl": {
+      "type": "file",
+      "content": "{\"cwd\": \"/home/p/other\"}\n",
+      "mtime": "2026-10-03T10:00:00Z"
+    }
+  },
+  "op": {
+    "name": "locate_session",
+    "args": {
+      "id": "sess-1"
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": [
+        {
+          "account": "a",
+          "slug": "-home-p-other",
+          "transcriptPath": "/home/p/.claude-a/projects/-home-p-other/sess-1.jsonl",
+          "mtime": "2026-10-03T10:00:00.000Z",
+          "cwd": "/home/p/other",
+          "status": "none",
+          "owner": null,
+          "orgsSeen": []
+        },
+        {
+          "account": "a",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-a/projects/-home-p-proj/sess-1.jsonl",
+          "mtime": "2026-10-02T10:00:00.000Z",
+          "cwd": "/home/p/proj",
+          "status": "none",
+          "owner": null,
+          "orgsSeen": []
+        }
+      ]
+    }
+  }
+}

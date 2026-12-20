@@ -21,6 +21,8 @@ export type ErrorCode =
   | "SLOT_TARGET_INVALID"
   | "STATE_FILE_INVALID"
   | "INVALID_ENTRY"
+  | "SESSION_DIVERGED"
+  | "INVALID_SESSION_REF"
   | "LOCK_BUSY"
   | "IO_ERROR";
 

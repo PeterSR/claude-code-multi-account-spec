@@ -26,14 +26,20 @@ def _identity_of(data: Any) -> Identity | None:
     if not isinstance(data, dict) or not isinstance(data.get("oauthAccount"), dict):
         return None
     o = data["oauthAccount"]
+
+    def text(key: str) -> str | None:
+        v = o.get(key)
+        return v if isinstance(v, str) else None
+
     return Identity(
-        email=o.get("emailAddress"),
-        org_name=o.get("organizationName"),
-        org_uuid=o.get("organizationUuid"),
-        organization_type=o.get("organizationType"),
-        billing_type=o.get("billingType"),
-        user_rate_limit_tier=o.get("userRateLimitTier"),
-        organization_rate_limit_tier=o.get("organizationRateLimitTier"),
+        email=text("emailAddress"),
+        account_uuid=text("accountUuid"),
+        org_name=text("organizationName"),
+        org_uuid=text("organizationUuid"),
+        organization_type=text("organizationType"),
+        billing_type=text("billingType"),
+        user_rate_limit_tier=text("userRateLimitTier"),
+        organization_rate_limit_tier=text("organizationRateLimitTier"),
     )
 
 

@@ -145,7 +145,13 @@ def _stage(ctx: Context, dst_root: str, top: str, plan: _Plan, staged: list[tupl
 
 @io_errors
 def handover_session(
-    inp: Inputs, session_id: str, from_name: str, to_name: str, overwrite: bool = False, force: bool = False
+    inp: Inputs,
+    session_id: str,
+    from_name: str,
+    to_name: str,
+    overwrite: bool = False,
+    force: bool = False,
+    fast_forward: bool = False,
 ) -> HandoverResult:
     """Copy session `session_id` from one account to another (never moves).
 
@@ -154,6 +160,12 @@ def handover_session(
     `force`), `SESSION_EXISTS` (unless `overwrite`). Only regular files and directories are
     copied; links, FIFOs and devices are reported in `skipped`. A failure leaves the destination
     as it was.
+
+    With `fast_forward` (and without `overwrite`) a destination that holds an older copy is replaced:
+    for each source project folder whose `<id>.jsonl` is a regular file in both accounts, every
+    destination transcript must be a byte prefix of the source one (equal counts), else
+    `SESSION_DIVERGED` (path: the first destination transcript by folder name). With no such pair the
+    plain `SESSION_EXISTS` rule applies. `overwrite` wins and nothing is compared.
     """
     if not _ID_RE.fullmatch(session_id):
         raise MultiAccountError(E.INVALID_SESSION_ID, f"invalid session id {session_id!r}")
@@ -189,6 +201,19 @@ def handover_session(
                 path = _abs(ctx, dst, parent)
                 raise MultiAccountError(E.DESTINATION_BLOCKED, f"{path} is not a plain directory", path)
     existing = [r for r in rels if _lstat_type(ctx, _abs(ctx, dst, r)) is not None]
+    if existing and not overwrite and fast_forward:
+        pairs = 0
+        for slug in sorted(src_slugs):
+            rel = f"projects/{slug}/{session_id}.jsonl"
+            src_path, dst_path = _abs(ctx, src, rel), _abs(ctx, dst, rel)
+            if _lstat_type(ctx, src_path) != FILE or _lstat_type(ctx, dst_path) != FILE:
+                continue
+            pairs += 1
+            source_bytes = ctx.fs.read_file(src_path, nofollow=True)
+            dest_bytes = ctx.fs.read_file(dst_path, nofollow=True)
+            if not source_bytes.startswith(dest_bytes):
+                raise MultiAccountError(E.SESSION_DIVERGED, f"{dst_path} is not a prefix of the source transcript", dst_path)
+        overwrite = pairs > 0
     if existing and not overwrite:
         raise MultiAccountError(E.SESSION_EXISTS, f"{to_name!r} already has {session_id!r}")
     source = [r for r in found if r in rels]

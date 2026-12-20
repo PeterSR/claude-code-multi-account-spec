@@ -26,6 +26,31 @@ export interface ProjectSession {
   mtime: string;
 }
 
+/** `(id, mtime ms)` of the transcripts of `cwd` in an account, newest first then id bytewise (no account gate). */
+async function sessionsIn(ctx: Ctx, name: string, cwd: string): Promise<{ id: string; ms: number }[]> {
+  const { P, fs } = ctx;
+  const projects = P.join(ctx.configHome(name), "projects");
+  const dir = P.join(projects, projectSlug(cwd));
+  const out: { id: string; ms: number }[] = [];
+  try {
+    if ((await fs.lstat(projects)).type !== "dir" || (await fs.lstat(dir)).type !== "dir") return [];
+    for (const n of await fs.readdir(dir)) {
+      if (!n.endsWith(".jsonl")) continue;
+      const id = n.slice(0, -".jsonl".length);
+      if (!SESSION_ID.test(id)) continue;
+      try {
+        const st = await fs.lstat(P.join(dir, n));
+        if (st.type === "file") out.push({ id, ms: Math.floor(st.mtimeMs) });
+      } catch {
+        /* vanished */
+      }
+    }
+  } catch {
+    return [];
+  }
+  return out.sort((a, b) => b.ms - a.ms || byteCompare(a.id, b.id));
+}
+
 /**
  * `sessionsFor(name, cwd)`: the transcripts of a project, newest first (B4). `projects` and the project folder
  * must be plain directories; only regular `<id>.jsonl` files (never links) with a valid id are listed.
@@ -34,27 +59,29 @@ export function sessionsFor(inputs: Inputs, name: string, cwd: string): Promise<
   return guarded(async () => {
     const ctx = new Ctx(inputs);
     await ctx.gate(name);
-    const { P, fs } = ctx;
-    const projects = P.join(ctx.configHome(name), "projects");
-    const dir = P.join(projects, projectSlug(cwd));
-    const out: { id: string; ms: number }[] = [];
-    try {
-      if ((await fs.lstat(projects)).type !== "dir" || (await fs.lstat(dir)).type !== "dir") return { sessions: [] };
-      for (const n of await fs.readdir(dir)) {
-        if (!n.endsWith(".jsonl")) continue;
-        const id = n.slice(0, -".jsonl".length);
-        if (!SESSION_ID.test(id)) continue;
-        try {
-          const st = await fs.lstat(P.join(dir, n));
-          if (st.type === "file") out.push({ id, ms: Math.floor(st.mtimeMs) });
-        } catch {
-          /* vanished */
-        }
-      }
-    } catch {
-      return { sessions: [] };
+    return { sessions: (await sessionsIn(ctx, name, cwd)).map((s) => ({ id: s.id, mtime: new Date(s.ms).toISOString() })) };
+  });
+}
+
+/** One transcript of a project in one account (`sessionsForAll`). */
+export interface AccountSession {
+  account: string;
+  id: string;
+  mtime: string;
+}
+
+/**
+ * `sessionsForAll(cwd)`: `sessionsFor` of every `ok` account, one per alias group (named after its representative),
+ * newest first, then account, then id (bytewise). The same id in two accounts is listed twice.
+ */
+export function sessionsForAll(inputs: Inputs, cwd: string): Promise<AccountSession[]> {
+  return guarded(async () => {
+    const ctx = new Ctx(inputs);
+    const rows: { account: string; id: string; ms: number }[] = [];
+    for (const e of await ctx.primaries()) {
+      for (const s of await sessionsIn(ctx, e.name, cwd)) rows.push({ account: e.name, id: s.id, ms: s.ms });
     }
-    out.sort((a, b) => b.ms - a.ms || byteCompare(a.id, b.id));
-    return { sessions: out.map((s) => ({ id: s.id, mtime: new Date(s.ms).toISOString() })) };
+    rows.sort((a, b) => b.ms - a.ms || byteCompare(a.account, b.account) || byteCompare(a.id, b.id));
+    return rows.map((r) => ({ account: r.account, id: r.id, mtime: new Date(r.ms).toISOString() }));
   });
 }

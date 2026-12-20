@@ -1,0 +1,49 @@
+{
+  "id": "b4-sessions-for-all-ignores-invalid-ids",
+  "description": "only valid <id>.jsonl names are listed",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/ok-1.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/bad.id.jsonl": {
+      "type": "file",
+      "content": "x"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/notes.txt": {
+      "type": "file",
+      "content": "x"
+    }
+  },
+  "op": {
+    "name": "sessions_for_all",
+    "args": {
+      "cwd": "/home/p/proj"
+    }
+  },
+  "expect": {
+    "result": {
+      "sessions": [
+        {
+          "account": "a",
+          "id": "ok-1",
+          "mtime": "2026-10-01T10:00:00.000Z"
+        }
+      ]
+    }
+  }
+}

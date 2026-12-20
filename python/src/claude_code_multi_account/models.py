@@ -135,6 +135,7 @@ class CredentialLocation:
 @dataclass(frozen=True)
 class Identity:
     email: str | None
+    account_uuid: str | None
     org_name: str | None
     org_uuid: str | None
     organization_type: str | None
@@ -176,6 +177,45 @@ class Claims:
 
 @dataclass(frozen=True)
 class ProjectSession:
+    id: str
+    mtime: str
+
+
+@dataclass(frozen=True)
+class SessionRef:
+    """A6: a session reference `<account>:<session-id>` split into its parts."""
+
+    account: str
+    session_id: str
+
+
+@dataclass(frozen=True)
+class SessionOwner:
+    """The last `session-owner` record of a transcript; a part is None when absent or not a string."""
+
+    account_uuid: str | None
+    organization_uuid: str | None
+
+
+@dataclass(frozen=True)
+class SessionLocation:
+    """B4: one transcript of a session id (`locate_session`)."""
+
+    account: str
+    slug: str
+    transcript_path: str
+    mtime: str
+    cwd: str | None
+    status: str  # "live" | "unknown" | "dead" | "none"
+    owner: SessionOwner | None
+    orgs_seen: list[str]
+
+
+@dataclass(frozen=True)
+class AccountSession:
+    """B4: one entry of `sessions_for_all`."""
+
+    account: str
     id: str
     mtime: str
 

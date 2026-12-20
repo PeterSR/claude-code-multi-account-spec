@@ -1,0 +1,41 @@
+{
+  "id": "b2-identity-account-uuid-only",
+  "description": "accountUuid is read from oauthAccount.accountUuid",
+  "spec": [
+    "B2"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-9\"}}"
+    }
+  },
+  "op": {
+    "name": "identity",
+    "args": {
+      "name": "work"
+    }
+  },
+  "expect": {
+    "result": {
+      "email": null,
+      "accountUuid": "acc-9",
+      "orgName": null,
+      "orgUuid": null,
+      "organizationType": null,
+      "billingType": null,
+      "userRateLimitTier": null,
+      "organizationRateLimitTier": null
+    }
+  }
+}

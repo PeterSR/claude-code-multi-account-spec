@@ -10,6 +10,13 @@ const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 export interface HandoverOptions {
   overwrite?: boolean;
   force?: boolean;
+  /**
+   * For moving a session back to an account that still holds an older copy: when every destination transcript
+   * that has a source counterpart is a byte prefix of it (equal counts), every destination location of the id
+   * is replaced as with `overwrite`; otherwise `SESSION_DIVERGED`. Ignored with `overwrite`; with no pair of
+   * transcripts the plain `SESSION_EXISTS` rule applies.
+   */
+  fastForward?: boolean;
 }
 
 /**
@@ -122,7 +129,23 @@ async function handover(inputs: Inputs, id: string, from: string, to: string, op
     }
   }
   const dstLocs = await locations(dst, rels(destSlugs, !st.projectsBad, dstFlat));
-  if (dstLocs.length > 0 && opts.overwrite !== true) {
+  let overwrite = opts.overwrite === true;
+  if (dstLocs.length > 0 && !overwrite && opts.fastForward === true) {
+    const isFile = (p: string): Promise<boolean> => fs.lstat(p).then((s) => s.type === "file", () => false);
+    let pairs = 0;
+    for (const slug of [...sf.plain].sort(byteCompare)) {
+      const rel = `projects/${slug}/${id}.jsonl`;
+      const [sp, dp] = [at(src, rel), at(dst, rel)];
+      if (!(await isFile(sp)) || !(await isFile(dp))) continue;
+      pairs++;
+      const [sb, db] = [await ctx.readBytes(sp, ["NOFOLLOW"]), await ctx.readBytes(dp, ["NOFOLLOW"])];
+      if (db.length > sb.length || Buffer.compare(sb.subarray(0, db.length), db) !== 0) {
+        throw new MultiAccountError("SESSION_DIVERGED", `${dp} is not a prefix of the source transcript`, dp);
+      }
+    }
+    overwrite = pairs > 0;
+  }
+  if (dstLocs.length > 0 && !overwrite) {
     throw new MultiAccountError("SESSION_EXISTS", `session ${id} exists in ${to}`);
   }
 

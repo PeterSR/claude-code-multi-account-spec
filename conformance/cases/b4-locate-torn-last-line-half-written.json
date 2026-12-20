@@ -1,0 +1,46 @@
+{
+  "id": "b4-locate-torn-last-line-half-written",
+  "description": "a half written last line is ignored too",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/sess-1.jsonl": {
+      "type": "file",
+      "content": "{\"cwd\": \"/home/p/proj\"}\n{\"type\":\"session-owner\",\"organizationUu",
+      "mtime": "2026-10-01T10:00:00Z"
+    }
+  },
+  "op": {
+    "name": "locate_session",
+    "args": {
+      "id": "sess-1"
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": [
+        {
+          "account": "a",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-a/projects/-home-p-proj/sess-1.jsonl",
+          "mtime": "2026-10-01T10:00:00.000Z",
+          "cwd": "/home/p/proj",
+          "status": "none",
+          "owner": null,
+          "orgsSeen": []
+        }
+      ]
+    }
+  }
+}

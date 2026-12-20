@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from . import errors as E
 from .atomic import lock_dir
@@ -126,13 +126,16 @@ def _drop_link(ctx: Context, path: str) -> None:
 
 
 @io_errors
-def adopt(inp: Inputs, name: str, force: bool = False) -> SlotState:
+def adopt(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[int] = ()) -> SlotState:
     """Turn an unmanaged slot into a managed one by moving `~/.claude` to `~/.claude-<name>`.
 
     Refuses on an existing account, on two competing `.claude.json` files and on a live (or,
     without `force`, unknown) session of `default`; rolls back every step if a later one fails.
+    Session records whose pid is in `exempt_pids` are skipped by that check: the caller asserts that
+    those processes run with `CLAUDE_CONFIG_DIR` set to an account directory and do not follow the slot.
     """
     ctx = Context(inp)
+    exempt = frozenset(exempt_pids)
     P, fs = ctx.P, ctx.fs
     state = slot_in(ctx)
     _refuse_if_unsupported(state)
@@ -159,7 +162,7 @@ def adopt(inp: Inputs, name: str, force: bool = False) -> SlotState:
         raise MultiAccountError(E.SLOT_TARGET_INVALID, f"{creds} is a link", creds)
     assert inp.clock is not None
     with lock_dir(fs, P.join(ctx.home, ".claude-slot.lock"), inp.clock, inp.lock_wait):
-        if any(blocks(s.status, force) for s in live_sessions_in(ctx, "default")):
+        if any(blocks(s.status, force) for s in live_sessions_in(ctx, "default") if s.pid not in exempt):
             raise MultiAccountError(E.SESSION_LIVE, "default has a live or unknown session")
         _probe_links(ctx)
         undo: list[Callable[[], None]] = []
@@ -188,11 +191,13 @@ def adopt(inp: Inputs, name: str, force: bool = False) -> SlotState:
 
 
 @io_errors
-def activate(inp: Inputs, name: str, force: bool = False) -> SlotState:
+def activate(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[int] = ()) -> SlotState:
     """Re-point a managed slot at `name` (a named account). Refuses with `SESSION_LIVE` while the
-    current slot account has a live (or, without `force`, unknown) session. The two links are
-    replaced one after the other; on Windows `~/.claude` is removed and created again."""
+    current slot account has a live (or, without `force`, unknown) session, except records whose pid
+    is in `exempt_pids`. The two links are replaced one after the other; on Windows `~/.claude` is
+    removed and created again."""
     ctx = Context(inp)
+    exempt = frozenset(exempt_pids)
     P, fs = ctx.P, ctx.fs
     state = slot_in(ctx)
     _refuse_if_unsupported(state)
@@ -211,7 +216,7 @@ def activate(inp: Inputs, name: str, force: bool = False) -> SlotState:
     json_link = P.join(ctx.home, ".claude.json")
     assert inp.clock is not None
     with lock_dir(fs, P.join(ctx.home, ".claude-slot.lock"), inp.clock, inp.lock_wait):
-        if any(blocks(s.status, force) for s in live_sessions_in(ctx, state.name)):
+        if any(blocks(s.status, force) for s in live_sessions_in(ctx, state.name) if s.pid not in exempt):
             raise MultiAccountError(E.SESSION_LIVE, f"{state.name!r} has a live or unknown session")
         tmp = _temp(json_link)
         fs.symlink(target_json, tmp, "file")

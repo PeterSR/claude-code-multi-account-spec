@@ -9,6 +9,7 @@ import (
 // IdentityInfo is the oauthAccount of an account's global config file (B2).
 type IdentityInfo struct {
 	Email                     *string `json:"email"`
+	AccountUUID               *string `json:"accountUuid"`
 	OrgName                   *string `json:"orgName"`
 	OrgUUID                   *string `json:"orgUuid"`
 	OrganizationType          *string `json:"organizationType"`
@@ -45,7 +46,7 @@ func (w *world) identityAt(gc string) *IdentityInfo {
 		return nil
 	}
 	return &IdentityInfo{
-		Email: strField(o, "emailAddress"), OrgName: strField(o, "organizationName"),
+		Email: strField(o, "emailAddress"), AccountUUID: strField(o, "accountUuid"), OrgName: strField(o, "organizationName"),
 		OrgUUID: strField(o, "organizationUuid"), OrganizationType: strField(o, "organizationType"),
 		BillingType: strField(o, "billingType"), UserRateLimitTier: strField(o, "userRateLimitTier"),
 		OrganizationRateLimitTier: strField(o, "organizationRateLimitTier"),

@@ -17,7 +17,8 @@ async function globalConfig(ctx: Ctx, target: string | Pick<ResolveResult, "glob
   return isObject(d) ? d : null;
 }
 
-const str = (x: unknown): string | null => (x === undefined ? null : (x as string | null));
+/** A string value, else null (a missing key and a value of any other type are both null). */
+const str = (x: unknown): string | null => (typeof x === "string" ? x : null);
 
 /**
  * `identity(name or resolution)`: who is logged in, read from `oauthAccount` in the global config (B2).
@@ -40,6 +41,7 @@ function identityOf(inputs: Inputs, target: string | Pick<ResolveResult, "global
     if (!isObject(o)) return null;
     return {
       email: str(o["emailAddress"]),
+      accountUuid: str(o["accountUuid"]),
       orgName: str(o["organizationName"]),
       orgUuid: str(o["organizationUuid"]),
       organizationType: str(o["organizationType"]),

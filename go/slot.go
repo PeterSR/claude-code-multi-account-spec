@@ -1,6 +1,9 @@
 package multiaccount
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Slot states (B7).
 const (
@@ -20,6 +23,23 @@ type SlotInfo struct {
 type SlotOptions struct {
 	// Force proceeds although B3 reports an unknown session. It never overrides a live one.
 	Force bool
+	// ExemptPids lists pids whose session records the live-session check skips. The caller asserts that
+	// those processes run with CLAUDE_CONFIG_DIR set to an account directory, so they do not follow the slot.
+	ExemptPids []int
+}
+
+// withoutPids drops the sessions whose pid is in pids.
+func withoutPids(sessions []Session, pids []int) []Session {
+	if len(pids) == 0 {
+		return sessions
+	}
+	out := make([]Session, 0, len(sessions))
+	for _, s := range sessions {
+		if !slices.Contains(pids, s.PID) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func (w *world) slotPaths() (l, j string) {
@@ -187,7 +207,7 @@ func Adopt(in Inputs, name string, opts SlotOptions) (res *SlotInfo, err error) 
 		return nil, err
 	}
 	defer w.unlock(lock)
-	if err := blockedBy(w.sessions(DefaultName), opts.Force, nil); err != nil {
+	if err := blockedBy(withoutPids(w.sessions(DefaultName), opts.ExemptPids), opts.Force, nil); err != nil {
 		return nil, err
 	}
 	if err := w.probeSymlinks(); err != nil {
@@ -277,7 +297,7 @@ func Activate(in Inputs, name string, opts SlotOptions) (res *SlotInfo, err erro
 		return nil, err
 	}
 	defer w.unlock(lock)
-	if err := blockedBy(w.sessions(*s.Name), opts.Force, nil); err != nil {
+	if err := blockedBy(withoutPids(w.sessions(*s.Name), opts.ExemptPids), opts.Force, nil); err != nil {
 		return nil, err
 	}
 	l, j := w.slotPaths()

@@ -16,7 +16,16 @@ export interface SlotInfo {
 /** Options of `adopt` and `activate`. `force` overrides sessions of unknown state, never live ones. */
 export interface SlotOptions {
   force?: boolean;
+  /**
+   * Pids whose session records the live-session check skips. The caller asserts that those processes run with
+   * `CLAUDE_CONFIG_DIR` set to an account directory, so they do not follow the slot.
+   */
+  exemptPids?: readonly number[];
 }
+
+/** Session records the live-session check looks at: those whose pid is not exempt. */
+const checked = <T extends { pid: number }>(sessions: readonly T[], opts: SlotOptions): T[] =>
+  sessions.filter((s) => !(opts.exemptPids ?? []).includes(s.pid));
 
 const info = (state: SlotState, name: string | null = null): SlotInfo => ({ state, name });
 
@@ -142,7 +151,7 @@ export function adopt(inputs: Inputs, name: string, opts: SlotOptions = {}): Pro
       throw new MultiAccountError("SLOT_TARGET_INVALID", "~/.claude/.credentials.json is a link", credPath);
     }
     await withLock(ctx, P.join(ctx.home, ".claude-slot.lock"), async () => {
-      refuseIfBlocked(await readSessions(ctx, "default"), opts.force === true);
+      refuseIfBlocked(checked(await readSessions(ctx, "default"), opts), opts.force === true);
       await probeLinks(ctx);
       const undo: (() => Promise<void>)[] = [];
       try {
@@ -195,7 +204,7 @@ export function activate(inputs: Inputs, name: string, opts: SlotOptions = {}): 
     const L = P.join(ctx.home, ".claude");
     const J = P.join(ctx.home, ".claude.json");
     await withLock(ctx, P.join(ctx.home, ".claude-slot.lock"), async () => {
-      refuseIfBlocked(await readSessions(ctx, current), opts.force === true);
+      refuseIfBlocked(checked(await readSessions(ctx, current), opts), opts.force === true);
       const tj = `${J}.tmp.${ctx.tempId()}`;
       await fs.symlink(P.join(A, ".claude.json"), tj, "file");
       await fs.rename(tj, J);

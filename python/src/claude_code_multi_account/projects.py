@@ -8,7 +8,7 @@ from .context import Context
 from .fs import DIR, FILE, FsError
 from .inputs import Inputs
 from .ioerr import io_errors
-from .models import ProjectSession
+from .models import AccountSession, ProjectSession
 from .timeutil import format_millis
 
 _ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", re.ASCII)
@@ -46,11 +46,11 @@ def project_slug(cwd: str) -> str:
     return slug[:200] + "-" + (digits or "0")
 
 
-@io_errors
-def sessions_for(inp: Inputs, name: str, cwd: str) -> list[ProjectSession]:
-    """Sessions stored for the project of `cwd`, newest first (then id ascending)."""
-    ctx = Context(inp)
-    ctx.gate(name)
+def sessions_in(ctx: Context, name: str, cwd: str) -> list[tuple[int, str]]:
+    """`(mtime in ms, id)` of the transcripts of `cwd` in an account, newest first, then id ascending.
+
+    No account gate. `projects` and the project folder must be plain directories, else the list is empty.
+    """
     projects = ctx.P.join(ctx.config_home(name), "projects")
     folder = ctx.P.join(projects, project_slug(cwd))
     found: list[tuple[int, str]] = []
@@ -70,4 +70,27 @@ def sessions_for(inp: Inputs, name: str, cwd: str) -> list[ProjectSession]:
             return []
         raise
     found.sort(key=lambda t: (-t[0], t[1]))
-    return [ProjectSession(sid, format_millis(ms) or "") for ms, sid in found]
+    return found
+
+
+@io_errors
+def sessions_for(inp: Inputs, name: str, cwd: str) -> list[ProjectSession]:
+    """Sessions stored for the project of `cwd`, newest first (then id ascending)."""
+    ctx = Context(inp)
+    ctx.gate(name)
+    return [ProjectSession(sid, format_millis(ms) or "") for ms, sid in sessions_in(ctx, name, cwd)]
+
+
+@io_errors
+def sessions_for_all(inp: Inputs, cwd: str) -> list[AccountSession]:
+    """`sessions_for` of every `ok` account (one per alias group, named after its representative).
+
+    Sorted by mtime newest first, then account, then id (bytewise). The same id in two accounts is
+    listed twice.
+    """
+    ctx = Context(inp)
+    rows: list[tuple[int, str, str]] = []
+    for acct in ctx.primaries():
+        rows += [(ms, acct.name, sid) for ms, sid in sessions_in(ctx, acct.name, cwd)]
+    rows.sort(key=lambda t: (-t[0], t[1], t[2]))
+    return [AccountSession(name, sid, format_millis(ms) or "") for ms, name, sid in rows]

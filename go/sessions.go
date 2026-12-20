@@ -202,6 +202,47 @@ func ProjectSlug(cwd string) string {
 	return s[:200] + "-" + strconv.FormatInt(abs, 36)
 }
 
+type projectEntry struct {
+	id string
+	t  time.Time
+}
+
+// projectSessions lists the transcripts of cwd in an account (no gate), newest first, then id bytewise.
+// projects and the project folder must be plain directories, else the list is empty.
+func (w *world) projectSessions(name, cwd string) []projectEntry {
+	var found []projectEntry
+	projects := w.p.join(w.configHome(name), "projects")
+	d := w.p.join(projects, ProjectSlug(cwd))
+	for _, p := range []string{projects, d} {
+		if fi, err := w.fs.Lstat(p); err != nil || fi.Type != TypeDir {
+			return nil
+		}
+	}
+	names, err := w.fs.ReadDir(d)
+	if err != nil {
+		return nil
+	}
+	for _, n := range names {
+		id, ok := strings.CutSuffix(n, ".jsonl")
+		if !ok || !sessionIDPattern.MatchString(id) {
+			continue
+		}
+		if fi, err := w.fs.Lstat(w.p.join(d, n)); err == nil && fi.Type == TypeFile {
+			found = append(found, projectEntry{id, fi.Mtime})
+		}
+	}
+	sort.SliceStable(found, func(i, j int) bool {
+		if !found[i].t.Equal(found[j].t) {
+			return found[i].t.After(found[j].t)
+		}
+		return found[i].id < found[j].id
+	})
+	return found
+}
+
+// formatMtime is an mtime as UTC with exactly three fractional digits.
+func formatMtime(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
+
 // SessionsFor lists the session transcripts of a working directory, newest first (B4): the
 // <id>.jsonl regular files (not links) with a valid session id inside
 // <config home>/projects/<ProjectSlug(cwd)>. Both folders must be plain directories, else the list
@@ -213,40 +254,49 @@ func SessionsFor(in Inputs, name, cwd string) (res *SessionsForResult, err error
 		return nil, err
 	}
 	out := &SessionsForResult{Sessions: []ProjectSession{}}
-	root := w.configHome(name)
-	type entry struct {
-		id string
-		t  time.Time
+	for _, e := range w.projectSessions(name, cwd) {
+		out.Sessions = append(out.Sessions, ProjectSession{ID: e.id, Mtime: formatMtime(e.t)})
 	}
-	var found []entry
-	projects := w.p.join(root, "projects")
-	d := w.p.join(projects, ProjectSlug(cwd))
-	for _, p := range []string{projects, d} {
-		if fi, err := w.fs.Lstat(p); err != nil || fi.Type != TypeDir {
-			return out, nil
+	return out, nil
+}
+
+// AccountSession is one entry of SessionsForAll.
+type AccountSession struct {
+	Account string `json:"account"`
+	ID      string `json:"id"`
+	Mtime   string `json:"mtime"`
+}
+
+// SessionsForAll is SessionsFor for every ok account, one per alias group (named after its
+// representative), newest first, then account, then id (bytewise). The same id in two accounts is
+// listed twice. The list is never nil.
+func SessionsForAll(in Inputs, cwd string) (res []AccountSession, err error) {
+	defer func() { err = ioErr(err) }()
+	w := newWorld(in)
+	type row struct {
+		ms        int64
+		account   string
+		id, mtime string
+	}
+	var rows []row
+	for _, a := range w.primaries() {
+		for _, e := range w.projectSessions(a.name, cwd) {
+			rows = append(rows, row{e.t.UnixMilli(), a.name, e.id, formatMtime(e.t)})
 		}
 	}
-	names, err := w.fs.ReadDir(d)
-	if err != nil {
-		return out, nil
-	}
-	for _, n := range names {
-		id, ok := strings.CutSuffix(n, ".jsonl")
-		if !ok || !sessionIDPattern.MatchString(id) {
-			continue
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		if a.ms != b.ms {
+			return a.ms > b.ms
 		}
-		if fi, err := w.fs.Lstat(w.p.join(d, n)); err == nil && fi.Type == TypeFile {
-			found = append(found, entry{id, fi.Mtime})
+		if a.account != b.account {
+			return a.account < b.account
 		}
-	}
-	sort.SliceStable(found, func(i, j int) bool {
-		if !found[i].t.Equal(found[j].t) {
-			return found[i].t.After(found[j].t)
-		}
-		return found[i].id < found[j].id
+		return a.id < b.id
 	})
-	for _, e := range found {
-		out.Sessions = append(out.Sessions, ProjectSession{ID: e.id, Mtime: e.t.UTC().Format("2006-01-02T15:04:05.000Z")})
+	out := make([]AccountSession, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, AccountSession{r.account, r.id, r.mtime})
 	}
 	return out, nil
 }

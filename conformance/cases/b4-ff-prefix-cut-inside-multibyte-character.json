@@ -1,0 +1,55 @@
+{
+  "id": "b4-ff-prefix-cut-inside-multibyte-character",
+  "description": "a destination ending in half of a multibyte character is still a byte prefix",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-home-p-x/sess-1.jsonl": {
+      "type": "file",
+      "content": "café au lait\n"
+    },
+    "/home/p/.claude-b/projects/-home-p-x/sess-1.jsonl": {
+      "type": "file",
+      "contentBase64": "Y2Fmww=="
+    }
+  },
+  "op": {
+    "name": "handover_session",
+    "args": {
+      "id": "sess-1",
+      "from": "a",
+      "to": "b",
+      "fastForward": true
+    }
+  },
+  "expect": {
+    "result": {
+      "copied": [
+        "projects/-home-p-x/sess-1.jsonl"
+      ],
+      "skipped": []
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-b/projects/-home-p-x/sess-1.jsonl": {
+      "content": "café au lait\n"
+    }
+  }
+}

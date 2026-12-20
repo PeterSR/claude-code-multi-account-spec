@@ -842,10 +842,14 @@ class Lib:
         if not isinstance(d, dict) or not isinstance(d.get('oauthAccount'), dict):
             return None
         o = d['oauthAccount']
-        return {'email': o.get('emailAddress'), 'orgName': o.get('organizationName'),
-                'orgUuid': o.get('organizationUuid'), 'organizationType': o.get('organizationType'),
-                'billingType': o.get('billingType'), 'userRateLimitTier': o.get('userRateLimitTier'),
-                'organizationRateLimitTier': o.get('organizationRateLimitTier')}
+
+        def sv(k):
+            v = o.get(k)
+            return v if isinstance(v, str) else None
+        return {'email': sv('emailAddress'), 'accountUuid': sv('accountUuid'), 'orgName': sv('organizationName'),
+                'orgUuid': sv('organizationUuid'), 'organizationType': sv('organizationType'),
+                'billingType': sv('billingType'), 'userRateLimitTier': sv('userRateLimitTier'),
+                'organizationRateLimitTier': sv('organizationRateLimitTier')}
 
     def op_usage(self, args):
         gc = self.gc_target(args)
@@ -954,9 +958,11 @@ class Lib:
         self.gate(args['name'])
         return {'sessions': self.sessions(args['name'])}
 
-    def blocked_by_sessions(self, sessions, force, match=None):
+    def blocked_by_sessions(self, sessions, force, match=None, exempt=()):
         for x in sessions:
             if match is not None and x['sessionId'] != match:
+                continue
+            if x['pid'] in exempt:
                 continue
             if x['status'] == 'live' or (x['status'] == 'unknown' and not force):
                 raise Err('SESSION_LIVE')
@@ -1322,6 +1328,153 @@ class Lib:
         out.sort(key=lambda x: (-x[0].timestamp(), x[1]))
         return {'sessions': [{'id': i, 'mtime': dt.strftime('%Y-%m-%dT%H:%M:%S.') + '%03dZ' % (dt.microsecond // 1000)} for dt, i in out]}
 
+    # A6 session references
+    @staticmethod
+    def check_ref_parts(account, sid):
+        if not isinstance(account, str) or not isinstance(sid, str) or not valid_name(account) or SESSION_ID_RE.fullmatch(sid) is None:
+            raise Err('INVALID_SESSION_REF')
+
+    def op_parse_session_ref(self, args):
+        ref = args['ref']
+        if not isinstance(ref, str) or ':' not in ref:
+            raise Err('INVALID_SESSION_REF')
+        account, sid = ref.split(':', 1)
+        self.check_ref_parts(account, sid)
+        return {'account': account, 'sessionId': sid}
+
+    def op_format_session_ref(self, args):
+        self.check_ref_parts(args['account'], args['sessionId'])
+        return {'ref': args['account'] + ':' + args['sessionId']}
+
+    # B4 locate
+    def search_accounts(self):
+        return [a for a in self.accounts() if a['state'] == 'ok' and (a['rep'] is None or a['rep'] is a)]
+
+    def project_dirs(self, name):
+        """Plain-dir slugs under a plain-dir projects folder, or []."""
+        P, fs = self.P, self.fs
+        pd = P.join(self.cfg_home(name), 'projects')
+        try:
+            if fs.lstat(pd).type != 'dir':
+                return []
+            names = fs.readdir(pd)
+        except FsErr:
+            return []
+        out = []
+        for n in names:
+            try:
+                if fs.lstat(P.join(pd, n)).type == 'dir':
+                    out.append(n)
+            except FsErr:
+                pass
+        return out
+
+    @staticmethod
+    def ms_text(dt):
+        return dt.strftime('%Y-%m-%dT%H:%M:%S.') + '%03dZ' % (dt.microsecond // 1000)
+
+    def scan_transcript(self, path, slug):
+        try:
+            data = self.fs.read(path, 1 << 40)
+        except FsErr:
+            raise Err('IO_ERROR', path)
+        segs = data.split(b'\n')[:-1]
+        cwd, owner, orgs = None, None, []
+        for raw in segs:
+            if len(raw) > 65536:
+                continue
+            try:
+                obj = json.loads(raw.decode('utf-8'), parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))
+            except (ValueError, RecursionError):
+                continue
+            if not isinstance(obj, dict):
+                continue
+            c = obj.get('cwd')
+            if cwd is None and isinstance(c, str) and self.slug_of(c) == slug:
+                cwd = c
+            t = obj.get('type')
+            if t in ('session-owner', 'credential_org'):
+                o = obj.get('organizationUuid')
+                if isinstance(o, str) and o not in orgs:
+                    orgs.append(o)
+            if t == 'session-owner':
+                a, o = obj.get('accountUuid'), obj.get('organizationUuid')
+                owner = {'accountUuid': a if isinstance(a, str) else None, 'organizationUuid': o if isinstance(o, str) else None}
+        return cwd, owner, orgs
+
+    def op_locate_session(self, args):
+        id_ = args['id']
+        if not isinstance(id_, str) or SESSION_ID_RE.fullmatch(id_) is None:
+            raise Err('INVALID_SESSION_ID')
+        P, fs = self.P, self.fs
+        out = []
+        for a in self.search_accounts():
+            name = a['name']
+            hits = []
+            for slug in self.project_dirs(name):
+                path = P.join(self.cfg_home(name), 'projects', slug, id_ + '.jsonl')
+                try:
+                    st = fs.lstat(path)
+                except FsErr:
+                    continue
+                if st.type == 'file':
+                    hits.append((slug, path, st))
+            if not hits:
+                continue
+            recs = [x for x in self.sessions(name) if x['sessionId'] == id_]
+            sts = [x['status'] for x in recs]
+            status = 'live' if 'live' in sts else 'unknown' if 'unknown' in sts else 'dead' if 'dead' in sts else 'none'
+            for slug, path, st in hits:
+                cwd, owner, orgs = self.scan_transcript(path, slug)
+                out.append({'account': name, 'slug': slug, 'transcriptPath': path, 'mtime': self.ms_text(st.mtime), 'cwd': cwd,
+                            'status': status, 'owner': owner, 'orgsSeen': orgs, '_ms': int(st.mtime.timestamp() * 1000 + 0.5)})
+        out.sort(key=lambda e: (-e['_ms'], e['account'].encode('utf-8'), e['slug'].encode('utf-8')))
+        for e in out:
+            del e['_ms']
+        return {'entries': out}
+
+    def op_sessions_for_all(self, args):
+        out = []
+        for a in self.search_accounts():
+            for s_ in self.op_sessions_for({'name': a['name'], 'cwd': args['cwd']})['sessions']:
+                out.append({'account': a['name'], 'id': s_['id'], 'mtime': s_['mtime']})
+        # mtime text is fixed width UTC: sort ascending by (account, id), then stably by mtime descending
+        out.sort(key=lambda e: (e['account'].encode('utf-8'), e['id'].encode('utf-8')))
+        out.sort(key=lambda e: e['mtime'], reverse=True)
+        return {'sessions': out}
+
+    # B5 signals
+    def from_status_line(self, payload):
+        out = []
+        rl = payload.get('rate_limits') if isinstance(payload, dict) else None
+        if not isinstance(rl, dict):
+            return out
+        now = int(self.now.timestamp())
+        for w in ('five_hour', 'seven_day'):
+            d = rl.get(w)
+            if not isinstance(d, dict):
+                continue
+            pct, rs = d.get('used_percentage'), d.get('resets_at')
+            if isinstance(pct, bool) or not isinstance(pct, (int, float)) or not pct >= 100:
+                continue
+            if isinstance(rs, bool) or not isinstance(rs, (int, float)) or not rs > now:
+                continue
+            sec = int(rs // 1)
+            if sec > 253402300799:
+                continue
+            out.append({'window': w, 'model': None, 'until': datetime.datetime.fromtimestamp(sec, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+                        'reason': 'rate_limit'})
+        return out
+
+    def op_limit_from_status_line(self, args):
+        return {'entries': self.from_status_line(args['payload'])}
+
+    def op_limit_from_stop_failure(self, args):
+        i = args['input']
+        if isinstance(i, dict) and i.get('error') == 'rate_limit':
+            return {'entries': self.from_status_line(args['lastPayload'])}
+        return {'entries': []}
+
     # spec file read and update
     def spec_account(self, name):
         a = self.gate(name)
@@ -1517,6 +1670,10 @@ class Lib:
                 return None
             raise
 
+    @staticmethod
+    def exempt(args):
+        return set(x for x in args.get('exemptPids', []) if isinstance(x, int) and not isinstance(x, bool))
+
     def op_adopt(self, args):
         n = args['name']
         force = bool(args.get('force'))
@@ -1552,7 +1709,7 @@ class Lib:
         lock = P.join(self.home, '.claude-slot.lock')
         self.take_lock(lock)
         try:
-            self.blocked_by_sessions(self.sessions('default'), force)
+            self.blocked_by_sessions(self.sessions('default'), force, exempt=self.exempt(args))
             if have_l:
                 self.fs.rename(L, A)
             else:
@@ -1584,7 +1741,7 @@ class Lib:
         lock = P.join(self.home, '.claude-slot.lock')
         self.take_lock(lock)
         try:
-            self.blocked_by_sessions(self.sessions(s['name']), force)
+            self.blocked_by_sessions(self.sessions(s['name']), force, exempt=self.exempt(args))
             L = P.join(self.home, '.claude')
             J = P.join(self.home, '.claude.json')
             tj = J + '.tmp.1.abcdef012345'
@@ -1684,7 +1841,31 @@ class Lib:
                     raise Err('DESTINATION_BLOCKED', dp)
         dl = locs(dst, union, False)
         dl = [(r, t) for r, t in dl if not r.startswith('projects/') or r.split('/')[1] in dst_slugs]
-        if dl and not args.get('overwrite'):
+        overwrite = bool(args.get('overwrite'))
+        if dl and not overwrite and args.get('fastForward'):
+            pairs = 0
+            for sg in sorted(set(r.split('/')[1] for r, t in sl if r.startswith('projects/')), key=lambda x: x.encode('utf-8')):
+                rel = 'projects/%s/%s.jsonl' % (sg, id_)
+                sp, dp = P.join(src, *rel.split('/')), P.join(dst, *rel.split('/'))
+                try:
+                    if fs.lstat(sp).type != 'file' or fs.lstat(dp).type != 'file':
+                        continue
+                except FsErr:
+                    continue
+                pairs += 1
+                try:
+                    sb = fs.read(sp, 1 << 40)
+                except FsErr:
+                    raise Err('IO_ERROR', sp)
+                try:
+                    db = fs.read(dp, 1 << 40)
+                except FsErr:
+                    raise Err('IO_ERROR', dp)
+                if not sb.startswith(db):
+                    raise Err('SESSION_DIVERGED', dp)
+            if pairs:
+                overwrite = True
+        if dl and not overwrite:
             raise Err('SESSION_EXISTS')
 
         # plan: read everything first, so a read error changes nothing

@@ -150,6 +150,14 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		Cwd                string         `json:"cwd"`
 		Dir                string         `json:"dir"`
 		Patch              any            `json:"patch"`
+		FastForward        bool           `json:"fastForward"`
+		ExemptPids         []int          `json:"exemptPids"`
+		Ref                string         `json:"ref"`
+		Account            string         `json:"account"`
+		SessionID          string         `json:"sessionId"`
+		Payload            any            `json:"payload"`
+		Input              any            `json:"input"`
+		LastPayload        any            `json:"lastPayload"`
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &a); err != nil {
@@ -201,7 +209,31 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 	case "live_sessions":
 		return ma.LiveSessions(in, a.Name)
 	case "handover_session":
-		return ma.HandoverSession(in, a.ID, a.From, a.To, ma.HandoverOptions{Overwrite: a.Overwrite, Force: a.Force})
+		return ma.HandoverSession(in, a.ID, a.From, a.To, ma.HandoverOptions{Overwrite: a.Overwrite, Force: a.Force, FastForward: a.FastForward})
+	case "parse_session_ref":
+		return ma.ParseSessionRef(a.Ref)
+	case "format_session_ref":
+		ref, err := ma.FormatSessionRef(a.Account, a.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"ref": ref}, nil
+	case "locate_session":
+		entries, err := ma.LocateSession(in, a.ID)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"entries": entries}, nil
+	case "sessions_for_all":
+		sessions, err := ma.SessionsForAll(in, a.Cwd)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"sessions": sessions}, nil
+	case "limit_from_status_line":
+		return map[string]any{"entries": signalEntries(ma.LimitFromStatusLine(a.Payload, now))}, nil
+	case "limit_from_stop_failure":
+		return map[string]any{"entries": signalEntries(ma.LimitFromStopFailure(a.Input, a.LastPayload, now))}, nil
 	case "mark_limited":
 		return ma.MarkLimited(in, a.Name, limitEntry(a.Entry))
 	case "clear_limited":
@@ -245,11 +277,24 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 	case "slot":
 		return ma.Slot(in)
 	case "adopt":
-		return ma.Adopt(in, a.Name, ma.SlotOptions{Force: a.Force})
+		return ma.Adopt(in, a.Name, ma.SlotOptions{Force: a.Force, ExemptPids: a.ExemptPids})
 	case "activate":
-		return ma.Activate(in, a.Name, ma.SlotOptions{Force: a.Force})
+		return ma.Activate(in, a.Name, ma.SlotOptions{Force: a.Force, ExemptPids: a.ExemptPids})
 	}
 	return nil, &ma.Error{Code: "UNSUPPORTED_OP", Message: "op not implemented: " + op}
+}
+
+// signalEntries writes limit entries the way the cases spell them: window, model, until, reason.
+func signalEntries(entries []ma.LimitEntry) []map[string]any {
+	out := make([]map[string]any, 0, len(entries))
+	for _, e := range entries {
+		var model any
+		if e.Model != nil {
+			model = *e.Model
+		}
+		out = append(out, map[string]any{"window": e.Window, "model": model, "until": e.Until.UTC().Format("2006-01-02T15:04:05Z"), "reason": e.Reason})
+	}
+	return out
 }
 
 // limitEntry converts a case's entry to the typed LimitEntry. An entry that cannot be converted

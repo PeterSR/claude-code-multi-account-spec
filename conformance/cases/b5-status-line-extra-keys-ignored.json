@@ -1,0 +1,48 @@
+{
+  "id": "b5-status-line-extra-keys-ignored",
+  "description": "extra keys do not matter",
+  "spec": [
+    "B5"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "limit_from_status_line",
+    "args": {
+      "payload": {
+        "model": {
+          "id": "x"
+        },
+        "rate_limits": {
+          "five_hour": {
+            "used_percentage": 100,
+            "resets_at": 1791291600,
+            "extra": 1
+          }
+        }
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": [
+        {
+          "window": "five_hour",
+          "model": null,
+          "until": "2026-10-06T13:00:00Z",
+          "reason": "rate_limit"
+        }
+      ]
+    }
+  }
+}

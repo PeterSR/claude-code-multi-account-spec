@@ -38,12 +38,12 @@ Names below record the current library APIs; the libraries must match this table
 | launch env delta | `env` | B1 | `Env(in, name, opts)` | `env(in, name, opts)` | `env(in, name, opts)` |
 | credential locations | `credential_locations` | B1 | `CredentialLocations(in, name)` | `credentialLocations(in, name)` | `credential_locations(in, name)` |
 | stored credentials (read only, no refresh token) | `credentials` | B2 | `Credentials(in, name)` | `credentials(in, name)` | `credentials(in, name)` |
-| identity by name | `identity` | B2 | `Identity(in, name)` | `identity(in, name)` | `identity(in, name)` |
+| identity by name (adds `accountUuid`; a value that is not a string is `null`) | `identity` | B2 | `Identity(in, name)` | `identity(in, name)` | `identity(in, name)` |
 | identity of a resolution (`{resolve: true}`) | `identity` | B2 | `IdentityFor(in, res)` | `identityFor(in, res)` | `identity_for(in, res)` |
 | cached usage by name (adds `windows`, `stale`) | `usage` | B2 | `Usage(in, name)` | `usage(in, name)` | `usage(in, name)` |
 | cached usage of a resolution | `usage` | B2 | `UsageFor(in, res)` | `usageFor(in, res)` | `usage_for(in, res)` |
 | live sessions | `live_sessions` | B3 | `LiveSessions(in, name)` | `liveSessions(in, name)` | `live_sessions(in, name)` |
-| session handover (`overwrite`, `force`; result `copied` and `skipped`) | `handover_session` | B4 | `HandoverSession(in, id, from, to, opts)` | `handoverSession(in, id, from, to, opts)` | `handover_session(in, id, from, to, overwrite=False, force=False)` |
+| session handover (`overwrite`, `force`, `fastForward`; result `copied` and `skipped`; error `SESSION_DIVERGED`) | `handover_session` | B4 | `HandoverSession(in, id, from, to, opts)` with `HandoverOptions{Overwrite, Force, FastForward}` | `handoverSession(in, id, from, to, opts)` with `{overwrite, force, fastForward}` | `handover_session(in, id, from, to, overwrite=False, force=False, fast_forward=False)` |
 | mark limited | `mark_limited` | B5 | `MarkLimited(in, name, entry)` | `markLimited(in, name, entry)` | `mark_limited(in, name, entry)` |
 | clear limited | `clear_limited` | B5 | `ClearLimited(in, name, window, model)` | `clearLimited(in, name, window, model)` | `clear_limited(in, name, window, model)` |
 | available | `available` | B5 | `Available(in, name, now, model)` | `available(in, name, now, {model})` | `available(in, name, now, model=None)` |
@@ -58,13 +58,19 @@ Names below record the current library APIs; the libraries must match this table
 | OS config and state dirs (pure; result `{config, state}`) | `os_dirs` | B1 | `OSDirs(in)` returns `OSDirsResult{Config, State}` | `osDirs({env, home, platform})` returns `OsDirs` | `os_dirs(inp)` returns `OsDirs(config, state)` |
 | project folder name of a cwd (pure) | `project_slug` | B4 | `ProjectSlug(cwd)` | `projectSlug(cwd)` | `project_slug(cwd)` |
 | sessions of a project, newest first | `sessions_for` | B4 | `SessionsFor(in, name, cwd)` | `sessionsFor(in, name, cwd)` | `sessions_for(in, name, cwd)` |
+| parse a session reference `<account>:<id>` (pure; result `{account, sessionId}`; error `INVALID_SESSION_REF`) | `parse_session_ref` | A6 | `ParseSessionRef(s)` returns `SessionRef{Account, SessionID}` | `parseSessionRef(s)` returns `SessionRef` | `parse_session_ref(s)` returns `SessionRef(account, session_id)` |
+| format a session reference (pure; case result `{ref}`) | `format_session_ref` | A6 | `FormatSessionRef(account, sessionID)` | `formatSessionRef(account, sessionId)` | `format_session_ref(account, session_id)` |
+| find a session in every account (case result `{entries}`; the libraries return the list) | `locate_session` | B4 | `LocateSession(in, id)` returns `[]SessionLocation` | `locateSession(in, id)` returns `SessionLocation[]` | `locate_session(in, id)` returns `list[SessionLocation]` |
+| sessions of a project in every account (case result `{sessions}`; the libraries return the list) | `sessions_for_all` | B4 | `SessionsForAll(in, cwd)` returns `[]AccountSession` | `sessionsForAll(in, cwd)` returns `AccountSession[]` | `sessions_for_all(in, cwd)` returns `list[AccountSession]` |
+| limit entries from a status line payload (pure, never fails; case result `{entries}`, the libraries return the list) | `limit_from_status_line` | B5 | `LimitFromStatusLine(payload, now)` returns `[]LimitEntry` | `limitFromStatusLine(payload, now)` returns `LimitInput[]` | `limit_from_status_line(payload, now)` returns `list[LimitEntry]` |
+| limit entries from a StopFailure hook input (pure, never fails) | `limit_from_stop_failure` | B5 | `LimitFromStopFailure(input, lastPayload, now)` | `limitFromStopFailure(input, lastPayload, now)` | `limit_from_stop_failure(input, last_payload, now)` |
 | read the validated spec file | `spec_file` | A3 | `SpecFile(in, name)` | `specFile(in, name)` | `spec_file(in, name)` |
 | merge keys into the spec file | `update_spec_file` | A3 | `UpdateSpecFile(in, name, patch)` | `updateSpecFile(in, name, patch)` | `update_spec_file(in, name, patch)` |
 | claim a directory | `claim` | A3 | `Claim(in, name, dir)` | `claim(in, name, dir)` | `claim(in, name, dir)` |
 | release a directory | `unclaim` | A3 | `Unclaim(in, name, dir)` | `unclaim(in, name, dir)` | `unclaim(in, name, dir)` |
 | slot state | `slot` | B7 | `Slot(in)` | `slot(in)` | `slot(in)` |
-| adopt slot (`force`; named account only) | `adopt` | B7 | `Adopt(in, name, opts)` | `adopt(in, name, opts)` | `adopt(in, name, force=False)` |
-| activate slot (`force`; named account only) | `activate` | B7 | `Activate(in, name, opts)` | `activate(in, name, opts)` | `activate(in, name, force=False)` |
+| adopt slot (`force`, `exemptPids`; named account only) | `adopt` | B7 | `Adopt(in, name, opts)` with `SlotOptions{Force, ExemptPids}` | `adopt(in, name, opts)` with `{force, exemptPids}` | `adopt(in, name, force=False, exempt_pids=())` |
+| activate slot (`force`, `exemptPids`; named account only) | `activate` | B7 | `Activate(in, name, opts)` with `SlotOptions{Force, ExemptPids}` | `activate(in, name, opts)` with `{force, exemptPids}` | `activate(in, name, force=False, exempt_pids=())` |
 
 Go note: `MarkLimited` takes a typed `LimitEntry` (`Window string`, `Model *string`, `Until time.Time`,
 `Reason`, `UpdatedBy string`) instead of a map; the runner converts the case's entry. `until` is written as
@@ -84,6 +90,10 @@ returns `skipped`; the marker parser returns `candidates` and kind `list`; proce
 milliseconds; `limits`, `available_at`, `pool_members`, `session_of_pid`, `project_slug`, `sessions_for`, `spec_file`,
 `update_spec_file`, `claim` and `unclaim` are new suite ops. `credentials` is now a suite op and
 never returns the refresh token.
+Since spec v0.3: `identity` returns `accountUuid` and nulls every value that is not a string;
+`parse_session_ref`, `format_session_ref`, `locate_session`, `sessions_for_all`, `limit_from_status_line` and
+`limit_from_stop_failure` are new suite ops; `handover_session` takes `fastForward` and `SESSION_DIVERGED` is
+a new error; `INVALID_SESSION_REF` is a new error; `adopt` and `activate` take `exemptPids`.
 
 ## Rules
 

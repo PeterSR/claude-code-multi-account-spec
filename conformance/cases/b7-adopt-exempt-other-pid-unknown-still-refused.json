@@ -1,0 +1,58 @@
+{
+  "id": "b7-adopt-exempt-other-pid-unknown-still-refused",
+  "description": "exempting another pid does not help an unknown session",
+  "spec": [
+    "B7"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude/.credentials.json": {
+      "type": "file",
+      "content": "cred"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"a\":1}"
+    },
+    "/home/p/.claude/sessions/55.json": {
+      "type": "file",
+      "content": "{\"pid\": 55, \"sessionId\": \"s-55\", \"procStart\": \"T1\", \"pidDomain\": \"other-host\"}"
+    }
+  },
+  "processes": {},
+  "op": {
+    "name": "adopt",
+    "args": {
+      "name": "work",
+      "exemptPids": [
+        54,
+        56
+      ]
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "SESSION_LIVE",
+      "path": null
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": null,
+    "/home/p/.claude-slot.lock": null
+  }
+}

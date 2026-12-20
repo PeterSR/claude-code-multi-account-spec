@@ -31,7 +31,10 @@ OPS = {
     'project_slug': {'cwd'}, 'sessions_for': {'name', 'cwd'}, 'os_dirs': set(),
     'credentials': {'name'},
     'live_sessions': {'name'},
-    'handover_session': {'id', 'from', 'to', 'overwrite', 'force'},
+    'handover_session': {'id', 'from', 'to', 'overwrite', 'force', 'fastForward'},
+    'parse_session_ref': {'ref'}, 'format_session_ref': {'account', 'sessionId'},
+    'locate_session': {'id'}, 'sessions_for_all': {'cwd'},
+    'limit_from_status_line': {'payload'}, 'limit_from_stop_failure': {'input', 'lastPayload'},
     'mark_limited': {'name', 'entry'},
     'clear_limited': {'name', 'window', 'model'},
     'available': {'name', 'model'},
@@ -40,8 +43,8 @@ OPS = {
     'pick_from': {'candidates', 'model'},
     'next_from': {'candidates', 'current', 'model'},
     'slot': set(),
-    'adopt': {'name', 'force'},
-    'activate': {'name', 'force'},
+    'adopt': {'name', 'force', 'exemptPids'},
+    'activate': {'name', 'force', 'exemptPids'},
 }
 OP_REQUIRED = {
     'canonical_path': {'name'}, 'map_config_dir': {'value'}, 'parse_marker': {'path'}, 'create': {'name'},
@@ -51,13 +54,15 @@ OP_REQUIRED = {
     'live_sessions': {'name'}, 'handover_session': {'id', 'from', 'to'}, 'mark_limited': {'name', 'entry'},
     'clear_limited': {'name', 'window', 'model'}, 'available': {'name'}, 'pick': {'pool'}, 'next': {'pool', 'current'},
     'adopt': {'name'}, 'activate': {'name'},
+    'parse_session_ref': {'ref'}, 'format_session_ref': {'account', 'sessionId'}, 'locate_session': {'id'}, 'sessions_for_all': {'cwd'},
+    'limit_from_status_line': {'payload'}, 'limit_from_stop_failure': {'input', 'lastPayload'},
 }
 WRITE_OPS = {'create', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim'}
 OPTIONS_KEYS = {'trustRepoMarkers', 'ignoreHookEnv', 'ceilingDirs', 'canCreateSymlinks', 'userName'}
 ERROR_CODES = {'DESTINATION_BLOCKED', 'INVALID_SESSION_ID', 'SAME_ACCOUNT', 'SLOT_CONFLICT', 'SLOT_TARGET_INVALID', 'STATE_FILE_INVALID', 'INVALID_ENTRY', 'IO_ERROR',
     'INVALID_NAME', 'RESERVED_NAME', 'ACCOUNT_NOT_FOUND', 'ACCOUNT_UNAVAILABLE', 'ACCOUNT_EXISTS', 'ENV_CONFLICT',
     'MARKER_INVALID', 'CLAIM_CONFLICT', 'SPEC_FILE_INVALID', 'SESSION_LIVE', 'SESSION_EXISTS', 'SLOT_UNSUPPORTED',
-    'SESSION_NOT_FOUND', 'SLOT_STATE', 'LOCK_BUSY',
+    'SESSION_NOT_FOUND', 'SLOT_STATE', 'LOCK_BUSY', 'SESSION_DIVERGED', 'INVALID_SESSION_REF',
 }
 WARNING_CODES = {'CANDIDATE_UNAVAILABLE', 'ENV_NOT_APPLIED', 'EMPTY_ENV', 'NON_CANONICAL_CONFIG_DIR', 'NOT_A_DIRECTORY', 'MARKER_IGNORED_IN_REPO', 'RESERVED_NAME'}
 ENTRY_TYPES = {'dir', 'file', 'symlink', 'junction', 'fifo', 'device'}
@@ -125,8 +130,8 @@ def check_case(path, problems):
         return c
     if c['id'] != cid:
         bad('id %r does not match file name' % c['id'])
-    if not re.match(r'^(a[2-4]|b[1-7])-[a-z0-9-]+$', cid):
-        bad('id must look like a2-... a4-... b1-... (lowercase, hyphens)')
+    if not re.match(r'^(a[2-46]|b[1-7])-[a-z0-9-]+$', cid):
+        bad('id must look like a2-... a4-... a6-... b1-... (lowercase, hyphens)')
     if not isinstance(c['description'], str) or not c['description']:
         bad('description must be a non-empty string')
     if not (isinstance(c['spec'], list) and c['spec'] and all(isinstance(s, str) and s for s in c['spec'])):
@@ -233,6 +238,15 @@ def check_case(path, problems):
             missing = OP_REQUIRED.get(n, set()) - set(opd['args'])
             if missing:
                 bad('op %s misses args %s' % (n, sorted(missing)))
+            a = opd['args']
+            if 'exemptPids' in a and not (isinstance(a['exemptPids'], list) and all(isinstance(x, int) and not isinstance(x, bool) for x in a['exemptPids'])):
+                bad('exemptPids must be a list of integers')
+            for k in ('fastForward', 'overwrite', 'force'):
+                if k in a and not isinstance(a[k], bool):
+                    bad('%s must be a bool' % k)
+            for k in ('ref', 'account'):
+                if n in ('parse_session_ref', 'format_session_ref') and k in a and not isinstance(a[k], str):
+                    bad('%s must be a string' % k)
     # expect
     ex = c['expect']
     if not isinstance(ex, dict) or len(ex) != 1 or next(iter(ex)) not in ('result', 'error'):
