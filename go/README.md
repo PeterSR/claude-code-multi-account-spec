@@ -37,8 +37,18 @@ func main() {
 	for _, h := range hits {
 		fmt.Println(h.Account, h.Status)
 	}
+
+	// hop a session to another account, keeping its id, and record the hop (B8)
+	plan, err := cma.FlowPlan(in, "work:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10", "personal")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(plan.TargetHolds, plan.CrossesOrg, plan.Resume.Args)
 }
 ```
+
+`Flow(in, ref, to, FlowOptions{})` performs the hop, `HopsOf` reads the records and `Ancestors` walks
+a session back through hops and `derived-from` records.
 
 Every operation takes an `Inputs` value (environment, working directory, home, platform,
 filesystem, clock, process table), so it can run against the in-memory filesystem in tests.

@@ -1,0 +1,51 @@
+{
+  "id": "b8-plan-ref-from-default",
+  "description": "default is a valid ref account: its transcripts live under ~/.claude",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude/projects/-home-p-proj/sess-1.jsonl": {
+      "type": "file",
+      "content": "{\"type\": \"user\", \"cwd\": \"/home/p/proj\"}\n{\"type\": \"session-owner\", \"accountUuid\": \"acc-a\", \"organizationUuid\": \"org-a\"}\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-b/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-b\", \"organizationUuid\": \"org-b\"}}"
+    }
+  },
+  "op": {
+    "name": "flow_plan",
+    "args": {
+      "ref": "default:sess-1",
+      "to": "b"
+    }
+  },
+  "expect": {
+    "result": {
+      "sourceStatus": "none",
+      "targetHolds": "none",
+      "accountsDiffer": true,
+      "crossesOrg": true,
+      "resume": {
+        "cwd": "/home/p/proj",
+        "args": [
+          "--resume",
+          "sess-1",
+          "--allow-account-switch"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "id": "b8-plan-session-not-found",
+  "description": "the source account holds no transcript",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "flow_plan",
+    "args": {
+      "ref": "a:sess-1",
+      "to": "b"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "SESSION_NOT_FOUND",
+      "path": null
+    }
+  }
+}

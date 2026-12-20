@@ -1,0 +1,55 @@
+{
+  "id": "b8-hops-of-win32-localappdata-env",
+  "description": "Windows with an absolute LOCALAPPDATA",
+  "spec": [
+    "B8"
+  ],
+  "platform": "win32",
+  "caseInsensitive": true,
+  "home": "C:\\Users\\p",
+  "cwd": "C:\\Users\\p",
+  "env": {
+    "LOCALAPPDATA": "D:\\la"
+  },
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "C:\\Users\\p": {
+      "type": "dir"
+    },
+    "D:\\la\\claude-code-multi-account\\hops\\20261001T100000Z-1.json": {
+      "type": "file",
+      "content": "{\"version\": 1, \"via\": \"switch\", \"at\": \"2026-10-01T10:00:00Z\", \"from\": {\"account\": \"a\", \"sessionId\": \"sess-1\", \"accountUuid\": null, \"organizationUuid\": null}, \"to\": {\"account\": \"b\", \"sessionId\": \"sess-1\", \"accountUuid\": null, \"organizationUuid\": null}}"
+    }
+  },
+  "op": {
+    "name": "hops_of",
+    "args": {
+      "ref": "a:sess-1"
+    }
+  },
+  "expect": {
+    "result": {
+      "hops": [
+        {
+          "version": 1,
+          "via": "switch",
+          "at": "2026-10-01T10:00:00Z",
+          "from": {
+            "account": "a",
+            "sessionId": "sess-1",
+            "accountUuid": null,
+            "organizationUuid": null
+          },
+          "to": {
+            "account": "b",
+            "sessionId": "sess-1",
+            "accountUuid": null,
+            "organizationUuid": null
+          },
+          "file": "20261001T100000Z-1.json"
+        }
+      ]
+    }
+  }
+}

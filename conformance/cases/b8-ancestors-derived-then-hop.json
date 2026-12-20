@@ -1,0 +1,68 @@
+{
+  "id": "b8-ancestors-derived-then-hop",
+  "description": "a derived session in b whose parent was hopped in from a",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b/projects/-home-p-proj/s3.jsonl": {
+      "type": "file",
+      "content": "{\"type\": \"derived-from\", \"v\": 1, \"sessions\": [{\"type\": \"claude_code_session\", \"id\": \"s2\", \"via\": \"compact\"}]}\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-b/projects/-home-p-proj/s2.jsonl": {
+      "type": "file",
+      "content": "",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/s2.jsonl": {
+      "type": "file",
+      "content": "",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.local/state/claude-code-multi-account/hops/20261001T100000Z-1.json": {
+      "type": "file",
+      "content": "{\"version\": 1, \"via\": \"switch\", \"at\": \"2026-10-06T12:00:00Z\", \"from\": {\"account\": \"a\", \"sessionId\": \"s2\", \"accountUuid\": null, \"organizationUuid\": null}, \"to\": {\"account\": \"b\", \"sessionId\": \"s2\", \"accountUuid\": null, \"organizationUuid\": null}}"
+    }
+  },
+  "op": {
+    "name": "ancestors",
+    "args": {
+      "ref": "b:s3"
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": [
+        {
+          "account": "a",
+          "sessionId": "s2",
+          "via": null,
+          "found": true
+        },
+        {
+          "account": "b",
+          "sessionId": "s2",
+          "via": "switch",
+          "found": true
+        },
+        {
+          "account": "b",
+          "sessionId": "s3",
+          "via": "compact",
+          "found": true
+        }
+      ]
+    }
+  }
+}

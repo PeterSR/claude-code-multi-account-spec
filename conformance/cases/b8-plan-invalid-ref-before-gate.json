@@ -1,0 +1,32 @@
+{
+  "id": "b8-plan-invalid-ref-before-gate",
+  "description": "the ref is parsed before any account is looked at",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "flow_plan",
+    "args": {
+      "ref": "nope:",
+      "to": "alsonope"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "INVALID_SESSION_REF",
+      "path": null
+    }
+  }
+}

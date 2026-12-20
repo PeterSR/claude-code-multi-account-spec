@@ -1,0 +1,35 @@
+{
+  "id": "b8-plan-same-account-before-not-found",
+  "description": "SAME_ACCOUNT comes before SESSION_NOT_FOUND",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "flow_plan",
+    "args": {
+      "ref": "a:sess-1",
+      "to": "a"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "SAME_ACCOUNT",
+      "path": null
+    }
+  }
+}

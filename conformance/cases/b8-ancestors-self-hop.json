@@ -1,0 +1,46 @@
+{
+  "id": "b8-ancestors-self-hop",
+  "description": "a hop from a session to itself is a cycle of length one",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b/projects/-home-p-proj/x.jsonl": {
+      "type": "file",
+      "content": "",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.local/state/claude-code-multi-account/hops/20261001T100000Z-1.json": {
+      "type": "file",
+      "content": "{\"version\": 1, \"via\": \"switch\", \"at\": \"2026-10-06T12:00:00Z\", \"from\": {\"account\": \"b\", \"sessionId\": \"x\", \"accountUuid\": null, \"organizationUuid\": null}, \"to\": {\"account\": \"b\", \"sessionId\": \"x\", \"accountUuid\": null, \"organizationUuid\": null}}"
+    }
+  },
+  "op": {
+    "name": "ancestors",
+    "args": {
+      "ref": "b:x"
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": [
+        {
+          "account": "b",
+          "sessionId": "x",
+          "via": null,
+          "found": true
+        }
+      ]
+    }
+  }
+}

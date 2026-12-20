@@ -1,0 +1,53 @@
+{
+  "id": "b8-ancestors-derived-skips-malformed-entries",
+  "description": "entries that are not objects, have no string id or an invalid id are not parents",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/s3.jsonl": {
+      "type": "file",
+      "content": "{\"type\": \"derived-from\", \"sessions\": [\"s2\", 5, null, {\"id\": 7}, {\"via\": \"x\"}, {\"id\": \"../x\"}, {\"id\": \"\"}, {\"id\": \"s2\", \"via\": \"resume\"}]}\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/s2.jsonl": {
+      "type": "file",
+      "content": "",
+      "mtime": "2026-10-01T10:00:00Z"
+    }
+  },
+  "op": {
+    "name": "ancestors",
+    "args": {
+      "ref": "a:s3"
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": [
+        {
+          "account": "a",
+          "sessionId": "s2",
+          "via": null,
+          "found": true
+        },
+        {
+          "account": "a",
+          "sessionId": "s3",
+          "via": "resume",
+          "found": true
+        }
+      ]
+    }
+  }
+}

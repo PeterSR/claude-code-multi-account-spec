@@ -233,6 +233,82 @@ func ioPath(err error, path string) error {
 	return &Error{Code: CodeIOError, Path: path, Message: err.Error(), cause: err}
 }
 
+// What a destination holds of a session relative to a source (B8 targetHolds).
+const (
+	HoldsNone     = "none"
+	HoldsPrefix   = "prefix"
+	HoldsDiverged = "diverged"
+	HoldsOther    = "other"
+)
+
+// handoverSurvey is the read only view of the locations of one session id in a source and a
+// destination config home.
+type handoverSurvey struct {
+	src, dst         string
+	sl, dl           layout
+	srcLocs, dstLocs []sessionLocation
+}
+
+func (w *world) surveyHandover(id, src, dst string) handoverSurvey {
+	sv := handoverSurvey{src: src, dst: dst, sl: w.layoutOf(src), dl: w.layoutOf(dst)}
+	blockedIn := func(l layout, rel string) bool {
+		return l.blocked[rel] || l.blocked[parentOf(rel)] || (strings.HasPrefix(rel, "projects/") && l.blocked["projects"])
+	}
+	for _, l := range w.existingLocations(src, locationRels(sv.sl.slugs, id)) {
+		if !blockedIn(sv.sl, l.rel) {
+			sv.srcLocs = append(sv.srcLocs, l)
+		}
+	}
+	var unionSlugs []string
+	for _, x := range append(append([]string{}, sv.sl.slugs...), sv.dl.slugs...) {
+		if !slices.Contains(unionSlugs, x) {
+			unionSlugs = append(unionSlugs, x)
+		}
+	}
+	for _, l := range w.existingLocations(dst, locationRels(unionSlugs, id)) {
+		if !blockedIn(sv.dl, l.rel) {
+			sv.dstLocs = append(sv.dstLocs, l)
+		}
+	}
+	return sv
+}
+
+// fastForwardState says what a fast-forward would do (B4, B8): none when the destination holds no
+// location, diverged (with the first such destination transcript) when a destination transcript is
+// not a byte prefix of its source counterpart, prefix when every pair is, other when locations exist
+// but no source slug has a transcript in both.
+func (w *world) fastForwardState(id string, sv handoverSurvey) (holds, divergedPath string, err error) {
+	if len(sv.dstLocs) == 0 {
+		return HoldsNone, "", nil
+	}
+	pairs := 0
+	slugs := slices.Clone(sv.sl.slugs)
+	sort.Strings(slugs)
+	for _, slug := range slugs {
+		rel := "projects/" + slug + "/" + id + ".jsonl"
+		sp, dp := w.relPath(sv.src, rel), w.relPath(sv.dst, rel)
+		if !w.isRegularNoFollow(sp) || !w.isRegularNoFollow(dp) {
+			continue
+		}
+		pairs++
+		sb, err := w.readNoFollow(sp)
+		if err != nil {
+			return "", "", err
+		}
+		db, err := w.readNoFollow(dp)
+		if err != nil {
+			return "", "", err
+		}
+		if !bytes.HasPrefix(sb, db) {
+			return HoldsDiverged, dp, nil
+		}
+	}
+	if pairs == 0 {
+		return HoldsOther, "", nil
+	}
+	return HoldsPrefix, "", nil
+}
+
 // HandoverSession copies a conversation from one account to another so claude --resume works under
 // the destination (B4). It copies, never moves, and never touches the source.
 //
@@ -257,17 +333,8 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 	if w.sameAccount(from, to) {
 		return nil, newError(CodeSameAccount, "", "%q and %q are the same account", from, to)
 	}
-	src, dst := w.configHome(from), w.configHome(to)
-	sl, dl := w.layoutOf(src), w.layoutOf(dst)
-	blockedIn := func(l layout, rel string) bool {
-		return l.blocked[rel] || l.blocked[parentOf(rel)] || (strings.HasPrefix(rel, "projects/") && l.blocked["projects"])
-	}
-	var srcLocs []sessionLocation
-	for _, l := range w.existingLocations(src, locationRels(sl.slugs, id)) {
-		if !blockedIn(sl, l.rel) {
-			srcLocs = append(srcLocs, l)
-		}
-	}
+	sv := w.surveyHandover(id, w.configHome(from), w.configHome(to))
+	src, dst, sl, srcLocs, dstLocs := sv.src, sv.dst, sv.sl, sv.srcLocs, sv.dstLocs
 	found := false
 	for _, l := range srcLocs {
 		found = found || l.typ == TypeFile || l.typ == TypeDir
@@ -291,43 +358,16 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 			}
 		}
 	}
-	var unionSlugs []string
-	for _, x := range append(append([]string{}, sl.slugs...), dl.slugs...) {
-		if !slices.Contains(unionSlugs, x) {
-			unionSlugs = append(unionSlugs, x)
-		}
-	}
-	var dstLocs []sessionLocation
-	for _, l := range w.existingLocations(dst, locationRels(unionSlugs, id)) {
-		if !blockedIn(dl, l.rel) {
-			dstLocs = append(dstLocs, l)
-		}
-	}
 	overwrite := opts.Overwrite
 	if len(dstLocs) > 0 && !overwrite && opts.FastForward {
-		pairs := 0
-		slugs := slices.Clone(sl.slugs)
-		sort.Strings(slugs)
-		for _, slug := range slugs {
-			rel := "projects/" + slug + "/" + id + ".jsonl"
-			sp, dp := w.relPath(src, rel), w.relPath(dst, rel)
-			if !w.isRegularNoFollow(sp) || !w.isRegularNoFollow(dp) {
-				continue
-			}
-			pairs++
-			sb, err := w.readNoFollow(sp)
-			if err != nil {
-				return nil, err
-			}
-			db, err := w.readNoFollow(dp)
-			if err != nil {
-				return nil, err
-			}
-			if !bytes.HasPrefix(sb, db) {
-				return nil, newError(CodeSessionDiverged, dp, "%s is not a prefix of the source transcript", dp)
-			}
+		holds, divergedPath, err := w.fastForwardState(id, sv)
+		if err != nil {
+			return nil, err
 		}
-		overwrite = pairs > 0
+		if holds == HoldsDiverged {
+			return nil, newError(CodeSessionDiverged, divergedPath, "%s is not a prefix of the source transcript", divergedPath)
+		}
+		overwrite = holds == HoldsPrefix
 	}
 	if len(dstLocs) > 0 && !overwrite {
 		return nil, newError(CodeSessionExists, "", "session %q already exists in %q", id, to)

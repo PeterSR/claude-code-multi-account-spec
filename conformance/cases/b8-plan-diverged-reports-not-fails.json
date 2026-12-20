@@ -1,0 +1,66 @@
+{
+  "id": "b8-plan-diverged-reports-not-fails",
+  "description": "divergence in the second slug is reported as diverged, never an error",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-aaa/sess-1.jsonl": {
+      "type": "file",
+      "content": "{\"type\": \"user\", \"cwd\": \"/home/p/proj\"}\n{\"type\": \"session-owner\", \"accountUuid\": \"acc-a\", \"organizationUuid\": \"org-a\"}\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a/projects/-bbb/sess-1.jsonl": {
+      "type": "file",
+      "content": "{\"type\": \"user\", \"cwd\": \"/home/p/proj\"}\n{\"type\": \"session-owner\", \"accountUuid\": \"acc-a\", \"organizationUuid\": \"org-a\"}\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-b/projects/-aaa/sess-1.jsonl": {
+      "type": "file",
+      "content": "{\"type\": \"user\", \"cwd\": \"/home/p/proj\"}\n{\"type\": \"session-owner\", \"accountUuid\": \"acc-a\", \"organizationUuid\": \"org-a\"}\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-b/projects/-bbb/sess-1.jsonl": {
+      "type": "file",
+      "content": "zzz",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-b/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-b\", \"organizationUuid\": \"org-b\"}}"
+    }
+  },
+  "op": {
+    "name": "flow_plan",
+    "args": {
+      "ref": "a:sess-1",
+      "to": "b"
+    }
+  },
+  "expect": {
+    "result": {
+      "sourceStatus": "none",
+      "targetHolds": "diverged",
+      "accountsDiffer": true,
+      "crossesOrg": true,
+      "resume": {
+        "cwd": null,
+        "args": [
+          "--resume",
+          "sess-1",
+          "--allow-account-switch"
+        ]
+      }
+    }
+  }
+}

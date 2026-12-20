@@ -1,0 +1,57 @@
+{
+  "id": "b8-hops-of-skips-missing-version",
+  "description": "no version: skipped",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/state/claude-code-multi-account/hops/20261001T100000Z-1.json": {
+      "type": "file",
+      "content": "{\"via\": \"switch\", \"at\": \"2026-10-01T10:00:00Z\", \"from\": {\"account\": \"a\", \"sessionId\": \"sess-1\", \"accountUuid\": null, \"organizationUuid\": null}, \"to\": {\"account\": \"b\", \"sessionId\": \"sess-1\", \"accountUuid\": null, \"organizationUuid\": null}}"
+    },
+    "/home/p/.local/state/claude-code-multi-account/hops/20261002T100000Z-1.json": {
+      "type": "file",
+      "content": "{\"version\": 1, \"via\": \"switch\", \"at\": \"2026-10-02T10:00:00Z\", \"from\": {\"account\": \"c\", \"sessionId\": \"other\", \"accountUuid\": null, \"organizationUuid\": null}, \"to\": {\"account\": \"a\", \"sessionId\": \"sess-1\", \"accountUuid\": null, \"organizationUuid\": null}}"
+    }
+  },
+  "op": {
+    "name": "hops_of",
+    "args": {
+      "ref": "a:sess-1"
+    }
+  },
+  "expect": {
+    "result": {
+      "hops": [
+        {
+          "version": 1,
+          "via": "switch",
+          "at": "2026-10-02T10:00:00Z",
+          "from": {
+            "account": "c",
+            "sessionId": "other",
+            "accountUuid": null,
+            "organizationUuid": null
+          },
+          "to": {
+            "account": "a",
+            "sessionId": "sess-1",
+            "accountUuid": null,
+            "organizationUuid": null
+          },
+          "file": "20261002T100000Z-1.json"
+        }
+      ]
+    }
+  }
+}

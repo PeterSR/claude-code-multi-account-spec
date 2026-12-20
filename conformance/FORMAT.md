@@ -38,7 +38,7 @@ failure. Output:
 ```
 
 plus `"fs": {...}` (a full dump, section 3.6) for every write op, on success AND on error. Write ops
-are `create`, `handover_session`, `mark_limited`, `clear_limited`, `adopt`, `activate`,
+are `create`, `handover_session`, `flow`, `mark_limited`, `clear_limited`, `adopt`, `activate`,
 `update_spec_file`, `claim`, `unclaim`. Read ops
 MUST NOT change the fs and need not dump it.
 
@@ -250,7 +250,8 @@ given value, key order irrelevant). Paths not listed are not checked, except for
   (`ACCOUNT_NOT_FOUND`, path = `join(home, ".claude-"+name)`), and not dangling or unreadable
   (`ACCOUNT_UNAVAILABLE`, same path). Pure ops (`canonical_path`, `env`, `credential_locations`, `os_dirs`, `project_slug`, `parse_session_ref`,
   `format_session_ref`, `limit_from_status_line`, `limit_from_stop_failure`) do not gate; `locate_session` and
-  `sessions_for_all` search every `ok` account instead of taking one.
+  `sessions_for_all` search every `ok` account instead of taking one. `hops_of` and `ancestors` do not gate either: they read
+  records, and the accounts they name may be gone.
 - **Config home** of an account: `default` is `join(home, ".claude")`, a named account is its
   canonical path. All reads inside an account go through that path (links followed by the FS).
 - **Global config file** of an account (A1): if `<config home>/.config.json` exists (`stat` ok and a
@@ -774,6 +775,68 @@ Entries are sorted by `mtime` descending, then `account` bytewise, then `slug` b
 **`sessions_for_all`** args `{cwd}`. No account gate. For the same account set as `locate_session`, the
 `sessions_for(account, cwd)` listing. Result `{"sessions": [{"account", "id", "mtime"}]}` sorted by `mtime`
 descending, then `account` bytewise, then `id` bytewise.
+
+**`flow_plan`** args `{ref, to}`. Read only (no `fs` dump). `ref` is a string `<account>:<session-id>`. Checks in order:
+`INVALID_SESSION_REF` (as `parse_session_ref`); the account gate for the ref's account, then for `to`; `SAME_ACCOUNT`
+(as `handover_session`, step 3); `SESSION_NOT_FOUND` when `locate_session` has no entry for the id whose `account` is the
+representative of the ref's account (the ref may name any member of an alias group). It never fails on liveness. The source
+is the first (newest) such entry. Result `{"sourceStatus", "targetHolds", "accountsDiffer", "crossesOrg", "resume"}`:
+
+- `sourceStatus`: the source entry's `status`.
+- `targetHolds`: from the `handover_session` survey of the ref's account (source) and `to` (destination), with its
+  locations and slug rules: `none` when the destination holds no location of the id; else compare, for each
+  source slug in bytewise order whose `projects/<slug>/<id>.jsonl` is a regular file in both (by `lstat`), the destination
+  transcript with the source one: the first one that is not a byte prefix gives `diverged` (comparison stops there); if
+  every pair is, and there is at least one pair, `prefix`; with no pair, `other`. A transcript that cannot be read is
+  `IO_ERROR`. Nothing else of `handover_session` (liveness, `DESTINATION_BLOCKED`) is checked.
+- `accountsDiffer`: `"unknown"` when the source `owner` is null or has a null `accountUuid`, or `identity(to)` is null or has
+  a null `accountUuid`; else `true` when the two differ and `false` when equal (string comparison).
+- `crossesOrg`: `orgs` is the source entry's `orgsSeen` plus its `owner.organizationUuid` when that is a string. `"unknown"` when
+  `identity(to).orgUuid` is null or `orgs` is empty; else `true` when any of `orgs` differs from it, else `false`.
+- `resume`: `{"cwd": <entry cwd or null>, "args": ["--resume", <id>]}` with `"--allow-account-switch"` appended unless
+  `accountsDiffer` is `false`.
+
+**`flow`** args `{ref, to, force?}`. Write op. The checks of `flow_plan` in the same order, then (a clock is needed: the time is
+read here) `handover_session(id, <ref account>, to, {fastForward: true, force})` with all its errors (`SESSION_LIVE`,
+`DESTINATION_BLOCKED`, `SESSION_DIVERGED`, `SESSION_EXISTS`, ...), then the hop record. `<state>` is `os_dirs().state`.
+The directory `<state>/hops` is created, if missing, with mode `0700`, and so are its missing parents that are the state
+directory itself or lie strictly inside `home`; a missing parent elsewhere is not created, so `mkdir` fails with `IO_ERROR`.
+An existing directory is left as it is. The record file is `<state>/hops/<YYYYMMDDTHHMMSSZ>-<n>.json`, with the
+stamp from `now` (UTC, whole seconds) and `n` the smallest integer from 1 whose file name cannot be created exclusively
+(`CREAT_EXCL`, mode `0600`; any entry of that name, a directory included, makes `EEXIST` and moves on). Any other failure
+is `IO_ERROR`, after the copy was made (nothing is rolled back). The bytes written are the compact JSON of the record (no
+spaces; Python `separators=(",", ":")`, `ensure_ascii=False`) followed by one `\n`, with this key order:
+`version`, `via`, `at`, `from`, `to`, and inside each of `from` and `to`: `account`, `sessionId`, `accountUuid`,
+`organizationUuid`. `version` is `1`, `via` is `"switch"`, `at` is `now` as `YYYY-MM-DDTHH:MM:SSZ`. `from.account` is the
+`account` of the source entry (the representative of the ref's alias group), `from.accountUuid` and
+`from.organizationUuid` the source `owner`'s (null when no owner or not a string); `to.account` is the representative of
+`to`'s group, `to.accountUuid` and `to.organizationUuid` are `identity(to).accountUuid` and `.orgUuid` (null when unknown);
+both `sessionId` are the ref's id. Result `{"hop": <the record as written>, "copied", "skipped", "resume"}`: `copied` and
+`skipped` are the `handover_session` result, `resume` is the plan's. Cases check the hop file through `expectFs`
+(`content` for the exact bytes, `contentJson` for the value) and the directories' `mode`.
+
+**`hops_of`** args `{ref}`. Read only. `INVALID_SESSION_REF` for a bad ref; no account gate. Lists the entries of
+`<state>/hops` (`ENOENT` or `ENOTDIR` on the listing is an empty result; another failure is `IO_ERROR`) whose names fully
+match `[0-9]{8}T[0-9]{6}Z-[1-9][0-9]*\.json`, in bytewise order of the name. Each is read whole (not `O_NOFOLLOW`; `ENOENT` skips
+it, another failure is `IO_ERROR`, path = the file) and must be strict UTF-8 JSON (no BOM), an object, with `version`
+the number `1`, and `from` and `to` objects whose `account` and `sessionId` are strings; anything else is skipped.
+Result `{"hops": [...]}`: the records, in that order, whose `from` or `to` has `account` equal to the ref's account and
+`sessionId` equal to the ref's id (compared as given, no alias mapping), each the parsed object verbatim (unknown keys
+kept) plus `"file": <name>`.
+
+**`ancestors`** args `{ref}`. Read only; errors as `hops_of`, plus `IO_ERROR` for a transcript that cannot be read. Result
+`{"entries": [{"account", "sessionId", "via", "found"}]}`, oldest first, the last entry being the ref. Valid hop records are
+read as `hops_of` does; for each, the parent of its `to` pair `(account, sessionId)` is its `from` pair, the later file
+name winning. A pair is looked up with `locate_session` entries whose `account` equals the pair's account (an alias name
+that is not a representative finds nothing); an id that fails the session id grammar finds nothing. Starting at the ref,
+repeat at most 1000 times: the parent of the current pair is the hop parent with link `via` `"switch"`; if there is none,
+the first element of `sessions`, in the first line of type `derived-from` (line rules of `locate_session`; the line
+counts even when it yields no parent) of the newest entry's transcript, that is an object with a string `id` that fits the
+session id grammar and differs from the current id, with link `via` its string `via` (else null), in the current pair's
+account. No parent, or a parent already seen (the ref included): stop. Otherwise the parent is added, and the current
+entry's `via` is the link's `via`. If the added parent has no entries, stop. The oldest entry has `via` null, and its
+`found` is whether it has entries (so false when it is a parent that was not found, or the ref itself without any
+transcript); every other entry has `found` true.
 
 **`spec_file`** args `{name}`. Account gate. Result: the spec file object verbatim if valid (A3 rules
 as in `discover`), `null` if absent, else error `SPEC_FILE_INVALID` (path = the file).

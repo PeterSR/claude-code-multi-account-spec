@@ -1,0 +1,97 @@
+{
+  "id": "b8-flow-back-with-other-account-roles",
+  "description": "the hop back from b to a: the same machinery, the other direction",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b/projects/-home-p-proj/sess-1.jsonl": {
+      "type": "file",
+      "content": "{\"type\": \"user\", \"cwd\": \"/home/p/proj\"}\n{\"type\": \"session-owner\", \"accountUuid\": \"acc-b\", \"organizationUuid\": \"org-b\"}\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/sess-1.jsonl": {
+      "type": "file",
+      "content": "{\"type\": \"user\", \"cw",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-a\", \"organizationUuid\": \"org-a\"}}"
+    }
+  },
+  "op": {
+    "name": "flow",
+    "args": {
+      "ref": "b:sess-1",
+      "to": "a"
+    }
+  },
+  "expect": {
+    "result": {
+      "hop": {
+        "version": 1,
+        "via": "switch",
+        "at": "2026-10-06T12:00:00Z",
+        "from": {
+          "account": "b",
+          "sessionId": "sess-1",
+          "accountUuid": "acc-b",
+          "organizationUuid": "org-b"
+        },
+        "to": {
+          "account": "a",
+          "sessionId": "sess-1",
+          "accountUuid": "acc-a",
+          "organizationUuid": "org-a"
+        }
+      },
+      "copied": [
+        "projects/-home-p-proj/sess-1.jsonl"
+      ],
+      "skipped": [],
+      "resume": {
+        "cwd": "/home/p/proj",
+        "args": [
+          "--resume",
+          "sess-1",
+          "--allow-account-switch"
+        ]
+      }
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-a/projects/-home-p-proj/sess-1.jsonl": {
+      "content": "{\"type\": \"user\", \"cwd\": \"/home/p/proj\"}\n{\"type\": \"session-owner\", \"accountUuid\": \"acc-b\", \"organizationUuid\": \"org-b\"}\n"
+    },
+    "/home/p/.local/state/claude-code-multi-account/hops/20261006T120000Z-1.json": {
+      "contentJson": {
+        "version": 1,
+        "via": "switch",
+        "at": "2026-10-06T12:00:00Z",
+        "from": {
+          "account": "b",
+          "sessionId": "sess-1",
+          "accountUuid": "acc-b",
+          "organizationUuid": "org-b"
+        },
+        "to": {
+          "account": "a",
+          "sessionId": "sess-1",
+          "accountUuid": "acc-a",
+          "organizationUuid": "org-a"
+        }
+      }
+    }
+  }
+}

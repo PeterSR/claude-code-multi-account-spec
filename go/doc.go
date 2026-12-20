@@ -6,8 +6,8 @@
 // [FromProcess] is the one convenience constructor that fills them from the running process.
 //
 // Part B blocks: B1 (env, credential locations), B2 (identity, usage and read-only
-// credentials), B3 (live sessions), B4 (session handover), B5 (availability state), B6 (pools)
-// and B7 (active slot). The package does no network I/O, never
+// credentials), B3 (live sessions), B4 (session handover), B5 (availability state), B6 (pools),
+// B7 (active slot) and B8 (hops between accounts). The package does no network I/O, never
 // rewrites credentials and never refreshes tokens.
 package multiaccount
 

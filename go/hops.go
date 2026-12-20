@@ -1,0 +1,477 @@
+package multiaccount
+
+import (
+	"io"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// Tri is a true, false or unknown answer (B8 accountsDiffer and crossesOrg). It marshals to the JSON
+// values true, false and "unknown".
+type Tri int
+
+// The three answers.
+const (
+	TriFalse Tri = iota
+	TriTrue
+	TriUnknown
+)
+
+// MarshalJSON writes true, false or "unknown".
+func (t Tri) MarshalJSON() ([]byte, error) {
+	switch t {
+	case TriTrue:
+		return []byte("true"), nil
+	case TriUnknown:
+		return []byte(`"unknown"`), nil
+	}
+	return []byte("false"), nil
+}
+
+// Resume says where and how to resume a session: run claude with Args in Cwd (nil when unknown).
+type Resume struct {
+	Cwd  *string  `json:"cwd"`
+	Args []string `json:"args"`
+}
+
+// FlowPlanResult is the result of FlowPlan (B8).
+type FlowPlanResult struct {
+	// SourceStatus is the status of the newest source entry: live, unknown, dead or none.
+	SourceStatus string `json:"sourceStatus"`
+	// TargetHolds is none, prefix, diverged or other.
+	TargetHolds    string `json:"targetHolds"`
+	AccountsDiffer Tri    `json:"accountsDiffer"`
+	CrossesOrg     Tri    `json:"crossesOrg"`
+	Resume         Resume `json:"resume"`
+}
+
+// HopEnd is one side of a hop record. A uuid is nil when unknown.
+type HopEnd struct {
+	Account          string  `json:"account"`
+	SessionID        string  `json:"sessionId"`
+	AccountUUID      *string `json:"accountUuid"`
+	OrganizationUUID *string `json:"organizationUuid"`
+}
+
+// HopRecord is a hop record as written (B8). The field order is the key order of the file.
+type HopRecord struct {
+	Version int    `json:"version"`
+	Via     string `json:"via"`
+	At      string `json:"at"`
+	From    HopEnd `json:"from"`
+	To      HopEnd `json:"to"`
+}
+
+// FlowOptions are the options of Flow.
+type FlowOptions struct {
+	// Force proceeds although B3 reports an unknown source session. It never overrides a live one.
+	Force bool
+}
+
+// FlowResult is the result of Flow (B8).
+type FlowResult struct {
+	Hop     HopRecord `json:"hop"`
+	Copied  []string  `json:"copied"`
+	Skipped []string  `json:"skipped"`
+	Resume  Resume    `json:"resume"`
+}
+
+// Ancestor is one step of a session's ancestry (B8). Via is how the session continued from the
+// previous entry (nil for the first). Found is false only for a first entry whose transcript is gone.
+type Ancestor struct {
+	Account   string  `json:"account"`
+	SessionID string  `json:"sessionId"`
+	Via       *string `json:"via"`
+	Found     bool    `json:"found"`
+}
+
+const maxAncestorSteps = 1000
+
+var hopFilePattern = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[1-9][0-9]*\.json$`)
+
+// representative is the name of the alias group's representative of an account, else the name.
+func (w *world) representative(name string) string {
+	if a := w.account(name); a != nil && a.rep != nil {
+		return a.rep.name
+	}
+	return name
+}
+
+type flowPlanned struct {
+	plan   FlowPlanResult
+	ref    SessionRef
+	source SessionLocation
+	toRep  string
+	ident  *IdentityInfo
+}
+
+func (w *world) planFlow(ref, to string) (*flowPlanned, error) {
+	r, err := ParseSessionRef(ref)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := w.gate(r.Account); err != nil {
+		return nil, err
+	}
+	if _, err := w.gate(to); err != nil {
+		return nil, err
+	}
+	if w.sameAccount(r.Account, to) {
+		return nil, newError(CodeSameAccount, "", "%q and %q are the same account", r.Account, to)
+	}
+	entries, err := w.locateIn(r.SessionID, w.representative(r.Account))
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) == 0 {
+		return nil, newError(CodeSessionNotFound, "", "session %q not found in %q", r.SessionID, r.Account)
+	}
+	source := entries[0].loc
+	sv := w.surveyHandover(r.SessionID, w.configHome(r.Account), w.configHome(to))
+	holds, _, err := w.fastForwardState(r.SessionID, sv)
+	if err != nil {
+		return nil, err
+	}
+	ident := w.identityAt(w.globalConfigPath(to))
+	var fromUUID, fromOrg, toUUID, toOrg *string
+	if source.Owner != nil {
+		fromUUID, fromOrg = source.Owner.AccountUUID, source.Owner.OrganizationUUID
+	}
+	if ident != nil {
+		toUUID, toOrg = ident.AccountUUID, ident.OrgUUID
+	}
+	differ := TriUnknown
+	if fromUUID != nil && toUUID != nil {
+		differ = boolTri(*fromUUID != *toUUID)
+	}
+	orgs := append([]string{}, source.OrgsSeen...)
+	if fromOrg != nil {
+		orgs = append(orgs, *fromOrg)
+	}
+	crosses := TriUnknown
+	if toOrg != nil && len(orgs) > 0 {
+		crosses = TriFalse
+		for _, o := range orgs {
+			if o != *toOrg {
+				crosses = TriTrue
+			}
+		}
+	}
+	args := []string{"--resume", r.SessionID}
+	if differ != TriFalse {
+		args = append(args, "--allow-account-switch")
+	}
+	return &flowPlanned{
+		plan:   FlowPlanResult{SourceStatus: source.Status, TargetHolds: holds, AccountsDiffer: differ, CrossesOrg: crosses, Resume: Resume{Cwd: source.Cwd, Args: args}},
+		ref:    r,
+		source: source,
+		toRep:  w.representative(to),
+		ident:  ident,
+	}, nil
+}
+
+func boolTri(b bool) Tri {
+	if b {
+		return TriTrue
+	}
+	return TriFalse
+}
+
+// FlowPlan describes a hop of ref ("<account>:<session-id>") to the account to without changing
+// anything (B8). Errors in order: INVALID_SESSION_REF, the account gate for the ref's account then
+// to, SAME_ACCOUNT, SESSION_NOT_FOUND (the source account holds no <id>.jsonl). Liveness is reported
+// in SourceStatus, never refused.
+func FlowPlan(in Inputs, ref, to string) (res *FlowPlanResult, err error) {
+	defer func() { err = ioErr(err) }()
+	p, err := newWorld(in).planFlow(ref, to)
+	if err != nil {
+		return nil, err
+	}
+	return &p.plan, nil
+}
+
+// mkdirHops creates path with mode 0700 and missing parents that are inside home, or are the state
+// or hops directory themselves. Any other missing parent makes Mkdir fail.
+func (w *world) mkdirHops(path, state, hops string) error {
+	if _, err := w.fs.Lstat(path); err == nil {
+		return nil
+	}
+	if par, ok := w.p.parent(path); ok && (par == state || par == hops || w.insideHome(par)) {
+		if err := w.mkdirHops(par, state, hops); err != nil {
+			return err
+		}
+	}
+	if err := w.fs.Mkdir(path, 0o700); err != nil && ErrnoOf(err) != EEXIST {
+		return err
+	}
+	return nil
+}
+
+func (w *world) insideHome(path string) bool {
+	home := strings.TrimRight(w.p.join(w.in.Home), w.p.sep())
+	return strings.HasPrefix(path, home+w.p.sep())
+}
+
+func (w *world) writeHop(hop HopRecord) error {
+	state := OSDirs(w.in).State
+	hops := w.p.join(state, "hops")
+	if err := w.mkdirHops(hops, state, hops); err != nil {
+		return err
+	}
+	data, err := marshalPlain(hop)
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	stamp := strings.NewReplacer("-", "", ":", "").Replace(hop.At)
+	for n := 1; ; n++ {
+		path := w.p.join(hops, stamp+"-"+strconv.Itoa(n)+".json")
+		f, err := w.fs.Open(path, OpenCreateExcl, 0o600)
+		if err != nil {
+			if ErrnoOf(err) == EEXIST {
+				continue
+			}
+			return err
+		}
+		_, err = f.Write(data)
+		if err == nil {
+			err = f.Sync()
+		}
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		return err
+	}
+}
+
+// Flow hops ref to the account to (B8): the checks of FlowPlan, then HandoverSession with
+// FastForward and Force (so SESSION_LIVE and SESSION_DIVERGED apply), then a hop record in
+// <state>/hops/. The Hop of the result is the record as written.
+func Flow(in Inputs, ref, to string, opts FlowOptions) (res *FlowResult, err error) {
+	defer func() { err = ioErr(err) }()
+	w := newWorld(in)
+	p, err := w.planFlow(ref, to)
+	if err != nil {
+		return nil, err
+	}
+	if err := w.needClock(); err != nil {
+		return nil, err
+	}
+	h, err := HandoverSession(in, p.ref.SessionID, p.ref.Account, to, HandoverOptions{FastForward: true, Force: opts.Force})
+	if err != nil {
+		return nil, err
+	}
+	var fromUUID, fromOrg, toUUID, toOrg *string
+	if o := p.source.Owner; o != nil {
+		fromUUID, fromOrg = o.AccountUUID, o.OrganizationUUID
+	}
+	if p.ident != nil {
+		toUUID, toOrg = p.ident.AccountUUID, p.ident.OrgUUID
+	}
+	hop := HopRecord{
+		Version: 1, Via: "switch", At: w.now.UTC().Format("2006-01-02T15:04:05Z"),
+		From: HopEnd{Account: p.source.Account, SessionID: p.ref.SessionID, AccountUUID: fromUUID, OrganizationUUID: fromOrg},
+		To:   HopEnd{Account: p.toRep, SessionID: p.ref.SessionID, AccountUUID: toUUID, OrganizationUUID: toOrg},
+	}
+	if err := w.writeHop(hop); err != nil {
+		return nil, err
+	}
+	return &FlowResult{Hop: hop, Copied: h.Copied, Skipped: h.Skipped, Resume: p.plan.Resume}, nil
+}
+
+func isHopEnd(v any) bool {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return false
+	}
+	_, a := m["account"].(string)
+	_, s := m["sessionId"].(string)
+	return a && s
+}
+
+// allHops returns every valid hop record with its file name added, sorted by file name bytewise.
+func (w *world) allHops() ([]map[string]any, error) {
+	dir := w.p.join(OSDirs(w.in).State, "hops")
+	names, err := w.fs.ReadDir(dir)
+	if err != nil {
+		if isErrno(err, ENOENT, ENOTDIR) {
+			return []map[string]any{}, nil
+		}
+		return nil, ioPath(err, dir)
+	}
+	var files []string
+	for _, n := range names {
+		if hopFilePattern.MatchString(n) {
+			files = append(files, n)
+		}
+	}
+	sort.Strings(files)
+	out := []map[string]any{}
+	for _, n := range files {
+		path := w.p.join(dir, n)
+		f, err := w.fs.Open(path, OpenRead|OpenNonBlock, 0)
+		if err != nil {
+			if ErrnoOf(err) == ENOENT {
+				continue
+			}
+			return nil, ioPath(err, path)
+		}
+		data, err := io.ReadAll(f)
+		f.Close()
+		if err != nil {
+			return nil, ioPath(err, path)
+		}
+		v, ok := decodeJSON(data)
+		rec, isObj := v.(map[string]any)
+		if !ok || !isObj {
+			continue
+		}
+		if ver, isNum := numberValue(rec["version"]); !isNum || ver != 1 {
+			continue
+		}
+		if !isHopEnd(rec["from"]) || !isHopEnd(rec["to"]) {
+			continue
+		}
+		rec["file"] = n
+		out = append(out, rec)
+	}
+	return out, nil
+}
+
+func hopEndOf(rec map[string]any, side string) (account, sessionID string) {
+	m := rec[side].(map[string]any)
+	return m["account"].(string), m["sessionId"].(string)
+}
+
+// HopsOf returns the hop records that start or end at ref, sorted by file name, each with "file"
+// added (B8). A record is returned as it was written, with its unknown keys.
+func HopsOf(in Inputs, ref string) (res []map[string]any, err error) {
+	defer func() { err = ioErr(err) }()
+	r, err := ParseSessionRef(ref)
+	if err != nil {
+		return nil, err
+	}
+	all, err := newWorld(in).allHops()
+	if err != nil {
+		return nil, err
+	}
+	out := []map[string]any{}
+	for _, h := range all {
+		for _, side := range []string{"from", "to"} {
+			if a, s := hopEndOf(h, side); a == r.Account && s == r.SessionID {
+				out = append(out, h)
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+// Ancestors walks back from ref, oldest first (B8). The parent of a session is the from of the last
+// hop record (by file name) that ends at it, with via "switch"; else the first other session id in
+// the first derived-from line of its account's newest transcript, with that entry's via. The walk
+// stops at a session without a parent, at a parent already visited, after 1000 steps, or at a parent
+// whose transcript is not found. The last entry is ref.
+func Ancestors(in Inputs, ref string) (res []Ancestor, err error) {
+	defer func() { err = ioErr(err) }()
+	r, err := ParseSessionRef(ref)
+	if err != nil {
+		return nil, err
+	}
+	w := newWorld(in)
+	hops, err := w.allHops()
+	if err != nil {
+		return nil, err
+	}
+	type key struct{ account, id string }
+	parentOf := map[key]key{}
+	for _, h := range hops {
+		ta, ts := hopEndOf(h, "to")
+		fa, fs := hopEndOf(h, "from")
+		parentOf[key{ta, ts}] = key{fa, fs}
+	}
+	cache := map[key][]located{}
+	lookup := func(k key) ([]located, error) {
+		if v, ok := cache[k]; ok {
+			return v, nil
+		}
+		var v []located
+		if sessionIDPattern.MatchString(k.id) {
+			var err error
+			if v, err = w.locateIn(k.id, k.account); err != nil {
+				return nil, err
+			}
+		}
+		cache[k] = v
+		return v, nil
+	}
+	derivedParent := func(k key) (string, *string, bool, error) {
+		entries, err := lookup(k)
+		if err != nil || len(entries) == 0 {
+			return "", nil, false, err
+		}
+		for _, item := range entries[0].derived {
+			m, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			id, ok := m["id"].(string)
+			if !ok || id == k.id || !sessionIDPattern.MatchString(id) {
+				continue
+			}
+			return id, strField(m, "via"), true, nil
+		}
+		return "", nil, false, nil
+	}
+	cur := key{r.Account, r.SessionID}
+	chain := []key{cur}
+	vias := []*string{nil}
+	seen := map[key]bool{cur: true}
+	for step := 0; step < maxAncestorSteps; step++ {
+		var parent key
+		var via *string
+		if p, ok := parentOf[cur]; ok {
+			s := "switch"
+			parent, via = p, &s
+		} else {
+			id, v, ok, err := derivedParent(cur)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				break
+			}
+			parent, via = key{cur.account, id}, v
+		}
+		if seen[parent] {
+			break
+		}
+		seen[parent] = true
+		vias[len(vias)-1] = via
+		chain = append(chain, parent)
+		vias = append(vias, nil)
+		cur = parent
+		entries, err := lookup(cur)
+		if err != nil {
+			return nil, err
+		}
+		if len(entries) == 0 {
+			break
+		}
+	}
+	out := make([]Ancestor, 0, len(chain))
+	for i := len(chain) - 1; i >= 0; i-- {
+		found := true
+		if i == len(chain)-1 {
+			entries, err := lookup(chain[i])
+			if err != nil {
+				return nil, err
+			}
+			found = len(entries) > 0
+		}
+		out = append(out, Ancestor{Account: chain[i].account, SessionID: chain[i].id, Via: vias[i], Found: found})
+	}
+	return out, nil
+}

@@ -34,6 +34,7 @@ OPS = {
     'handover_session': {'id', 'from', 'to', 'overwrite', 'force', 'fastForward'},
     'parse_session_ref': {'ref'}, 'format_session_ref': {'account', 'sessionId'},
     'locate_session': {'id'}, 'sessions_for_all': {'cwd'},
+    'flow_plan': {'ref', 'to'}, 'flow': {'ref', 'to', 'force'}, 'hops_of': {'ref'}, 'ancestors': {'ref'},
     'limit_from_status_line': {'payload'}, 'limit_from_stop_failure': {'input', 'lastPayload'},
     'mark_limited': {'name', 'entry'},
     'clear_limited': {'name', 'window', 'model'},
@@ -55,9 +56,10 @@ OP_REQUIRED = {
     'clear_limited': {'name', 'window', 'model'}, 'available': {'name'}, 'pick': {'pool'}, 'next': {'pool', 'current'},
     'adopt': {'name'}, 'activate': {'name'},
     'parse_session_ref': {'ref'}, 'format_session_ref': {'account', 'sessionId'}, 'locate_session': {'id'}, 'sessions_for_all': {'cwd'},
+    'flow_plan': {'ref', 'to'}, 'flow': {'ref', 'to'}, 'hops_of': {'ref'}, 'ancestors': {'ref'},
     'limit_from_status_line': {'payload'}, 'limit_from_stop_failure': {'input', 'lastPayload'},
 }
-WRITE_OPS = {'create', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim'}
+WRITE_OPS = {'create', 'flow', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim'}
 OPTIONS_KEYS = {'trustRepoMarkers', 'ignoreHookEnv', 'ceilingDirs', 'canCreateSymlinks', 'userName'}
 ERROR_CODES = {'DESTINATION_BLOCKED', 'INVALID_SESSION_ID', 'SAME_ACCOUNT', 'SLOT_CONFLICT', 'SLOT_TARGET_INVALID', 'STATE_FILE_INVALID', 'INVALID_ENTRY', 'IO_ERROR',
     'INVALID_NAME', 'RESERVED_NAME', 'ACCOUNT_NOT_FOUND', 'ACCOUNT_UNAVAILABLE', 'ACCOUNT_EXISTS', 'ENV_CONFLICT',
@@ -130,8 +132,8 @@ def check_case(path, problems):
         return c
     if c['id'] != cid:
         bad('id %r does not match file name' % c['id'])
-    if not re.match(r'^(a[2-46]|b[1-7])-[a-z0-9-]+$', cid):
-        bad('id must look like a2-... a4-... a6-... b1-... (lowercase, hyphens)')
+    if not re.match(r'^(a[2-46]|b[1-8])-[a-z0-9-]+$', cid):
+        bad('id must look like a2-... a4-... a6-... b1-... b8-... (lowercase, hyphens)')
     if not isinstance(c['description'], str) or not c['description']:
         bad('description must be a non-empty string')
     if not (isinstance(c['spec'], list) and c['spec'] and all(isinstance(s, str) and s for s in c['spec'])):
@@ -244,8 +246,8 @@ def check_case(path, problems):
             for k in ('fastForward', 'overwrite', 'force'):
                 if k in a and not isinstance(a[k], bool):
                     bad('%s must be a bool' % k)
-            for k in ('ref', 'account'):
-                if n in ('parse_session_ref', 'format_session_ref') and k in a and not isinstance(a[k], str):
+            for k in ('ref', 'account', 'to'):
+                if n in ('parse_session_ref', 'format_session_ref', 'flow_plan', 'flow', 'hops_of', 'ancestors') and k in a and not isinstance(a[k], str):
                     bad('%s must be a string' % k)
     # expect
     ex = c['expect']

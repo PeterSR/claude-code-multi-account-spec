@@ -1,0 +1,53 @@
+{
+  "id": "b8-hops-of-ref-account-need-not-exist",
+  "description": "no account gate: records of accounts that are gone are still found",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/state/claude-code-multi-account/hops/20261001T100000Z-1.json": {
+      "type": "file",
+      "content": "{\"version\": 1, \"via\": \"switch\", \"at\": \"2026-10-06T12:00:00Z\", \"from\": {\"account\": \"gone\", \"sessionId\": \"sess-1\", \"accountUuid\": null, \"organizationUuid\": null}, \"to\": {\"account\": \"b\", \"sessionId\": \"sess-1\", \"accountUuid\": null, \"organizationUuid\": null}}"
+    }
+  },
+  "op": {
+    "name": "hops_of",
+    "args": {
+      "ref": "gone:sess-1"
+    }
+  },
+  "expect": {
+    "result": {
+      "hops": [
+        {
+          "version": 1,
+          "via": "switch",
+          "at": "2026-10-06T12:00:00Z",
+          "from": {
+            "account": "gone",
+            "sessionId": "sess-1",
+            "accountUuid": null,
+            "organizationUuid": null
+          },
+          "to": {
+            "account": "b",
+            "sessionId": "sess-1",
+            "accountUuid": null,
+            "organizationUuid": null
+          },
+          "file": "20261001T100000Z-1.json"
+        }
+      ]
+    }
+  }
+}

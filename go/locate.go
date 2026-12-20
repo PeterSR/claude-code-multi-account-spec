@@ -37,10 +37,13 @@ type SessionLocation struct {
 // SessionNone is the status of a location with no session record of its id.
 const SessionNone = "none"
 
-func (w *world) scanTranscript(path, slug string) (cwd *string, owner *SessionOwner, orgs []string, err error) {
+// scanTranscript reads a transcript once: the cwd of this project, the last owner, the organizations
+// seen, and the sessions of the first derived-from line (hasDerived says whether there is one; derived
+// is empty when its sessions is not a list, B8).
+func (w *world) scanTranscript(path, slug string) (cwd *string, owner *SessionOwner, orgs []string, derived []any, hasDerived bool, err error) {
 	data, err := w.readNoFollow(path)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, false, err
 	}
 	orgs = []string{}
 	for {
@@ -65,6 +68,10 @@ func (w *world) scanTranscript(path, slug string) (cwd *string, owner *SessionOw
 			cwd = &c
 		}
 		kind, _ := obj["type"].(string)
+		if kind == "derived-from" && !hasDerived {
+			hasDerived = true
+			derived, _ = obj["sessions"].([]any)
+		}
 		if kind != "session-owner" && kind != "credential_org" {
 			continue
 		}
@@ -76,7 +83,7 @@ func (w *world) scanTranscript(path, slug string) (cwd *string, owner *SessionOw
 			owner = &SessionOwner{AccountUUID: strField(obj, "accountUuid"), OrganizationUUID: org}
 		}
 	}
-	return cwd, owner, orgs, nil
+	return cwd, owner, orgs, derived, hasDerived, nil
 }
 
 // LocateSession finds a session in every ok account, one per alias group (named after its
@@ -89,13 +96,36 @@ func LocateSession(in Inputs, id string) (res []SessionLocation, err error) {
 	if !sessionIDPattern.MatchString(id) {
 		return nil, newError(CodeInvalidSessionID, "", "invalid session id %q", id)
 	}
-	w := newWorld(in)
+	located, err := newWorld(in).locateIn(id, "")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SessionLocation, 0, len(located))
+	for _, l := range located {
+		out = append(out, l.loc)
+	}
+	return out, nil
+}
+
+// located is a SessionLocation with the first derived-from sessions of its transcript (B8).
+type located struct {
+	loc        SessionLocation
+	derived    []any
+	hasDerived bool
+}
+
+// locateIn is LocateSession on a prepared world, for a valid id. only restricts the search to the
+// account of that (representative) name; empty searches every account.
+func (w *world) locateIn(id, only string) ([]located, error) {
 	type row struct {
-		ms  int64
-		loc SessionLocation
+		ms int64
+		l  located
 	}
 	var rows []row
 	for _, a := range w.primaries() {
+		if only != "" && a.name != only {
+			continue
+		}
 		projects := w.p.join(w.configHome(a.name), "projects")
 		if fi, err := w.fs.Lstat(projects); err != nil || fi.Type != TypeDir {
 			continue
@@ -136,14 +166,14 @@ func LocateSession(in Inputs, id string) (res []SessionLocation, err error) {
 			}
 		}
 		for _, h := range hits {
-			cwd, owner, orgs, err := w.scanTranscript(h.path, h.slug)
+			cwd, owner, orgs, derived, hasDerived, err := w.scanTranscript(h.path, h.slug)
 			if err != nil {
 				return nil, err
 			}
-			rows = append(rows, row{h.fi.Mtime.UnixMilli(), SessionLocation{
+			rows = append(rows, row{h.fi.Mtime.UnixMilli(), located{SessionLocation{
 				Account: a.name, Slug: h.slug, TranscriptPath: h.path, Mtime: formatMtime(h.fi.Mtime),
 				Cwd: cwd, Status: status, Owner: owner, OrgsSeen: orgs,
-			}})
+			}, derived, hasDerived}})
 		}
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
@@ -151,14 +181,14 @@ func LocateSession(in Inputs, id string) (res []SessionLocation, err error) {
 		if a.ms != b.ms {
 			return a.ms > b.ms
 		}
-		if a.loc.Account != b.loc.Account {
-			return a.loc.Account < b.loc.Account
+		if a.l.loc.Account != b.l.loc.Account {
+			return a.l.loc.Account < b.l.loc.Account
 		}
-		return a.loc.Slug < b.loc.Slug
+		return a.l.loc.Slug < b.l.loc.Slug
 	})
-	out := make([]SessionLocation, 0, len(rows))
+	out := make([]located, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, r.loc)
+		out = append(out, r.l)
 	}
 	return out, nil
 }

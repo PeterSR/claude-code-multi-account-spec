@@ -577,3 +577,472 @@ ac_x('b7-activate-exempt-live-other-not-exempt-force-refused', 'force does not o
      {WS + '300.json': sess(300, sid='s-a'), WS + '301.json': sess(301, sid='s-b')}, {'300': XP, '301': XP}, expectFs=STAY)
 ac_x('b7-activate-exempt-only-checks-the-slot-account', 'a live session in the target account never blocked, exempt or not', MANAGED_P, {'exemptPids': []},
      {'/home/p/.claude-personal/sessions/300.json': sess(300, sid='s-live')}, {'300': XP})
+
+
+# ================= B8 hops between accounts
+import json as _json
+
+STATE = '/home/p/.local/state/' + NAME
+HOPS = STATE + '/hops'
+H1 = '20261006T120000Z-1.json'
+AT = '2026-10-06T12:00:00Z'
+LIVE_P = {'200': {'procStart': 'T1', 'pidDomain': 'host-1'}}
+
+
+def cj(o):
+    return _json.dumps(o, separators=(',', ':'), ensure_ascii=False) + '\n'
+
+
+def gpath(account):
+    return HOMEP + '/.claude.json' if account == 'default' else cfgdir(account) + '/.claude.json'
+
+
+def gcfg(account, acc=None, org=None):
+    o = {}
+    if acc is not None:
+        o['accountUuid'] = acc
+    if org is not None:
+        o['organizationUuid'] = org
+    return {gpath(account): F(jd({'oauthAccount': o}))}
+
+
+def trn(owner=('acc-a', 'org-a'), cwd=PCWD, orgs=()):
+    """A transcript: a cwd line, credential_org lines, then the session-owner line."""
+    lines = []
+    if cwd is not None:
+        lines.append({'type': 'user', 'cwd': cwd})
+    lines += [{'type': 'credential_org', 'organizationUuid': o} for o in orgs]
+    if owner is not None:
+        d = {'type': 'session-owner'}
+        if owner[0] is not None:
+            d['accountUuid'] = owner[0]
+        if owner[1] is not None:
+            d['organizationUuid'] = owner[1]
+        lines.append(d)
+    return jl(*lines) if lines else ''
+
+
+def derived(*ids, via=None):
+    """A derived-from line listing session ids (each `id` or `(id, via)`)."""
+    items = []
+    for i in ids:
+        i, v = i if isinstance(i, tuple) else (i, via)
+        d = {'type': 'claude_code_session', 'id': i}
+        if v is not None:
+            d['via'] = v
+        items.append(d)
+    return {'type': 'derived-from', 'v': 1, 'sessions': items}
+
+
+def hrec(fa, fid, ta, tid, fu=None, fo=None, tu=None, to=None, via='switch', at=AT):
+    return {'version': 1, 'via': via, 'at': at,
+            'from': {'account': fa, 'sessionId': fid, 'accountUuid': fu, 'organizationUuid': fo},
+            'to': {'account': ta, 'sessionId': tid, 'accountUuid': tu, 'organizationUuid': to}}
+
+
+def hfile(rec, name=H1, base=HOPS):
+    return {base + '/' + name: F(rec if isinstance(rec, str) else jd(rec))}
+
+
+def resume_of(cwd=PCWD, allow=True, sid=SID):
+    return {'cwd': cwd, 'args': ['--resume', sid] + (['--allow-account-switch'] if allow else [])}
+
+
+def plan_of(status='none', holds='none', differ=True, crosses=True, cwd=PCWD, allow=None, sid=SID):
+    return {'sourceStatus': status, 'targetHolds': holds, 'accountsDiffer': differ, 'crossesOrg': crosses,
+            'resume': resume_of(cwd, differ is not False if allow is None else allow, sid)}
+
+
+def fp(id, desc, files, expect, ref='a:' + SID, to='b', **kw):
+    mk(id, desc, 'B8', op('flow_plan', ref=ref, to=to), expect if 'error' in expect else ok(expect), fs=files, **kw)
+
+
+SRC = tfile('a', trn())
+TGT = gcfg('b', 'acc-b', 'org-b')
+fp('b8-plan-basic', 'a session owned by another account in another organization: both differ, resume allows the switch', {**SRC, **TGT, cfgdir('b'): DIRE()}, plan_of())
+fp('b8-plan-target-prefix', 'the target holds an older copy of the transcript: prefix',
+   {**SRC, **TGT, **tfile('b', trn()[:20])}, plan_of(holds='prefix'))
+fp('b8-plan-target-diverged', 'the target holds a different transcript: diverged', {**SRC, **TGT, **tfile('b', 'other\n')}, plan_of(holds='diverged'))
+fp('b8-plan-target-other', 'the target holds only a tasks folder of the id, no transcript under a source slug: other',
+   {**SRC, **TGT, cfgdir('b') + '/tasks/sess-1/t.json': F('{}')}, plan_of(holds='other'))
+fp('b8-plan-target-other-slug', 'a target transcript under a slug the source does not have: other',
+   {**SRC, **TGT, **tfile('b', 'x\n', slug='-elsewhere')}, plan_of(holds='other'))
+fp('b8-plan-target-equal-is-prefix', 'an identical target transcript is a prefix', {**SRC, **TGT, **tfile('b', trn())}, plan_of(holds='prefix'))
+fp('b8-plan-diverged-reports-not-fails', 'divergence in the second slug is reported as diverged, never an error',
+   {**tfile('a', trn(), slug='-aaa'), **tfile('a', trn(), slug='-bbb'), **tfile('b', trn(), slug='-aaa'), **tfile('b', 'zzz', slug='-bbb'), **TGT},
+   plan_of(holds='diverged', cwd=None))
+fp('b8-plan-accounts-same', 'same accountUuid on both sides: accountsDiffer false and no --allow-account-switch',
+   {**tfile('a', trn(owner=('acc-1', 'org-a'))), **gcfg('b', 'acc-1', 'org-b')}, plan_of(differ=False, crosses=True))
+fp('b8-plan-accounts-unknown-no-identity', 'no identity for the target: accountsDiffer and crossesOrg are unknown, the switch flag is kept',
+   {**SRC, cfgdir('b'): DIRE()}, plan_of(differ='unknown', crosses='unknown'))
+fp('b8-plan-accounts-unknown-target-uuid-null', 'the target identity has no accountUuid: accountsDiffer unknown', {**SRC, **gcfg('b', None, 'org-b')},
+   plan_of(differ='unknown', crosses=True))
+fp('b8-plan-accounts-unknown-owner-missing', 'no session-owner in the transcript: accountsDiffer unknown, the orgs seen still count',
+   {**tfile('a', trn(owner=None, orgs=['org-x'])), **TGT}, plan_of(differ='unknown', crosses=True))
+fp('b8-plan-accounts-unknown-owner-without-account-uuid', 'an owner record without accountUuid: unknown',
+   {**tfile('a', trn(owner=(None, 'org-b'))), **TGT}, plan_of(differ='unknown', crosses=False))
+fp('b8-plan-crosses-false-same-org', 'every organization seen is the target organization', {**tfile('a', trn(owner=('acc-a', 'org-b'), orgs=['org-b'])), **TGT},
+   plan_of(crosses=False))
+fp('b8-plan-crosses-false-owner-org-only', 'only the owner organization, equal to the target: false', {**tfile('a', trn(owner=('acc-a', 'org-b'))), **TGT},
+   plan_of(crosses=False))
+fp('b8-plan-crosses-true-earlier-org', 'an earlier organization in orgsSeen differs although the owner organization matches',
+   {**tfile('a', trn(owner=('acc-a', 'org-b'), orgs=['org-old'])), **TGT}, plan_of(crosses=True))
+fp('b8-plan-crosses-true-owner-org-only', 'the owner organization alone differs from the target', {**SRC, **TGT}, plan_of(crosses=True))
+fp('b8-plan-crosses-unknown-target-org-null', 'the target has no organizationUuid: unknown', {**SRC, **gcfg('b', 'acc-b', None)},
+   plan_of(crosses='unknown'))
+fp('b8-plan-crosses-unknown-source-shows-no-org', 'the transcript names no organization at all: unknown', {**tfile('a', trn(owner=('acc-a', None))), **TGT},
+   plan_of(crosses='unknown'))
+fp('b8-plan-crosses-unknown-no-owner-no-orgs', 'no owner and no credential_org: unknown on both', {**tfile('a', trn(owner=None)), **TGT},
+   plan_of(differ='unknown', crosses='unknown'))
+fp('b8-plan-live-source-reported', 'a live source session is reported, not refused',
+   {**SRC, **TGT, cfgdir('a') + '/sessions/200.json': sess(200, sid=SID)}, plan_of(status='live'), processes=LIVE_P)
+fp('b8-plan-unknown-source-reported', 'an unknown source session is reported as unknown',
+   {**SRC, **TGT, cfgdir('a') + '/sessions/201.json': sess(201, sid=SID, dom='container-9')}, plan_of(status='unknown'))
+fp('b8-plan-dead-source-reported', 'a dead record is reported as dead',
+   {**SRC, **TGT, cfgdir('a') + '/sessions/202.json': sess(202, sid=SID)}, plan_of(status='dead'))
+fp('b8-plan-cwd-null', 'no cwd of this project in the transcript: resume cwd is null', {**tfile('a', trn(cwd=None)), **TGT}, plan_of(cwd=None))
+fp('b8-plan-cwd-of-other-project-is-null', 'a cwd whose project folder is another slug does not count', {**tfile('a', trn(cwd='/home/p/else')), **TGT}, plan_of(cwd=None))
+fp('b8-plan-newest-entry-is-the-source', 'two transcripts in the source account: the newest one gives cwd, owner and organizations',
+   {**tfile('a', trn(owner=('acc-b', 'org-b'), cwd='/home/p/old'), slug='-home-p-old', mtime='2026-10-01T10:00:00Z'),
+    **tfile('a', trn(owner=('acc-a', 'org-a')), mtime='2026-10-02T10:00:00Z'), **TGT}, plan_of(crosses=True))
+fp('b8-plan-newest-entry-other-slug', 'the other transcript is the newest: its values win',
+   {**tfile('a', trn(owner=('acc-b', 'org-b'), cwd='/home/p/old'), slug='-home-p-old', mtime='2026-10-03T10:00:00Z'),
+    **tfile('a', trn(owner=('acc-a', 'org-a')), mtime='2026-10-02T10:00:00Z'), **TGT}, plan_of(differ=False, crosses=False, cwd='/home/p/old'))
+fp('b8-plan-to-default', 'the target can be the default account: its identity is read from ~/.claude.json',
+   {**SRC, **gcfg('default', 'acc-d', 'org-d')}, plan_of(), to='default')
+fp('b8-plan-ref-account-alias-name', 'a ref naming the non-representative alias of the source account finds its transcript',
+   {HOMEP + '/.claude-zed': DIRE(), HOMEP + '/.claude-abc': LNK(HOMEP + '/.claude-zed'),
+    HOMEP + '/.claude-zed/projects/%s/%s.jsonl' % (PSLUG, SID): F(trn(), mtime='2026-10-01T10:00:00Z'), **TGT}, plan_of(), ref='zed:' + SID)
+fp('b8-plan-win32', 'win32 paths', {'C:\\Users\\p\\.claude-a\\projects\\C--src-r\\sess-1.jsonl': F(trn(cwd='C:\\src\\r'), mtime='2026-10-01T10:00:00Z'),
+                                   'C:\\Users\\p\\.claude-b\\.claude.json': F(jd({'oauthAccount': {'accountUuid': 'acc-b', 'organizationUuid': 'org-b'}}))},
+   plan_of(cwd='C:\\src\\r'), plat='win32')
+# errors, in order
+fp('b8-plan-invalid-ref-no-colon', 'a ref without a colon', {}, err('INVALID_SESSION_REF', None), ref='a' + SID)
+fp('b8-plan-ref-from-default', 'default is a valid ref account: its transcripts live under ~/.claude', {**tfile('default', trn()), **TGT}, plan_of(), ref='default:' + SID)
+SLOT_SRC = managed(wl, extra=tfile('work', trn()))
+fp('b8-plan-ref-default-in-slot-group', 'default and the slot account are one account: the ref default finds the transcript of the group', {**SLOT_SRC, **TGT}, plan_of(), ref='default:' + SID)
+fp('b8-plan-slot-group-same-account', 'the slot account and default are the same account', {**SLOT_SRC, **TGT}, err('SAME_ACCOUNT', None), ref='work:' + SID, to='default')
+fp('b8-plan-invalid-ref-before-gate', 'the ref is parsed before any account is looked at', {}, err('INVALID_SESSION_REF', None), ref='nope:', to='alsonope')
+fp('b8-plan-ref-account-not-found', 'the ref account is gated first', {cfgdir('b'): DIRE()}, err('ACCOUNT_NOT_FOUND', HOMEP + '/.claude-zz'), ref='zz:' + SID)
+fp('b8-plan-ref-gate-before-to-gate', 'both accounts missing: the ref account is reported', {}, err('ACCOUNT_NOT_FOUND', HOMEP + '/.claude-a'), to='b')
+fp('b8-plan-to-account-not-found', 'the target account is gated second', {**SRC}, err('ACCOUNT_NOT_FOUND', HOMEP + '/.claude-b'))
+fp('b8-plan-to-invalid-name', 'the target name must fit the grammar', {**SRC}, err('INVALID_NAME', None), to='Bad')
+fp('b8-plan-to-dangling', 'a dangling target account is unavailable', {**SRC, HOMEP + '/.claude-b': LNK('/mnt/gone')}, err('ACCOUNT_UNAVAILABLE', HOMEP + '/.claude-b'))
+fp('b8-plan-same-account', 'the target is the ref account', {**SRC}, err('SAME_ACCOUNT', None), to='a')
+fp('b8-plan-same-account-alias', 'two names of one directory are the same account', {A: DIRE(), B: LNK(A), **SRC}, err('SAME_ACCOUNT', None))
+fp('b8-plan-gate-before-same-account', 'a missing account is reported before SAME_ACCOUNT', {}, err('ACCOUNT_NOT_FOUND', HOMEP + '/.claude-a'), to='a')
+fp('b8-plan-same-account-before-not-found', 'SAME_ACCOUNT comes before SESSION_NOT_FOUND', {cfgdir('a'): DIRE()}, err('SAME_ACCOUNT', None), to='a')
+fp('b8-plan-session-not-found', 'the source account holds no transcript', {cfgdir('a'): DIRE(), cfgdir('b'): DIRE()}, err('SESSION_NOT_FOUND', None))
+fp('b8-plan-not-found-only-other-locations', 'a tasks folder without a transcript is not enough', {cfgdir('a') + '/tasks/sess-1/t.json': F('{}'), cfgdir('b'): DIRE()},
+   err('SESSION_NOT_FOUND', None))
+fp('b8-plan-not-found-transcript-only-in-target', 'the transcript is only in the target account', {cfgdir('a'): DIRE(), **tfile('b', trn())}, err('SESSION_NOT_FOUND', None))
+
+
+# ---- flow
+def flow_case(id, desc, files, expect, ref='a:' + SID, to='b', force=None, expectFs=None, **kw):
+    a = {'ref': ref, 'to': to}
+    if force is not None:
+        a['force'] = force
+    mk(id, desc, 'B8', op('flow', **a), expect, fs=files, expectFs=expectFs, **kw)
+
+
+def flow_ok(hop, copied=None, skipped=None, resume=None, **plan_kw):
+    return ok({'hop': hop, 'copied': copied if copied is not None else ['projects/%s/%s.jsonl' % (PSLUG, SID)], 'skipped': skipped or [],
+               'resume': resume if resume is not None else plan_of(**plan_kw)['resume']})
+
+
+HOP_AB = hrec('a', SID, 'b', SID, 'acc-a', 'org-a', 'acc-b', 'org-b')
+DIRS_0700 = {HOMEP + '/.local': {'type': 'dir', 'mode': '0700'}, HOMEP + '/.local/state': {'type': 'dir', 'mode': '0700'},
+             STATE: {'type': 'dir', 'mode': '0700'}, HOPS: {'type': 'dir', 'mode': '0700'}}
+flow_case('b8-flow-first-hop', 'the first hop copies the session and writes the record, creating the state directories with mode 0700',
+          {**SRC, **TGT}, flow_ok(HOP_AB),
+          expectFs={**DIRS_0700, HOPS + '/' + H1: {'type': 'file', 'mode': '0600', 'content': cj(HOP_AB)},
+                    tpath('b'): {'type': 'file', 'content': trn()}, tpath('a'): {'type': 'file', 'content': trn()}})
+flow_case('b8-flow-hop-record-key-order', 'the record is written with fixed key order and no spaces: version, via, at, from, to; account, sessionId, accountUuid, organizationUuid',
+          {**SRC, **TGT}, flow_ok(HOP_AB),
+          expectFs={HOPS + '/' + H1: {'content': '{"version":1,"via":"switch","at":"2026-10-06T12:00:00Z","from":{"account":"a","sessionId":"sess-1","accountUuid":"acc-a",'
+                                                 '"organizationUuid":"org-a"},"to":{"account":"b","sessionId":"sess-1","accountUuid":"acc-b","organizationUuid":"org-b"}}\n'}})
+flow_case('b8-flow-existing-state-dirs-untouched', 'existing state directories keep their mode', {**SRC, **TGT, STATE: DIRE(mode='0755'), HOPS: DIRE(mode='0750')}, flow_ok(HOP_AB),
+          expectFs={STATE: {'mode': '0755'}, HOPS: {'mode': '0750'}, HOPS + '/' + H1: {'type': 'file', 'contentJson': HOP_AB}})
+flow_case('b8-flow-missing-parents-inside-home-created', 'missing parents inside home are created with mode 0700 too',
+          {**SRC, **TGT}, flow_ok(HOP_AB), env={'XDG_STATE_HOME': HOMEP + '/deep/er/state'},
+          expectFs={HOMEP + '/deep': {'type': 'dir', 'mode': '0700'}, HOMEP + '/deep/er': {'type': 'dir', 'mode': '0700'},
+                    HOMEP + '/deep/er/state': {'type': 'dir', 'mode': '0700'}, HOMEP + '/deep/er/state/' + NAME + '/hops': {'type': 'dir', 'mode': '0700'},
+                    HOMEP + '/deep/er/state/' + NAME + '/hops/' + H1: {'type': 'file', 'contentJson': HOP_AB}})
+flow_case('b8-flow-xdg-state-home', 'XDG_STATE_HOME is honoured', {**SRC, **TGT, '/xdg/st': DIRE()}, flow_ok(HOP_AB), env={'XDG_STATE_HOME': '/xdg/st'},
+          expectFs={'/xdg/st/' + NAME + '/hops/' + H1: {'type': 'file', 'contentJson': HOP_AB}, HOPS + '/' + H1: None, '/xdg/st/' + NAME: {'type': 'dir', 'mode': '0700'}})
+flow_case('b8-flow-xdg-state-home-missing-outside-home', 'a missing XDG_STATE_HOME outside home is not created: IO_ERROR (the copy has been made)',
+          {**SRC, **TGT}, err('IO_ERROR'), env={'XDG_STATE_HOME': '/xdg/st'},
+          expectFs={'/xdg': None, tpath('b'): {'type': 'file', 'content': trn()}})
+flow_case('b8-flow-xdg-relative-ignored', 'a relative XDG_STATE_HOME is ignored', {**SRC, **TGT}, flow_ok(HOP_AB), env={'XDG_STATE_HOME': 'rel/st'},
+          expectFs={HOPS + '/' + H1: {'type': 'file'}})
+flow_case('b8-flow-second-hop-same-second-gets-2', 'a hop record of the same second exists: the new one is -2', {**SRC, **TGT, **hfile(hrec('x', 'o', 'y', 'o'))},
+          flow_ok(HOP_AB), expectFs={HOPS + '/' + H1: {'contentJson': hrec('x', 'o', 'y', 'o')}, HOPS + '/20261006T120000Z-2.json': {'type': 'file', 'contentJson': HOP_AB},
+                                     HOPS + '/20261006T120000Z-3.json': None})
+flow_case('b8-flow-smallest-free-n', 'the smallest free n is used, not the next after the highest', {**SRC, **TGT, **hfile('x', '20261006T120000Z-1.json'),
+          **hfile('x', '20261006T120000Z-3.json')}, flow_ok(HOP_AB),
+          expectFs={HOPS + '/20261006T120000Z-2.json': {'type': 'file', 'contentJson': HOP_AB}, HOPS + '/20261006T120000Z-4.json': None})
+flow_case('b8-flow-existing-garbage-file-is-skipped-over', 'an existing -1 that is not a hop record still takes its name', {**SRC, **TGT, **hfile('half writt')}, flow_ok(HOP_AB),
+          expectFs={HOPS + '/' + H1: {'content': 'half writt'}, HOPS + '/20261006T120000Z-2.json': {'contentJson': HOP_AB}})
+flow_case('b8-flow-existing-directory-takes-the-name', 'a directory named -1 counts as existing', {**SRC, **TGT, HOPS + '/' + H1: DIRE()}, flow_ok(HOP_AB),
+          expectFs={HOPS + '/20261006T120000Z-2.json': {'contentJson': HOP_AB}})
+flow_case('b8-flow-other-second-restarts-n', 'a record of another second does not count: n starts at 1', {**SRC, **TGT, **hfile(hrec('x', 'o', 'y', 'o'), '20261006T115959Z-1.json')},
+          flow_ok(HOP_AB), expectFs={HOPS + '/' + H1: {'contentJson': HOP_AB}})
+flow_case('b8-flow-back-fast-forward', 'moving a session back to an account holding an older copy replaces it', {**SRC, **TGT, **tfile('b', trn()[:20]),
+          cfgdir('b') + '/tasks/sess-1/old.json': F('old')}, flow_ok(HOP_AB),
+          expectFs={tpath('b'): {'content': trn()}, cfgdir('b') + '/tasks/sess-1/old.json': None, HOPS + '/' + H1: {'contentJson': HOP_AB}})
+flow_case('b8-flow-back-with-other-account-roles', 'the hop back from b to a: the same machinery, the other direction',
+          {**tfile('b', trn(owner=('acc-b', 'org-b'))), **tfile('a', trn(owner=('acc-b', 'org-b'))[:20]), **gcfg('a', 'acc-a', 'org-a')},
+          flow_ok(hrec('b', SID, 'a', SID, 'acc-b', 'org-b', 'acc-a', 'org-a')), ref='b:' + SID, to='a',
+          expectFs={tpath('a'): {'content': trn(owner=('acc-b', 'org-b'))}, HOPS + '/' + H1: {'contentJson': hrec('b', SID, 'a', SID, 'acc-b', 'org-b', 'acc-a', 'org-a')}})
+flow_case('b8-flow-live-source-refused', 'a live source session is SESSION_LIVE and nothing is written', {**SRC, **TGT, cfgdir('a') + '/sessions/200.json': sess(200, sid=SID)},
+          err('SESSION_LIVE', None), processes=LIVE_P, expectFs={tpath('b'): None, STATE: None, HOMEP + '/.local': None})
+flow_case('b8-flow-live-not-forceable', 'force never overrides a live session', {**SRC, **TGT, cfgdir('a') + '/sessions/200.json': sess(200, sid=SID)},
+          err('SESSION_LIVE', None), force=True, processes=LIVE_P, expectFs={tpath('b'): None, STATE: None})
+flow_case('b8-flow-unknown-source-refused', 'an unknown source session is refused without force', {**SRC, **TGT, cfgdir('a') + '/sessions/201.json': sess(201, sid=SID, dom='container-9')},
+          err('SESSION_LIVE', None), expectFs={tpath('b'): None, STATE: None})
+flow_case('b8-flow-force-with-unknown', 'force lets an unknown source session through', {**SRC, **TGT, cfgdir('a') + '/sessions/201.json': sess(201, sid=SID, dom='container-9')},
+          flow_ok(HOP_AB, status='unknown'), force=True, expectFs={tpath('b'): {'content': trn()}, HOPS + '/' + H1: {'contentJson': HOP_AB}})
+flow_case('b8-flow-diverged-refused', 'a diverged target is SESSION_DIVERGED with its path and nothing is written', {**SRC, **TGT, **tfile('b', 'other\n')},
+          err('SESSION_DIVERGED', tpath('b')), expectFs={tpath('b'): {'content': 'other\n'}, STATE: None})
+flow_case('b8-flow-other-locations-session-exists', 'target locations without a transcript pair: SESSION_EXISTS', {**SRC, **TGT, cfgdir('b') + '/tasks/sess-1/t.json': F('{}')},
+          err('SESSION_EXISTS', None), expectFs={tpath('b'): None, STATE: None})
+flow_case('b8-flow-live-checked-before-diverged', 'SESSION_LIVE comes before SESSION_DIVERGED', {**SRC, **TGT, **tfile('b', 'other\n'), cfgdir('a') + '/sessions/200.json': sess(200, sid=SID)},
+          err('SESSION_LIVE', None), processes=LIVE_P)
+flow_case('b8-flow-invalid-ref', 'an invalid ref fails before anything else', {**SRC, **TGT}, err('INVALID_SESSION_REF', None), ref='a-' + SID, expectFs={STATE: None})
+flow_case('b8-flow-ref-account-not-found', 'the account gate applies', {**TGT}, err('ACCOUNT_NOT_FOUND', HOMEP + '/.claude-a'), expectFs={STATE: None})
+flow_case('b8-flow-to-account-not-found', 'the target account gate applies', {**SRC}, err('ACCOUNT_NOT_FOUND', HOMEP + '/.claude-b'), expectFs={STATE: None})
+flow_case('b8-flow-same-account', 'SAME_ACCOUNT', {**SRC}, err('SAME_ACCOUNT', None), to='a', expectFs={STATE: None})
+flow_case('b8-flow-session-not-found', 'SESSION_NOT_FOUND', {cfgdir('a'): DIRE(), cfgdir('b'): DIRE()}, err('SESSION_NOT_FOUND', None), expectFs={STATE: None})
+flow_case('b8-flow-record-with-unknowns-null', 'unknown owner and identity are null in the record', {**tfile('a', trn(owner=None)), cfgdir('b'): DIRE()},
+          flow_ok(hrec('a', SID, 'b', SID), differ='unknown', crosses='unknown'), expectFs={HOPS + '/' + H1: {'contentJson': hrec('a', SID, 'b', SID)}})
+flow_case('b8-flow-result-resume-without-switch-flag', 'same accountUuid: the result resume has no --allow-account-switch',
+          {**tfile('a', trn(owner=('acc-1', 'org-a'))), **gcfg('b', 'acc-1', 'org-a')}, flow_ok(hrec('a', SID, 'b', SID, 'acc-1', 'org-a', 'acc-1', 'org-a'), differ=False, crosses=False),
+          expectFs={HOPS + '/' + H1: {'contentJson': hrec('a', SID, 'b', SID, 'acc-1', 'org-a', 'acc-1', 'org-a')}})
+flow_case('b8-flow-to-default', 'a hop to the default account: the record names default, the copy lands in ~/.claude',
+          {**SRC, **gcfg('default', 'acc-d', 'org-d')}, flow_ok(hrec('a', SID, 'default', SID, 'acc-a', 'org-a', 'acc-d', 'org-d')), to='default',
+          expectFs={HOMEP + '/.claude/projects/%s/%s.jsonl' % (PSLUG, SID): {'content': trn()},
+                    HOPS + '/' + H1: {'contentJson': hrec('a', SID, 'default', SID, 'acc-a', 'org-a', 'acc-d', 'org-d')}})
+flow_case('b8-flow-from-default', 'a hop from the default account: the record names default', {**tfile('default', trn()), **TGT},
+          flow_ok(hrec('default', SID, 'b', SID, 'acc-a', 'org-a', 'acc-b', 'org-b')), ref='default:' + SID,
+          expectFs={HOPS + '/' + H1: {'contentJson': hrec('default', SID, 'b', SID, 'acc-a', 'org-a', 'acc-b', 'org-b')}, tpath('b'): {'content': trn()}})
+flow_case('b8-flow-from-default-in-slot-group', 'a hop from default while the slot holds work: the record names the group representative work', {**SLOT_SRC, **TGT},
+          flow_ok(hrec('work', SID, 'b', SID, 'acc-a', 'org-a', 'acc-b', 'org-b')), ref='default:' + SID,
+          expectFs={HOPS + '/' + H1: {'contentJson': hrec('work', SID, 'b', SID, 'acc-a', 'org-a', 'acc-b', 'org-b')}, tpath('b'): {'content': trn()}})
+flow_case('b8-flow-record-uses-group-representatives', 'account names in the record are the representatives of their alias groups',
+          {HOMEP + '/.claude-zed': DIRE(), HOMEP + '/.claude-abc': LNK(HOMEP + '/.claude-zed'), HOMEP + '/.claude-zed/projects/%s/%s.jsonl' % (PSLUG, SID): F(trn(), mtime='2026-10-01T10:00:00Z'),
+           cfgdir('q'): DIRE(), HOMEP + '/.claude-r': LNK(cfgdir('q')), HOMEP + '/.claude-q/.claude.json': F(jd({'oauthAccount': {'accountUuid': 'acc-q', 'organizationUuid': 'org-q'}}))},
+          flow_ok(hrec('abc', SID, 'q', SID, 'acc-a', 'org-a', 'acc-q', 'org-q')), ref='zed:' + SID, to='r',
+          expectFs={HOPS + '/' + H1: {'contentJson': hrec('abc', SID, 'q', SID, 'acc-a', 'org-a', 'acc-q', 'org-q')}, HOMEP + '/.claude-q/projects/%s/%s.jsonl' % (PSLUG, SID): {'content': trn()}})
+flow_case('b8-flow-two-slugs-copied', 'every transcript of the session in the source is copied; the newest decides owner and cwd',
+          {**tfile('a', trn(), slug='-aaa', mtime='2026-10-01T10:00:00Z'), **tfile('a', trn(), slug='-bbb', mtime='2026-10-02T10:00:00Z'), **TGT},
+          flow_ok(HOP_AB, copied=['projects/-aaa/sess-1.jsonl', 'projects/-bbb/sess-1.jsonl'], cwd=None),
+          expectFs={HOPS + '/' + H1: {'contentJson': HOP_AB}})
+flow_case('b8-flow-hops-dir-is-a-file', 'a regular file where the hops directory should be: IO_ERROR after the copy', {**SRC, **TGT, HOPS: F('x')}, err('IO_ERROR'),
+          expectFs={tpath('b'): {'content': trn()}, HOPS: {'type': 'file', 'content': 'x'}})
+flow_case('b8-flow-darwin-state-path', 'on macOS the state directory is under Library/Application Support (XDG ignored)',
+          {'/Users/p/.claude-a/projects/-Users-p-proj/sess-1.jsonl': F(trn(cwd='/Users/p/proj'), mtime='2026-10-01T10:00:00Z'),
+           '/Users/p/.claude-b/.claude.json': F(jd({'oauthAccount': {'accountUuid': 'acc-b', 'organizationUuid': 'org-b'}}))},
+          flow_ok(HOP_AB, copied=['projects/-Users-p-proj/sess-1.jsonl'], cwd='/Users/p/proj'), plat='darwin', home='/Users/p', env={'XDG_STATE_HOME': '/xdg/st'},
+          expectFs={'/Users/p/Library': {'type': 'dir', 'mode': '0700'}, '/Users/p/Library/Application Support': {'type': 'dir', 'mode': '0700'},
+                    '/Users/p/Library/Application Support/' + NAME + '/hops/' + H1: {'type': 'file', 'contentJson': HOP_AB}})
+WS = 'C:\\Users\\p\\AppData\\Local\\' + NAME
+flow_case('b8-flow-win32-state-path', 'on Windows the state directory is under %LOCALAPPDATA%, created with its missing parents',
+          {'C:\\Users\\p\\.claude-a\\projects\\C--src-r\\sess-1.jsonl': F(trn(cwd='C:\\src\\r'), mtime='2026-10-01T10:00:00Z'),
+           'C:\\Users\\p\\.claude-b\\.claude.json': F(jd({'oauthAccount': {'accountUuid': 'acc-b', 'organizationUuid': 'org-b'}}))},
+          flow_ok(HOP_AB, copied=['projects/C--src-r/sess-1.jsonl'], cwd='C:\\src\\r'), plat='win32',
+          expectFs={'C:\\Users\\p\\AppData': {'type': 'dir', 'mode': '0700'}, 'C:\\Users\\p\\AppData\\Local': {'type': 'dir', 'mode': '0700'},
+                    WS + '\\hops': {'type': 'dir', 'mode': '0700'}, WS + '\\hops\\' + H1: {'type': 'file', 'contentJson': HOP_AB}})
+flow_case('b8-flow-win32-localappdata', 'win32 with an absolute %LOCALAPPDATA%',
+          {'C:\\Users\\p\\.claude-a\\projects\\C--src-r\\sess-1.jsonl': F(trn(cwd='C:\\src\\r'), mtime='2026-10-01T10:00:00Z'), 'D:\\la': DIRE(),
+           'C:\\Users\\p\\.claude-b\\.claude.json': F(jd({'oauthAccount': {'accountUuid': 'acc-b', 'organizationUuid': 'org-b'}}))},
+          flow_ok(HOP_AB, copied=['projects/C--src-r/sess-1.jsonl'], cwd='C:\\src\\r'), plat='win32', env={'LOCALAPPDATA': 'D:\\la'},
+          expectFs={'D:\\la\\' + NAME + '\\hops\\' + H1: {'type': 'file', 'contentJson': HOP_AB}})
+flow_case('b8-flow-at-is-now-utc', 'the record and the file name use the case time in UTC, whole seconds', {**SRC, **TGT}, flow_ok({**HOP_AB, 'at': '2027-01-02T03:04:05Z'}),
+          now='2027-01-02T03:04:05Z', expectFs={HOPS + '/20270102T030405Z-1.json': {'type': 'file', 'contentJson': {**HOP_AB, 'at': '2027-01-02T03:04:05Z'}}})
+
+
+# ---- hopsOf
+def ho_case(id, desc, files, hops, ref='a:' + SID, **kw):
+    mk(id, desc, 'B8', op('hops_of', ref=ref), hops if 'error' in hops else ok({'hops': hops}), fs=files, **kw)
+
+
+def withfile(rec, name):
+    return {**rec, 'file': name}
+
+
+R1 = hrec('a', SID, 'b', SID, at='2026-10-01T10:00:00Z')
+R2 = hrec('c', 'other', 'a', SID, at='2026-10-02T10:00:00Z')
+R3 = hrec('x', 'other', 'y', 'other')
+N1, N2, N3 = '20261001T100000Z-1.json', '20261002T100000Z-1.json', '20261003T100000Z-1.json'
+ho_case('b8-hops-of-from-and-to-sorted-by-name', 'records whose from or to is the ref, sorted by file name with the file added; others are left out',
+        {**hfile(R2, N2), **hfile(R3, N3), **hfile(R1, N1)}, [withfile(R1, N1), withfile(R2, N2)])
+ho_case('b8-hops-of-from-side-only', 'a record that starts at the ref', hfile(R1, N1), [withfile(R1, N1)])
+ho_case('b8-hops-of-to-side-only', 'a record that ends at the ref', hfile(R2, N2), [withfile(R2, N2)])
+ho_case('b8-hops-of-account-must-match', 'the same session id under another account is not the ref', hfile(hrec('b', SID, 'c', SID), N1), [])
+ho_case('b8-hops-of-session-id-must-match', 'the same account with another session id is not the ref', hfile(hrec('a', 'other', 'b', 'other'), N1), [])
+ho_case('b8-hops-of-account-and-id-from-different-ends', 'account from one end and id from the other do not make a match',
+        hfile(hrec('a', 'other', 'b', SID), N1), [])
+ho_case('b8-hops-of-missing-dir', 'no hops directory: an empty list', {}, [])
+ho_case('b8-hops-of-empty-dir', 'an empty hops directory: an empty list', {HOPS: DIRE()}, [])
+ho_case('b8-hops-of-hops-is-a-file', 'hops that is not a directory: an empty list', {HOPS: F('x')}, [])
+ho_case('b8-hops-of-ref-account-need-not-exist', 'no account gate: records of accounts that are gone are still found', hfile(hrec('gone', SID, 'b', SID), N1),
+        [withfile(hrec('gone', SID, 'b', SID), N1)], ref='gone:' + SID)
+ho_case('b8-hops-of-extra-keys-kept', 'unknown keys of a record are returned as they are', hfile({**R1, 'note': {'k': [1, 2]}, 'tool': 'x'}, N1),
+        [withfile({**R1, 'note': {'k': [1, 2]}, 'tool': 'x'}, N1)])
+ho_case('b8-hops-of-via-and-at-not-required', 'only version, from and to are checked', hfile({'version': 1, 'from': R1['from'], 'to': R1['to']}, N1),
+        [withfile({'version': 1, 'from': R1['from'], 'to': R1['to']}, N1)])
+ho_case('b8-hops-of-sort-is-by-file-name', 'file names decide, not content: -10 sorts before -2 bytewise',
+        {**hfile(R1, '20261001T100000Z-2.json'), **hfile(R2, '20261001T100000Z-10.json'), **hfile(R1, '20261001T095959Z-7.json')},
+        [withfile(R1, '20261001T095959Z-7.json'), withfile(R2, '20261001T100000Z-10.json'), withfile(R1, '20261001T100000Z-2.json')])
+ho_case('b8-hops-of-skips-not-json', 'a file that is not JSON (half written) is skipped', {**hfile('{"version":1,"fr', N1), **hfile(R2, N2)}, [withfile(R2, N2)])
+ho_case('b8-hops-of-skips-empty-file', 'an empty file is skipped', {**hfile('', N1), **hfile(R2, N2)}, [withfile(R2, N2)])
+ho_case('b8-hops-of-skips-bom', 'a byte order mark makes it not strict JSON: skipped', {**hfile('\ufeff' + jd(R1), N1), **hfile(R2, N2)}, [withfile(R2, N2)])
+ho_case('b8-hops-of-skips-invalid-utf8', 'invalid UTF-8 is skipped', {HOPS + '/' + N1: FB(jd(R1).encode() + b'\xff'), **hfile(R2, N2)}, [withfile(R2, N2)])
+ho_case('b8-hops-of-skips-non-object', 'a JSON array is skipped', {**hfile('[1]', N1), **hfile(jd([R1]), N3), **hfile(R2, N2)}, [withfile(R2, N2)])
+for nm, bad in [('2', 2), ('0', 0), ('string-1', '1'), ('true', True), ('null', None), ('array', [1])]:
+    ho_case('b8-hops-of-skips-version-' + nm, 'version %r is another version: skipped' % (bad,), {**hfile({**R1, 'version': bad}, N1), **hfile(R2, N2)}, [withfile(R2, N2)])
+ho_case('b8-hops-of-skips-missing-version', 'no version: skipped', {**hfile({k: v for k, v in R1.items() if k != 'version'}, N1), **hfile(R2, N2)}, [withfile(R2, N2)])
+for nm, rec in [
+    ('no-from', {k: v for k, v in R1.items() if k != 'from'}),
+    ('no-to', {k: v for k, v in R1.items() if k != 'to'}),
+    ('from-not-object', {**R1, 'from': 'a:sess-1'}),
+    ('to-null', {**R1, 'to': None}),
+    ('from-no-account', {**R1, 'from': {'sessionId': SID}}),
+    ('from-no-session-id', {**R1, 'from': {'account': 'a'}}),
+    ('to-no-account', {**R1, 'to': {'sessionId': SID}}),
+    ('to-no-session-id', {**R1, 'to': {'account': 'b'}}),
+    ('account-not-a-string', {**R1, 'from': {'account': 5, 'sessionId': SID}}),
+    ('session-id-not-a-string', {**R1, 'to': {'account': 'b', 'sessionId': None}}),
+]:
+    ho_case('b8-hops-of-skips-' + nm, 'a record with ' + nm.replace('-', ' ') + ' is skipped', {**hfile(rec, N1), **hfile(R2, N2)}, [withfile(R2, N2)])
+ho_case('b8-hops-of-skips-wrong-names', 'only <YYYYMMDDTHHMMSSZ>-<n>.json names count',
+        {**hfile(R1, 'x.json'), **hfile(R1, '20261001T100000Z-0.json'), **hfile(R1, '20261001T100000Z-01.json'), **hfile(R1, '20261001T100000Z.json'),
+         **hfile(R1, '20261001T100000Z-1.json.tmp'), **hfile(R1, '20261001T100000z-1.json'), **hfile(R1, '2026-10-01T10:00:00Z-1.json'), **hfile(R1, '2026100T100000Z-1.json'),
+         **hfile(R1, '20261001T100000Z-1.JSON'), **hfile(R1, '20261001T10000Z-1.json'), **hfile(R1, '20261001T100000Z-1.json.bak'), **hfile(R1, ' 20261001T100000Z-1.json'),
+         **hfile(R1, '\u0662\u0660\u0662\u0666\u0661\u0660\u0660\u0661T100000Z-1.json'), **hfile(R2, N2)}, [withfile(R2, N2)])
+ho_case('b8-hops-of-name-with-large-n', 'a large n is a valid name', hfile(R1, '20261001T100000Z-123456.json'), [withfile(R1, '20261001T100000Z-123456.json')])
+ho_case('b8-hops-of-name-date-not-validated', 'the timestamp is only matched by shape', hfile(R1, '99999999T999999Z-1.json'), [withfile(R1, '99999999T999999Z-1.json')])
+ho_case('b8-hops-of-subdirectories-not-read', 'a nested directory is not scanned', {HOPS + '/sub/' + N1: F(jd(R1)), **hfile(R2, N2)}, [withfile(R2, N2)])
+ho_case('b8-hops-of-xdg-state-home', 'XDG_STATE_HOME is honoured', {'/xdg/st/' + NAME + '/hops/' + N1: F(jd(R1)), **hfile(R2, N2)}, [withfile(R1, N1)], env={'XDG_STATE_HOME': '/xdg/st'})
+ho_case('b8-hops-of-darwin-path', 'macOS reads Library/Application Support', {'/Users/p/Library/Application Support/' + NAME + '/hops/' + N1: F(jd(R1))},
+        [withfile(R1, N1)], plat='darwin', home='/Users/p')
+ho_case('b8-hops-of-win32-path', 'Windows reads under LOCALAPPDATA', {'C:\\Users\\p\\AppData\\Local\\' + NAME + '\\hops\\' + N1: F(jd(R1))}, [withfile(R1, N1)], plat='win32')
+ho_case('b8-hops-of-win32-localappdata-env', 'Windows with an absolute LOCALAPPDATA', {'D:\\la\\' + NAME + '\\hops\\' + N1: F(jd(R1))}, [withfile(R1, N1)], plat='win32',
+        env={'LOCALAPPDATA': 'D:\\la'})
+ho_case('b8-hops-of-invalid-ref', 'an invalid ref is INVALID_SESSION_REF', {}, err('INVALID_SESSION_REF', None), ref='nope')
+ho_case('b8-hops-of-default-ref', 'default is a valid ref account and matches records that name it', hfile(hrec('default', SID, 'b', SID), N1), [withfile(hrec('default', SID, 'b', SID), N1)], ref='default:' + SID)
+ho_case('b8-hops-of-unreadable-dir-io-error', 'a hops directory that cannot be listed is IO_ERROR', {HOPS: DIRE(unreadable=True)}, err('IO_ERROR'))
+ho_case('b8-hops-of-unreadable-file-io-error', 'a hop file that cannot be read is IO_ERROR', {HOPS + '/' + N1: F(jd(R1), unreadable=True)}, err('IO_ERROR'))
+
+
+# ---- ancestors
+def anc(id, desc, files, entries, ref='a:s3', **kw):
+    mk(id, desc, 'B8', op('ancestors', ref=ref), entries if 'error' in entries else ok({'entries': entries}), fs=files, **kw)
+
+
+def ae(account, sid, via=None, found=True):
+    return {'account': account, 'sessionId': sid, 'via': via, 'found': found}
+
+
+def T(account, sid, *lines, mtime='2026-10-01T10:00:00Z', slug=PSLUG, term=True):
+    return tfile(account, F(jl(*lines, term=term) if lines else '', mtime=mtime), slug=slug, id_=sid)
+
+
+anc('b8-ancestors-no-parent', 'a session with no hop and no derived-from: itself only', T('a', 's3', {'type': 'user'}), [ae('a', 's3')])
+anc('b8-ancestors-ref-not-found', 'no transcript and no hop: the ref itself with found false', {cfgdir('a'): DIRE()}, [ae('a', 's3', None, False)])
+anc('b8-ancestors-no-accounts', 'no such account at all: the ref itself, not found', {}, [ae('a', 's3', None, False)])
+anc('b8-ancestors-derived-chain-in-account', 'derived-from within one account: oldest first, via carried from the derived-from entry',
+    {**T('a', 's3', derived('s2', via='compact')), **T('a', 's2', derived('s1', via='clear')), **T('a', 's1', {'type': 'user'})},
+    [ae('a', 's1'), ae('a', 's2', 'clear'), ae('a', 's3', 'compact')])
+anc('b8-ancestors-via-values-carried', 'every via value Claude Code writes is carried as it is',
+    {**T('a', 's5', derived('s4', via='fork')), **T('a', 's4', derived('s3', via='branch')), **T('a', 's3', derived('s2', via='subprocess')),
+     **T('a', 's2', derived('s1', via='resume')), **T('a', 's1')}, [ae('a', 's1'), ae('a', 's2', 'resume'), ae('a', 's3', 'subprocess'), ae('a', 's4', 'branch'), ae('a', 's5', 'fork')], ref='a:s5')
+anc('b8-ancestors-derived-via-missing-is-null', 'an entry without a string via gives null', {**T('a', 's3', derived('s2')), **T('a', 's2')}, [ae('a', 's2'), ae('a', 's3')])
+anc('b8-ancestors-derived-via-not-a-string-is-null', 'a via that is not a string gives null',
+    {**T('a', 's3', {'type': 'derived-from', 'v': 1, 'sessions': [{'type': 'claude_code_session', 'id': 's2', 'via': 7}]}), **T('a', 's2')}, [ae('a', 's2'), ae('a', 's3')])
+anc('b8-ancestors-hop-across-accounts', 'a hop record links the same id in two accounts: via switch',
+    {**T('a', 's3', {'type': 'user'}), **T('b', 's3', {'type': 'user'}), **hfile(hrec('a', 's3', 'b', 's3'), N1)}, [ae('a', 's3'), ae('b', 's3', 'switch')], ref='b:s3')
+anc('b8-ancestors-hop-then-derived-in-source', 'after a hop the walk continues in the source account through derived-from',
+    {**T('a', 's3', derived('s2', via='compact')), **T('a', 's2'), **T('b', 's3'), **hfile(hrec('a', 's3', 'b', 's3'), N1)},
+    [ae('a', 's2'), ae('a', 's3', 'compact'), ae('b', 's3', 'switch')], ref='b:s3')
+anc('b8-ancestors-derived-then-hop', 'a derived session in b whose parent was hopped in from a',
+    {**T('b', 's3', derived('s2', via='compact')), **T('b', 's2'), **T('a', 's2'), **hfile(hrec('a', 's2', 'b', 's2'), N1)},
+    [ae('a', 's2'), ae('b', 's2', 'switch'), ae('b', 's3', 'compact')], ref='b:s3')
+anc('b8-ancestors-hop-beats-derived', 'a hop takes precedence over derived-from',
+    {**T('b', 's3', derived('s-derived', via='compact')), **T('b', 's-derived'), **T('a', 's3'), **hfile(hrec('a', 's3', 'b', 's3'), N1)},
+    [ae('a', 's3'), ae('b', 's3', 'switch')], ref='b:s3')
+anc('b8-ancestors-hop-via-always-switch', 'the via of a hop step is switch whatever the record says',
+    {**T('a', 's3'), **T('b', 's3'), **hfile(hrec('a', 's3', 'b', 's3', via='teleport'), N1)}, [ae('a', 's3'), ae('b', 's3', 'switch')], ref='b:s3')
+anc('b8-ancestors-last-hop-by-name-wins', 'with two hops ending at the session the last by file name is the parent',
+    {**T('a', 's3'), **T('b', 's3'), **T('c', 's3'), **hfile(hrec('a', 's3', 'c', 's3'), N1), **hfile(hrec('b', 's3', 'c', 's3'), N2)},
+    [ae('b', 's3'), ae('c', 's3', 'switch')], ref='c:s3')
+anc('b8-ancestors-last-hop-name-is-bytewise', '-2 is after -10 by file name bytewise, so -2 wins',
+    {**T('a', 's3'), **T('b', 's3'), **T('c', 's3'), **hfile(hrec('b', 's3', 'c', 's3'), '20261001T100000Z-2.json'), **hfile(hrec('a', 's3', 'c', 's3'), '20261001T100000Z-10.json')},
+    [ae('b', 's3'), ae('c', 's3', 'switch')], ref='c:s3')
+anc('b8-ancestors-hop-ignored-when-malformed', 'a malformed hop record does not count', {**T('a', 's3'), **T('b', 's3'), **hfile({**hrec('a', 's3', 'b', 's3'), 'version': 2}, N1)},
+    [ae('b', 's3', None)], ref='b:s3')
+anc('b8-ancestors-hop-from-other-session-id', 'a hop may change the session id: the walk follows from.sessionId',
+    {**T('a', 's2'), **T('b', 's3'), **hfile(hrec('a', 's2', 'b', 's3'), N1)}, [ae('a', 's2'), ae('b', 's3', 'switch')], ref='b:s3')
+anc('b8-ancestors-gap-derived-parent-missing', 'a derived-from parent without a transcript becomes the first entry with found false',
+    {**T('a', 's3', derived('s2', via='compact'))}, [ae('a', 's2', None, False), ae('a', 's3', 'compact')])
+anc('b8-ancestors-gap-stops-the-walk', 'a missing parent ends the walk even if older ancestors are known',
+    {**T('a', 's4', derived('s3', via='resume')), **T('a', 's1')}, [ae('a', 's3', None, False), ae('a', 's4', 'resume')], ref='a:s4')
+anc('b8-ancestors-gap-hop-parent-missing', 'a hop whose source transcript is gone: found false', {**T('b', 's3'), **hfile(hrec('a', 's3', 'b', 's3'), N1), cfgdir('a'): DIRE()},
+    [ae('a', 's3', None, False), ae('b', 's3', 'switch')], ref='b:s3')
+anc('b8-ancestors-gap-hop-account-gone', 'a hop from an account that no longer exists: found false', {**T('b', 's3'), **hfile(hrec('gone', 's3', 'b', 's3'), N1)},
+    [ae('gone', 's3', None, False), ae('b', 's3', 'switch')], ref='b:s3')
+anc('b8-ancestors-parent-looked-up-in-same-account-only', 'a derived parent that exists only in another account is not found',
+    {**T('a', 's3', derived('s2')), **T('b', 's2')}, [ae('a', 's2', None, False), ae('a', 's3')])
+anc('b8-ancestors-cycle-derived', 'a derived-from cycle stops at the visited session',
+    {**T('a', 's1', derived('s2', via='resume')), **T('a', 's2', derived('s1', via='fork'))}, [ae('a', 's2'), ae('a', 's1', 'resume')], ref='a:s1')
+anc('b8-ancestors-cycle-hops', 'two hops that point at each other: the walk stops when a session repeats',
+    {**T('a', 'x'), **T('b', 'x'), **hfile(hrec('a', 'x', 'b', 'x'), N1), **hfile(hrec('b', 'x', 'a', 'x'), N2)}, [ae('a', 'x'), ae('b', 'x', 'switch')], ref='b:x')
+anc('b8-ancestors-self-hop', 'a hop from a session to itself is a cycle of length one', {**T('b', 'x'), **hfile(hrec('b', 'x', 'b', 'x'), N1)}, [ae('b', 'x')], ref='b:x')
+anc('b8-ancestors-derived-only-self', 'a derived-from whose entries are only the session itself has no parent',
+    T('a', 's3', derived('s3', via='resume')), [ae('a', 's3')])
+anc('b8-ancestors-derived-empty-list', 'an empty sessions list has no parent', T('a', 's3', {'type': 'derived-from', 'v': 1, 'sessions': []}), [ae('a', 's3')])
+anc('b8-ancestors-derived-sessions-not-a-list', 'sessions that is not a list has no parent', T('a', 's3', {'type': 'derived-from', 'v': 1, 'sessions': 's2'}), [ae('a', 's3')])
+anc('b8-ancestors-derived-self-then-other', 'the first entry with another session id is the parent',
+    {**T('a', 's3', derived('s3', ('s2', 'compact'), ('s1', 'clear'))), **T('a', 's2'), **T('a', 's1')}, [ae('a', 's2'), ae('a', 's3', 'compact')])
+anc('b8-ancestors-derived-skips-malformed-entries', 'entries that are not objects, have no string id or an invalid id are not parents',
+    {**T('a', 's3', {'type': 'derived-from', 'sessions': ['s2', 5, None, {'id': 7}, {'via': 'x'}, {'id': '../x'}, {'id': ''}, {'id': 's2', 'via': 'resume'}]}), **T('a', 's2')},
+    [ae('a', 's2'), ae('a', 's3', 'resume')])
+anc('b8-ancestors-first-derived-line-only', 'only the first derived-from line counts, even when it names no parent',
+    {**T('a', 's3', derived('s3'), derived('s2', via='compact')), **T('a', 's2')}, [ae('a', 's3')])
+anc('b8-ancestors-first-derived-line-wins', 'a later derived-from line is ignored when the first names a parent',
+    {**T('a', 's3', derived('s2', via='clear'), derived('s1', via='compact')), **T('a', 's2'), **T('a', 's1')}, [ae('a', 's2'), ae('a', 's3', 'clear')])
+anc('b8-ancestors-derived-type-must-match', 'only type derived-from lines count', {**T('a', 's3', {**derived('s2'), 'type': 'derived_from'}, {**derived('s1'), 'type': 'Derived-From'}), **T('a', 's2')},
+    [ae('a', 's3')])
+anc('b8-ancestors-derived-on-any-line', 'the derived-from line need not be the first line',
+    {**T('a', 's3', {'type': 'user', 'cwd': PCWD}, {'type': 'assistant'}, derived('s2', via='clear')), **T('a', 's2')}, [ae('a', 's2'), ae('a', 's3', 'clear')])
+anc('b8-ancestors-derived-torn-last-line-ignored', 'a last line without a newline is never read', {**tfile('a', jl({'type': 'user'}) + jd(derived('s2')), id_='s3'), **T('a', 's2')}, [ae('a', 's3')])
+anc('b8-ancestors-derived-bad-lines-skipped', 'a bad line before the derived-from line does not stop the scan',
+    {**tfile('a', 'not json\n[1]\n' + jl(derived('s2', via='resume')), id_='s3'), **T('a', 's2')}, [ae('a', 's2'), ae('a', 's3', 'resume')])
+LONGD = jd({**derived('s2', via='resume'), 'pad': 'x' * 65536})
+anc('b8-ancestors-derived-long-line-skipped', 'a derived-from line over 65536 bytes is skipped by the scan rules',
+    {**tfile('a', LONGD + '\n', id_='s3'), **T('a', 's2')}, [ae('a', 's3')])
+anc('b8-ancestors-derived-newest-transcript-only', 'with two transcripts of the id in the account, the newest one is read',
+    {**T('a', 's3', derived('s-old', via='resume'), slug='-old', mtime='2026-10-01T10:00:00Z'), **T('a', 's3', derived('s2', via='compact'), mtime='2026-10-02T10:00:00Z'),
+     **T('a', 's2'), **T('a', 's-old')}, [ae('a', 's2'), ae('a', 's3', 'compact')])
+anc('b8-ancestors-derived-in-newest-transcript-even-without-line', 'the newest transcript has no derived-from line: no parent, an older one is not consulted',
+    {**T('a', 's3', derived('s2', via='resume'), slug='-old', mtime='2026-10-01T10:00:00Z'), **T('a', 's3', {'type': 'user'}, mtime='2026-10-02T10:00:00Z'), **T('a', 's2')},
+    [ae('a', 's3')])
+anc('b8-ancestors-empty-transcript', 'an empty transcript is found and has no parent', T('a', 's3'), [ae('a', 's3')])
+anc('b8-ancestors-found-only-first', 'found is true for every entry whose transcript exists, false only for a first entry whose transcript is missing',
+    {**T('a', 's3', derived('s2')), **T('a', 's2', derived('s1')), **T('a', 's1', derived('s0'))}, [ae('a', 's0', None, False), ae('a', 's1'), ae('a', 's2'), ae('a', 's3')])
+anc('b8-ancestors-ref-without-transcript-but-hop', 'the ref has no transcript but a hop leads to it: the walk goes on, found is true for the non-first entry',
+    {**T('a', 's3'), cfgdir('b'): DIRE(), **hfile(hrec('a', 's3', 'b', 's3'), N1)}, [ae('a', 's3'), ae('b', 's3', 'switch')], ref='b:s3')
+anc('b8-ancestors-unreadable-transcript-io-error', 'a transcript that cannot be read is IO_ERROR', tfile('a', F('x\n', unreadable=True), id_='s3'), err('IO_ERROR'))
+anc('b8-ancestors-invalid-ref', 'an invalid ref is INVALID_SESSION_REF', {}, err('INVALID_SESSION_REF', None), ref='a:')
+anc('b8-ancestors-xdg-state-home', 'hop records are read from XDG_STATE_HOME', {**T('a', 's3'), **T('b', 's3'), '/xdg/st/' + NAME + '/hops/' + N1: F(jd(hrec('a', 's3', 'b', 's3')))},
+    [ae('a', 's3'), ae('b', 's3', 'switch')], ref='b:s3', env={'XDG_STATE_HOME': '/xdg/st'})
+anc('b8-ancestors-hop-via-alias-name-not-matched', 'a hop names the representative; asking with the alias name finds nothing',
+    {HOMEP + '/.claude-zed': DIRE(), HOMEP + '/.claude-abc': LNK(HOMEP + '/.claude-zed'), HOMEP + '/.claude-zed/projects/%s/s3.jsonl' % PSLUG: F('x\n'),
+     **hfile(hrec('q', 's3', 'abc', 's3'), N1)}, [ae('zed', 's3', None, False)], ref='zed:s3')
+# a long chain: the walk stops after 1000 steps
+CHAIN = {}
+for i in range(0, 1002):
+    CHAIN.update(T('a', 's%04d' % i, derived('s%04d' % (i - 1), via='resume')) if i else T('a', 's0000'))
+anc('b8-ancestors-stops-after-1000-steps', 'a chain of 1002 sessions: 1000 parents are followed, so 1001 entries and the oldest two are not reached', CHAIN,
+    [ae('a', 's%04d' % i, 'resume' if i > 1 else None) for i in range(1, 1002)], ref='a:s1001')

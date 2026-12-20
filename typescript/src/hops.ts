@@ -1,0 +1,318 @@
+import { byteCompare, decodeUtf8, encodeUtf8 } from "./bytes.js";
+import { Ctx, isObject } from "./ctx.js";
+import { guarded, MultiAccountError } from "./errors.js";
+import { fsCode } from "./fs.js";
+import { fastForwardState, handoverSession, surveyHandover } from "./handover.js";
+import type { TargetHolds } from "./handover.js";
+import { identity } from "./identity.js";
+import { locateIn } from "./locate.js";
+import type { LocatedSession, SessionLocation } from "./locate.js";
+import { osDirs } from "./osdirs.js";
+import { parseSessionRef, SESSION_ID } from "./sessionref.js";
+import type { Identity, Inputs } from "./types.js";
+
+/** Where and how to resume a session: run `claude` with `args` in `cwd` (null when unknown). */
+export interface Resume {
+  cwd: string | null;
+  args: string[];
+}
+
+/** Result of {@link flowPlan} (B8). `accountsDiffer` and `crossesOrg` are `true`, `false` or `"unknown"`. */
+export interface FlowPlan {
+  sourceStatus: "live" | "unknown" | "dead" | "none";
+  targetHolds: TargetHolds;
+  accountsDiffer: boolean | "unknown";
+  crossesOrg: boolean | "unknown";
+  resume: Resume;
+}
+
+/** One side of a hop record; a uuid is null when unknown. */
+export interface HopEnd {
+  account: string;
+  sessionId: string;
+  accountUuid: string | null;
+  organizationUuid: string | null;
+}
+
+/** A hop record as written (B8). The property order is the key order of the file. */
+export interface HopRecord {
+  version: 1;
+  via: "switch";
+  at: string;
+  from: HopEnd;
+  to: HopEnd;
+}
+
+/** Result of {@link flow}. `hop` is the record as written. */
+export interface FlowResult {
+  hop: HopRecord;
+  copied: string[];
+  skipped: string[];
+  resume: Resume;
+}
+
+/** Options of {@link flow}. `force` overrides sessions of unknown state, never live ones. */
+export interface FlowOptions {
+  force?: boolean;
+}
+
+/** A hop record as read from a file: every key it had, plus `file`. */
+export type StoredHop = Record<string, unknown> & { file: string };
+
+/** One step of a session's ancestry (B8). `via` is how it continued from the previous entry (null for the first). */
+export interface Ancestor {
+  account: string;
+  sessionId: string;
+  via: string | null;
+  found: boolean;
+}
+
+const HOP_FILE = /^[0-9]{8}T[0-9]{6}Z-[1-9][0-9]*\.json$/;
+const MAX_STEPS = 1000;
+
+async function representative(ctx: Ctx, name: string): Promise<string> {
+  const e = await ctx.entry(name);
+  return e?.rep?.name ?? name;
+}
+
+interface Planned {
+  plan: FlowPlan;
+  account: string;
+  sessionId: string;
+  source: SessionLocation;
+  toRep: string;
+  ident: Identity | null;
+}
+
+async function planFlow(ctx: Ctx, inputs: Inputs, ref: string, to: string): Promise<Planned> {
+  const { account, sessionId } = parseSessionRef(ref);
+  await ctx.gate(account);
+  await ctx.gate(to);
+  if (await ctx.sameAccount(account, to)) throw new MultiAccountError("SAME_ACCOUNT", `${account} and ${to} are the same account`);
+  const entries = await locateIn(ctx, sessionId, await representative(ctx, account));
+  const first = entries[0];
+  if (first === undefined) throw new MultiAccountError("SESSION_NOT_FOUND", `session ${sessionId} not found in ${account}`);
+  const source = first.loc;
+  const sv = await surveyHandover(ctx, sessionId, account, to);
+  const { holds } = await fastForwardState(ctx, sessionId, sv);
+  const ident = await identity(inputs, to);
+  const fromUuid = source.owner?.accountUuid ?? null;
+  const toUuid = ident?.accountUuid ?? null;
+  const accountsDiffer: boolean | "unknown" = fromUuid === null || toUuid === null ? "unknown" : fromUuid !== toUuid;
+  const orgs = [...source.orgsSeen];
+  if (source.owner?.organizationUuid != null) orgs.push(source.owner.organizationUuid);
+  const toOrg = ident?.orgUuid ?? null;
+  const crossesOrg: boolean | "unknown" = toOrg === null || orgs.length === 0 ? "unknown" : orgs.some((o) => o !== toOrg);
+  const args = ["--resume", sessionId];
+  if (accountsDiffer !== false) args.push("--allow-account-switch");
+  return {
+    plan: { sourceStatus: source.status, targetHolds: holds, accountsDiffer, crossesOrg, resume: { cwd: source.cwd, args } },
+    account,
+    sessionId,
+    source,
+    toRep: await representative(ctx, to),
+    ident,
+  };
+}
+
+/**
+ * `flowPlan(ref, to)`: describes a hop of `ref` (`<account>:<session-id>`) to the account `to` without changing
+ * anything (B8). Errors in order: `INVALID_SESSION_REF`, the account gate for the ref's account then `to`,
+ * `SAME_ACCOUNT`, `SESSION_NOT_FOUND` (the source account holds no `<id>.jsonl`). Liveness is reported in
+ * `sourceStatus`, never refused.
+ */
+export function flowPlan(inputs: Inputs, ref: string, to: string): Promise<FlowPlan> {
+  return guarded(async () => (await planFlow(new Ctx(inputs), inputs, ref, to)).plan);
+}
+
+/** Creates `path` with mode 0700, and missing parents inside home (or the state and hops directories themselves). */
+async function mkdirs(ctx: Ctx, path: string, state: string, hops: string): Promise<void> {
+  const { P, fs } = ctx;
+  try {
+    await fs.lstat(path);
+    return;
+  } catch {
+    /* missing */
+  }
+  const parent = P.parent(path);
+  const home = P.join(ctx.home);
+  if (parent !== null && (parent === state || parent === hops || parent.startsWith(home.replace(/[\\/]+$/, "") + P.sep))) {
+    await mkdirs(ctx, parent, state, hops);
+  }
+  try {
+    await fs.mkdir(path, 0o700);
+  } catch (e) {
+    if (fsCode(e) !== "EEXIST") throw e;
+  }
+}
+
+async function writeHop(ctx: Ctx, inputs: Inputs, hop: HopRecord): Promise<void> {
+  const { P, fs } = ctx;
+  const state = osDirs(inputs).state;
+  const hops = P.join(state, "hops");
+  await mkdirs(ctx, hops, state, hops);
+  const data = encodeUtf8(`${JSON.stringify(hop)}\n`);
+  const stamp = hop.at.replace(/[-:]/g, "");
+  for (let n = 1; ; n++) {
+    let h;
+    try {
+      h = await fs.open(P.join(hops, `${stamp}-${n}.json`), ["CREAT_EXCL_WRONLY"], 0o600);
+    } catch (e) {
+      if (fsCode(e) === "EEXIST") continue;
+      throw e;
+    }
+    try {
+      await h.write(data);
+      await h.sync();
+    } finally {
+      await h.close();
+    }
+    return;
+  }
+}
+
+/**
+ * `flow(ref, to, {force})`: hops `ref` to the account `to` (B8): the checks of {@link flowPlan}, then
+ * `handoverSession` with `fastForward` and `force` (so `SESSION_LIVE` and `SESSION_DIVERGED` apply), then a hop
+ * record in `<state>/hops/`. `hop` in the result is the record as written.
+ */
+export function flow(inputs: Inputs, ref: string, to: string, opts: FlowOptions = {}): Promise<FlowResult> {
+  return guarded(async () => {
+    const ctx = new Ctx(inputs);
+    const p = await planFlow(ctx, inputs, ref, to);
+    const at = ctx.requireClock().now().toISOString().slice(0, 19) + "Z";
+    const moved = await handoverSession(inputs, p.sessionId, p.account, to, { fastForward: true, force: opts.force === true });
+    const owner = p.source.owner;
+    const hop: HopRecord = {
+      version: 1,
+      via: "switch",
+      at,
+      from: { account: p.source.account, sessionId: p.sessionId, accountUuid: owner?.accountUuid ?? null, organizationUuid: owner?.organizationUuid ?? null },
+      to: { account: p.toRep, sessionId: p.sessionId, accountUuid: p.ident?.accountUuid ?? null, organizationUuid: p.ident?.orgUuid ?? null },
+    };
+    await writeHop(ctx, inputs, hop);
+    return { hop, copied: moved.copied, skipped: moved.skipped, resume: p.plan.resume };
+  });
+}
+
+const isEnd = (x: unknown): boolean => isObject(x) && typeof x["account"] === "string" && typeof x["sessionId"] === "string";
+
+/** Every valid hop record with `file` added, sorted by file name bytewise. */
+async function allHops(ctx: Ctx, inputs: Inputs): Promise<StoredHop[]> {
+  const dir = ctx.P.join(osDirs(inputs).state, "hops");
+  let names: string[];
+  try {
+    names = await ctx.fs.readdir(dir);
+  } catch (e) {
+    const code = fsCode(e);
+    if (code === "ENOENT" || code === "ENOTDIR") return [];
+    throw e;
+  }
+  const out: StoredHop[] = [];
+  for (const name of names.filter((n) => HOP_FILE.test(n)).sort(byteCompare)) {
+    let data: Uint8Array;
+    try {
+      data = await ctx.readBytes(ctx.P.join(dir, name));
+    } catch (e) {
+      if (fsCode(e) === "ENOENT") continue;
+      throw e;
+    }
+    let rec: unknown;
+    try {
+      rec = JSON.parse(decodeUtf8(data));
+    } catch {
+      continue;
+    }
+    if (!isObject(rec) || rec["version"] !== 1 || !isEnd(rec["from"]) || !isEnd(rec["to"])) continue;
+    out.push({ ...rec, file: name });
+  }
+  return out;
+}
+
+const end = (h: StoredHop, side: "from" | "to"): { account: string; sessionId: string } => {
+  const e = h[side] as { account: string; sessionId: string };
+  return { account: e.account, sessionId: e.sessionId };
+};
+
+/**
+ * `hopsOf(ref)`: the hop records that start or end at `ref`, sorted by file name, each with `file` added (B8).
+ * A record is returned as written, with its unknown keys. Files that are not valid records are skipped.
+ */
+export function hopsOf(inputs: Inputs, ref: string): Promise<StoredHop[]> {
+  return guarded(async () => {
+    const r = parseSessionRef(ref);
+    const matches = (e: { account: string; sessionId: string }): boolean => e.account === r.account && e.sessionId === r.sessionId;
+    return (await allHops(new Ctx(inputs), inputs)).filter((h) => matches(end(h, "from")) || matches(end(h, "to")));
+  });
+}
+
+/**
+ * `ancestors(ref)`: walks back from a session, oldest first (B8). The parent of a session is the `from` of the last
+ * hop record (by file name) that ends at it, with `via: "switch"`; else the first other session id in the first
+ * `derived-from` line of its account's newest transcript, with that entry's `via`. The walk stops at a session
+ * without a parent, at a parent already visited, after 1000 steps, or at a parent whose transcript is not found.
+ * The last entry is `ref`.
+ */
+export function ancestors(inputs: Inputs, ref: string): Promise<Ancestor[]> {
+  return guarded(async () => {
+    const r = parseSessionRef(ref);
+    const ctx = new Ctx(inputs);
+    const id = (a: string, s: string): string => JSON.stringify([a, s]);
+    const parentOf = new Map<string, { account: string; sessionId: string }>();
+    for (const h of await allHops(ctx, inputs)) {
+      const t = end(h, "to");
+      parentOf.set(id(t.account, t.sessionId), end(h, "from"));
+    }
+    const cache = new Map<string, LocatedSession[]>();
+    const lookup = async (account: string, sessionId: string): Promise<LocatedSession[]> => {
+      const k = id(account, sessionId);
+      let v = cache.get(k);
+      if (v === undefined) {
+        v = SESSION_ID.test(sessionId) ? await locateIn(ctx, sessionId, account) : [];
+        cache.set(k, v);
+      }
+      return v;
+    };
+    const derivedParent = async (account: string, sessionId: string): Promise<{ sessionId: string; via: string | null } | null> => {
+      for (const item of (await lookup(account, sessionId))[0]?.derived ?? []) {
+        if (!isObject(item)) continue;
+        const sid = item["id"];
+        if (typeof sid !== "string" || sid === sessionId || !SESSION_ID.test(sid)) continue;
+        return { sessionId: sid, via: typeof item["via"] === "string" ? item["via"] : null };
+      }
+      return null;
+    };
+    let cur = { account: r.account, sessionId: r.sessionId };
+    const chain = [cur];
+    const vias: (string | null)[] = [null];
+    const seen = new Set([id(cur.account, cur.sessionId)]);
+    for (let step = 0; step < MAX_STEPS; step++) {
+      let parent: { account: string; sessionId: string };
+      let via: string | null;
+      const hop = parentOf.get(id(cur.account, cur.sessionId));
+      if (hop !== undefined) {
+        parent = hop;
+        via = "switch";
+      } else {
+        const d = await derivedParent(cur.account, cur.sessionId);
+        if (d === null) break;
+        parent = { account: cur.account, sessionId: d.sessionId };
+        via = d.via;
+      }
+      if (seen.has(id(parent.account, parent.sessionId))) break;
+      seen.add(id(parent.account, parent.sessionId));
+      vias[vias.length - 1] = via;
+      chain.push(parent);
+      vias.push(null);
+      cur = parent;
+      if ((await lookup(cur.account, cur.sessionId)).length === 0) break;
+    }
+    const out: Ancestor[] = [];
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const c = chain[i] as { account: string; sessionId: string };
+      const found = i === chain.length - 1 ? (await lookup(c.account, c.sessionId)).length > 0 : true;
+      out.push({ account: c.account, sessionId: c.sessionId, via: vias[i] ?? null, found });
+    }
+    return out;
+  });
+}

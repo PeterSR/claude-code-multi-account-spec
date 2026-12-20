@@ -36,15 +36,21 @@ export function handoverSession(
   return guarded(() => handover(inputs, id, from, to, opts));
 }
 
-async function handover(inputs: Inputs, id: string, from: string, to: string, opts: HandoverOptions): Promise<HandoverResult> {
-  const ctx = new Ctx(inputs);
+/** The read only view of the locations of one session id in a source and a destination account (B4). */
+export interface HandoverSurvey {
+  src: string;
+  dst: string;
+  at: (root: string, rel: string) => string;
+  parentKind: (root: string, rel: string) => Promise<"dir" | "absent" | "bad">;
+  skippedParents: Set<string>;
+  /** Plain-dir slugs of the source. */
+  sourceSlugs: Set<string>;
+  srcLocs: { rel: string; type: string }[];
+  dstLocs: { rel: string; type: string }[];
+}
+
+export async function surveyHandover(ctx: Ctx, id: string, from: string, to: string): Promise<HandoverSurvey> {
   const { P, fs } = ctx;
-  if (typeof id !== "string" || !SESSION_ID.test(id)) {
-    throw new MultiAccountError("INVALID_SESSION_ID", `invalid session id: ${JSON.stringify(id)}`);
-  }
-  await ctx.gate(from);
-  await ctx.gate(to);
-  if (await ctx.sameAccount(from, to)) throw new MultiAccountError("SAME_ACCOUNT", `${from} and ${to} are the same account`);
   const src = ctx.configHome(from);
   const dst = ctx.configHome(to);
 
@@ -115,6 +121,44 @@ async function handover(inputs: Inputs, id: string, from: string, to: string, op
   const locations = (root: string, list: string[]): Promise<{ rel: string; type: string }[]> => existing(root, list);
 
   const srcLocs = await locations(src, rels(srcSlugs, !sf.projectsBad, srcFlat));
+  const dstLocs = await locations(dst, rels(destSlugs, !st.projectsBad, dstFlat));
+  return { src, dst, at, parentKind, skippedParents, sourceSlugs: sf.plain, srcLocs, dstLocs };
+}
+
+export type TargetHolds = "none" | "prefix" | "diverged" | "other";
+
+/**
+ * What a fast-forward would do (B4, B8): `none` when the destination holds no location, `diverged` (with the
+ * first such destination transcript) when a destination transcript is not a byte prefix of its source
+ * counterpart, `prefix` when every pair is, `other` when locations exist but no source slug has a transcript in both.
+ */
+export async function fastForwardState(ctx: Ctx, id: string, sv: HandoverSurvey): Promise<{ holds: TargetHolds; path: string | null }> {
+  if (sv.dstLocs.length === 0) return { holds: "none", path: null };
+  const { fs } = ctx;
+  const isFile = (p: string): Promise<boolean> => fs.lstat(p).then((s) => s.type === "file", () => false);
+  let pairs = 0;
+  for (const slug of [...sv.sourceSlugs].sort(byteCompare)) {
+    const rel = `projects/${slug}/${id}.jsonl`;
+    const [sp, dp] = [sv.at(sv.src, rel), sv.at(sv.dst, rel)];
+    if (!(await isFile(sp)) || !(await isFile(dp))) continue;
+    pairs++;
+    const [sb, db] = [await ctx.readBytes(sp, ["NOFOLLOW"]), await ctx.readBytes(dp, ["NOFOLLOW"])];
+    if (db.length > sb.length || Buffer.compare(sb.subarray(0, db.length), db) !== 0) return { holds: "diverged", path: dp };
+  }
+  return { holds: pairs > 0 ? "prefix" : "other", path: null };
+}
+
+async function handover(inputs: Inputs, id: string, from: string, to: string, opts: HandoverOptions): Promise<HandoverResult> {
+  const ctx = new Ctx(inputs);
+  const { P, fs } = ctx;
+  if (typeof id !== "string" || !SESSION_ID.test(id)) {
+    throw new MultiAccountError("INVALID_SESSION_ID", `invalid session id: ${JSON.stringify(id)}`);
+  }
+  await ctx.gate(from);
+  await ctx.gate(to);
+  if (await ctx.sameAccount(from, to)) throw new MultiAccountError("SAME_ACCOUNT", `${from} and ${to} are the same account`);
+  const sv = await surveyHandover(ctx, id, from, to);
+  const { src, dst, at, parentKind, skippedParents, srcLocs, dstLocs } = sv;
   if (!srcLocs.some((l) => l.type === "file" || l.type === "dir")) {
     throw new MultiAccountError("SESSION_NOT_FOUND", `session ${id} not found in ${from}`);
   }
@@ -128,22 +172,13 @@ async function handover(inputs: Inputs, id: string, from: string, to: string, op
       }
     }
   }
-  const dstLocs = await locations(dst, rels(destSlugs, !st.projectsBad, dstFlat));
   let overwrite = opts.overwrite === true;
   if (dstLocs.length > 0 && !overwrite && opts.fastForward === true) {
-    const isFile = (p: string): Promise<boolean> => fs.lstat(p).then((s) => s.type === "file", () => false);
-    let pairs = 0;
-    for (const slug of [...sf.plain].sort(byteCompare)) {
-      const rel = `projects/${slug}/${id}.jsonl`;
-      const [sp, dp] = [at(src, rel), at(dst, rel)];
-      if (!(await isFile(sp)) || !(await isFile(dp))) continue;
-      pairs++;
-      const [sb, db] = [await ctx.readBytes(sp, ["NOFOLLOW"]), await ctx.readBytes(dp, ["NOFOLLOW"])];
-      if (db.length > sb.length || Buffer.compare(sb.subarray(0, db.length), db) !== 0) {
-        throw new MultiAccountError("SESSION_DIVERGED", `${dp} is not a prefix of the source transcript`, dp);
-      }
+    const ff = await fastForwardState(ctx, id, sv);
+    if (ff.holds === "diverged") {
+      throw new MultiAccountError("SESSION_DIVERGED", `${ff.path} is not a prefix of the source transcript`, ff.path);
     }
-    overwrite = pairs > 0;
+    overwrite = ff.holds === "prefix";
   }
   if (dstLocs.length > 0 && !overwrite) {
     throw new MultiAccountError("SESSION_EXISTS", `session ${id} exists in ${to}`);

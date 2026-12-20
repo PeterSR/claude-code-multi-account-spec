@@ -1443,6 +1443,193 @@ class Lib:
         out.sort(key=lambda e: e['mtime'], reverse=True)
         return {'sessions': out}
 
+    # B8 hops
+    def hop_ref(self, ref):
+        if not isinstance(ref, str) or ':' not in ref:
+            raise Err('INVALID_SESSION_REF')
+        account, sid = ref.split(':', 1)
+        self.check_ref_parts(account, sid)
+        return account, sid
+
+    def rep_name(self, name):
+        a = self.acc(name)
+        return a['rep']['name'] if a is not None and a['rep'] is not None else name
+
+    def source_entries(self, account, sid):
+        """locate_session entries of one (representative) account, newest first."""
+        return [e for e in self.op_locate_session({'id': sid})['entries'] if e['account'] == account]
+
+    def flow_checks(self, ref, to):
+        account, sid = self.hop_ref(ref)
+        self.gate(account)
+        self.gate(to)
+        if self.same_account(account, to):
+            raise Err('SAME_ACCOUNT')
+        entries = self.source_entries(self.rep_name(account), sid)
+        if not entries:
+            raise Err('SESSION_NOT_FOUND')
+        src = entries[0]
+        holds = self.op_handover_session({'id': sid, 'from': account, 'to': to, '_inspect': True})
+        ident = self.op_identity({'name': to})
+        fu = (src['owner'] or {}).get('accountUuid')
+        tu = (ident or {}).get('accountUuid')
+        differ = 'unknown' if fu is None or tu is None else fu != tu
+        orgs = list(src['orgsSeen'])
+        if src['owner'] and src['owner'].get('organizationUuid') is not None:
+            orgs.append(src['owner']['organizationUuid'])
+        to_org = (ident or {}).get('orgUuid')
+        if to_org is None or not orgs:
+            crosses = 'unknown'
+        else:
+            crosses = any(o != to_org for o in orgs)
+        args = ['--resume', sid] + ([] if differ is False else ['--allow-account-switch'])
+        plan = {'sourceStatus': src['status'], 'targetHolds': holds, 'accountsDiffer': differ, 'crossesOrg': crosses,
+                'resume': {'cwd': src['cwd'], 'args': args}}
+        return account, sid, to, src, ident, plan
+
+    def op_flow_plan(self, args):
+        return self.flow_checks(args['ref'], args['to'])[5]
+
+    def hops_dir(self):
+        return self.P.join(self.op_os_dirs({})['state'], 'hops')
+
+    def op_flow(self, args):
+        account, sid, to, src, ident, plan = self.flow_checks(args['ref'], args['to'])
+        res = self.op_handover_session({'id': sid, 'from': account, 'to': to, 'force': args.get('force'), 'fastForward': True})
+        at = iso(self.now)
+        o = src['owner'] or {}
+        hop = {'version': 1, 'via': 'switch', 'at': at,
+               'from': {'account': src['account'], 'sessionId': sid, 'accountUuid': o.get('accountUuid'),
+                        'organizationUuid': o.get('organizationUuid')},
+               'to': {'account': self.rep_name(to), 'sessionId': sid, 'accountUuid': (ident or {}).get('accountUuid'),
+                      'organizationUuid': (ident or {}).get('orgUuid')}}
+        state = self.op_os_dirs({})['state']
+        hops = self.P.join(state, 'hops')
+        home_n = self.P.join(self.home)
+
+        def mk(p):
+            try:
+                self.fs.lstat(p)
+                return
+            except FsErr:
+                pass
+            par = self.P.parent(p)
+            if par is not None and (par in (state, hops) or par.startswith(home_n.rstrip(self.P.sep) + self.P.sep)):
+                mk(par)
+            self.fs.mkdir(p, '0700')
+        mk(hops)
+        text = json.dumps(hop, separators=(',', ':'), ensure_ascii=False) + '\n'
+        stamp = at.replace('-', '').replace(':', '')
+        n = 1
+        while True:
+            try:
+                self.fs.create_file(self.P.join(hops, '%s-%d.json' % (stamp, n)), text.encode('utf-8'), '0600')
+                break
+            except FsErr as e:
+                if e.code != 'EEXIST':
+                    raise
+                n += 1
+        return {'hop': hop, 'copied': res['copied'], 'skipped': res['skipped'], 'resume': plan['resume']}
+
+    HOP_NAME = re.compile(r'[0-9]{8}T[0-9]{6}Z-[1-9][0-9]*\.json')
+
+    def all_hops(self):
+        d = self.hops_dir()
+        try:
+            names = self.fs.readdir(d)
+        except FsErr as e:
+            if e.code in ('ENOENT', 'ENOTDIR'):
+                return []
+            raise
+        out = []
+        for n in sorted(x for x in names if self.HOP_NAME.fullmatch(x)):
+            try:
+                data = self.fs.read(self.P.join(d, n), 1 << 30)
+            except FsErr as e:
+                if e.code == 'ENOENT':
+                    continue
+                raise
+            try:
+                rec = json.loads(data.decode('utf-8'), parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))
+            except (ValueError, RecursionError):
+                continue
+            if not isinstance(rec, dict) or isinstance(rec.get('version'), bool) or not isinstance(rec.get('version'), (int, float)) or rec['version'] != 1:
+                continue
+            ok = True
+            for k in ('from', 'to'):
+                e = rec.get(k)
+                if not (isinstance(e, dict) and isinstance(e.get('account'), str) and isinstance(e.get('sessionId'), str)):
+                    ok = False
+            if ok:
+                rec = dict(rec)
+                rec['file'] = n
+                out.append(rec)
+        return out
+
+    def op_hops_of(self, args):
+        account, sid = self.hop_ref(args['ref'])
+        return {'hops': [h for h in self.all_hops()
+                         if any(h[k]['account'] == account and h[k]['sessionId'] == sid for k in ('from', 'to'))]}
+
+    def first_derived(self, path, slug):
+        data = self.fs.read(path, 1 << 40)
+        for raw in data.split(b'\n')[:-1]:
+            if len(raw) > 65536:
+                continue
+            try:
+                obj = json.loads(raw.decode('utf-8'), parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(obj, dict) and obj.get('type') == 'derived-from':
+                s_ = obj.get('sessions')
+                return s_ if isinstance(s_, list) else []
+        return []
+
+    def op_ancestors(self, args):
+        account, sid = self.hop_ref(args['ref'])
+        parent_of = {}
+        for h in self.all_hops():
+            parent_of[(h['to']['account'], h['to']['sessionId'])] = (h['from']['account'], h['from']['sessionId'])
+
+        def entries(key):
+            if SESSION_ID_RE.fullmatch(key[1]) is None:
+                return []
+            return self.source_entries(key[0], key[1])
+
+        def derived(key):
+            es = entries(key)
+            if not es:
+                return None
+            for it in self.first_derived(es[0]['transcriptPath'], es[0]['slug']):
+                i = it.get('id') if isinstance(it, dict) else None
+                if isinstance(i, str) and i != key[1] and SESSION_ID_RE.fullmatch(i):
+                    v = it.get('via')
+                    return i, v if isinstance(v, str) else None
+            return None
+        chain = [(account, sid, None)]
+        seen = {(account, sid)}
+        cur = (account, sid)
+        for _ in range(1000):
+            if cur in parent_of:
+                par, via = parent_of[cur], 'switch'
+            else:
+                d = derived(cur)
+                if d is None:
+                    break
+                par, via = (cur[0], d[0]), d[1]
+            if par in seen:
+                break
+            seen.add(par)
+            chain[-1] = (chain[-1][0], chain[-1][1], via)
+            chain.append((par[0], par[1], None))
+            cur = par
+            if not entries(cur):
+                break
+        out = [{'account': a, 'sessionId': s_, 'via': v, 'found': True} for a, s_, v in chain]
+        out[-1]['found'] = bool(entries((chain[-1][0], chain[-1][1])))
+        out.reverse()
+        return {'entries': out}
+
     # B5 signals
     def from_status_line(self, payload):
         out = []
@@ -1824,25 +2011,13 @@ class Lib:
         union = sorted(set(src_slugs) | set(dst_slugs))
         writable = list(src_slugs)
         sl = [(r, t) for r, t in locs(src, src_slugs, True) if not r.startswith('projects/') or r.split('/')[1] in writable or True]
-        if not any(t in ('file', 'dir') for _, t in sl):
-            raise Err('SESSION_NOT_FOUND')
-        self.blocked_by_sessions(self.sessions(fr), force, match=id_)
-        for r, _ in sl:
-            chain = ['projects', '/'.join(r.split('/')[:2])] if r.startswith('projects/') else [r.split('/')[0]]
-            for par in chain:
-                dp = P.join(dst, *par.split('/'))
-                try:
-                    pn = fs.lstat(dp)
-                except FsErr as e:
-                    if e.code in ('ENOENT', 'ENOTDIR'):
-                        continue
-                    raise Err('IO_ERROR', dp)
-                if pn.type != 'dir':
-                    raise Err('DESTINATION_BLOCKED', dp)
         dl = locs(dst, union, False)
         dl = [(r, t) for r, t in dl if not r.startswith('projects/') or r.split('/')[1] in dst_slugs]
-        overwrite = bool(args.get('overwrite'))
-        if dl and not overwrite and args.get('fastForward'):
+
+        def ff_state():
+            """none / prefix / diverged / other, and the first diverged destination transcript."""
+            if not dl:
+                return 'none', None
             pairs = 0
             for sg in sorted(set(r.split('/')[1] for r, t in sl if r.startswith('projects/')), key=lambda x: x.encode('utf-8')):
                 rel = 'projects/%s/%s.jsonl' % (sg, id_)
@@ -1862,9 +2037,31 @@ class Lib:
                 except FsErr:
                     raise Err('IO_ERROR', dp)
                 if not sb.startswith(db):
-                    raise Err('SESSION_DIVERGED', dp)
-            if pairs:
-                overwrite = True
+                    return 'diverged', dp
+            return ('prefix' if pairs else 'other'), None
+        if args.get('_inspect'):
+            return ff_state()[0]
+        if not any(t in ('file', 'dir') for _, t in sl):
+            raise Err('SESSION_NOT_FOUND')
+        self.blocked_by_sessions(self.sessions(fr), force, match=id_)
+        for r, _ in sl:
+            chain = ['projects', '/'.join(r.split('/')[:2])] if r.startswith('projects/') else [r.split('/')[0]]
+            for par in chain:
+                dp = P.join(dst, *par.split('/'))
+                try:
+                    pn = fs.lstat(dp)
+                except FsErr as e:
+                    if e.code in ('ENOENT', 'ENOTDIR'):
+                        continue
+                    raise Err('IO_ERROR', dp)
+                if pn.type != 'dir':
+                    raise Err('DESTINATION_BLOCKED', dp)
+        overwrite = bool(args.get('overwrite'))
+        if dl and not overwrite and args.get('fastForward'):
+            state, dp = ff_state()
+            if state == 'diverged':
+                raise Err('SESSION_DIVERGED', dp)
+            overwrite = state == 'prefix'
         if dl and not overwrite:
             raise Err('SESSION_EXISTS')
 
@@ -2081,7 +2278,7 @@ class Lib:
         return self.resolve_account('default', 'default', None, warnings, ignored)
 
 
-WRITE_OPS = ('create', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim')
+WRITE_OPS = ('create', 'flow', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim')
 
 
 def main():

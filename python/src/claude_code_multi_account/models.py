@@ -221,6 +221,45 @@ class AccountSession:
 
 
 @dataclass(frozen=True)
+class Resume:
+    """B8: where and how to resume a session: run `claude` with `args` in `cwd` (None when unknown)."""
+
+    cwd: str | None
+    args: list[str]
+
+
+@dataclass(frozen=True)
+class FlowPlan:
+    """B8: what a hop would do. `accounts_differ` and `crosses_org` are True, False or "unknown"."""
+
+    source_status: str  # "live" | "unknown" | "dead" | "none"
+    target_holds: str  # "none" | "prefix" | "diverged" | "other"
+    accounts_differ: bool | str
+    crosses_org: bool | str
+    resume: Resume
+
+
+@dataclass(frozen=True)
+class FlowResult:
+    """B8: the hop record as written (a plain dict, key order fixed), what was copied and skipped, and how to resume."""
+
+    hop: dict[str, Any]
+    copied: list[str]
+    skipped: list[str]
+    resume: Resume
+
+
+@dataclass(frozen=True)
+class Ancestor:
+    """B8: one step of a session's ancestry. `via` is how it continued from the previous entry."""
+
+    account: str
+    session_id: str
+    via: str | None
+    found: bool
+
+
+@dataclass(frozen=True)
 class OsDirs:
     config: str
     state: str

@@ -48,3 +48,27 @@ is sufficient on its own. What is left:
     Claude Code does not write such paths.
 13. Two accounts in one organization could not be tested: whether Claude Code refuses a resume on a
     different account in the same organization is inferred from the refusal text, not observed.
+
+## Added with B8 (hops between accounts)
+
+14. SPEC B8 says "the first `derived-from` line" without naming the key. The suite matches lines whose `type` is the
+    string `derived-from`, as the other record kinds (`session-owner`, `credential_org`) are matched. The first such line
+    counts even when it names no other session; later ones are ignored.
+15. A `derived-from` entry is a parent only when it is an object with a string `id` that fits the session id grammar and
+    differs from the current id; other entries are skipped, so the "first entry with another session id" is the first
+    usable one.
+16. `flow` returns the hop record as written in `hop`, without `file`; only `hopsOf` adds `file`. The hop file is written with
+    mode `0600`, as compact JSON (no spaces) plus one newline, with a fixed key order (FORMAT.md, `flow`). Byte equality of
+    that text across languages is only claimed for ASCII content.
+17. "Directories are created as B1 says" is read as: the hops directory, the state directory and missing parents strictly
+    inside `home` are created with mode 0700. A missing parent outside `home` (an `XDG_STATE_HOME` that does not exist) is not
+    created and the hop fails with `IO_ERROR`, after the session was copied. Nothing is rolled back.
+18. A ref may name any member of an alias group. `flowPlan` and `flow` look the session up in the group's representative and
+    write representatives into the record. `hopsOf` and `ancestors` compare accounts as given (no alias mapping), so a ref that
+    names a non-representative alias finds no records and `ancestors` reports it as not found.
+19. `found` of an `ancestors` entry is false only for the oldest entry when its transcript is missing. The ref itself without a
+    transcript but with a hop parent is therefore reported with `found: true`.
+20. A hop file that vanishes between listing and reading is skipped; any other read failure, and any failure listing the hops
+    directory other than `ENOENT` and `ENOTDIR`, is `IO_ERROR`. `version` must be the number 1 (`1.0` is accepted, `true` and
+    `"1"` are not).
+21. `flow` needs a clock and reads it before copying, so a missing clock leaves nothing behind.

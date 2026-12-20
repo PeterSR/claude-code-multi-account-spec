@@ -1,0 +1,34 @@
+{
+  "id": "b8-hops-of-account-and-id-from-different-ends",
+  "description": "account from one end and id from the other do not make a match",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/state/claude-code-multi-account/hops/20261001T100000Z-1.json": {
+      "type": "file",
+      "content": "{\"version\": 1, \"via\": \"switch\", \"at\": \"2026-10-06T12:00:00Z\", \"from\": {\"account\": \"a\", \"sessionId\": \"other\", \"accountUuid\": null, \"organizationUuid\": null}, \"to\": {\"account\": \"b\", \"sessionId\": \"sess-1\", \"accountUuid\": null, \"organizationUuid\": null}}"
+    }
+  },
+  "op": {
+    "name": "hops_of",
+    "args": {
+      "ref": "a:sess-1"
+    }
+  },
+  "expect": {
+    "result": {
+      "hops": []
+    }
+  }
+}

@@ -1,4 +1,4 @@
-# claude-code-multi-account-spec (draft v0.2.3)
+# claude-code-multi-account-spec (draft v0.3.0)
 
 A recommended way to **store** several Claude Code accounts on one machine and to **address** them,
 so that switchers, launchers, status lines and shell hooks written by different people agree on
@@ -1061,18 +1061,27 @@ acts on a plan whose `crossesOrg` is not `false`. This spec does not store that 
    "to": {"account": "personal", "sessionId": "<id>", "accountUuid": null, "organizationUuid": "..."}}
   ```
   `from` carries the source `owner`, `to` carries `identity(to)`, with `null` for what is unknown;
-  account names are group representatives. `at` is `now` in UTC with whole seconds.
+  account names are group representatives. `at` is `now` in UTC with whole seconds. The file is
+  compact JSON with keys in the order shown (and `account`, `sessionId`, `accountUuid`,
+  `organizationUuid` inside `from` and `to`), followed by one `\n`, mode 0600. `flowPlan` and
+  `flow` accept any name of an alias group in `ref` and in `to`. The clock is read before the copy.
+  A failure to write the record after a successful copy is `IO_ERROR`; the copy stays, since the
+  source is untouched and a copy alone is harmless. A missing parent of `<state>` outside the home
+  directory is not created (`IO_ERROR`).
 - `hopsOf(ref)` reads every file in `<state>/hops/` whose name matches
   `^[0-9]{8}T[0-9]{6}Z-[1-9][0-9]*\.json$` and returns the records whose `from` or `to` has the
   ref's account and session id, sorted by file name, each with its `file` name added. A file that
   is not strict UTF-8 JSON, not an object, of another `version`, or without string `account` and
   `sessionId` in both `from` and `to` is skipped (it may be half written). A missing directory is
-  an empty list.
+  an empty list; another listing or read failure is `IO_ERROR`. Account names are compared as given,
+  so a reference should use the group representative (A6).
 - `ancestors(ref)` walks back from a session, oldest first. At each step the parent of
   `account:id` is the `from` of the last hop (by file name) whose `to` is `account:id`, with
   `via: "switch"`; if there is none, it is the first entry with another session id in the `sessions`
-  of the first `derived-from` line of that account's newest transcript of `id` (the scan rules of
-  `locateSession`), looked up in the same account, with that entry's `via`. The walk stops at a
+  of the first line whose `type` is `derived-from` in that account's newest transcript of `id` (the
+  scan rules of `locateSession`), counting only entries that are objects with a string `id` that
+  fits the session id grammar, looked up in the same account, with that entry's `via` (`null` when
+  it is not a string). The walk stops at a
   session without a parent, at a parent already visited, after 1000 steps, or at a parent whose
   transcript is not found in its account. The result is `[{account, sessionId, via, found}]`:
   `via` is how this session continued from the previous entry (`null` for the first), and `found`
@@ -1177,6 +1186,25 @@ Known caveats, not relied on:
   ever becomes a config-dir switch, this spec should follow it.
 
 # Changelog
+
+**v0.3.0 (draft)**
+
+- Breaking: every name the spec defines uses the `claude-code-multi-account` prefix. The spec file
+  is `.claude-code-multi-account.json`, the state file `.claude-code-multi-account-state.json`, the
+  marker file `.claude-code-multi-account`, and the env vars `CLAUDE_CODE_MULTI_ACCOUNT` and
+  `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE`. Old names are ignored. `code-multi-account` is reserved;
+  `account` stays reserved for old markers. Launch env `unset` lists follow the new bytewise order.
+- B1: `osDirs`, the per-user config and state directories for records that span accounts.
+- A6: session references `<account>:<session-id>`, `parseSessionRef`, `formatSessionRef`.
+- B2: `identity` reports `accountUuid`; non-string values are `null`.
+- B4: `locateSession` and `sessionsForAll` across accounts; `fastForward` for `handoverSession`.
+- B5: `limitFromStatusLine` and `limitFromStopFailure`.
+- B7: `exemptPids` for `adopt` and `activate`.
+- B8: hops between accounts (`flowPlan`, `flow`, `hopsOf`, `ancestors`), with the consent rule for
+  moving a conversation to another organization.
+- B9: what a tool must never share between accounts.
+- "Relies on" gains the Claude Code 2.1.353 facts about session ownership, lineage and resuming
+  under another account.
 
 **v0.2.3 (draft)**
 

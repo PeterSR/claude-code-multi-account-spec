@@ -143,6 +143,56 @@ def _stage(ctx: Context, dst_root: str, top: str, plan: _Plan, staged: list[tupl
         ctx.fs.write_new(tmp, data, mode)
 
 
+@dataclass
+class Survey:
+    """What the five location kinds look like in a source and a destination (read only)."""
+
+    blocked_src: set[str]
+    src_slugs: list[str]
+    rels: list[str]  # candidate destination locations
+    src_rels: list[str]  # candidate source locations
+    existing: list[str]  # destination locations that exist, by lstat
+
+
+def survey(ctx: Context, session_id: str, src: str, dst: str) -> Survey:
+    blocked_src, blocked_dst = set(_bad_parents(ctx, src)), set(_bad_parents(ctx, dst))
+    src_slugs = [s for s in _slugs(ctx, src) if f"projects/{s}" not in blocked_src]
+    dst_slugs = [s for s in _slugs(ctx, dst) if f"projects/{s}" not in blocked_dst]
+    rels = _location_rels(session_id, sorted(set(src_slugs) | set(dst_slugs)), blocked_dst)
+    src_rels = [r for r in _location_rels(session_id, src_slugs, blocked_src)]
+    for r in src_rels:
+        if not _inside(ctx, src, _abs(ctx, src, r)):
+            raise MultiAccountError(E.INVALID_SESSION_ID, "session location escapes the config home")
+    for r in rels:
+        if not _inside(ctx, dst, _abs(ctx, dst, r)):
+            raise MultiAccountError(E.INVALID_SESSION_ID, "session location escapes the config home")
+    existing = [r for r in rels if _lstat_type(ctx, _abs(ctx, dst, r)) is not None]
+    return Survey(blocked_src, src_slugs, rels, src_rels, existing)
+
+
+def fast_forward_state(
+    ctx: Context, session_id: str, src: str, dst: str, src_slugs: list[str], existing: list[str]
+) -> tuple[str, str | None]:
+    """What a fast-forward would do (B4, B8): `none` when the destination holds no location,
+    `diverged` (with the first such destination transcript) when a destination transcript is not a
+    byte prefix of its source counterpart, `prefix` when every pair is, `other` when locations exist
+    but no slug has a transcript in both."""
+    if not existing:
+        return "none", None
+    pairs = 0
+    for slug in sorted(src_slugs):
+        rel = f"projects/{slug}/{session_id}.jsonl"
+        src_path, dst_path = _abs(ctx, src, rel), _abs(ctx, dst, rel)
+        if _lstat_type(ctx, src_path) != FILE or _lstat_type(ctx, dst_path) != FILE:
+            continue
+        pairs += 1
+        source_bytes = ctx.fs.read_file(src_path, nofollow=True)
+        dest_bytes = ctx.fs.read_file(dst_path, nofollow=True)
+        if not source_bytes.startswith(dest_bytes):
+            return "diverged", dst_path
+    return ("prefix" if pairs else "other"), None
+
+
 @io_errors
 def handover_session(
     inp: Inputs,
@@ -175,17 +225,8 @@ def handover_session(
     if ctx.same_account(from_name, to_name):
         raise MultiAccountError(E.SAME_ACCOUNT, f"{from_name!r} and {to_name!r} are the same account")
     src, dst = ctx.config_home(from_name), ctx.config_home(to_name)
-    blocked_src, blocked_dst = set(_bad_parents(ctx, src)), set(_bad_parents(ctx, dst))
-    src_slugs = [s for s in _slugs(ctx, src) if f"projects/{s}" not in blocked_src]
-    dst_slugs = [s for s in _slugs(ctx, dst) if f"projects/{s}" not in blocked_dst]
-    rels = _location_rels(session_id, sorted(set(src_slugs) | set(dst_slugs)), blocked_dst)
-    src_rels = [r for r in _location_rels(session_id, src_slugs, blocked_src)]
-    for r in src_rels:
-        if not _inside(ctx, src, _abs(ctx, src, r)):
-            raise MultiAccountError(E.INVALID_SESSION_ID, "session location escapes the config home")
-    for r in rels:
-        if not _inside(ctx, dst, _abs(ctx, dst, r)):
-            raise MultiAccountError(E.INVALID_SESSION_ID, "session location escapes the config home")
+    sv = survey(ctx, session_id, src, dst)
+    blocked_src, src_slugs, rels, src_rels, existing = sv.blocked_src, sv.src_slugs, sv.rels, sv.src_rels, sv.existing
     found = [r for r in src_rels if _lstat_type(ctx, _abs(ctx, src, r)) is not None]
     if not any(_lstat_type(ctx, _abs(ctx, src, r)) in (FILE, DIR) for r in found):
         raise MultiAccountError(E.SESSION_NOT_FOUND, f"no session {session_id!r} in {from_name!r}")
@@ -200,20 +241,11 @@ def handover_session(
             if kind is not None and kind != DIR:
                 path = _abs(ctx, dst, parent)
                 raise MultiAccountError(E.DESTINATION_BLOCKED, f"{path} is not a plain directory", path)
-    existing = [r for r in rels if _lstat_type(ctx, _abs(ctx, dst, r)) is not None]
     if existing and not overwrite and fast_forward:
-        pairs = 0
-        for slug in sorted(src_slugs):
-            rel = f"projects/{slug}/{session_id}.jsonl"
-            src_path, dst_path = _abs(ctx, src, rel), _abs(ctx, dst, rel)
-            if _lstat_type(ctx, src_path) != FILE or _lstat_type(ctx, dst_path) != FILE:
-                continue
-            pairs += 1
-            source_bytes = ctx.fs.read_file(src_path, nofollow=True)
-            dest_bytes = ctx.fs.read_file(dst_path, nofollow=True)
-            if not source_bytes.startswith(dest_bytes):
-                raise MultiAccountError(E.SESSION_DIVERGED, f"{dst_path} is not a prefix of the source transcript", dst_path)
-        overwrite = pairs > 0
+        holds, diverged = fast_forward_state(ctx, session_id, src, dst, src_slugs, existing)
+        if holds == "diverged":
+            raise MultiAccountError(E.SESSION_DIVERGED, f"{diverged} is not a prefix of the source transcript", diverged)
+        overwrite = holds == "prefix"
     if existing and not overwrite:
         raise MultiAccountError(E.SESSION_EXISTS, f"{to_name!r} already has {session_id!r}")
     source = [r for r in found if r in rels]

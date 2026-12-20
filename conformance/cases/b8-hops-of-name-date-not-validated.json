@@ -1,0 +1,53 @@
+{
+  "id": "b8-hops-of-name-date-not-validated",
+  "description": "the timestamp is only matched by shape",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/state/claude-code-multi-account/hops/99999999T999999Z-1.json": {
+      "type": "file",
+      "content": "{\"version\": 1, \"via\": \"switch\", \"at\": \"2026-10-01T10:00:00Z\", \"from\": {\"account\": \"a\", \"sessionId\": \"sess-1\", \"accountUuid\": null, \"organizationUuid\": null}, \"to\": {\"account\": \"b\", \"sessionId\": \"sess-1\", \"accountUuid\": null, \"organizationUuid\": null}}"
+    }
+  },
+  "op": {
+    "name": "hops_of",
+    "args": {
+      "ref": "a:sess-1"
+    }
+  },
+  "expect": {
+    "result": {
+      "hops": [
+        {
+          "version": 1,
+          "via": "switch",
+          "at": "2026-10-01T10:00:00Z",
+          "from": {
+            "account": "a",
+            "sessionId": "sess-1",
+            "accountUuid": null,
+            "organizationUuid": null
+          },
+          "to": {
+            "account": "b",
+            "sessionId": "sess-1",
+            "accountUuid": null,
+            "organizationUuid": null
+          },
+          "file": "99999999T999999Z-1.json"
+        }
+      ]
+    }
+  }
+}

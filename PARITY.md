@@ -62,6 +62,10 @@ Names below record the current library APIs; the libraries must match this table
 | format a session reference (pure; case result `{ref}`) | `format_session_ref` | A6 | `FormatSessionRef(account, sessionID)` | `formatSessionRef(account, sessionId)` | `format_session_ref(account, session_id)` |
 | find a session in every account (case result `{entries}`; the libraries return the list) | `locate_session` | B4 | `LocateSession(in, id)` returns `[]SessionLocation` | `locateSession(in, id)` returns `SessionLocation[]` | `locate_session(in, id)` returns `list[SessionLocation]` |
 | sessions of a project in every account (case result `{sessions}`; the libraries return the list) | `sessions_for_all` | B4 | `SessionsForAll(in, cwd)` returns `[]AccountSession` | `sessionsForAll(in, cwd)` returns `AccountSession[]` | `sessions_for_all(in, cwd)` returns `list[AccountSession]` |
+| plan a hop of a session to another account (case result: the plan; read only) | `flow_plan` | B8 | `FlowPlan(in, ref, to)` returns `*FlowPlanResult` (`AccountsDiffer` and `CrossesOrg` are `Tri`, marshalled as `true`, `false` or `"unknown"`) | `flowPlan(in, ref, to)` returns `FlowPlan` | `flow_plan(inp, ref, to)` returns `FlowPlan` |
+| hop a session: handover with fast-forward, then write a hop record (case result `{hop, copied, skipped, resume}`) | `flow` | B8 | `Flow(in, ref, to, FlowOptions{Force})` returns `*FlowResult` | `flow(in, ref, to, {force})` returns `FlowResult` | `flow(inp, ref, to, force=False)` returns `FlowResult` |
+| hop records that start or end at a session, each with `file` (case result `{hops}`; the libraries return the list of records as written) | `hops_of` | B8 | `HopsOf(in, ref)` returns `[]map[string]any` | `hopsOf(in, ref)` returns `StoredHop[]` | `hops_of(inp, ref)` returns `list[dict]` |
+| ancestry of a session, oldest first (case result `{entries}`; the libraries return the list) | `ancestors` | B8 | `Ancestors(in, ref)` returns `[]Ancestor` | `ancestors(in, ref)` returns `Ancestor[]` | `ancestors(inp, ref)` returns `list[Ancestor]` |
 | limit entries from a status line payload (pure, never fails; case result `{entries}`, the libraries return the list) | `limit_from_status_line` | B5 | `LimitFromStatusLine(payload, now)` returns `[]LimitEntry` | `limitFromStatusLine(payload, now)` returns `LimitInput[]` | `limit_from_status_line(payload, now)` returns `list[LimitEntry]` |
 | limit entries from a StopFailure hook input (pure, never fails) | `limit_from_stop_failure` | B5 | `LimitFromStopFailure(input, lastPayload, now)` | `limitFromStopFailure(input, lastPayload, now)` | `limit_from_stop_failure(input, last_payload, now)` |
 | read the validated spec file | `spec_file` | A3 | `SpecFile(in, name)` | `specFile(in, name)` | `spec_file(in, name)` |
@@ -93,14 +97,14 @@ never returns the refresh token.
 Since spec v0.3: `identity` returns `accountUuid` and nulls every value that is not a string;
 `parse_session_ref`, `format_session_ref`, `locate_session`, `sessions_for_all`, `limit_from_status_line` and
 `limit_from_stop_failure` are new suite ops; `handover_session` takes `fastForward` and `SESSION_DIVERGED` is
-a new error; `INVALID_SESSION_REF` is a new error; `adopt` and `activate` take `exemptPids`.
+a new error; `INVALID_SESSION_REF` is a new error; `adopt` and `activate` take `exemptPids`; `flow_plan`, `flow`, `hops_of` and `ancestors` (B8) are new suite ops.
 
 ## Rules
 
 - **Behaviour parity is the contract; naming is idiomatic.** A capability missing in one library is a parity break.
 - **Everything is an explicit input.** The core never reads process globals, the real clock, the real filesystem or the real process table; only the `from_process` wrapper does.
 - **Constants and data come from the spec**, never re-derived per library: error and warning codes, `spec/reserved.json`, the name grammar (full match), the env variable names.
-- **Empty lists are `[]`**, never null or nil, at every result surface (`warnings`, `overriddenBy`, `ignoredMarkers`, `unset`, `accounts`, `limits`, `copied`, `skipped`, `candidates`, `sessions`).
+- **Empty lists are `[]`**, never null or nil, at every result surface (`warnings`, `overriddenBy`, `ignoredMarkers`, `unset`, `accounts`, `limits`, `copied`, `skipped`, `candidates`, `sessions`, `hops`, `entries`).
 - **No network I/O, no credential rewriting, no token refresh** in any library.
 - **Lock retry is the library's choice but must be bounded**; giving up is `LOCK_BUSY` (the suite pins the immediate form).
 - **NFC is Unicode 16.0** in every library, with bundled tables (SPEC A2); a runtime warning does not suffice.

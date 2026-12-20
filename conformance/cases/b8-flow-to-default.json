@@ -1,0 +1,92 @@
+{
+  "id": "b8-flow-to-default",
+  "description": "a hop to the default account: the record names default, the copy lands in ~/.claude",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/sess-1.jsonl": {
+      "type": "file",
+      "content": "{\"type\": \"user\", \"cwd\": \"/home/p/proj\"}\n{\"type\": \"session-owner\", \"accountUuid\": \"acc-a\", \"organizationUuid\": \"org-a\"}\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-d\", \"organizationUuid\": \"org-d\"}}"
+    }
+  },
+  "op": {
+    "name": "flow",
+    "args": {
+      "ref": "a:sess-1",
+      "to": "default"
+    }
+  },
+  "expect": {
+    "result": {
+      "hop": {
+        "version": 1,
+        "via": "switch",
+        "at": "2026-10-06T12:00:00Z",
+        "from": {
+          "account": "a",
+          "sessionId": "sess-1",
+          "accountUuid": "acc-a",
+          "organizationUuid": "org-a"
+        },
+        "to": {
+          "account": "default",
+          "sessionId": "sess-1",
+          "accountUuid": "acc-d",
+          "organizationUuid": "org-d"
+        }
+      },
+      "copied": [
+        "projects/-home-p-proj/sess-1.jsonl"
+      ],
+      "skipped": [],
+      "resume": {
+        "cwd": "/home/p/proj",
+        "args": [
+          "--resume",
+          "sess-1",
+          "--allow-account-switch"
+        ]
+      }
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude/projects/-home-p-proj/sess-1.jsonl": {
+      "content": "{\"type\": \"user\", \"cwd\": \"/home/p/proj\"}\n{\"type\": \"session-owner\", \"accountUuid\": \"acc-a\", \"organizationUuid\": \"org-a\"}\n"
+    },
+    "/home/p/.local/state/claude-code-multi-account/hops/20261006T120000Z-1.json": {
+      "contentJson": {
+        "version": 1,
+        "via": "switch",
+        "at": "2026-10-06T12:00:00Z",
+        "from": {
+          "account": "a",
+          "sessionId": "sess-1",
+          "accountUuid": "acc-a",
+          "organizationUuid": "org-a"
+        },
+        "to": {
+          "account": "default",
+          "sessionId": "sess-1",
+          "accountUuid": "acc-d",
+          "organizationUuid": "org-d"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "id": "b8-ancestors-derived-torn-last-line-ignored",
+  "description": "a last line without a newline is never read",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/s3.jsonl": {
+      "type": "file",
+      "content": "{\"type\": \"user\"}\n{\"type\": \"derived-from\", \"v\": 1, \"sessions\": [{\"type\": \"claude_code_session\", \"id\": \"s2\"}]}",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/s2.jsonl": {
+      "type": "file",
+      "content": "",
+      "mtime": "2026-10-01T10:00:00Z"
+    }
+  },
+  "op": {
+    "name": "ancestors",
+    "args": {
+      "ref": "a:s3"
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": [
+        {
+          "account": "a",
+          "sessionId": "s3",
+          "via": null,
+          "found": true
+        }
+      ]
+    }
+  }
+}
