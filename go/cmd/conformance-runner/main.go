@@ -228,6 +228,8 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 			pid = int(f)
 		}
 		return ma.SessionOfPid(in, a.Name, pid)
+	case "os_dirs":
+		return ma.OSDirs(in), nil
 	case "project_slug":
 		return map[string]string{"slug": ma.ProjectSlug(a.Cwd)}, nil
 	case "sessions_for":

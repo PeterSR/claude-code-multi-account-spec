@@ -1,0 +1,25 @@
+{
+  "id": "b1-os-dirs-darwin-defaults",
+  "description": "darwin uses Library/Application Support for both",
+  "spec": [
+    "B1"
+  ],
+  "platform": "darwin",
+  "caseInsensitive": true,
+  "home": "/Users/p",
+  "cwd": "/Users/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {},
+  "op": {
+    "name": "os_dirs",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "config": "/Users/p/Library/Application Support/claude-code-multi-account",
+      "state": "/Users/p/Library/Application Support/claude-code-multi-account"
+    }
+  }
+}

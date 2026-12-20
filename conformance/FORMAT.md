@@ -248,7 +248,7 @@ given value, key order irrelevant). Paths not listed are not checked, except for
 - **Account gate** (ops that take an account `name` and read or write inside it): validate grammar
   (`INVALID_NAME`), then `default` is always present; otherwise the account must be discovered
   (`ACCOUNT_NOT_FOUND`, path = `join(home, ".claude-"+name)`), and not dangling or unreadable
-  (`ACCOUNT_UNAVAILABLE`, same path). Pure ops (`canonical_path`, `env`, `credential_locations`) do
+  (`ACCOUNT_UNAVAILABLE`, same path). Pure ops (`canonical_path`, `env`, `credential_locations`, `os_dirs`, `project_slug`) do
   not gate.
 - **Config home** of an account: `default` is `join(home, ".claude")`, a named account is its
   canonical path. All reads inside an account go through that path (links followed by the FS).
@@ -677,6 +677,15 @@ order, without availability. Same errors as `pick` (`INVALID_NAME`, `SPEC_FILE_I
 **`session_of_pid`** args `{name, pid}`. Account gate. Result `{"sessionId": <string|null>}`: the string
 `sessionId` of `<config home>/sessions/<pid>.json` if it parses to an object and the string is
 non-empty, else `null`. A `pid` that is not an integer of at least 1 gives `null`. No liveness check.
+
+**`os_dirs`** args `{}`. Pure; no account, no fs. Inputs are the case's `env`, `home` and `platform`. Result
+`{"config": str, "state": str}`. `linux`: `config` from `XDG_CONFIG_HOME`, else `<home>/.config`; `state` from
+`XDG_STATE_HOME`, else `<home>/.local/state`. `darwin`: both are `<home>/Library/Application Support`, the
+`XDG_*` variables are ignored. `win32`: `config` from `APPDATA`, else `<home>\AppData\Roaming`; `state` from
+`LOCALAPPDATA`, else `<home>\AppData\Local`. A variable is used only when set (matched by exact name), non-empty
+and absolute by the platform's A3 rule (win32: a drive letter, colon, then `/` or `\`); otherwise the fallback
+applies. Each base is joined with `claude-code-multi-account` using the platform's `path.join` (lexical, so a
+trailing separator, `.` and `..` are resolved) and the result is NFC. Never fails.
 
 **`project_slug`** args `{cwd}`. Pure; no account, no fs. Result `{"slug": str}`: each UTF-16 code unit
 of `cwd` that is not `[A-Za-z0-9]` becomes `-`; if the result is longer than 200 characters it is

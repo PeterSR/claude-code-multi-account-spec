@@ -1,0 +1,28 @@
+{
+  "id": "b1-os-dirs-darwin-ignores-xdg",
+  "description": "darwin never reads XDG variables",
+  "spec": [
+    "B1"
+  ],
+  "platform": "darwin",
+  "caseInsensitive": true,
+  "home": "/Users/p",
+  "cwd": "/Users/p",
+  "env": {
+    "XDG_CONFIG_HOME": "/xdg/cfg",
+    "XDG_STATE_HOME": "/xdg/st"
+  },
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {},
+  "op": {
+    "name": "os_dirs",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "config": "/Users/p/Library/Application Support/claude-code-multi-account",
+      "state": "/Users/p/Library/Application Support/claude-code-multi-account"
+    }
+  }
+}

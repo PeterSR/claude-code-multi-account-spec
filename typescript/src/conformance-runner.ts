@@ -13,6 +13,7 @@ import {
   identityFor,
   limits,
   poolMembers,
+  osDirs,
   projectSlug,
   sessionOfPid,
   sessionsFor,
@@ -141,6 +142,8 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
       return { members: await poolMembers(inputs, a["pool"] as string) };
     case "session_of_pid":
       return { sessionId: await sessionOfPid(inputs, name, a["pid"] as number) };
+    case "os_dirs":
+      return osDirs(inputs);
     case "project_slug":
       return { slug: projectSlug(a["cwd"] as string) };
     case "sessions_for":

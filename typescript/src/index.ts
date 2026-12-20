@@ -8,6 +8,8 @@ export type { DumpEntry, FakeEntry, FakeFsOptions } from "./fake-fs.js";
 export { FsError } from "./fs.js";
 export type { FileType, Fs, FsHandle, FsStat, OpenFlag } from "./fs.js";
 export { credentials, identity, identityFor, usage, usageFor } from "./identity.js";
+export { osDirs } from "./osdirs.js";
+export type { OsDirs } from "./osdirs.js";
 export { projectSlug, sessionsFor } from "./project.js";
 export type { ProjectSession } from "./project.js";
 export { claim, specFile, unclaim, updateSpecFile } from "./spec-file.js";

@@ -1,0 +1,25 @@
+{
+  "id": "b1-os-dirs-win32-home-forward-slash",
+  "description": "a forward slash home is normalised to backslashes",
+  "spec": [
+    "B1"
+  ],
+  "platform": "win32",
+  "caseInsensitive": true,
+  "home": "C:/Users/p/",
+  "cwd": "C:/Users/p/",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {},
+  "op": {
+    "name": "os_dirs",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "config": "C:\\Users\\p\\AppData\\Roaming\\claude-code-multi-account",
+      "state": "C:\\Users\\p\\AppData\\Local\\claude-code-multi-account"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "id": "b1-os-dirs-linux-env-name-exact",
+  "description": "variable names are matched exactly (case sensitive)",
+  "spec": [
+    "B1"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {
+    "xdg_config_home": "/xdg/cfg",
+    "XDG_STATE_HOME ": "/xdg/st"
+  },
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {},
+  "op": {
+    "name": "os_dirs",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "config": "/home/p/.config/claude-code-multi-account",
+      "state": "/home/p/.local/state/claude-code-multi-account"
+    }
+  }
+}

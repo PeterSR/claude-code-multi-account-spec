@@ -1,0 +1,28 @@
+{
+  "id": "b1-os-dirs-win32-set",
+  "description": "APPDATA and LOCALAPPDATA are used when absolute",
+  "spec": [
+    "B1"
+  ],
+  "platform": "win32",
+  "caseInsensitive": true,
+  "home": "C:\\Users\\p",
+  "cwd": "C:\\Users\\p",
+  "env": {
+    "APPDATA": "D:\\Roam",
+    "LOCALAPPDATA": "D:\\Loc\\"
+  },
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {},
+  "op": {
+    "name": "os_dirs",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "config": "D:\\Roam\\claude-code-multi-account",
+      "state": "D:\\Loc\\claude-code-multi-account"
+    }
+  }
+}

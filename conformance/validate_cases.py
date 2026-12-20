@@ -28,7 +28,7 @@ OPS = {
     'usage': {'name', 'resolve'},
     'limits': {'name'}, 'available_at': {'name', 'model'}, 'spec_file': {'name'}, 'update_spec_file': {'name', 'patch'},
     'claim': {'name', 'dir'}, 'unclaim': {'name', 'dir'}, 'pool_members': {'pool'}, 'session_of_pid': {'name', 'pid'},
-    'project_slug': {'cwd'}, 'sessions_for': {'name', 'cwd'},
+    'project_slug': {'cwd'}, 'sessions_for': {'name', 'cwd'}, 'os_dirs': set(),
     'credentials': {'name'},
     'live_sessions': {'name'},
     'handover_session': {'id', 'from', 'to', 'overwrite', 'force'},

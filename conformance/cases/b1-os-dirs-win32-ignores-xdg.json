@@ -1,0 +1,28 @@
+{
+  "id": "b1-os-dirs-win32-ignores-xdg",
+  "description": "win32 does not read XDG variables",
+  "spec": [
+    "B1"
+  ],
+  "platform": "win32",
+  "caseInsensitive": true,
+  "home": "C:\\Users\\p",
+  "cwd": "C:\\Users\\p",
+  "env": {
+    "XDG_CONFIG_HOME": "D:\\x",
+    "XDG_STATE_HOME": "D:\\y"
+  },
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {},
+  "op": {
+    "name": "os_dirs",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "config": "C:\\Users\\p\\AppData\\Roaming\\claude-code-multi-account",
+      "state": "C:\\Users\\p\\AppData\\Local\\claude-code-multi-account"
+    }
+  }
+}

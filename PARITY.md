@@ -55,6 +55,7 @@ Names below record the current library APIs; the libraries must match this table
 | when an account is next available | `available_at` | B5 | `AvailableAt(in, name, now, model)` | `availableAt(in, name, now, {model})` | `available_at(in, name, now, model=None)` |
 | pool members in pick order | `pool_members` | B6 | `PoolMembers(in, pool)` | `poolMembers(in, pool)` | `pool_members(in, pool)` |
 | session id of a pid | `session_of_pid` | B3 | `SessionOfPid(in, name, pid)` | `sessionOfPid(in, name, pid)` | `session_of_pid(in, name, pid)` |
+| OS config and state dirs (pure; result `{config, state}`) | `os_dirs` | B1 | `OSDirs(in)` returns `OSDirsResult{Config, State}` | `osDirs({env, home, platform})` returns `OsDirs` | `os_dirs(inp)` returns `OsDirs(config, state)` |
 | project folder name of a cwd (pure) | `project_slug` | B4 | `ProjectSlug(cwd)` | `projectSlug(cwd)` | `project_slug(cwd)` |
 | sessions of a project, newest first | `sessions_for` | B4 | `SessionsFor(in, name, cwd)` | `sessionsFor(in, name, cwd)` | `sessions_for(in, name, cwd)` |
 | read the validated spec file | `spec_file` | A3 | `SpecFile(in, name)` | `specFile(in, name)` | `spec_file(in, name)` |

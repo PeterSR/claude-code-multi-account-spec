@@ -37,6 +37,7 @@ from .models import (
     LimitEntry,
     Limits,
     Marker,
+    OsDirs,
     Resolution,
     Session,
     SlotState,
@@ -45,6 +46,7 @@ from .models import (
     Usage,
 )
 from .naming import canonical_path
+from .osdirs import os_dirs
 from .osfs import OsFs
 from .pools import next_from, next_in_pool, pick, pick_from, pool_members
 from .reserved import reserved_names
@@ -60,9 +62,9 @@ __all__ = [
     "handover_session", "mark_limited", "next_from", "next_in_pool", "pick", "pick_from", "slot",
     "Account", "AccountList", "Clock", "ConfigDirMapping", "Conflict", "Created", "CredentialLocation",
     "Credentials", "EmptyProcessTable", "EnvDelta", "FixedClock", "Fs", "FsError", "Identity", "Inputs",
-    "Keychain", "LaunchEnv", "Marker", "MemoryFs", "MultiAccountError", "OsFs", "ProcessInfo",
+    "Keychain", "LaunchEnv", "Marker", "MemoryFs", "MultiAccountError", "OsDirs", "OsFs", "ProcessInfo",
     "ProcessTable", "Resolution", "ResolveOptions", "Session", "SpecError", "SpecWarning", "Stat",
     "SystemClock", "Usage", "canonical_path", "create", "credential_locations", "credentials", "env",
-    "from_process", "identity", "list_accounts", "live_sessions", "map_config_dir", "parse_marker",
+    "from_process", "identity", "list_accounts", "live_sessions", "map_config_dir", "os_dirs", "parse_marker",
     "reserved_names", "resolve", "usage",
 ]

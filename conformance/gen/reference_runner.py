@@ -1278,6 +1278,20 @@ class Lib:
                 break
         return out[:200] + '-' + t
 
+    def op_os_dirs(self, args):
+        P = self.P
+
+        def pick(var, *fallback):
+            v = self.env.get(var)
+            base = v if v and P.is_abs(v) else P.join(self.home, *fallback)
+            return unicodedata.normalize('NFC', P.join(base, 'claude-code-multi-account'))
+        if self.platform == 'darwin':
+            d = unicodedata.normalize('NFC', P.join(self.home, 'Library', 'Application Support', 'claude-code-multi-account'))
+            return {'config': d, 'state': d}
+        if self.platform == 'win32':
+            return {'config': pick('APPDATA', 'AppData', 'Roaming'), 'state': pick('LOCALAPPDATA', 'AppData', 'Local')}
+        return {'config': pick('XDG_CONFIG_HOME', '.config'), 'state': pick('XDG_STATE_HOME', '.local', 'state')}
+
     def op_project_slug(self, args):
         return {'slug': self.slug_of(args['cwd'])}
 

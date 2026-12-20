@@ -6,9 +6,11 @@ where an account lives and which one applies. Libraries in Go, TypeScript and Py
 held to identical behaviour by a shared
 conformance suite.
 
-It is a standard plus libraries, not a tool. There is no CLI, and no config folder of its own:
-everything the spec defines lives either in an account's own directory or in the directory being
-worked in, so it reads as part of Claude Code rather than as something installed next to it.
+It is a standard plus libraries, not a tool; a switcher built on it lives in its own repository,
+`claude-code-multi-account`. Everything about one account lives in that account's own directory or
+in the directory being worked in, so it reads as part of Claude Code rather than as something
+installed next to it. The few Part B records that span accounts live in the OS's per-user config
+and state directories (B1).
 
 The spec has two parts. **Part A (storage and addressing)** is normative and is what "conforming"
 means. **Part B (building blocks)** is optional helpers for tool builders. Each block stands alone,
@@ -18,12 +20,13 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
 This document is sufficient on its own: the conformance suite (`conformance/`) only pins the same
 behaviour down as data. Sharing config between accounts (CLAUDE.md, skills, settings, plugins) is
-out of scope for this version.
+a tool's job; B9 lists what a tool must never share.
 
 ## Names used by the spec
 
-Everything is namespaced under "multi account", a term Claude Code is unlikely to adopt for its own
-files or variables.
+Everything is namespaced under `claude-code-multi-account`, so the names cannot be mistaken for
+those of other multi account tools. The env vars sit inside Claude Code's own `CLAUDE_CODE_`
+prefix by choice; a collision is unlikely and accepted (A5).
 
 | Kind | Name |
 |---|---|
@@ -34,6 +37,7 @@ files or variables.
 | Spec file inside an account | `.claude-code-multi-account.json` |
 | Volatile state inside an account (Part B) | `.claude-code-multi-account-state.json` |
 | Slot lock (Part B, B7) | `~/.claude-slot.lock` |
+| OS config and state directories (Part B, B1) | `<OS dir>/claude-code-multi-account` |
 
 ---
 
@@ -105,8 +109,9 @@ Conforming tools MUST NOT copy or rewrite credentials between accounts in order 
   allowance). Lowercase only, so names behave the same on case-insensitive filesystems. A pool name
   has the same grammar.
 - **Reserved names** are listed in `spec/reserved.json`, so every implementation reads the same
-  data. `default` is reserved because it names `~/.claude`; `account` because `~/.claude-code-multi-account`
-  is also where a marker file in `$HOME` lives (A4); the rest are known non-account siblings left
+  data. `default` is reserved because it names `~/.claude`; `code-multi-account` because
+  `~/.claude-code-multi-account` is also where a marker file in `$HOME` lives (A4); `account`
+  because `~/.claude-account` was that path before v0.3.0; the rest are known non-account siblings left
   by other tools. A reserved name blocks **creation** only. A directory that already exists under a
   name reserved later is still discovered, with a `RESERVED_NAME` warning, and resolves with that
   warning too.
@@ -401,8 +406,8 @@ counts as having no marker and is not an error. A binding never falls back: an i
 missing account or a conflict is the answer, not a reason to look further up.
 
 **Marker parsing.** The entry is followed if it is a link. A dangling link counts as no marker. A
-directory is ignored (it may be an unrelated `~/.claude-code-multi-account` account dir from before `account`
-was reserved). Any other non-regular file (FIFO, device) is `MARKER_INVALID` and is not read. A
+directory is ignored (it may be an unrelated `~/.claude-code-multi-account` account dir from before
+`code-multi-account` was reserved). Any other non-regular file (FIFO, device) is `MARKER_INVALID` and is not read. A
 regular file is opened with `O_NONBLOCK`, and a file that cannot be opened is `MARKER_INVALID`. At
 most 1024 bytes are read; a longer file is `MARKER_INVALID`. Content MUST be valid UTF-8, else
 `MARKER_INVALID`. A leading BOM is stripped, lines split on `\n` with a trailing `\r` removed,
@@ -533,6 +538,8 @@ Errors carry `code`, a human `message` and, where relevant, `path`. A warning is
 | `SESSION_LIVE` | error | none | B4, B7: a live session, or an unknown one without `force` |
 | `SESSION_EXISTS` | error | none | B4 |
 | `DESTINATION_BLOCKED` | error | the destination parent | B4 step 6 |
+| `SESSION_DIVERGED` | error | the destination transcript | B4 `fastForward` |
+| `INVALID_SESSION_REF` | error | none | A6 |
 | `STATE_FILE_INVALID` | error | the state file | B5 |
 | `INVALID_ENTRY` | error | none | B5 |
 | `SLOT_UNSUPPORTED` | error | none | B7 |
@@ -563,6 +570,32 @@ Errors carry `code`, a human `message` and, where relevant, `path`. A warning is
   credential before backing it up). Making plain `claude` follow a switch without rewriting
   credentials is possible only where the login lives in a file; B7 offers exactly that and no
   more.
+- **No folder of its own at all**, as before v0.3.0. Records about one account still live in it,
+  but a hop (B8) involves two accounts and belongs in neither, so Part B uses the OS's per-user
+  config and state directories (B1). Nothing in Part A reads them, so resolution never depends on
+  `XDG_*` variables, and the B7 slot lock stays next to `~/.claude`, which it protects.
+- **Env vars outside the `CLAUDE_CODE_` prefix**, as before v0.3.0 (`CLAUDE_MULTI_ACCOUNT`). Other
+  tools also say "multi account", so the full product name is the clearer namespace. Claude Code
+  could in principle adopt the same variable; the suffix makes that unlikely.
+
+## A6. Session references
+
+A session reference names one Claude Code session in one account: `<account>:<session-id>`, for
+example `personal:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10`. `<account>` matches the name grammar of A2
+(`default` included) and `<session-id>` matches B4's session id grammar,
+`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`. Neither grammar allows `:`, so a reference splits at its first
+`:` without ambiguity, and a Windows path such as `C:\x` is never a reference (`C` is not a valid
+name and `\` is not valid in an id).
+
+- `parseSessionRef(s)` returns `{account, sessionId}`. A string without `:`, or whose parts fail
+  their grammars, is `INVALID_SESSION_REF`. Nothing is trimmed or case folded.
+- `formatSessionRef(account, sessionId)` returns the string, with the same checks.
+- Both are pure: they never touch the filesystem and do not apply reservation.
+
+A reference names an account by name. Within an alias group (A2, B7) `default:<id>` and
+`<slot account>:<id>` name the same file, so a tool that stores a reference SHOULD store the group
+representative's name, and the account and organization uuids it knows (B8 does). A reference is
+never used as a file name, because `:` is not allowed in Windows file names.
 
 ---
 
@@ -604,12 +637,34 @@ function: it does not look for the account on disk and ignores reservation.
 - Windows: `[{file: ...}]`, or `[{credentialManager: {}}, {file: ...}]` when Credential Manager
   is in use (the target name is not yet verified, so the item carries no fields).
 
+### OS directories
+
+`osDirs(env, home, platform)` returns `{config, state}`, the directories where Part B keeps records
+that span accounts. It is a pure function: it never touches the filesystem.
+
+| Platform | `config` | `state` |
+|---|---|---|
+| `linux` | `$XDG_CONFIG_HOME`, else `<home>/.config` | `$XDG_STATE_HOME`, else `<home>/.local/state` |
+| `darwin` | `<home>/Library/Application Support` | the same as `config` |
+| `win32` | `%APPDATA%`, else `<home>\AppData\Roaming` | `%LOCALAPPDATA%`, else `<home>\AppData\Local` |
+
+each joined with `claude-code-multi-account` using the canonical path's `path.join` for the
+platform (A2) and normalised to NFC. A variable is used only when it is set, non-empty and absolute
+by A3's rule for that platform (on Windows a drive letter followed by `\` or `/`, so `D:Roam` is
+not absolute); otherwise it counts as unset and the fallback applies, as the XDG Base Directory specification requires for its variables. Variable
+names are matched exactly. WSL is `linux`. macOS never reads the `XDG_*` variables, so every tool on
+one machine agrees on one directory. A writer creates a missing directory, and any missing parents
+inside `home`, with mode 0700. Only the names Part B reserves live at the top of these directories
+(`hops/` in `state`, `statusline/` in `state`); a tool keeps its own files under
+`tools/<tool name>/`.
+
 ## B2. Identity and usage
 
 `identity(name)` reads `oauthAccount` from the account's global config file (A1) and returns
-`{email, orgName, orgUuid, organizationType, billingType, userRateLimitTier,
-organizationRateLimitTier}` (from `emailAddress`, `organizationName`, `organizationUuid` and the
-other four by their own names; a missing key is `null`). It returns `null` when there is no file,
+`{email, accountUuid, orgName, orgUuid, organizationType, billingType, userRateLimitTier,
+organizationRateLimitTier}` (from `emailAddress`, `accountUuid`, `organizationName`,
+`organizationUuid` and the other four by their own names; a missing key, or a value that is not a
+string, is `null`). It returns `null` when there is no file,
 it cannot be parsed, or there is no `oauthAccount` object. No credential is read, so a status line
 never triggers a keychain prompt on macOS.
 
@@ -753,6 +808,44 @@ in an account, newest first: the regular files (by `lstat`) named `<id>.jsonl` d
 bytewise. `projects` and the slug folder must be real directories (the linked-parent rule above),
 else the list is empty.
 
+**Fast-forward.** `handoverSession` also takes `fastForward`, off by default, for moving a session
+back to an account that still holds an older copy of it. With `fastForward` (and without
+`overwrite`), step 7 changes. For each source slug whose `projects/<slug>/<id>.jsonl` is a regular
+file in both `from` and `to`: if every such destination transcript is a byte prefix of the source
+transcript (equal content counts), the handover goes on and replaces every location of the id in
+`to` exactly as `overwrite` does; if any is not, it fails with `SESSION_DIVERGED` (path: the first
+such destination transcript, by slug bytewise). When no source slug has a destination transcript,
+step 7 applies unchanged, so other locations of the id in `to` are still `SESSION_EXISTS`.
+`overwrite` takes precedence: with both set, nothing is compared.
+
+**Locating a session.** `locateSession(id)` finds a session in every account. `id` must match the
+session id grammar, else `INVALID_SESSION_ID`. The accounts searched are the discovered accounts
+whose status is `ok` (A2), one per alias group (its representative); spec files are never read.
+In each, every slug under `projects/` that passes the linked-parent rule (step 4) and holds
+`<id>.jsonl` as a regular file (by `lstat`) gives one entry:
+
+```
+{account, slug, transcriptPath, mtime, cwd, status, owner, orgsSeen}
+```
+
+- `transcriptPath` is the full path through the account's config home; `mtime` is formatted as in
+  `sessionsFor`.
+- `status` is B3's for this session id in that account: `live` if any record with this
+  `sessionId` is live, else `unknown` if any is unknown, else `dead` if any is dead, else `none`.
+- `cwd`, `owner` and `orgsSeen` come from one scan of the transcript. The file is split on `\n`;
+  a last segment without a trailing `\n` is ignored (it may be half written). A line longer than
+  65 536 bytes, not strict UTF-8 JSON, or not an object is skipped. `cwd` is the value of the
+  first string `cwd` field, on any line, whose `projectSlug` equals the slug, else `null`; it is
+  where `claude --resume` must run. `owner` is the last line with `type` `session-owner`, as
+  `{accountUuid, organizationUuid}` (each `null` when absent or not a string), or `null` when
+  there is none. `orgsSeen` lists the string `organizationUuid` values of lines with `type`
+  `session-owner` or `credential_org`, without duplicates, in first-seen order: the organizations
+  the conversation has been sent to.
+
+Entries are sorted by `mtime` newest first, then account name, then slug, bytewise. No match is an
+empty list, not an error. `sessionsForAll(cwd)` returns `sessionsFor(name, cwd)` for the same set
+of accounts, each entry `{account, id, mtime}`, in the same order.
+
 Claude Code handles the account change itself: on resume it appends a `credential_org` record for
 the new org. It may warn that thinking blocks from another org cannot be reused; whether it does
 depends on the mode and model.
@@ -805,6 +898,26 @@ depends on the mode and model.
   `null` also means "no limit known": a file that is not understood.
 - Results are `{limits}` (the written list), `{available}`, `{limits}` for `limits`, and
   `{availableAt}`.
+
+**Entries from Claude Code's own signals.** Two pure functions turn what a status line command or
+a hook receives into entries for `markLimited`. They never fail; input they do not understand gives
+no entries.
+
+- `limitFromStatusLine(payload, now)` looks at `payload.rate_limits.five_hour` and then
+  `payload.rate_limits.seven_day`. A window gives an entry when it is an object whose
+  `used_percentage` is a number of at least 100 and whose `resets_at` is a number of Unix epoch
+  seconds later than `now`: `{window: "five_hour" | "seven_day", model: null, until, reason:
+  "rate_limit"}`, with `until` the reset instant (fractional seconds dropped) formatted as UTC
+  `YYYY-MM-DDTHH:MM:SSZ`. A window below 100 is never limited, whatever extra usage allows.
+- `limitFromStopFailure(input, lastPayload, now)` returns `limitFromStatusLine(lastPayload, now)`
+  when `input.error` is the string `rate_limit`, else no entries. The hook carries no reset time,
+  and a `rate_limit` stop with no window at 100 percent may be a short-lived refusal, so the status
+  line payload decides. `lastPayload` may be `null`.
+- The result is `{entries}`. The caller adds `updatedBy` and passes each entry to `markLimited`.
+- A status line command that keeps its payload for a hook stores it at
+  `<state>/statusline/<session-id>.json` (B1), replacing it by writing a temporary sibling and
+  renaming it over the old file, without the A3 lock: the status line runs often and the last
+  writer may win.
 
 ## B6. Pools and ordered candidates
 
@@ -864,7 +977,13 @@ library; the process wrapper sets it by creating and removing a file symlink in 
 `adopt` and `activate` take a **named account only**: `default` (or any invalid name) is
 `INVALID_NAME`. Both return the recomputed `slot()`. Both run under `~/.claude-slot.lock` (A3 lock
 rules) and refuse with `SESSION_LIVE` while B3 reports a live session, or an unknown one unless
-`force` is set, in the account whose directory they are about to move or leave. Because B3 is best
+`force` is set, in the account whose directory they are about to move or leave. Both take
+`exemptPids`, a list of pids whose session records the check skips: the caller asserts that those
+processes run with `CLAUDE_CONFIG_DIR` set to an account directory, so they do not follow the slot.
+A session started through the slot follows the links mid-conversation, so its transcript would
+continue in the other account and a token refresh would write one login into the other account's
+`.credentials.json`; only the caller can tell the two kinds apart (for example by reading each
+process's environment). Because B3 is best
 effort, this narrows the window; it does not close it.
 
 - `adopt(name, {force})` turns an `unmanaged` slot into a managed one: moves `~/.claude` to
@@ -895,6 +1014,78 @@ effort, this narrows the window; it does not close it.
   by name stays stable when the slot moves.
 - The paths Claude Code hard-codes to `~/.claude` (A1) live in whichever account is in the slot,
   so device keys and consent state change with each switch.
+
+## B8. Hops between accounts
+
+A hop moves a conversation from one account to another so that it continues there with its full
+context: B4 copies it, and `claude --resume <id> --allow-account-switch` runs it on the new login
+with the same id. Claude Code records lineage within one account itself (`derived-from`); a hop
+record adds the step between accounts, which Claude Code cannot see.
+
+Moving a conversation to another organization lets that organization's admins read its history,
+which Claude Code warns about. A conforming tool MUST have the user's explicit choice before it
+acts on a plan whose `crossesOrg` is not `false`. This spec does not store that choice.
+
+- `flowPlan(ref, to)` describes a hop without changing anything. `ref` is parsed (A6), then the
+  account gate for its account and for `to`, then `SAME_ACCOUNT`, then `SESSION_NOT_FOUND` when the
+  source holds no `<id>.jsonl` (the `locateSession` entries of the source account). It never fails
+  on liveness. The newest source entry (as `locateSession` orders them) is the source. Result:
+  - `sourceStatus`: the entry's `status`.
+  - `targetHolds`: `none` when `to` holds no location of the id; `prefix` when `fastForward` would
+    replace it; `diverged` when it would fail with `SESSION_DIVERGED`; `other` when locations exist
+    but no transcript in a source slug (B4 step 7 would refuse).
+  - `accountsDiffer`: `true` or `false` by comparing the source `owner.accountUuid` with
+    `identity(to).accountUuid` (B2), `"unknown"` when either is `null`.
+  - `crossesOrg`: `true` when any organization in the source's `orgsSeen`, or `owner`, differs
+    from `identity(to).orgUuid`; `"unknown"` when the target's is `null` or the source shows none;
+    otherwise `false`.
+  - `resume`: `{cwd, args}`, the entry's `cwd` and `["--resume", <id>]`, followed by
+    `"--allow-account-switch"` unless `accountsDiffer` is `false`.
+- `flow(ref, to, {force})` performs the hop. It makes the same checks as `flowPlan`, then
+  `handoverSession(id, from, to, {fastForward: true, force})` (so a live source is `SESSION_LIVE`
+  and a diverged target is `SESSION_DIVERGED`), then writes a hop record. It returns
+  `{hop, copied, skipped, resume}`.
+- A hop record is a file in `<state>/hops/` (B1), named `<at>-<n>.json` where `<at>` is `now` as
+  UTC `YYYYMMDDTHHMMSSZ` and `<n>` the smallest integer from 1 for which no file of that name
+  exists. It is created with exclusive create (`EEXIST` moves on to the next `n`), written and
+  synced; directories are created as B1 says. Content:
+  ```json
+  {"version": 1, "via": "switch", "at": "2026-12-21T03:14:07Z",
+   "from": {"account": "work", "sessionId": "<id>", "accountUuid": "...", "organizationUuid": "..."},
+   "to": {"account": "personal", "sessionId": "<id>", "accountUuid": null, "organizationUuid": "..."}}
+  ```
+  `from` carries the source `owner`, `to` carries `identity(to)`, with `null` for what is unknown;
+  account names are group representatives. `at` is `now` in UTC with whole seconds.
+- `hopsOf(ref)` reads every file in `<state>/hops/` whose name matches
+  `^[0-9]{8}T[0-9]{6}Z-[1-9][0-9]*\.json$` and returns the records whose `from` or `to` has the
+  ref's account and session id, sorted by file name, each with its `file` name added. A file that
+  is not strict UTF-8 JSON, not an object, of another `version`, or without string `account` and
+  `sessionId` in both `from` and `to` is skipped (it may be half written). A missing directory is
+  an empty list.
+- `ancestors(ref)` walks back from a session, oldest first. At each step the parent of
+  `account:id` is the `from` of the last hop (by file name) whose `to` is `account:id`, with
+  `via: "switch"`; if there is none, it is the first entry with another session id in the `sessions`
+  of the first `derived-from` line of that account's newest transcript of `id` (the scan rules of
+  `locateSession`), looked up in the same account, with that entry's `via`. The walk stops at a
+  session without a parent, at a parent already visited, after 1000 steps, or at a parent whose
+  transcript is not found in its account. The result is `[{account, sessionId, via, found}]`:
+  `via` is how this session continued from the previous entry (`null` for the first), and `found`
+  is `false` only for a first entry whose transcript could not be found (removed by Claude Code's
+  cleanup, for example). The last entry is `ref` itself.
+
+Hops that start a new session instead (`--fork-session`, or a fresh session told to read the old
+transcript) are not specified yet; their new id is not known until Claude Code runs.
+
+## B9. Sharing between accounts
+
+Sharing config between accounts (linking or copying `CLAUDE.md`, skills, agents, commands,
+plugins) is a tool's job. A tool that shares MUST NOT link or copy these between accounts, because
+each belongs to one login or one account's history: `.credentials.json`, `.claude.json`,
+`settings.json` as a whole (single keys may be merged), `projects/`, `sessions/`, `file-history/`,
+`session-env/`, `tasks/`, `history.jsonl`, `skills/synced/`, `plugins/synced/` (Claude Code's own
+per-login sync), and this spec's files. B4 copying a session and B7 linking the slot are not
+sharing. A link target SHOULD be inside the home directory: Claude Code does not load a linked
+`CLAUDE.md` whose target is in the system temp directory.
 
 ---
 
@@ -947,7 +1138,26 @@ Verified on 2.1.282 (macOS arm64, 2026-09-25) and 2.1.292 (Linux x86-64, 2026-10
   of B4 (`replace(/[^a-zA-Z0-9]/g, "-")`, 200 character limit, hash suffix) are read from the 2.1.292
   bundle; the session fields are also seen in live files.
 - Cleanup tolerates a symlinked config root but refuses symlinked subdirectories, which supports
-  relocation by link and rules out linking subdirectories between accounts.
+  relocation by link. Linking `projects/` and the other session folders between accounts is
+  therefore never safe (B9).
+
+Verified on 2.1.353 (Linux x86-64, 2026-12-20 and 2026-12-21), from the bundle and by live tests:
+
+- Transcripts carry `session-owner` records (`accountUuid`, `organizationUuid`, `via`,
+  `sessionId`) and `derived-from` records (`v: 1`, `sessions: [{type: "claude_code_session", id,
+  via}]`, with `via` seen as `clear`, `compact`, `resume`, `fork`, `branch` and `subprocess`).
+- Resuming a session whose owner is another account fails unless `--allow-account-switch` (same
+  id; the owner records keep the original account and a `credential_org` record for the new
+  organization is appended) or `--fork-session` (a new id owned by the new account) is given. The
+  message warns that the other organization's admins may be able to read the history. Both keep
+  the full context; the source files are not touched.
+- A linked `CLAUDE.md`, `skills/<name>`, `agents/` and `commands/` load when the link target is
+  inside the home directory (checked at project level); a target in the system temp directory
+  does not.
+- The status line payload's `rate_limits.five_hour` and `rate_limits.seven_day` carry
+  `used_percentage` (0 to 100) and `resets_at` (Unix epoch seconds); the `StopFailure` hook
+  reports `error: "rate_limit"` without a reset time (documented). Claude Code resumes a running
+  session by itself when its usage limit resets.
 
 Known caveats, not relied on:
 

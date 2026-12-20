@@ -181,6 +181,12 @@ class ProjectSession:
 
 
 @dataclass(frozen=True)
+class OsDirs:
+    config: str
+    state: str
+
+
+@dataclass(frozen=True)
 class Session:
     pid: int
     session_id: str | None

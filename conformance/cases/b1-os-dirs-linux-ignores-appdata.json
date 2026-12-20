@@ -1,0 +1,28 @@
+{
+  "id": "b1-os-dirs-linux-ignores-appdata",
+  "description": "linux does not read APPDATA",
+  "spec": [
+    "B1"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {
+    "APPDATA": "/a",
+    "LOCALAPPDATA": "/b"
+  },
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {},
+  "op": {
+    "name": "os_dirs",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "config": "/home/p/.config/claude-code-multi-account",
+      "state": "/home/p/.local/state/claude-code-multi-account"
+    }
+  }
+}

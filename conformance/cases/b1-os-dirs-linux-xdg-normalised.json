@@ -1,0 +1,28 @@
+{
+  "id": "b1-os-dirs-linux-xdg-normalised",
+  "description": "a trailing slash and .. are resolved lexically",
+  "spec": [
+    "B1"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {
+    "XDG_CONFIG_HOME": "/xdg/cfg/../other/",
+    "XDG_STATE_HOME": "/xdg/./st//"
+  },
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {},
+  "op": {
+    "name": "os_dirs",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "config": "/xdg/other/claude-code-multi-account",
+      "state": "/xdg/st/claude-code-multi-account"
+    }
+  }
+}
