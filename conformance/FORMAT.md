@@ -1,6 +1,6 @@
 # Conformance format
 
-[SPEC.md](../SPEC.md) (draft v0.2) is the authority. This file fixes the harness details SPEC.md
+[SPEC.md](../SPEC.md) (draft v0.3.0) is the authority. This file fixes the harness details SPEC.md
 leaves to the suite (case syntax, fake filesystem, runner protocol, exact result shapes) so that
 three libraries (Go, TypeScript, Python) can be held to byte-identical behaviour. Anything still
 ambiguous is listed in [SPEC-GAPS.md](SPEC-GAPS.md). If a case and this file disagree, the case is

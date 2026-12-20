@@ -1,6 +1,6 @@
 # Open spec gaps
 
-All gaps from the first suite are resolved and folded into [SPEC.md](../SPEC.md) (draft v0.2.1), which
+Gaps from earlier suites are resolved and folded into [SPEC.md](../SPEC.md) (draft v0.3.0), which
 is sufficient on its own. What is left:
 
 ## Owner calls

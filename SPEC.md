@@ -748,7 +748,7 @@ is best effort: it can prove that a session is live, not that none is.
 
 ## B4. Session handover
 
-`handoverSession(id, from, to, {overwrite, force})` copies a conversation so `claude --resume <id>`
+`handoverSession(id, from, to, {overwrite, force, fastForward})` copies a conversation so `claude --resume <id>`
 works under another account. Copy, never move. Checks run in this order.
 
 1. `id` MUST match `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$` (Claude Code ids are UUIDs), else
@@ -816,7 +816,11 @@ transcript (equal content counts), the handover goes on and replaces every locat
 `to` exactly as `overwrite` does; if any is not, it fails with `SESSION_DIVERGED` (path: the first
 such destination transcript, by slug bytewise). When no source slug has a destination transcript,
 step 7 applies unchanged, so other locations of the id in `to` are still `SESSION_EXISTS`.
-`overwrite` takes precedence: with both set, nothing is compared.
+`overwrite` takes precedence: with both set, nothing is compared. With `fastForward` the target's
+copy is about to be replaced, so two more checks come right after step 5: `SESSION_LIVE` while
+B3 reports a session with this id in `to` as `live`, or as `unknown` unless `force` is set; and
+`SESSION_EXISTS` when `to` holds the id's transcript under a slug where `from` has none, since that
+copy would be deleted without being compared.
 
 **Locating a session.** `locateSession(id)` finds a session in every account. `id` must match the
 session id grammar, else `INVALID_SESSION_ID`. The accounts searched are the discovered accounts
@@ -921,7 +925,8 @@ no entries.
   line payload decides. `lastPayload` may be `null`.
 - The result is `{entries}`. The caller adds `updatedBy` and passes each entry to `markLimited`.
 - A status line command that keeps its payload for a hook stores it at
-  `<state>/statusline/<session-id>.json` (B1), replacing it by writing a temporary sibling and
+  `<state>/statusline/<session-id>.json` (B1), only for a session id that matches B4's grammar
+  (anything else could climb out of the directory), replacing it by writing a temporary sibling and
   renaming it over the old file, without the A3 lock: the status line runs often and the last
   writer may win.
 
@@ -992,7 +997,7 @@ continue in the other account and a token refresh would write one login into the
 process's environment). Because B3 is best
 effort, this narrows the window; it does not close it.
 
-- `adopt(name, {force})` turns an `unmanaged` slot into a managed one: moves `~/.claude` to
+- `adopt(name, {force, exemptPids})` turns an `unmanaged` slot into a managed one: moves `~/.claude` to
   `~/.claude-<name>` and `~/.claude.json` into it, then creates both links. If `~/.claude` does not
   exist it creates the account directory (mode 0700) instead. Checks in order: `SLOT_UNSUPPORTED`,
   `INVALID_NAME`, `RESERVED_NAME`, `SLOT_STATE` (the slot is not `unmanaged`), `ACCOUNT_EXISTS`,
@@ -1003,7 +1008,7 @@ effort, this narrows the window; it does not close it.
   (a failed probe is `SLOT_UNSUPPORTED` on Windows and `IO_ERROR` elsewhere) and roll back every
   step if a later one fails. Without a `~/.claude.json` the link is created
   dangling, which is `managed`.
-- `activate(name, {force})` re-points a managed slot. Checks in order: `SLOT_UNSUPPORTED`,
+- `activate(name, {force, exemptPids})` re-points a managed slot. Checks in order: `SLOT_UNSUPPORTED`,
   `INVALID_NAME`, the account gate for the target, `SLOT_STATE` (the slot is not `managed`),
   `SLOT_TARGET_INVALID` (the target's `.credentials.json` is a link, or its `.claude.json` is not a
   regular file), then the lock and the session check on the current slot account. It replaces
@@ -1037,8 +1042,10 @@ acts on a plan whose `crossesOrg` is not `false`. This spec does not store that 
   source holds no `<id>.jsonl` (the `locateSession` entries of the source account). It never fails
   on liveness. The newest source entry (as `locateSession` orders them) is the source. Result:
   - `sourceStatus`: the entry's `status`.
+  - `targetStatus`: B3's status for this session id in `to` (`live`, `unknown`, `dead` or
+    `none`), since `flow` refuses a target copy that is in use.
   - `targetHolds`: `none` when `to` holds no location of the id; `prefix` when `fastForward` would
-    replace it; `diverged` when it would fail with `SESSION_DIVERGED`; `other` when locations exist
+    replace it (liveness aside); `diverged` when it would fail with `SESSION_DIVERGED`; `other` when locations exist
     but no transcript in a source slug (B4 step 7 would refuse).
   - `accountsDiffer`: `true` or `false` by comparing the source `owner.accountUuid` with
     `identity(to).accountUuid` (B2), `"unknown"` when either is `null`.
@@ -1046,7 +1053,8 @@ acts on a plan whose `crossesOrg` is not `false`. This spec does not store that 
     from `identity(to).orgUuid`; `"unknown"` when the target's is `null` or the source shows none;
     otherwise `false`.
   - `resume`: `{cwd, args}`, the entry's `cwd` and `["--resume", <id>]`, followed by
-    `"--allow-account-switch"` unless `accountsDiffer` is `false`.
+    `"--allow-account-switch"` unless `accountsDiffer` is `false` (so also when it is `"unknown"`:
+    Claude Code refuses without the flag, and the flag is harmless when the accounts are equal).
 - `flow(ref, to, {force})` performs the hop. It makes the same checks as `flowPlan`, then
   `handoverSession(id, from, to, {fastForward: true, force})` (so a live source is `SESSION_LIVE`
   and a diverged target is `SESSION_DIVERGED`), then writes a hop record. It returns
@@ -1076,13 +1084,17 @@ acts on a plan whose `crossesOrg` is not `false`. This spec does not store that 
   an empty list; another listing or read failure is `IO_ERROR`. Account names are compared as given,
   so a reference should use the group representative (A6).
 - `ancestors(ref)` walks back from a session, oldest first. At each step the parent of
-  `account:id` is the `from` of the last hop (by file name) whose `to` is `account:id`, with
-  `via: "switch"`; if there is none, it is the first entry with another session id in the `sessions`
+  `account:id` is the `from` of the last hop (by file name) whose `to` is `account:id` and whose
+  file name sorts before the hop through which the walk reached `account:id` (any hop for `ref`
+  itself), with `via: "switch"`; so a round trip a to b and back to a is walked back through both
+  hops and then into a's own lineage. If there is no such hop, it is the first entry with another session id in the `sessions`
   of the first line whose `type` is `derived-from` in that account's newest transcript of `id` (the
   scan rules of `locateSession`), counting only entries that are objects with a string `id` that
   fits the session id grammar, looked up in the same account, with that entry's `via` (`null` when
   it is not a string). The walk stops at a
-  session without a parent, at a parent already visited, after 1000 steps, or at a parent whose
+  session without a parent, at a parent already visited with the same hop bound (the same
+  session reached through the same hop, or through `derived-from` with no bound), after 1000
+  steps, or at a parent whose
   transcript is not found in its account. The result is `[{account, sessionId, via, found}]`:
   `via` is how this session continued from the previous entry (`null` for the first), and `found`
   is `false` only for a first entry whose transcript could not be found (removed by Claude Code's
