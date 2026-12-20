@@ -19,7 +19,7 @@
   "op": {
     "name": "parse_marker",
     "args": {
-      "path": "/home/p/proj/.claude-account"
+      "path": "/home/p/proj/.claude-code-multi-account"
     }
   },
   "expect": {

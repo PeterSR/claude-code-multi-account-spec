@@ -26,10 +26,10 @@
     "result": {
       "set": {
         "CLAUDE_CONFIG_DIR": "/home/p/.claude-profiles",
-        "CLAUDE_MULTI_ACCOUNT": "profiles"
+        "CLAUDE_CODE_MULTI_ACCOUNT": "profiles"
       },
       "unset": [
-        "CLAUDE_MULTI_ACCOUNT_SOURCE",
+        "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
         "CLAUDE_SECURESTORAGE_CONFIG_DIR"
       ],
       "overriddenBy": []

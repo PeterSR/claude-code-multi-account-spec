@@ -32,7 +32,7 @@
     }
   },
   "expectFs": {
-    "/home/p/.claude-personal/.multi-account.json": {
+    "/home/p/.claude-personal/.claude-code-multi-account.json": {
       "type": "file",
       "contentJson": {
         "version": 1,

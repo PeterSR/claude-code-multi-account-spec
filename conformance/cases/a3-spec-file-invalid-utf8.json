@@ -15,7 +15,7 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/.claude-work/.multi-account.json": {
+    "/home/p/.claude-work/.claude-code-multi-account.json": {
       "type": "file",
       "contentBase64": "eyJ2ZXJzaW9uIjogMSwgImxhYmVsIjogImNhZukifQ=="
     }
@@ -29,7 +29,7 @@
   "expect": {
     "error": {
       "code": "SPEC_FILE_INVALID",
-      "path": "/home/p/.claude-work/.multi-account.json"
+      "path": "/home/p/.claude-work/.claude-code-multi-account.json"
     }
   }
 }

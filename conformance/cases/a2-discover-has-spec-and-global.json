@@ -18,7 +18,7 @@
     "/home/p/.claude-bare": {
       "type": "dir"
     },
-    "/home/p/.claude-full/.multi-account.json": {
+    "/home/p/.claude-full/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1}"
     },

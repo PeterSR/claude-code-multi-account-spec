@@ -39,10 +39,10 @@
       "launchEnv": {
         "set": {
           "CLAUDE_CONFIG_DIR": "/home/p/.claude-work",
-          "CLAUDE_MULTI_ACCOUNT": "work"
+          "CLAUDE_CODE_MULTI_ACCOUNT": "work"
         },
         "unset": [
-          "CLAUDE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },

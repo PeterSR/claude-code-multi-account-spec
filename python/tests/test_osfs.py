@@ -84,12 +84,12 @@ def test_library_on_real_tree(tmp_path: Path) -> None:
     home = tmp_path / "home"
     (home / ".claude-work").mkdir(parents=True)
     (home / "proj").mkdir()
-    (home / "proj" / ".claude-account").write_text("work\n")
+    (home / "proj" / ".claude-code-multi-account").write_text("work\n")
     inp = Inputs(env={}, cwd=str(home / "proj"), home=str(home), platform="linux", fs=OsFs())
     res = resolve(inp, ResolveOptions(ceiling_dirs=[str(tmp_path)]))
     assert (res.account, res.source) == ("work", "marker-file")
     assert [a.name for a in list_accounts(inp).accounts] == ["default", "work"]
-    assert parse_marker(OsFs(), str(home / "proj" / ".claude-account")).name == "work"
+    assert parse_marker(OsFs(), str(home / "proj" / ".claude-code-multi-account")).name == "work"
 
 
 def test_from_process_uses_real_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

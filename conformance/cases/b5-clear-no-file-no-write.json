@@ -33,7 +33,7 @@
     }
   },
   "expectFs": {
-    "/home/p/.claude-work/.multi-account-state.json": null,
-    "/home/p/.claude-work/.multi-account-state.json.lock": null
+    "/home/p/.claude-work/.claude-code-multi-account-state.json": null,
+    "/home/p/.claude-work/.claude-code-multi-account-state.json.lock": null
   }
 }

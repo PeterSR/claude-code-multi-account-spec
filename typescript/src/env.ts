@@ -25,8 +25,8 @@ const TRUTHY = new Set(["1", "true", "yes", "on"]);
 
 /** The B1 launch delta for an account (internal, pure). */
 export function launchEnv(ctx: Ctx, name: string, clearAuthOverrides = false): LaunchEnv {
-  const set: Record<string, string> = { CLAUDE_MULTI_ACCOUNT: name };
-  const unset = new Set(["CLAUDE_MULTI_ACCOUNT_SOURCE", "CLAUDE_SECURESTORAGE_CONFIG_DIR"]);
+  const set: Record<string, string> = { CLAUDE_CODE_MULTI_ACCOUNT: name };
+  const unset = new Set(["CLAUDE_CODE_MULTI_ACCOUNT_SOURCE", "CLAUDE_SECURESTORAGE_CONFIG_DIR"]);
   if (name === "default") unset.add("CLAUDE_CONFIG_DIR");
   else set["CLAUDE_CONFIG_DIR"] = ctx.canonical(name);
   if (clearAuthOverrides) for (const k of AUTH_CLEARABLE) unset.add(k);

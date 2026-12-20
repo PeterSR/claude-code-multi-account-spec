@@ -1,4 +1,4 @@
-"""B5: availability state in `.multi-account-state.json`."""
+"""B5: availability state in `.claude-code-multi-account-state.json`."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from .jsonio import MAX_DEPTH, parse_json
 from .models import LimitEntry, Limits
 from .timeutil import Instant, format_time, instant_of, parse_instant
 
-STATE_FILE = ".multi-account-state.json"
+STATE_FILE = ".claude-code-multi-account-state.json"
 
 
 class _Invalid(Exception):

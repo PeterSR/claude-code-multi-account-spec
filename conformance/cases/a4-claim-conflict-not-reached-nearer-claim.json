@@ -15,15 +15,15 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/.claude-work/.multi-account.json": {
+    "/home/p/.claude-work/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1, \"directories\": [\"~/dev\"]}"
     },
-    "/home/p/.claude-personal/.multi-account.json": {
+    "/home/p/.claude-personal/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1, \"directories\": [\"~/dev\"]}"
     },
-    "/home/p/.claude-extra/.multi-account.json": {
+    "/home/p/.claude-extra/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1, \"directories\": [\"~/dev/sub\"]}"
     },
@@ -49,10 +49,10 @@
       "launchEnv": {
         "set": {
           "CLAUDE_CONFIG_DIR": "/home/p/.claude-extra",
-          "CLAUDE_MULTI_ACCOUNT": "extra"
+          "CLAUDE_CODE_MULTI_ACCOUNT": "extra"
         },
         "unset": [
-          "CLAUDE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },

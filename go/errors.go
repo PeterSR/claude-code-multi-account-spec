@@ -71,7 +71,7 @@ type Warning struct {
 
 var warningMessages = map[string]string{
 	WarnEmptyEnv:              "an environment variable is set to the empty string and treated as unset",
-	WarnEnvNotApplied:         "CLAUDE_MULTI_ACCOUNT is set but claude ignores it without CLAUDE_CONFIG_DIR",
+	WarnEnvNotApplied:         "CLAUDE_CODE_MULTI_ACCOUNT is set but claude ignores it without CLAUDE_CONFIG_DIR",
 	WarnNonCanonicalConfigDir: "CLAUDE_CONFIG_DIR is not the canonical path of the account",
 	WarnNotADirectory:         "entry is not a directory and is not an account",
 	WarnMarkerIgnoredInRepo:   "marker file inside a git working tree ignored",

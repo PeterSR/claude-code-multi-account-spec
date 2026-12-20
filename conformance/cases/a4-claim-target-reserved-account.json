@@ -15,7 +15,7 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/.claude-profiles/.multi-account.json": {
+    "/home/p/.claude-profiles/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1, \"directories\": [\"~/dev\"]}"
     },
@@ -41,10 +41,10 @@
       "launchEnv": {
         "set": {
           "CLAUDE_CONFIG_DIR": "/home/p/.claude-profiles",
-          "CLAUDE_MULTI_ACCOUNT": "profiles"
+          "CLAUDE_CODE_MULTI_ACCOUNT": "profiles"
         },
         "unset": [
-          "CLAUDE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },

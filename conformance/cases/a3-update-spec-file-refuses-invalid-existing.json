@@ -15,7 +15,7 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/.claude-work/.multi-account.json": {
+    "/home/p/.claude-work/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{nope"
     }
@@ -32,13 +32,13 @@
   "expect": {
     "error": {
       "code": "SPEC_FILE_INVALID",
-      "path": "/home/p/.claude-work/.multi-account.json"
+      "path": "/home/p/.claude-work/.claude-code-multi-account.json"
     }
   },
   "expectFs": {
-    "/home/p/.claude-work/.multi-account.json": {
+    "/home/p/.claude-work/.claude-code-multi-account.json": {
       "content": "{nope"
     },
-    "/home/p/.claude-work/.multi-account.json.lock": null
+    "/home/p/.claude-work/.claude-code-multi-account.json.lock": null
   }
 }

@@ -23,7 +23,7 @@
       "type": "symlink",
       "target": "/home/p/.claude-a"
     },
-    "/home/p/.claude-a/.multi-account.json": {
+    "/home/p/.claude-a/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1, \"directories\": [\"~/dev\"]}"
     },
@@ -49,10 +49,10 @@
       "launchEnv": {
         "set": {
           "CLAUDE_CONFIG_DIR": "/home/p/.claude-a",
-          "CLAUDE_MULTI_ACCOUNT": "a"
+          "CLAUDE_CODE_MULTI_ACCOUNT": "a"
         },
         "unset": [
-          "CLAUDE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },

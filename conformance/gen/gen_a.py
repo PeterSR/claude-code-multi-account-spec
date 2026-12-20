@@ -82,9 +82,9 @@ mk('a2-discover-file-not-account', 'regular file named like an account gives NOT
 mk('a2-discover-link-to-file', 'link to a non-directory gives NOT_A_DIRECTORY', 'A2 Discovery',
    op('discover'), disc([dacc(wl), nacc(wl, 'real')], warnings=['NOT_A_DIRECTORY']),
    fs={'/home/p/.claude-odd': L('/data/file.txt'), '/data/file.txt': F('x'), **acct(wl, 'real')})
-mk('a2-discover-marker-file-in-home', '~/.claude-account as a file is a marker, not an account', ['A2 Discovery', 'A4 Marker parsing'],
+mk('a2-discover-marker-file-in-home', '~/.claude-code-multi-account as a file is a marker, not an account', ['A2 Discovery', 'A4 Marker parsing'],
    op('discover'), disc([dacc(wl)], warnings=['NOT_A_DIRECTORY']),
-   fs={'/home/p/.claude-account': F('work\n')})
+   fs={'/home/p/.claude-code-multi-account': F('work\n')})
 mk('a2-discover-ignores-non-matching', 'entries not matching the name grammar exactly are ignored silently', 'A2 Discovery',
    op('discover'), disc([dacc(wl, hg=True), nacc(wl, 'work')]),
    fs={'/home/p/.claude-Work': D(), '/home/p/.claude-': D(), '/home/p/.claude-a.b': D(), '/home/p/.claude.json': F('{}'),
@@ -101,7 +101,7 @@ mk('a2-discover-reserved-later', 'a name reserved later is still discovered with
    fs=acct(wl, 'legacy', 'work'), reserved=['default', 'legacy'])
 mk('a2-discover-has-spec-and-global', 'hasSpecFile and hasGlobalConfig facts', 'A2 Discovery',
    op('discover'), disc([dacc(wl), nacc(wl, 'bare'), nacc(wl, 'full', hs=True, hg=True), nacc(wl, 'gc', hg=True)]),
-   fs={'/home/p/.claude-bare': D(), '/home/p/.claude-full/.multi-account.json': F(spec()),
+   fs={'/home/p/.claude-bare': D(), '/home/p/.claude-full/.claude-code-multi-account.json': F(spec()),
        '/home/p/.claude-full/.claude.json': F('{}'), '/home/p/.claude-gc/.claude.json': F('{}')})
 mk('a2-discover-legacy-config-json', 'legacy .config.json counts as a global config', 'A2 Discovery',
    op('discover'), disc([dacc(wl), nacc(wl, 'old', hg=True)]),
@@ -164,16 +164,16 @@ cspec = {'version': 1, 'createdAt': NOW}
 mk('a2-create-basic', 'create makes the dir 0700 and a minimal spec file 0600', ['A2 Create', 'A3'],
    op('create', name='work'), ok({'name': 'work', 'configDir': '/home/p/.claude-work'}),
    expectFs={'/home/p/.claude-work': {'type': 'dir', 'mode': '0700'},
-             '/home/p/.claude-work/.multi-account.json': {'type': 'file', 'mode': '0600', 'contentJson': cspec},
-             '/home/p/.claude-work/.multi-account.json.lock': None})
+             '/home/p/.claude-work/.claude-code-multi-account.json': {'type': 'file', 'mode': '0600', 'contentJson': cspec},
+             '/home/p/.claude-work/.claude-code-multi-account.json.lock': None})
 mk('a2-create-darwin', 'create on darwin', 'A2 Create',
    op('create', name='work'), ok({'name': 'work', 'configDir': '/Users/p/.claude-work'}), plat='darwin',
    expectFs={'/Users/p/.claude-work': {'type': 'dir', 'mode': '0700'},
-             '/Users/p/.claude-work/.multi-account.json': {'type': 'file', 'mode': '0600', 'contentJson': cspec}})
+             '/Users/p/.claude-work/.claude-code-multi-account.json': {'type': 'file', 'mode': '0600', 'contentJson': cspec}})
 mk('a2-create-win32', 'create on win32', 'A2 Create',
    op('create', name='work'), ok({'name': 'work', 'configDir': 'C:\\Users\\p\\.claude-work'}), plat='win32',
    expectFs={'C:\\Users\\p\\.claude-work': {'type': 'dir', 'mode': '0700'},
-             'C:\\Users\\p\\.claude-work\\.multi-account.json': {'type': 'file', 'mode': '0600', 'contentJson': cspec}})
+             'C:\\Users\\p\\.claude-work\\.claude-code-multi-account.json': {'type': 'file', 'mode': '0600', 'contentJson': cspec}})
 mk('a2-create-invalid-name', 'invalid name', 'A2 Create',
    op('create', name='Work'), err('INVALID_NAME', None), expectFs={'/home/p/.claude-Work': None, '/home/p/.claude-work': None})
 mk('a2-create-invalid-before-reserved', 'grammar is checked before the reserved list', 'A2 Create',
@@ -196,12 +196,12 @@ mk('a2-create-case-variant-cs-ok', 'case-sensitive fs: .claude-Work does not blo
    expectFs={'/home/p/.claude-work': {'type': 'dir', 'mode': '0700'}, '/home/p/.claude-Work': {'type': 'dir'}})
 mk('a2-create-then-not-reserved-other', 'a legal sibling name is created next to existing accounts', 'A2 Create',
    op('create', name='personal'), ok({'name': 'personal', 'configDir': '/home/p/.claude-personal'}), fs=acct(wl, 'work'),
-   expectFs={'/home/p/.claude-personal/.multi-account.json': {'type': 'file', 'contentJson': cspec}, '/home/p/.claude-work': {'type': 'dir'}})
+   expectFs={'/home/p/.claude-personal/.claude-code-multi-account.json': {'type': 'file', 'contentJson': cspec}, '/home/p/.claude-work': {'type': 'dir'}})
 
 # ---------------- A3 spec file validity (via discover)
 def spec_case(id, desc, entry, valid, hs, w=wl, plat='linux', extra=None, sec='A3'):
     d = w('.claude-work')
-    p = d + w.sep + '.multi-account.json'
+    p = d + w.sep + '.claude-code-multi-account.json'
     fsd = {p: entry}
     fsd.update(extra or {})
     se = None if valid else {'code': 'SPEC_FILE_INVALID', 'path': p}
@@ -223,20 +223,20 @@ spec_case('a3-spec-directories-dot-relative', './x is relative', F(spec(director
 spec_case('a3-spec-directories-tilde-user', '~user is invalid', F(spec(directories=['~bob/x'])), False, True)
 spec_case('a3-spec-directories-tilde-alone', 'bare ~ is invalid (needs ~/)', F(spec(directories=['~'])), False, True)
 spec_case('a3-spec-directories-non-string', 'non-string claim', F(spec(directories=['/ok', 1])), False, True)
-spec_case('a3-spec-is-directory', 'a directory named .multi-account.json is invalid', D(), False, False)
+spec_case('a3-spec-is-directory', 'a directory named .claude-code-multi-account.json is invalid', D(), False, False)
 spec_case('a3-spec-link-to-directory', 'link to a directory is not a regular file', L('/data/d'), False, False, extra={'/data/d': D()})
 spec_case('a3-spec-dangling-link', 'dangling link is invalid, never skipped', L('/mnt/gone'), False, False)
 spec_case('a3-spec-unreadable', 'unreadable spec file is invalid, never skipped', F(spec(), unreadable=True), False, True)
 spec_case('a3-spec-win32-forward-slash-root-invalid', 'win32: /x has no drive so it is not absolute', F(spec(directories=['/x'])), False, True, w=ww, plat='win32')
 spec_case('a3-spec-win32-drive-claim-valid', 'win32: drive absolute and ~/ claims are valid', F(spec(directories=['D:\\work', '~/dev'])), True, True, w=ww, plat='win32')
 mk('a3-spec-default-valid', 'default may carry a spec file', 'A3',
-   op('discover'), disc([dacc(wl, hs=True)]), fs={'/home/p/.claude/.multi-account.json': F(spec())})
+   op('discover'), disc([dacc(wl, hs=True)]), fs={'/home/p/.claude/.claude-code-multi-account.json': F(spec())})
 mk('a3-spec-default-invalid', 'default spec file is checked like any other', 'A3',
    op('discover'),
-   disc([dacc(wl, hs=True, se={'code': 'SPEC_FILE_INVALID', 'path': '/home/p/.claude/.multi-account.json'})]),
-   fs={'/home/p/.claude/.multi-account.json': F('x')})
+   disc([dacc(wl, hs=True, se={'code': 'SPEC_FILE_INVALID', 'path': '/home/p/.claude/.claude-code-multi-account.json'})]),
+   fs={'/home/p/.claude/.claude-code-multi-account.json': F('x')})
 mk('a3-spec-invalid-reported-others-listed', 'an invalid spec file does not hide other accounts', 'A3',
    op('discover'),
-   disc([dacc(wl), nacc(wl, 'a', hs=True, se={'code': 'SPEC_FILE_INVALID', 'path': '/home/p/.claude-a/.multi-account.json'}),
+   disc([dacc(wl), nacc(wl, 'a', hs=True, se={'code': 'SPEC_FILE_INVALID', 'path': '/home/p/.claude-a/.claude-code-multi-account.json'}),
          nacc(wl, 'b', hs=True)]),
-   fs={'/home/p/.claude-a/.multi-account.json': F('{'), '/home/p/.claude-b/.multi-account.json': F(spec())})
+   fs={'/home/p/.claude-a/.claude-code-multi-account.json': F('{'), '/home/p/.claude-b/.claude-code-multi-account.json': F(spec())})

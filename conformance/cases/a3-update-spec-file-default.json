@@ -1,6 +1,6 @@
 {
   "id": "a3-update-spec-file-default",
-  "description": "default writes ~/.claude/.multi-account.json",
+  "description": "default writes ~/.claude/.claude-code-multi-account.json",
   "spec": [
     "A3"
   ],
@@ -35,7 +35,7 @@
     }
   },
   "expectFs": {
-    "/home/p/.claude/.multi-account.json": {
+    "/home/p/.claude/.claude-code-multi-account.json": {
       "contentJson": {
         "version": 1,
         "label": "D"

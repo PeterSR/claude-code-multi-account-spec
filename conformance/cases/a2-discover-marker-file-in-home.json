@@ -1,6 +1,6 @@
 {
   "id": "a2-discover-marker-file-in-home",
-  "description": "~/.claude-account as a file is a marker, not an account",
+  "description": "~/.claude-code-multi-account as a file is a marker, not an account",
   "spec": [
     "A2 Discovery",
     "A4 Marker parsing"
@@ -16,7 +16,7 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/.claude-account": {
+    "/home/p/.claude-code-multi-account": {
       "type": "file",
       "content": "work\n"
     }

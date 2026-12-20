@@ -18,7 +18,7 @@ from .timeutil import format_time
 
 @io_errors
 def create(inp: Inputs, name: str) -> Created:
-    """Make `~/.claude-<name>` (mode 0700) with a minimal `.multi-account.json`.
+    """Make `~/.claude-<name>` (mode 0700) with a minimal `.claude-code-multi-account.json`.
 
     Fails with `INVALID_NAME`, `RESERVED_NAME` or `ACCOUNT_EXISTS`. Needs `inp.clock`.
     """

@@ -4,7 +4,7 @@ import { guarded, MultiAccountError } from "./errors.js";
 import type { CreateResult, Inputs } from "./types.js";
 
 /**
- * Creates `$HOME/.claude-<name>` (mode 0700) with a minimal `.multi-account.json` (A2 Create).
+ * Creates `$HOME/.claude-<name>` (mode 0700) with a minimal `.claude-code-multi-account.json` (A2 Create).
  * Fails with INVALID_NAME, RESERVED_NAME or ACCOUNT_EXISTS. Logging in is left to `claude`.
  */
 export function create(inputs: Inputs, name: string): Promise<CreateResult> {
@@ -26,6 +26,6 @@ async function createImpl(inputs: Inputs, name: string): Promise<CreateResult> {
   const now = ctx.requireClock().now();
   await ctx.fs.mkdir(dir, 0o700);
   const createdAt = now.toISOString().replace(/\.\d{3}Z$/, "Z");
-  await atomicWrite(ctx, ctx.P.join(dir, ".multi-account.json"), JSON.stringify({ version: 1, createdAt }));
+  await atomicWrite(ctx, ctx.P.join(dir, ".claude-code-multi-account.json"), JSON.stringify({ version: 1, createdAt }));
   return { name, configDir: ctx.canonical(name) };
 }

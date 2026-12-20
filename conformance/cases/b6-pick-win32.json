@@ -15,11 +15,11 @@
     "C:\\Users\\p": {
       "type": "dir"
     },
-    "C:\\Users\\p\\.claude-a\\.multi-account.json": {
+    "C:\\Users\\p\\.claude-a\\.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1, \"pool\": \"p\"}"
     },
-    "C:\\Users\\p\\.claude-b\\.multi-account.json": {
+    "C:\\Users\\p\\.claude-b\\.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1, \"pool\": \"p\", \"priority\": 2}"
     }

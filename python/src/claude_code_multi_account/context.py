@@ -16,7 +16,7 @@ from .models import SpecWarning
 from .paths import PathOps, fold, is_valid_name, nfc
 from .reserved import reserved_names
 
-SPEC_FILE = ".multi-account.json"
+SPEC_FILE = ".claude-code-multi-account.json"
 
 
 @dataclass

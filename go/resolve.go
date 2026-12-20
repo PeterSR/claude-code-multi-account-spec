@@ -12,11 +12,11 @@ const (
 // Names the spec defines.
 const (
 	EnvConfigDir    = "CLAUDE_CONFIG_DIR"
-	EnvMultiAccount = "CLAUDE_MULTI_ACCOUNT"
-	EnvSource       = "CLAUDE_MULTI_ACCOUNT_SOURCE"
-	MarkerFileName  = ".claude-account"
-	SpecFileName    = ".multi-account.json"
-	StateFileName   = ".multi-account-state.json"
+	EnvMultiAccount = "CLAUDE_CODE_MULTI_ACCOUNT"
+	EnvSource       = "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE"
+	MarkerFileName  = ".claude-code-multi-account"
+	SpecFileName    = ".claude-code-multi-account.json"
+	StateFileName   = ".claude-code-multi-account-state.json"
 	sourceHookValue = "hook"
 )
 

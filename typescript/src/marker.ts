@@ -17,7 +17,7 @@ function trimAscii(s: string): string {
 }
 
 /**
- * Parses a `.claude-account` marker file (A4 marker parsing). A missing file, a dangling link or a
+ * Parses a `.claude-code-multi-account` marker file (A4 marker parsing). A missing file, a dangling link or a
  * directory is `none`; anything else that is not a valid single target is MARKER_INVALID.
  */
 export function parseMarker(fs: Fs, path: string): Promise<MarkerResult> {

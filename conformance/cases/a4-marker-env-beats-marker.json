@@ -9,7 +9,7 @@
   "home": "/home/p",
   "cwd": "/home/p/proj",
   "env": {
-    "CLAUDE_MULTI_ACCOUNT": "personal"
+    "CLAUDE_CODE_MULTI_ACCOUNT": "personal"
   },
   "options": {},
   "now": "2026-10-06T12:00:00Z",
@@ -17,7 +17,7 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/proj/.claude-account": {
+    "/home/p/proj/.claude-code-multi-account": {
       "type": "file",
       "content": "work\n"
     },
@@ -46,10 +46,10 @@
       "launchEnv": {
         "set": {
           "CLAUDE_CONFIG_DIR": "/home/p/.claude-personal",
-          "CLAUDE_MULTI_ACCOUNT": "personal"
+          "CLAUDE_CODE_MULTI_ACCOUNT": "personal"
         },
         "unset": [
-          "CLAUDE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },

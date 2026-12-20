@@ -138,7 +138,7 @@ func (c *sleepClock) Sleep(d time.Duration) { c.slept += d }
 func TestLockRetryIsBoundedAndUsesClock(t *testing.T) {
 	now := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
 	m := NewMemFS(PlatformLinux, false, now)
-	_ = m.Load(map[string]MemEntry{"/home/p/.claude-work/.multi-account-state.json.lock": {Type: TypeDir}})
+	_ = m.Load(map[string]MemEntry{"/home/p/.claude-work/.claude-code-multi-account-state.json.lock": {Type: TypeDir}})
 	clk := &sleepClock{now: now}
 	in := Inputs{Env: map[string]string{}, Cwd: "/home/p", Home: "/home/p", Platform: PlatformLinux, FS: m, Clock: clk, LockWait: time.Second}
 	_, err := MarkLimited(in, "work", LimitEntry{Window: "w", Until: time.Date(2026, 10, 9, 14, 0, 0, 0, time.UTC)})
@@ -155,9 +155,9 @@ func TestInvalidUTF8MarkerAndSpec(t *testing.T) {
 	m := NewMemFS(PlatformLinux, false, now)
 	_ = m.Load(map[string]MemEntry{
 		"/home/p/.claude-work":         {Type: TypeDir},
-		"/home/p/proj/.claude-account": {Type: TypeFile, ContentBase64: "IyBjYWYphQp3b3JrCg=="}, // "# caf\xa9\nwork\n"
+		"/home/p/proj/.claude-code-multi-account": {Type: TypeFile, ContentBase64: "IyBjYWYphQp3b3JrCg=="}, // "# caf\xa9\nwork\n"
 	})
-	if _, err := ParseMarker(m, "/home/p/proj/.claude-account"); err == nil || err.(*Error).Code != CodeMarkerInvalid {
+	if _, err := ParseMarker(m, "/home/p/proj/.claude-code-multi-account"); err == nil || err.(*Error).Code != CodeMarkerInvalid {
 		t.Errorf("marker err = %v", err)
 	}
 }

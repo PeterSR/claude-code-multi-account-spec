@@ -16,7 +16,7 @@ from .marker import parse_marker
 from .models import Resolution, SpecWarning
 from .paths import nfc
 
-_EMPTY_CHECKED = ("CLAUDE_CONFIG_DIR", "CLAUDE_MULTI_ACCOUNT", "CLAUDE_MULTI_ACCOUNT_SOURCE")
+_EMPTY_CHECKED = ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_MULTI_ACCOUNT", "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE")
 
 
 @io_errors
@@ -30,11 +30,11 @@ def resolve(inp: Inputs, options: ResolveOptions | None = None) -> Resolution:
         if env.get(key) == "":
             del env[key]
             warnings.append(SpecWarning(E.EMPTY_ENV))
-    if opts.ignore_hook_env and env.get("CLAUDE_MULTI_ACCOUNT_SOURCE") == "hook":
-        env.pop("CLAUDE_MULTI_ACCOUNT", None)
+    if opts.ignore_hook_env and env.get("CLAUDE_CODE_MULTI_ACCOUNT_SOURCE") == "hook":
+        env.pop("CLAUDE_CODE_MULTI_ACCOUNT", None)
         env.pop("CLAUDE_CONFIG_DIR", None)
 
-    selected = env.get("CLAUDE_MULTI_ACCOUNT")
+    selected = env.get("CLAUDE_CODE_MULTI_ACCOUNT")
     config_dir = env.get("CLAUDE_CONFIG_DIR")
     if selected is not None:
         ctx.check_name(selected)
@@ -55,7 +55,7 @@ def _from_config_dir(ctx: Context, value: str, selected: str | None, warnings: l
     if selected is not None and not (account is not None and ctx.same_account(selected, account)):
         if selected != "default" and ctx.P.is_abs(value) and nfc(ctx.P.normalize(value)) == ctx.canonical(selected):
             ctx.gate(selected)
-        raise MultiAccountError(E.ENV_CONFLICT, f"CLAUDE_MULTI_ACCOUNT={selected} disagrees with CLAUDE_CONFIG_DIR")
+        raise MultiAccountError(E.ENV_CONFLICT, f"CLAUDE_CODE_MULTI_ACCOUNT={selected} disagrees with CLAUDE_CONFIG_DIR")
     warns = list(warnings)
     if not canonical:
         warns.append(SpecWarning(E.NON_CANONICAL_CONFIG_DIR))
@@ -77,7 +77,7 @@ def _from_config_dir(ctx: Context, value: str, selected: str | None, warnings: l
 
 
 def _from_selection(ctx: Context, name: str, warnings: list[SpecWarning]) -> Resolution:
-    """Only `CLAUDE_MULTI_ACCOUNT` set: `claude` itself ignores it, so it may not be applied."""
+    """Only `CLAUDE_CODE_MULTI_ACCOUNT` set: `claude` itself ignores it, so it may not be applied."""
     res = _account_result(ctx, name, "env", None, warnings, [])
     default = ctx.entry("default")
     entry = ctx.entry(name)
@@ -87,7 +87,7 @@ def _from_selection(ctx: Context, name: str, warnings: list[SpecWarning]) -> Res
     if in_default_group:
         return res
     if ctx.env.get("CLAUDECODE") == "1":
-        raise MultiAccountError(E.ENV_CONFLICT, f"CLAUDE_MULTI_ACCOUNT={name} was never applied to this claude")
+        raise MultiAccountError(E.ENV_CONFLICT, f"CLAUDE_CODE_MULTI_ACCOUNT={name} was never applied to this claude")
     return replace(res, applied=False, warnings=res.warnings + [SpecWarning(E.ENV_NOT_APPLIED)])
 
 
@@ -147,7 +147,7 @@ def _walk(ctx: Context, opts: ResolveOptions, warnings: list[SpecWarning]) -> Re
     warns = list(warnings)
     claimants_loaded = False
     for i, level in enumerate(levels):
-        marker_path = ctx.P.join(level, ".claude-account")
+        marker_path = ctx.P.join(level, ".claude-code-multi-account")
         if _is_marker_candidate(ctx, marker_path) and not opts.trust_repo_markers and any(git[i:]):
             ignored.append(marker_path)
             warns.append(SpecWarning(E.MARKER_IGNORED_IN_REPO, marker_path))

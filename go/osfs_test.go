@@ -198,7 +198,7 @@ func TestOSFSEndToEnd(t *testing.T) {
 	if err != nil || len(l.Accounts) != 2 || !l.Accounts[1].HasSpecFile {
 		t.Fatalf("List = %+v, %v", l, err)
 	}
-	in.Env = map[string]string{"CLAUDE_MULTI_ACCOUNT": "work"}
+	in.Env = map[string]string{"CLAUDE_CODE_MULTI_ACCOUNT": "work"}
 	r, err := Resolve(in, ResolveOptions{})
 	if err != nil || *r.Account != "work" || *r.ConfigDir != filepath.Join(home, ".claude-work") {
 		t.Fatalf("Resolve = %+v, %v", r, err)

@@ -15,11 +15,11 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/dev/proj/.claude-account": {
+    "/home/p/dev/proj/.claude-code-multi-account": {
       "type": "file",
       "content": "default"
     },
-    "/home/p/.claude-work/.multi-account.json": {
+    "/home/p/.claude-work/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1, \"directories\": [\"~/dev\"]}"
     }
@@ -36,16 +36,16 @@
       "canonical": true,
       "reason": null,
       "source": "marker-file",
-      "matchedPath": "/home/p/dev/proj/.claude-account",
+      "matchedPath": "/home/p/dev/proj/.claude-code-multi-account",
       "exists": true,
       "aliasOf": null,
       "launchEnv": {
         "set": {
-          "CLAUDE_MULTI_ACCOUNT": "default"
+          "CLAUDE_CODE_MULTI_ACCOUNT": "default"
         },
         "unset": [
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
           "CLAUDE_CONFIG_DIR",
-          "CLAUDE_MULTI_ACCOUNT_SOURCE",
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },

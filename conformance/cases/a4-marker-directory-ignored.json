@@ -1,6 +1,6 @@
 {
   "id": "a4-marker-directory-ignored",
-  "description": "a directory named .claude-account is skipped, the walk continues",
+  "description": "a directory named .claude-code-multi-account is skipped, the walk continues",
   "spec": [
     "A4 Marker parsing"
   ],
@@ -15,10 +15,10 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/proj/.claude-account": {
+    "/home/p/proj/.claude-code-multi-account": {
       "type": "dir"
     },
-    "/home/p/.claude-account": {
+    "/home/p/.claude-code-multi-account": {
       "type": "file",
       "content": "work"
     },
@@ -38,16 +38,16 @@
       "canonical": true,
       "reason": null,
       "source": "marker-file",
-      "matchedPath": "/home/p/.claude-account",
+      "matchedPath": "/home/p/.claude-code-multi-account",
       "exists": true,
       "aliasOf": null,
       "launchEnv": {
         "set": {
           "CLAUDE_CONFIG_DIR": "/home/p/.claude-work",
-          "CLAUDE_MULTI_ACCOUNT": "work"
+          "CLAUDE_CODE_MULTI_ACCOUNT": "work"
         },
         "unset": [
-          "CLAUDE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },

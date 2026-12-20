@@ -15,14 +15,14 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/.claude-bad/.multi-account.json": {
+    "/home/p/.claude-bad/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{nope"
     },
     "/home/p/dev/repo/.git": {
       "type": "dir"
     },
-    "/home/p/dev/repo/.claude-account": {
+    "/home/p/dev/repo/.claude-code-multi-account": {
       "type": "file",
       "content": "work"
     }
@@ -34,7 +34,7 @@
   "expect": {
     "error": {
       "code": "SPEC_FILE_INVALID",
-      "path": "/home/p/.claude-bad/.multi-account.json"
+      "path": "/home/p/.claude-bad/.claude-code-multi-account.json"
     }
   }
 }

@@ -15,11 +15,11 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/.claude-a/.multi-account.json": {
+    "/home/p/.claude-a/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1, \"pool\": \"p\", \"priority\": -1}"
     },
-    "/home/p/.claude-b/.multi-account.json": {
+    "/home/p/.claude-b/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1, \"pool\": \"p\"}"
     }

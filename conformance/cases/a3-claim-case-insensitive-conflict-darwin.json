@@ -15,11 +15,11 @@
     "/Users/p": {
       "type": "dir"
     },
-    "/Users/p/.claude-work/.multi-account.json": {
+    "/Users/p/.claude-work/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1}"
     },
-    "/Users/p/.claude-personal/.multi-account.json": {
+    "/Users/p/.claude-personal/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1, \"directories\": [\"/Users/p/proj\"]}"
     }

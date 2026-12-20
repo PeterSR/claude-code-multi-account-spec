@@ -15,7 +15,7 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/proj/.claude-account": {
+    "/home/p/proj/.claude-code-multi-account": {
       "type": "file",
       "content": "@team\n"
     }
@@ -32,7 +32,7 @@
       "canonical": false,
       "reason": null,
       "source": "marker-file",
-      "matchedPath": "/home/p/proj/.claude-account",
+      "matchedPath": "/home/p/proj/.claude-code-multi-account",
       "exists": false,
       "aliasOf": null,
       "launchEnv": null,

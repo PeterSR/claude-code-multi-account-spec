@@ -562,7 +562,7 @@ class Lib:
     # --- spec file
     def spec(self, a):
         """returns ('none',None) | ('invalid',path) | ('ok',data)"""
-        p = self.P.join(a['dir'], '.multi-account.json')
+        p = self.P.join(a['dir'], '.claude-code-multi-account.json')
         try:
             self.fs.lstat(p)
         except FsErr as e:
@@ -626,7 +626,7 @@ class Lib:
             hg = False
             se = None
             if ok:
-                sp = self.P.join(a['dir'], '.multi-account.json')
+                sp = self.P.join(a['dir'], '.claude-code-multi-account.json')
                 hs = self.is_reg(sp)
                 hg = self.is_reg(self.global_config(a['name']))
                 st, info = self.spec(a)
@@ -746,8 +746,8 @@ class Lib:
         return self.parse_marker(args['path'])
 
     def env_delta(self, name, clear=False):
-        s = {'CLAUDE_MULTI_ACCOUNT': name}
-        u = {'CLAUDE_MULTI_ACCOUNT_SOURCE', 'CLAUDE_SECURESTORAGE_CONFIG_DIR'}
+        s = {'CLAUDE_CODE_MULTI_ACCOUNT': name}
+        u = {'CLAUDE_CODE_MULTI_ACCOUNT_SOURCE', 'CLAUDE_SECURESTORAGE_CONFIG_DIR'}
         if name == 'default':
             u.add('CLAUDE_CONFIG_DIR')
         else:
@@ -1018,13 +1018,13 @@ class Lib:
         except FsErr:
             pass
         self.fs.mkdir(p, '0700')
-        self.locked_write(self.P.join(p, '.multi-account.json'),
+        self.locked_write(self.P.join(p, '.claude-code-multi-account.json'),
                           lambda: json.dumps({'version': 1, 'createdAt': iso(self.now)}))
         return {'name': n, 'configDir': self.canon(n)}
 
     # state file
     def state_path(self, name):
-        return self.P.join(self.cfg_home(name), '.multi-account-state.json')
+        return self.P.join(self.cfg_home(name), '.claude-code-multi-account-state.json')
 
     def read_state(self, name):
         """For reads: anything not understood is an empty state."""
@@ -1342,7 +1342,7 @@ class Lib:
 
     def write_spec(self, a, mutate):
         """Locked read, mutate(current dict) -> (new dict or None for no write), write. Returns the final object."""
-        sp = self.P.join(a['dir'], '.multi-account.json')
+        sp = self.P.join(a['dir'], '.claude-code-multi-account.json')
         box = {}
 
         def fn():
@@ -1750,15 +1750,15 @@ class Lib:
         P = self.P
         warnings = []
         env = dict(self.env)
-        for k in ('CLAUDE_CONFIG_DIR', 'CLAUDE_MULTI_ACCOUNT', 'CLAUDE_MULTI_ACCOUNT_SOURCE'):
+        for k in ('CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_MULTI_ACCOUNT', 'CLAUDE_CODE_MULTI_ACCOUNT_SOURCE'):
             if env.get(k) == '':
                 del env[k]
                 warnings.append('EMPTY_ENV')
-        if self.opts.get('ignoreHookEnv') and env.get('CLAUDE_MULTI_ACCOUNT_SOURCE') == 'hook':
-            env.pop('CLAUDE_MULTI_ACCOUNT', None)
+        if self.opts.get('ignoreHookEnv') and env.get('CLAUDE_CODE_MULTI_ACCOUNT_SOURCE') == 'hook':
+            env.pop('CLAUDE_CODE_MULTI_ACCOUNT', None)
             env.pop('CLAUDE_CONFIG_DIR', None)
         self.env = env
-        M, V = env.get('CLAUDE_MULTI_ACCOUNT'), env.get('CLAUDE_CONFIG_DIR')
+        M, V = env.get('CLAUDE_CODE_MULTI_ACCOUNT'), env.get('CLAUDE_CONFIG_DIR')
         if M is not None and not valid_name(M):
             raise Err('INVALID_NAME')
         if V is not None:
@@ -1828,7 +1828,7 @@ class Lib:
         ignored = []
         loaded = None
         for i, d in enumerate(levels):
-            mp = P.join(d, '.claude-account')
+            mp = P.join(d, '.claude-code-multi-account')
             cand = False
             try:
                 fs.lstat(mp)

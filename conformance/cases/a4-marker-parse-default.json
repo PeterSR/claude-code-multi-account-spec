@@ -15,7 +15,7 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/proj/.claude-account": {
+    "/home/p/proj/.claude-code-multi-account": {
       "type": "file",
       "content": "default\n"
     }
@@ -23,7 +23,7 @@
   "op": {
     "name": "parse_marker",
     "args": {
-      "path": "/home/p/proj/.claude-account"
+      "path": "/home/p/proj/.claude-code-multi-account"
     }
   },
   "expect": {

@@ -25,7 +25,7 @@ export interface LimitsResult {
 
 type StateDoc = Record<string, unknown> & { limits: unknown[] };
 
-const statePath = (ctx: Ctx, name: string): string => ctx.P.join(ctx.configHome(name), ".multi-account-state.json");
+const statePath = (ctx: Ctx, name: string): string => ctx.P.join(ctx.configHome(name), ".claude-code-multi-account-state.json");
 
 function stateUnderstood(d: unknown): d is Record<string, unknown> {
   return (

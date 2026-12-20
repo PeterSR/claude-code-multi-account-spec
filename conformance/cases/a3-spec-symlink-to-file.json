@@ -15,7 +15,7 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/.claude-work/.multi-account.json": {
+    "/home/p/.claude-work/.claude-code-multi-account.json": {
       "type": "symlink",
       "target": "/data/spec.json"
     },

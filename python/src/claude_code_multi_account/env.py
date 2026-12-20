@@ -28,8 +28,8 @@ def _applies(key: str, value: object) -> bool:
 
 def launch_env(ctx: Context, name: str, clear_auth_overrides: bool = False) -> LaunchEnv:
     """The env delta for `name` (sorted `unset`, no duplicates)."""
-    set_: dict[str, str] = {"CLAUDE_MULTI_ACCOUNT": name}
-    unset = {"CLAUDE_MULTI_ACCOUNT_SOURCE", "CLAUDE_SECURESTORAGE_CONFIG_DIR"}
+    set_: dict[str, str] = {"CLAUDE_CODE_MULTI_ACCOUNT": name}
+    unset = {"CLAUDE_CODE_MULTI_ACCOUNT_SOURCE", "CLAUDE_SECURESTORAGE_CONFIG_DIR"}
     if name == "default":
         unset.add("CLAUDE_CONFIG_DIR")
     else:

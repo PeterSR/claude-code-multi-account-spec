@@ -28,11 +28,11 @@ files or variables.
 | Kind | Name |
 |---|---|
 | Account directory | `~/.claude-<name>` |
-| Env var selecting an account | `CLAUDE_MULTI_ACCOUNT` |
-| Env var saying who set the selection | `CLAUDE_MULTI_ACCOUNT_SOURCE` |
-| Directory marker file | `.claude-account` |
-| Spec file inside an account | `.multi-account.json` |
-| Volatile state inside an account (Part B) | `.multi-account-state.json` |
+| Env var selecting an account | `CLAUDE_CODE_MULTI_ACCOUNT` |
+| Env var saying who set the selection | `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE` |
+| Directory marker file | `.claude-code-multi-account` |
+| Spec file inside an account | `.claude-code-multi-account.json` |
+| Volatile state inside an account (Part B) | `.claude-code-multi-account-state.json` |
 | Slot lock (Part B, B7) | `~/.claude-slot.lock` |
 
 ---
@@ -51,7 +51,7 @@ its **config home** as
 taking the variable verbatim: no `~` expansion, no trimming, no trailing separator removal, no
 realpath. Using account X means running `claude` with `CLAUDE_CONFIG_DIR` set to X's directory, or
 unset for `default` (A2). `claude` reads only `CLAUDE_CONFIG_DIR`. It never reads
-`CLAUDE_MULTI_ACCOUNT`, which exists for tools.
+`CLAUDE_CODE_MULTI_ACCOUNT`, which exists for tools.
 
 Most of what Claude Code keeps follows the config home: `.credentials.json`, `settings.json`,
 `projects/`, `sessions/`, `file-history/`, `session-env/`, `tasks/`, `plans/`, plugins, skills. The
@@ -105,7 +105,7 @@ Conforming tools MUST NOT copy or rewrite credentials between accounts in order 
   allowance). Lowercase only, so names behave the same on case-insensitive filesystems. A pool name
   has the same grammar.
 - **Reserved names** are listed in `spec/reserved.json`, so every implementation reads the same
-  data. `default` is reserved because it names `~/.claude`; `account` because `~/.claude-account`
+  data. `default` is reserved because it names `~/.claude`; `account` because `~/.claude-code-multi-account`
   is also where a marker file in `$HOME` lives (A4); the rest are known non-account siblings left
   by other tools. A reserved name blocks **creation** only. A directory that already exists under a
   name reserved later is still discovered, with a `RESERVED_NAME` warning, and resolves with that
@@ -176,7 +176,7 @@ accounts sorted bytewise by name. Each account is
 { name, configDir, state, hasSpecFile, hasGlobalConfig, aliasOf, specError, warnings }
 ```
 
-- `hasSpecFile`: `.multi-account.json` is a regular file (after following links).
+- `hasSpecFile`: `.claude-code-multi-account.json` is a regular file (after following links).
 - `hasGlobalConfig`: the effective global config file (A1) exists as a regular file. Both `has*`
   are false when `state` is not `ok`.
 - `aliasOf`: the alias representative's name, or null (below).
@@ -189,7 +189,7 @@ accounts sorted bytewise by name. Each account is
 ### Create
 
 `create(name)` makes `$HOME/.claude-<name>` with mode 0700 and writes a minimal
-`.multi-account.json` containing exactly `{"version": 1, "createdAt": "<now>"}` (A3). It fails with
+`.claude-code-multi-account.json` containing exactly `{"version": 1, "createdAt": "<now>"}` (A3). It fails with
 `INVALID_NAME`, `RESERVED_NAME` or `ACCOUNT_EXISTS`, in that order. Any existing entry at the path
 blocks it, including a dangling link, and on a case-insensitive filesystem a differently cased
 entry. Logging in is left to `claude` itself.
@@ -218,8 +218,8 @@ other reparse points (such as OneDrive placeholders) are not junctions.
 
 ## A3. The account's spec file
 
-An account MAY contain `.multi-account.json`, which Claude Code ignores. `default` MAY have one at
-`~/.claude/.multi-account.json`.
+An account MAY contain `.claude-code-multi-account.json`, which Claude Code ignores. `default` MAY have one at
+`~/.claude/.claude-code-multi-account.json`.
 
 ```json
 {
@@ -291,7 +291,7 @@ Every file the spec defines is written like this:
    uses): `mkdir <file>.lock`; a lock whose mtime is more than 10 s old is stale and may be taken
    over by removing it and trying `mkdir` once more. Read, modify and write under the lock, then
    remove the lock, also on error. The lock is named after the path as the spec names it (for
-   example `<account>/.multi-account-state.json.lock`), never after a link target, so every
+   example `<account>/.claude-code-multi-account-state.json.lock`), never after a link target, so every
    conforming tool locks the same name for the same file. A tool that resolves links first (such
    as `proper-lockfile` itself) does not exclude us on a symlinked file. The spec does not
    prescribe a retry policy: an implementation MAY retry while the lock is held, but MUST bound
@@ -326,12 +326,12 @@ them from the process is separate.
 
 ### Step 0: normalise env
 
-For each of `CLAUDE_CONFIG_DIR`, `CLAUDE_MULTI_ACCOUNT`, `CLAUDE_MULTI_ACCOUNT_SOURCE`, in that
+For each of `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_MULTI_ACCOUNT`, `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE`, in that
 order, a value that is the empty string is treated as unset, with one `EMPTY_ENV` warning per
 variable. (Claude Code would use `""` as a relative config home; nothing conforming produces that.)
 No other variable gets this treatment: the login-override variables (below) count as set only when
 non-empty, without a warning, except `CLAUDE_SECURESTORAGE_CONFIG_DIR`, which counts when defined
-(A1). If `ignoreHookEnv` is set and `CLAUDE_MULTI_ACCOUNT_SOURCE=hook`, both `CLAUDE_MULTI_ACCOUNT`
+(A1). If `ignoreHookEnv` is set and `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE=hook`, both `CLAUDE_CODE_MULTI_ACCOUNT`
 and `CLAUDE_CONFIG_DIR` are treated as unset, without a warning. This lets a shell hook recompute the
 binding on `cd` without being stuck on its own earlier export.
 
@@ -340,7 +340,7 @@ binding on `cd` without being stuck on its own earlier export.
 `CLAUDE_CONFIG_DIR` is what `claude` actually obeys, so it is the source of truth. Checks run in
 this order.
 
-1. A `CLAUDE_MULTI_ACCOUNT` that is set and fails the grammar is `INVALID_NAME`, even when
+1. A `CLAUDE_CODE_MULTI_ACCOUNT` that is set and fails the grammar is `INVALID_NAME`, even when
    `CLAUDE_CONFIG_DIR` is set.
 2. Map `CLAUDE_CONFIG_DIR`, if set, to an account (table below).
 3. If both are set: they agree when the mapped account is the same account as the named one (the
@@ -351,7 +351,7 @@ this order.
    it is `ENV_CONFLICT` (a mapping to `null` never agrees). When they agree the result is the
    mapping (`source: "config-dir"`).
 4. If only `CLAUDE_CONFIG_DIR` is set, the mapping is the result (`source: "config-dir"`).
-5. If only `CLAUDE_MULTI_ACCOUNT` is set, it names the account (`source: "env"`); an undiscovered
+5. If only `CLAUDE_CODE_MULTI_ACCOUNT` is set, it names the account (`source: "env"`); an undiscovered
    one is `ACCOUNT_NOT_FOUND` and a dangling or unreadable one `ACCOUNT_UNAVAILABLE`. `claude`
    itself ignores this variable, so with `CLAUDE_CONFIG_DIR` unset it runs as `default`. When the
    named account is `default` or in `default`'s alias group, the result is `applied: true`.
@@ -361,7 +361,7 @@ this order.
    warning `ENV_NOT_APPLIED`, so a reporter can show "work (not applied)" and a launcher knows it
    must apply `launchEnv`. A launcher that is told which account to use calls `env(name)` and does
    not `resolve()`: inside a `claude` started from the user's shell (for example from its Bash tool)
-   a stale `CLAUDE_MULTI_ACCOUNT` would otherwise give `ENV_CONFLICT`.
+   a stale `CLAUDE_CODE_MULTI_ACCOUNT` would otherwise give `ENV_CONFLICT`.
 
 Mapping a `CLAUDE_CONFIG_DIR` value `v`, first match wins. Rows 1 to 3 range over discovered named
 accounts with state `ok`; rows 4 and 5 add `default`, and row 5 tries named accounts in name order
@@ -387,7 +387,7 @@ Walk from `cwd` upward to the filesystem root, stopping early after any director
 filesystem). `cwd` is used as given, after lexical normalisation; the process wrapper fills it
 from the physical working directory (`realpath(".")`), never from `$PWD`. At each level, in order:
 
-1. **Marker file.** If `<dir>/.claude-account` is a marker (parsing below), it binds
+1. **Marker file.** If `<dir>/.claude-code-multi-account` is a marker (parsing below), it binds
    (`source: "marker-file"`).
 2. **Claims.** If any account claims `<dir>`, it binds (`source: "claim"`). Directories are
    compared by identity (device and inode after following links), so `~/dev` and `/home/p/dev`,
@@ -401,7 +401,7 @@ counts as having no marker and is not an error. A binding never falls back: an i
 missing account or a conflict is the answer, not a reason to look further up.
 
 **Marker parsing.** The entry is followed if it is a link. A dangling link counts as no marker. A
-directory is ignored (it may be an unrelated `~/.claude-account` account dir from before `account`
+directory is ignored (it may be an unrelated `~/.claude-code-multi-account` account dir from before `account`
 was reserved). Any other non-regular file (FIFO, device) is `MARKER_INVALID` and is not read. A
 regular file is opened with `O_NONBLOCK`, and a file that cannot be opened is `MARKER_INVALID`. At
 most 1024 bytes are read; a longer file is `MARKER_INVALID`. Content MUST be valid UTF-8, else
@@ -428,7 +428,7 @@ not break the first): `candidates` still lists it as written, and the warning
 any entry stay `MARKER_INVALID`. Claims are always a single account. Choosing among
 candidates is the caller's job (B6 `pick_from`, `next_from`).
 
-**Markers in git working trees.** A cloned repository can contain a `.claude-account` and so pick
+**Markers in git working trees.** A cloned repository can contain a `.claude-code-multi-account` and so pick
 which account, and therefore which org and billing, runs its code. Unless `trustRepoMarkers` is
 set, a marker at or below a directory that contains `.git` (file or directory) is ignored. A level
 counts as in a working tree when it or any ancestor level within the walk (the ceiling cuts the
@@ -464,15 +464,15 @@ with a named account (the slot, B7) it carries `aliasOf: <that account>`.
   "canonical": true,
   "reason": null,
   "source": "marker-file",
-  "matchedPath": "/home/user/dev/personal/.claude-account",
+  "matchedPath": "/home/user/dev/personal/.claude-code-multi-account",
   "exists": true,
   "aliasOf": null,
   "candidates": ["personal"],
   "applied": true,
   "globalConfig": "/home/user/.claude-personal/.claude.json",
   "launchEnv": {
-    "set": { "CLAUDE_CONFIG_DIR": "/home/user/.claude-personal", "CLAUDE_MULTI_ACCOUNT": "personal" },
-    "unset": ["CLAUDE_MULTI_ACCOUNT_SOURCE", "CLAUDE_SECURESTORAGE_CONFIG_DIR"]
+    "set": { "CLAUDE_CONFIG_DIR": "/home/user/.claude-personal", "CLAUDE_CODE_MULTI_ACCOUNT": "personal" },
+    "unset": ["CLAUDE_CODE_MULTI_ACCOUNT_SOURCE", "CLAUDE_SECURESTORAGE_CONFIG_DIR"]
   },
   "overriddenBy": [],
   "ignoredMarkers": [],
@@ -496,7 +496,7 @@ with a named account (the slot, B7) it carries `aliasOf: <that account>`.
   use: the account's for every source except `config-dir`, where it is derived from the value as
   given. It is `null` for a pool and for a relative `CLAUDE_CONFIG_DIR`.
 - `launchEnv` is the B1 delta for `account`; `null` for a pool or a foreign directory. It is
-  always complete: a hook exports all of it and never `CLAUDE_MULTI_ACCOUNT` alone.
+  always complete: a hook exports all of it and never `CLAUDE_CODE_MULTI_ACCOUNT` alone.
 - `overriddenBy` lists, in this fixed order, those that apply: `CLAUDE_CODE_OAUTH_TOKEN`,
   `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
   `CLAUDE_CODE_USE_FOUNDRY`, `ANTHROPIC_PROFILE`, `CLAUDE_SECURESTORAGE_CONFIG_DIR`,
@@ -578,14 +578,14 @@ always present).
 
 `env(name)` returns the delta to launch as an account:
 
-- named account: set `CLAUDE_CONFIG_DIR` to the canonical path and `CLAUDE_MULTI_ACCOUNT` to the
+- named account: set `CLAUDE_CONFIG_DIR` to the canonical path and `CLAUDE_CODE_MULTI_ACCOUNT` to the
   name;
-- `default`: unset `CLAUDE_CONFIG_DIR`, set `CLAUDE_MULTI_ACCOUNT=default`;
-- always: unset `CLAUDE_SECURESTORAGE_CONFIG_DIR` and `CLAUDE_MULTI_ACCOUNT_SOURCE`; a shell hook
-  then sets `CLAUDE_MULTI_ACCOUNT_SOURCE=hook` itself.
+- `default`: unset `CLAUDE_CONFIG_DIR`, set `CLAUDE_CODE_MULTI_ACCOUNT=default`;
+- always: unset `CLAUDE_SECURESTORAGE_CONFIG_DIR` and `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE`; a shell hook
+  then sets `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE=hook` itself.
 
 `unset` is sorted bytewise without duplicates. A shell hook or launcher applies the whole delta,
-never `CLAUDE_MULTI_ACCOUNT` alone, since `claude` ignores that variable (A4 step 1.5).
+never `CLAUDE_CODE_MULTI_ACCOUNT` alone, since `claude` ignores that variable (A4 step 1.5).
 
 It does not touch the login-replacing variables unless called with `clearAuthOverrides`, which
 also unsets `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
@@ -759,7 +759,7 @@ depends on the mode and model.
 
 ## B5. Availability state
 
-`.multi-account-state.json` in the account dir:
+`.claude-code-multi-account-state.json` in the account dir:
 
 ```json
 {
@@ -809,7 +809,7 @@ depends on the mode and model.
 ## B6. Pools and ordered candidates
 
 An account joins a pool with `"pool": "<pool>"` and optional `"priority": <int>` (default 0) in its
-`.multi-account.json` (A3). An account is in at most one pool. Members are `default` and the `ok`
+`.claude-code-multi-account.json` (A3). An account is in at most one pool. Members are `default` and the `ok`
 accounts whose spec file names the pool, counting each alias group once through its
 representative (A2), so `default` is a member only when it is not an alias of a named account.
 `pick(pool, now, {model})` returns the available member with the highest priority, ties broken by
@@ -1000,7 +1000,7 @@ Known caveats, not relied on:
 - A3: strict UTF-8 and depth limit; `priority` range; `~\` on Windows; lazy spec file reads; lock
   named after the path as given, retry policy left to the implementation but bounded, `LOCK_BUSY`
   also for a lost takeover race; `IO_ERROR`; `os.replace`.
-- A4: `CLAUDE_MULTI_ACCOUNT` alone is `applied: false` with `ENV_NOT_APPLIED`, or `ENV_CONFLICT`
+- A4: `CLAUDE_CODE_MULTI_ACCOUNT` alone is `applied: false` with `ENV_NOT_APPLIED`, or `ENV_CONFLICT`
   inside `claude` (`CLAUDECODE=1`); agreeing variables on a missing account report the account;
   ordered marker lists with `candidates`; new result fields `applied`, `candidates`, `globalConfig`;
   extended `overriddenBy`; strict UTF-8 markers; `ignoreHookEnv` scope; explicit pool result; error

@@ -15,7 +15,7 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/.claude-work/.multi-account-state.json": {
+    "/home/p/.claude-work/.claude-code-multi-account-state.json": {
       "type": "file",
       "content": "nope"
     }
@@ -31,13 +31,13 @@
   "expect": {
     "error": {
       "code": "STATE_FILE_INVALID",
-      "path": "/home/p/.claude-work/.multi-account-state.json"
+      "path": "/home/p/.claude-work/.claude-code-multi-account-state.json"
     }
   },
   "expectFs": {
-    "/home/p/.claude-work/.multi-account-state.json": {
+    "/home/p/.claude-work/.claude-code-multi-account-state.json": {
       "content": "nope"
     },
-    "/home/p/.claude-work/.multi-account-state.json.lock": null
+    "/home/p/.claude-work/.claude-code-multi-account-state.json.lock": null
   }
 }

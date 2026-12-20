@@ -26,10 +26,10 @@
     "result": {
       "set": {
         "CLAUDE_CONFIG_DIR": "/home/p/.claude-ghost",
-        "CLAUDE_MULTI_ACCOUNT": "ghost"
+        "CLAUDE_CODE_MULTI_ACCOUNT": "ghost"
       },
       "unset": [
-        "CLAUDE_MULTI_ACCOUNT_SOURCE",
+        "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
         "CLAUDE_SECURESTORAGE_CONFIG_DIR"
       ],
       "overriddenBy": []

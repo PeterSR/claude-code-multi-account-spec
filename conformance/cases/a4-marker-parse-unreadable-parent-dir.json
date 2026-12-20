@@ -23,7 +23,7 @@
   "op": {
     "name": "parse_marker",
     "args": {
-      "path": "/home/p/locked/.claude-account"
+      "path": "/home/p/locked/.claude-code-multi-account"
     }
   },
   "expect": {

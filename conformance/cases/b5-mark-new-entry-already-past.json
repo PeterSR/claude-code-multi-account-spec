@@ -38,7 +38,7 @@
     }
   },
   "expectFs": {
-    "/home/p/.claude-work/.multi-account-state.json": {
+    "/home/p/.claude-work/.claude-code-multi-account-state.json": {
       "contentJson": {
         "version": 1,
         "limits": []

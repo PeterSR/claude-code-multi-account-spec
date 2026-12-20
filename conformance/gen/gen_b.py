@@ -7,9 +7,9 @@ def cpok(d):
     d.setdefault('skipped', [])
     return ok(d)
 
-MA = 'CLAUDE_MULTI_ACCOUNT'
+MA = 'CLAUDE_CODE_MULTI_ACCOUNT'
 CC = 'CLAUDE_CONFIG_DIR'
-LS = 'CLAUDE_MULTI_ACCOUNT_SOURCE'
+LS = 'CLAUDE_CODE_MULTI_ACCOUNT_SOURCE'
 SS = 'CLAUDE_SECURESTORAGE_CONFIG_DIR'
 ENVTOK = 'CLAUDE_CODE_OAUTH_TOKEN'
 APIK = 'ANTHROPIC_API_KEY'
@@ -25,7 +25,7 @@ def h8(s):
 mk('b1-env-named', 'env delta for a named account', 'B1', op('env', name='work'),
    ok({'set': {CC: '/home/p/.claude-work', MA: 'work'}, 'unset': [LS, SS], 'overriddenBy': []}))
 mk('b1-env-default', 'default: unset CLAUDE_CONFIG_DIR, never set it', ['B1', 'A2 Canonical path'], op('env', name='default'),
-   ok({'set': {MA: 'default'}, 'unset': [CC, LS, SS], 'overriddenBy': []}))
+   ok({'set': {MA: 'default'}, 'unset': sorted([CC, LS, SS]), 'overriddenBy': []}))
 mk('b1-env-win32', 'win32 canonical path in the delta', 'B1', op('env', name='work'),
    ok({'set': {CC: 'C:\\Users\\p\\.claude-work', MA: 'work'}, 'unset': [LS, SS], 'overriddenBy': []}), plat='win32')
 mk('b1-env-pure-no-account-needed', 'env does not look for the account on disk', 'B1', op('env', name='ghost'),
@@ -39,7 +39,7 @@ mk('b1-env-reports-auth-overrides', 'auth overrides are reported, not touched', 
    env={ENVTOK: 't', APIK: 'k'})
 mk('b1-env-clear-auth-overrides', 'clearAuthOverrides unsets both and stops reporting them', 'B1',
    op('env', name='work', clearAuthOverrides=True),
-   ok({'set': {CC: '/home/p/.claude-work', MA: 'work'}, 'unset': CLEARED + [LS, SS], 'overriddenBy': []}),
+   ok({'set': {CC: '/home/p/.claude-work', MA: 'work'}, 'unset': sorted(CLEARED + [LS, SS]), 'overriddenBy': []}),
    env={ENVTOK: 't', APIK: 'k'})
 mk('b1-env-clear-auth-overrides-default', 'clearAuthOverrides for default', 'B1',
    op('env', name='default', clearAuthOverrides=True),
@@ -295,7 +295,7 @@ mk('b4-handover-win32', 'win32 copy', 'B4', op('handover_session', id=SID, **{'f
    expectFs={'C:\\Users\\p\\.claude-b\\projects\\-s1\\sess-1.jsonl': {'type': 'file', 'content': 'x'}})
 
 # ================= B5 availability
-SP = '/home/p/.claude-work/.multi-account-state.json'
+SP = '/home/p/.claude-work/.claude-code-multi-account-state.json'
 E1 = {'window': 'seven_day', 'model': 'opus', 'until': '2026-10-09T14:00:00Z', 'reason': 'rate_limit', 'updatedBy': 'my-swapper'}
 def stored(e, by=None, at=NOW):
     d = dict(e)
@@ -339,7 +339,7 @@ mk('b5-mark-preserves-other-keys', 'unknown top-level keys survive', 'B5', ML(E1
 mk('b5-mark-unparseable-state-refused', 'an unparseable state file is never overwritten', 'B5', ML(E1), err('STATE_FILE_INVALID', SP),
    fs={SP: F('{garbage')}, expectFs={SP: {'type': 'file', 'content': '{garbage'}, SP + '.lock': None})
 mk('b5-mark-default-account', 'default keeps state in ~/.claude', 'B5', op('mark_limited', name='default', entry=E1), ok({'limits': [stored(E1)]}),
-   fs={'/home/p/.claude': D()}, expectFs={'/home/p/.claude/.multi-account-state.json': {'type': 'file', 'mode': '0600'}})
+   fs={'/home/p/.claude': D()}, expectFs={'/home/p/.claude/.claude-code-multi-account-state.json': {'type': 'file', 'mode': '0600'}})
 mk('b5-mark-symlink-state-file-one-hop', 'a linked state file is written through, the link stays', ['B5', 'A3 File safety rules'], ML(E1),
    ok({'limits': [stored(E1)]}), fs={SP: L('/data/state.json'), '/data/state.json': state()},
    expectFs={SP: {'type': 'symlink', 'target': '/data/state.json'},
@@ -359,7 +359,7 @@ mk('b5-mark-fresh-lock-busy', 'a fresh lock held by someone else', 'A3 File safe
    err('LOCK_BUSY', SP + '.lock'), fs={SP + '.lock': D()}, expectFs={SP + '.lock': {'type': 'dir'}, SP: None})
 mk('b5-mark-account-not-found', 'unknown account', 'B5', op('mark_limited', name='nope', entry=E1), err('ACCOUNT_NOT_FOUND', '/home/p/.claude-nope'))
 mk('b5-mark-win32', 'win32 paths', 'B5', ML(E1), ok({'limits': [stored(E1)]}), plat='win32', fs=acct(ww, 'work'),
-   expectFs={'C:\\Users\\p\\.claude-work\\.multi-account-state.json': {'type': 'file', 'mode': '0600', 'contentJson': {'version': 1, 'limits': [stored(E1)]}}})
+   expectFs={'C:\\Users\\p\\.claude-work\\.claude-code-multi-account-state.json': {'type': 'file', 'mode': '0600', 'contentJson': {'version': 1, 'limits': [stored(E1)]}}})
 
 E2 = {'window': 'five_hour', 'model': None, 'until': '2026-10-06T18:00:00Z', 'reason': 'rate_limit', 'updatedBy': 'x'}
 CL = lambda w, m: op('clear_limited', name='work', window=w, model=m)
@@ -395,7 +395,7 @@ av('b5-available-unparseable-file', 'unparseable state counts as no state', None
 mk('b5-available-unparseable-state-file', 'garbage in the state file counts as no state', 'B5', AV(), ok({'available': True}), fs={SP: F('{{')})
 mk('b5-available-account-not-found', 'unknown account', 'B5', op('available', name='nope'), err('ACCOUNT_NOT_FOUND', '/home/p/.claude-nope'))
 mk('b5-available-default', 'default reads ~/.claude state', 'B5', op('available', name='default', model='opus'), ok({'available': False}),
-   fs={'/home/p/.claude/.multi-account-state.json': state(stored(E1))})
+   fs={'/home/p/.claude/.claude-code-multi-account-state.json': state(stored(E1))})
 
 # ================= B6 pools
 def poolspec(name, pool=None, prio=None, **kw):
@@ -405,9 +405,9 @@ def poolspec(name, pool=None, prio=None, **kw):
     if prio is not None:
         d['priority'] = prio
     d.update(kw)
-    return {'/home/p/.claude-%s/.multi-account.json' % name: F(jd(d))}
+    return {'/home/p/.claude-%s/.claude-code-multi-account.json' % name: F(jd(d))}
 def lim(name, until=FUT, model=None, window='five_hour'):
-    return {'/home/p/.claude-%s/.multi-account-state.json' % name: state(
+    return {'/home/p/.claude-%s/.claude-code-multi-account-state.json' % name: state(
         {'window': window, 'model': model, 'until': until, 'reason': 'rate_limit', 'updatedBy': 'x', 'updatedAt': OLD})}
 TEAM = {**poolspec('a', 'team', 1), **poolspec('b', 'team', 5), **poolspec('c', 'team', 5), **poolspec('d', 'other', 9)}
 def pk(id, desc, fs, expect, name='pick', **args):
@@ -423,13 +423,13 @@ pk('b6-pick-model-aware-opus', 'limited for opus: skipped when opus is asked', {
 pk('b6-pick-default-priority-zero', 'missing priority is 0, ties by name', {**poolspec('z', 'p'), **poolspec('m', 'p')}, 'm', pool='p')
 pk('b6-pick-negative-priority', 'negative priority sorts after 0', {**poolspec('a', 'p', -1), **poolspec('b', 'p')}, 'b', pool='p')
 pk('b6-pick-no-members', 'unknown pool', TEAM, None, pool='nobody')
-pk('b6-pick-default-account-member', 'default may be a pool member and sorts by name', {**poolspec('x', 'p'), '/home/p/.claude/.multi-account.json': F(jd({'version': 1, 'pool': 'p'}))}, 'default', pool='p')
+pk('b6-pick-default-account-member', 'default may be a pool member and sorts by name', {**poolspec('x', 'p'), '/home/p/.claude/.claude-code-multi-account.json': F(jd({'version': 1, 'pool': 'p'}))}, 'default', pool='p')
 pk('b6-pick-priority-beats-name', 'a higher priority beats an earlier name', {**poolspec('a', 'p', 0), **poolspec('z', 'p', 3)}, 'z', pool='p')
 pk('b6-pick-dangling-member-skipped', 'a dangling account is not a member', {**poolspec('a', 'p'), '/home/p/.claude-b': L('/mnt/gone')}, 'a', pool='p')
-pk('b6-pick-alias-counts-once', 'aliases are one member', {'/home/p/.claude-a/.multi-account.json': F(jd({'version': 1, 'pool': 'p'})), '/home/p/.claude-b': L('/home/p/.claude-a')}, 'a', pool='p')
+pk('b6-pick-alias-counts-once', 'aliases are one member', {'/home/p/.claude-a/.claude-code-multi-account.json': F(jd({'version': 1, 'pool': 'p'})), '/home/p/.claude-b': L('/home/p/.claude-a')}, 'a', pool='p')
 mk('b6-pick-invalid-pool-name', 'pool name uses the account grammar', 'B6', op('pick', pool='Team'), err('INVALID_NAME', None))
 mk('b6-pick-invalid-spec-file-anywhere', 'an invalid spec file fails pool selection even for other pools', 'B6', op('pick', pool='team'),
-   err('SPEC_FILE_INVALID', '/home/p/.claude-bad/.multi-account.json'), fs={**TEAM, '/home/p/.claude-bad/.multi-account.json': F('{')})
+   err('SPEC_FILE_INVALID', '/home/p/.claude-bad/.claude-code-multi-account.json'), fs={**TEAM, '/home/p/.claude-bad/.claude-code-multi-account.json': F('{')})
 pk('b6-next-after-current', 'next member after current in pick order', TEAM, 'c', name='next', pool='team', current='b')
 pk('b6-next-continues', 'from c goes to a', TEAM, 'a', name='next', pool='team', current='c')
 pk('b6-next-wraps', 'wraps from the last to the first', TEAM, 'b', name='next', pool='team', current='a')
@@ -439,11 +439,11 @@ pk('b6-next-none-available', 'null when nothing is available', {**TEAM, **lim('a
 pk('b6-next-current-limited', 'current itself may be limited', {**TEAM, **lim('b')}, 'c', name='next', pool='team', current='b')
 pk('b6-next-current-not-member', 'a current outside the pool starts from the top', TEAM, 'b', name='next', pool='team', current='d')
 pk('b6-next-model-aware', 'model-aware', {**TEAM, **lim('c', model='opus')}, 'a', name='next', pool='team', current='b', model='opus')
-pk('b6-next-alias-excluded', 'alias of a member is not a member', {'/home/p/.claude-a/.multi-account.json': F(jd({'version': 1, 'pool': 'p'})), '/home/p/.claude-b': L('/home/p/.claude-a'), **poolspec('c', 'p', -1)}, 'c', name='next', pool='p', current='a')
+pk('b6-next-alias-excluded', 'alias of a member is not a member', {'/home/p/.claude-a/.claude-code-multi-account.json': F(jd({'version': 1, 'pool': 'p'})), '/home/p/.claude-b': L('/home/p/.claude-a'), **poolspec('c', 'p', -1)}, 'c', name='next', pool='p', current='a')
 mk('b6-next-invalid-pool', 'invalid pool name', 'B6', op('next', pool='A b', current='x'), err('INVALID_NAME', None))
 mk('b6-pick-win32', 'win32 pool', 'B6', op('pick', pool='p'), ok({'account': 'b'}), plat='win32',
-   fs={'C:\\Users\\p\\.claude-a\\.multi-account.json': F(jd({'version': 1, 'pool': 'p'})),
-       'C:\\Users\\p\\.claude-b\\.multi-account.json': F(jd({'version': 1, 'pool': 'p', 'priority': 2}))})
+   fs={'C:\\Users\\p\\.claude-a\\.claude-code-multi-account.json': F(jd({'version': 1, 'pool': 'p'})),
+       'C:\\Users\\p\\.claude-b\\.claude-code-multi-account.json': F(jd({'version': 1, 'pool': 'p', 'priority': 2}))})
 
 # ================= B7 slot
 def managed(w, name='work', extra=None, rel=False):

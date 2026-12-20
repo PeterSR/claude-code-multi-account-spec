@@ -113,7 +113,7 @@ describe("library over the real filesystem", () => {
     assert.equal(byName["moved"]?.state, "ok");
     assert.equal(byName["gone"]?.state, "dangling");
 
-    await writeFile(join(home, ".claude-account"), "work\n");
+    await writeFile(join(home, ".claude-code-multi-account"), "work\n");
     const r = await resolve(inputs, { ceilingDirs: [root] });
     assert.equal(r.account, "work");
     assert.equal(r.source, "marker-file");

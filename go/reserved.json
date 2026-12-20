@@ -7,7 +7,11 @@
     },
     {
       "name": "account",
-      "why": "~/.claude-account is the marker file path in $HOME"
+      "why": "~/.claude-account was the marker file path in $HOME before v0.3.0; old markers may remain on disk"
+    },
+    {
+      "name": "code-multi-account",
+      "why": "~/.claude-code-multi-account is the marker file path in $HOME"
     },
     {
       "name": "swap-backup",

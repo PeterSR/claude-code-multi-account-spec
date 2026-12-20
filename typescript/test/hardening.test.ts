@@ -95,7 +95,7 @@ const entry = { window: "five_hour", model: null, until: "2026-10-08T00:00:00Z",
 
 describe("locks", () => {
   test("a held lock is retried a bounded number of times through the clock, then LOCK_BUSY", async () => {
-    const fs = fake({ "/home/p/.claude-work/.multi-account-state.json.lock": { type: "dir" } });
+    const fs = fake({ "/home/p/.claude-work/.claude-code-multi-account-state.json.lock": { type: "dir" } });
     let sleeps = 0;
     const inputs: Inputs = {
       env: {},
@@ -111,14 +111,14 @@ describe("locks", () => {
   });
 
   test("a lock released while waiting is taken", async () => {
-    const fs = fake({ "/home/p/.claude-work/.multi-account-state.json.lock": { type: "dir" } });
+    const fs = fake({ "/home/p/.claude-work/.claude-code-multi-account-state.json.lock": { type: "dir" } });
     const inputs: Inputs = {
       env: {},
       cwd: "/home/p",
       home: "/home/p",
       platform: "linux",
       fs,
-      clock: { now: clock.now, sleep: () => fs.rmdir("/home/p/.claude-work/.multi-account-state.json.lock") },
+      clock: { now: clock.now, sleep: () => fs.rmdir("/home/p/.claude-work/.claude-code-multi-account-state.json.lock") },
       lockWaitMs: 500,
     };
     const r = await markLimited(inputs, "work", entry);
@@ -126,7 +126,7 @@ describe("locks", () => {
   });
 
   test("losing the race when taking over a stale lock is LOCK_BUSY, not a raw EEXIST", async () => {
-    const lock = "/home/p/.claude-work/.multi-account-state.json.lock";
+    const lock = "/home/p/.claude-work/.claude-code-multi-account-state.json.lock";
     const inner = fake({ [lock]: { type: "dir", mtime: "2026-10-07T11:00:00Z" } });
     let mkdirs = 0;
     const racing: Fs = new Proxy(inner, {

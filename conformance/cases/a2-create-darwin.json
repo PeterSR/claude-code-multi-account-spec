@@ -33,7 +33,7 @@
       "type": "dir",
       "mode": "0700"
     },
-    "/Users/p/.claude-work/.multi-account.json": {
+    "/Users/p/.claude-work/.claude-code-multi-account.json": {
       "type": "file",
       "mode": "0600",
       "contentJson": {

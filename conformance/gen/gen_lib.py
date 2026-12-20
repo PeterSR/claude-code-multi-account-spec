@@ -90,7 +90,7 @@ def mk(id, desc, spec, op, expect, plat='linux', ci=None, home=None, cwd=None, e
         n, a = op['name'], op['args']
         cfg = lambda nm: home + w.sep + ('.claude' if nm == 'default' else '.claude-' + nm)
         if n in ('mark_limited', 'clear_limited'):
-            expectFs = {cfg(a['name']) + w.sep + '.multi-account-state.json':
+            expectFs = {cfg(a['name']) + w.sep + '.claude-code-multi-account-state.json':
                         {'type': 'file', 'mode': '0600', 'contentJson': {'version': 1, 'limits': expect['result']['limits']}}}
         elif n == 'handover_session':
             expectFs = {cfg(a['to']) + w.sep + rel.replace('/', w.sep): {'type': 'file'} for rel in expect['result']['copied']}
@@ -119,10 +119,10 @@ def spec(**k):
 
 def launch(w, name):
     if name == 'default':
-        return {'set': {'CLAUDE_MULTI_ACCOUNT': 'default'},
-                'unset': ['CLAUDE_CONFIG_DIR', 'CLAUDE_MULTI_ACCOUNT_SOURCE', 'CLAUDE_SECURESTORAGE_CONFIG_DIR']}
-    return {'set': {'CLAUDE_CONFIG_DIR': w('.claude-' + name), 'CLAUDE_MULTI_ACCOUNT': name},
-            'unset': ['CLAUDE_MULTI_ACCOUNT_SOURCE', 'CLAUDE_SECURESTORAGE_CONFIG_DIR']}
+        return {'set': {'CLAUDE_CODE_MULTI_ACCOUNT': 'default'},
+                'unset': ['CLAUDE_CODE_MULTI_ACCOUNT_SOURCE', 'CLAUDE_CONFIG_DIR', 'CLAUDE_SECURESTORAGE_CONFIG_DIR']}
+    return {'set': {'CLAUDE_CONFIG_DIR': w('.claude-' + name), 'CLAUDE_CODE_MULTI_ACCOUNT': name},
+            'unset': ['CLAUDE_CODE_MULTI_ACCOUNT_SOURCE', 'CLAUDE_SECURESTORAGE_CONFIG_DIR']}
 
 
 def gc_join(w, d):
@@ -154,7 +154,7 @@ def rr(w, account, source, matched=None, **over):
          'source': source, 'matchedPath': matched, 'exists': True, 'aliasOf': None,
          'launchEnv': launch(w, account or 'x'), 'overriddenBy': [], 'ignoredMarkers': [], 'warnings': [],
          'applied': True, 'candidates': [account] if account else [], 'globalConfig': gc}
-    # CLAUDE_MULTI_ACCOUNT alone naming a named account is not applied (outside claude)
+    # CLAUDE_CODE_MULTI_ACCOUNT alone naming a named account is not applied (outside claude)
     auto = source == 'env' and account not in (None, 'default') and 'applied' not in over
     d.update(over)
     if auto:

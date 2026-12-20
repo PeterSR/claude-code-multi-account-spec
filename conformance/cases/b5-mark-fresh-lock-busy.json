@@ -15,7 +15,7 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/.claude-work/.multi-account-state.json.lock": {
+    "/home/p/.claude-work/.claude-code-multi-account-state.json.lock": {
       "type": "dir"
     }
   },
@@ -35,13 +35,13 @@
   "expect": {
     "error": {
       "code": "LOCK_BUSY",
-      "path": "/home/p/.claude-work/.multi-account-state.json.lock"
+      "path": "/home/p/.claude-work/.claude-code-multi-account-state.json.lock"
     }
   },
   "expectFs": {
-    "/home/p/.claude-work/.multi-account-state.json.lock": {
+    "/home/p/.claude-work/.claude-code-multi-account-state.json.lock": {
       "type": "dir"
     },
-    "/home/p/.claude-work/.multi-account-state.json": null
+    "/home/p/.claude-work/.claude-code-multi-account-state.json": null
   }
 }

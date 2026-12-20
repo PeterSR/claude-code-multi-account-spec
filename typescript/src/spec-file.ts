@@ -7,7 +7,7 @@ import type { Inputs } from "./types.js";
 
 type Spec = Record<string, unknown>;
 
-const specPath = (ctx: Ctx, e: Entry): string => ctx.P.join(e.dir, ".multi-account.json");
+const specPath = (ctx: Ctx, e: Entry): string => ctx.P.join(e.dir, ".claude-code-multi-account.json");
 
 function invalid(path: string): MultiAccountError {
   return new MultiAccountError("SPEC_FILE_INVALID", `invalid spec file: ${path}`, path);

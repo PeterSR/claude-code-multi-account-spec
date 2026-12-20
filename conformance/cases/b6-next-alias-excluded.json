@@ -15,7 +15,7 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/.claude-a/.multi-account.json": {
+    "/home/p/.claude-a/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1, \"pool\": \"p\"}"
     },
@@ -23,7 +23,7 @@
       "type": "symlink",
       "target": "/home/p/.claude-a"
     },
-    "/home/p/.claude-c/.multi-account.json": {
+    "/home/p/.claude-c/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1, \"pool\": \"p\", \"priority\": -1}"
     }

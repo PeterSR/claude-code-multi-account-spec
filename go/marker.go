@@ -16,7 +16,7 @@ const (
 	MarkerList    = "list"
 )
 
-// Marker is a parsed .claude-account file. Candidates is the ordered account list: empty for none
+// Marker is a parsed .claude-code-multi-account file. Candidates is the ordered account list: empty for none
 // and pool, one entry for account and default, the entries for list (Name is the first).
 type Marker struct {
 	Kind       string   `json:"kind"`
@@ -32,7 +32,7 @@ const (
 	utf8BOM = "\xef\xbb\xbf"
 )
 
-// ParseMarker parses a .claude-account file (A4 marker parsing). A missing file, an unreachable
+// ParseMarker parses a .claude-code-multi-account file (A4 marker parsing). A missing file, an unreachable
 // one, a dangling link or a directory is MarkerNone. A FIFO or device, an unreadable file, one over
 // 1024 bytes, one that is not valid UTF-8, or one without a valid first line is MARKER_INVALID.
 func ParseMarker(fs FS, path string) (m *Marker, err error) {

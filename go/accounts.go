@@ -20,7 +20,7 @@ func CanonicalPath(in Inputs, name string) (string, error) {
 	return w.configHome(name), nil
 }
 
-// SpecError reports an invalid .multi-account.json.
+// SpecError reports an invalid .claude-code-multi-account.json.
 type SpecError struct {
 	Code string `json:"code"`
 	Path string `json:"path"`
@@ -184,7 +184,7 @@ func (w *world) primaries() []*acct {
 	return out
 }
 
-// specResult is the outcome of reading an account's .multi-account.json.
+// specResult is the outcome of reading an account's .claude-code-multi-account.json.
 type specResult struct {
 	present bool           // false: no spec file
 	invalid bool           // present but invalid

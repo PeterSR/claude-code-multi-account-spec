@@ -15,7 +15,7 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/.claude-work/.multi-account-state.json": {
+    "/home/p/.claude-work/.claude-code-multi-account-state.json": {
       "type": "symlink",
       "target": "/data/state.json"
     },
@@ -59,6 +59,6 @@
     "/data/state.json.lock": {
       "type": "dir"
     },
-    "/home/p/.claude-work/.multi-account-state.json.lock": null
+    "/home/p/.claude-work/.claude-code-multi-account-state.json.lock": null
   }
 }

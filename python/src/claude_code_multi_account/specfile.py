@@ -1,4 +1,4 @@
-"""A3: read and edit an account's spec file (`.multi-account.json`), including claims."""
+"""A3: read and edit an account's spec file (`.claude-code-multi-account.json`), including claims."""
 
 from __future__ import annotations
 

@@ -15,7 +15,7 @@
     "C:\\Users\\p": {
       "type": "dir"
     },
-    "C:\\Users\\p\\proj\\.claude-account": {
+    "C:\\Users\\p\\proj\\.claude-code-multi-account": {
       "type": "file",
       "content": "Work"
     }
@@ -23,13 +23,13 @@
   "op": {
     "name": "parse_marker",
     "args": {
-      "path": "C:\\Users\\p\\proj\\.claude-account"
+      "path": "C:\\Users\\p\\proj\\.claude-code-multi-account"
     }
   },
   "expect": {
     "error": {
       "code": "MARKER_INVALID",
-      "path": "C:\\Users\\p\\proj\\.claude-account"
+      "path": "C:\\Users\\p\\proj\\.claude-code-multi-account"
     }
   }
 }

@@ -18,11 +18,11 @@
     "/home/p/dev/repo/.git": {
       "type": "dir"
     },
-    "/home/p/dev/repo/.claude-account": {
+    "/home/p/dev/repo/.claude-code-multi-account": {
       "type": "file",
       "content": "personal\n"
     },
-    "/home/p/dev/.claude-account": {
+    "/home/p/dev/.claude-code-multi-account": {
       "type": "file",
       "content": "work\n"
     },
@@ -45,22 +45,22 @@
       "canonical": true,
       "reason": null,
       "source": "marker-file",
-      "matchedPath": "/home/p/dev/.claude-account",
+      "matchedPath": "/home/p/dev/.claude-code-multi-account",
       "exists": true,
       "aliasOf": null,
       "launchEnv": {
         "set": {
           "CLAUDE_CONFIG_DIR": "/home/p/.claude-work",
-          "CLAUDE_MULTI_ACCOUNT": "work"
+          "CLAUDE_CODE_MULTI_ACCOUNT": "work"
         },
         "unset": [
-          "CLAUDE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },
       "overriddenBy": [],
       "ignoredMarkers": [
-        "/home/p/dev/repo/.claude-account"
+        "/home/p/dev/repo/.claude-code-multi-account"
       ],
       "warnings": [
         "MARKER_IGNORED_IN_REPO"

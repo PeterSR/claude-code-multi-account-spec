@@ -1,10 +1,10 @@
 from gen_lib import *
 from gen_a import wl, wd, ww, W_
 
-M = '.claude-account'
+M = '.claude-code-multi-account'
 CC = 'CLAUDE_CONFIG_DIR'
-MA = 'CLAUDE_MULTI_ACCOUNT'
-SRC = 'CLAUDE_MULTI_ACCOUNT_SOURCE'
+MA = 'CLAUDE_CODE_MULTI_ACCOUNT'
+SRC = 'CLAUDE_CODE_MULTI_ACCOUNT_SOURCE'
 NCD = 'NON_CANONICAL_CONFIG_DIR'
 
 
@@ -20,7 +20,7 @@ WORK = acct(wl, 'work')
 WP = acct(wl, 'work', 'personal')
 
 # ================= Step 0
-res('a4-env-empty-multi-account', 'empty CLAUDE_MULTI_ACCOUNT is unset with EMPTY_ENV', 'A4 Step 0',
+res('a4-env-empty-multi-account', 'empty CLAUDE_CODE_MULTI_ACCOUNT is unset with EMPTY_ENV', 'A4 Step 0',
     ok(rr(wl, 'default', 'default', warnings=['EMPTY_ENV'])), env={MA: ''})
 res('a4-env-empty-config-dir', 'empty CLAUDE_CONFIG_DIR is unset with EMPTY_ENV', 'A4 Step 0',
     ok(rr(wl, 'default', 'default', warnings=['EMPTY_ENV'])), env={CC: ''})
@@ -29,17 +29,17 @@ res('a4-env-empty-both', 'two empty vars give two warnings', 'A4 Step 0',
 res('a4-env-empty-config-dir-with-multi', 'empty config dir does not conflict with a real selection', 'A4 Step 0',
     ok(rr(wl, 'work', 'env', warnings=['EMPTY_ENV'])), env={CC: '', MA: 'work'}, fs=WORK)
 res('a4-env-empty-multi-falls-to-marker', 'empty selection var lets the directory binding apply', 'A4 Step 0',
-    ok(rr(wl, 'work', 'marker-file', '/home/p/proj/.claude-account', warnings=['EMPTY_ENV'])),
-    env={MA: ''}, cwd='/home/p/proj', fs={'/home/p/proj/.claude-account': F('work\n'), **WORK})
+    ok(rr(wl, 'work', 'marker-file', '/home/p/proj/.claude-code-multi-account', warnings=['EMPTY_ENV'])),
+    env={MA: ''}, cwd='/home/p/proj', fs={'/home/p/proj/.claude-code-multi-account': F('work\n'), **WORK})
 res('a4-env-empty-api-key-not-override', 'empty override vars are unset, without a warning', ['A4 Step 0', 'A4 Result'],
     ok(rr(wl, 'default', 'default')), env={'ANTHROPIC_API_KEY': '', 'CLAUDE_CODE_OAUTH_TOKEN': ''})
 res('a4-ignore-hook-env-marker-wins', 'ignoreHookEnv with SOURCE=hook drops the earlier export so the marker applies', 'A4 Step 0',
-    ok(rr(wl, 'personal', 'marker-file', '/home/p/proj/.claude-account')),
+    ok(rr(wl, 'personal', 'marker-file', '/home/p/proj/.claude-code-multi-account')),
     env={MA: 'work', SRC: 'hook'}, opts={'ignoreHookEnv': True}, cwd='/home/p/proj',
-    fs={'/home/p/proj/.claude-account': F('personal\n'), **WP})
+    fs={'/home/p/proj/.claude-code-multi-account': F('personal\n'), **WP})
 res('a4-ignore-hook-env-off', 'without ignoreHookEnv the hook export is obeyed', 'A4 Step 0',
     ok(rr(wl, 'work', 'env')), env={MA: 'work', SRC: 'hook'}, cwd='/home/p/proj',
-    fs={'/home/p/proj/.claude-account': F('personal\n'), **WP})
+    fs={'/home/p/proj/.claude-code-multi-account': F('personal\n'), **WP})
 res('a4-ignore-hook-env-other-source', 'ignoreHookEnv only applies when SOURCE is exactly hook', 'A4 Step 0',
     ok(rr(wl, 'work', 'env')), env={MA: 'work', SRC: 'user'}, opts={'ignoreHookEnv': True}, fs=WORK)
 res('a4-ignore-hook-env-drops-config-dir', 'ignoreHookEnv also drops CLAUDE_CONFIG_DIR', 'A4 Step 0',
@@ -49,9 +49,9 @@ res('a4-ignore-hook-env-foreign-dropped', 'a foreign config dir exported by a ho
     ok(rr(wl, 'default', 'default')), env={CC: '/opt/x', SRC: 'hook'}, opts={'ignoreHookEnv': True})
 
 # ================= Step 1 env
-res('a4-env-multi-account', 'CLAUDE_MULTI_ACCOUNT alone names the account', 'A4 Step 1.3',
+res('a4-env-multi-account', 'CLAUDE_CODE_MULTI_ACCOUNT alone names the account', 'A4 Step 1.3',
     ok(rr(wl, 'work', 'env')), env={MA: 'work'}, fs=WORK)
-res('a4-env-multi-account-default', 'CLAUDE_MULTI_ACCOUNT=default', 'A4 Step 1.3',
+res('a4-env-multi-account-default', 'CLAUDE_CODE_MULTI_ACCOUNT=default', 'A4 Step 1.3',
     ok(rr(wl, 'default', 'env')), env={MA: 'default'})
 res('a4-env-multi-account-link-not-resolved', 'a linked account dir keeps its link path as configDir', ['A2 Relocation', 'A4 Result'],
     ok(rr(wl, 'work', 'env')), env={MA: 'work'}, fs={'/home/p/.claude-work': L('/data/w'), '/data/w': D()})
@@ -87,7 +87,7 @@ res('a4-env-both-set-undiscovered-named-is-not-found', 'both vars agree on a mis
     err('ACCOUNT_NOT_FOUND', '/home/p/.claude-work'), env={CC: '/home/p/.claude-work', MA: 'work'})
 res('a4-env-conflict-after-normalisation', 'conflict is about accounts, not strings', 'A4 Step 1.2',
     err('ENV_CONFLICT', None), env={CC: '/home/p/.claude-work/', MA: 'personal'}, fs=WP)
-res('a4-env-invalid-multi-beats-config-dir', 'an invalid CLAUDE_MULTI_ACCOUNT is INVALID_NAME even with a CONFIG_DIR', 'A4 Step 1.3',
+res('a4-env-invalid-multi-beats-config-dir', 'an invalid CLAUDE_CODE_MULTI_ACCOUNT is INVALID_NAME even with a CONFIG_DIR', 'A4 Step 1.3',
     err('INVALID_NAME', None), env={CC: '/home/p/.claude-work', MA: 'Bad Name'}, fs=WORK)
 
 # config-dir full results
@@ -219,7 +219,7 @@ def pr(kind, name=None, pool=None, cands=None):
         cands = [name] if kind in ('account', 'default') else []
     return ok({'kind': kind, 'name': name, 'pool': pool, 'candidates': cands})
 
-P1 = '/home/p/proj/.claude-account'
+P1 = '/home/p/proj/.claude-code-multi-account'
 pm('a4-marker-parse-basic', 'plain name with newline', F('work\n'), pr('account', 'work'))
 pm('a4-marker-parse-no-trailing-newline', 'no newline', F('work'), pr('account', 'work'))
 pm('a4-marker-parse-bom', 'leading BOM stripped', F('\ufeffwork\n'), pr('account', 'work'))
@@ -261,12 +261,12 @@ pm('a4-marker-parse-link-to-fifo', 'a link to a FIFO is invalid', L('/data/q'), 
 pm('a4-marker-parse-dangling-link', 'a dangling link counts as no marker', L('/mnt/gone'), pr('none'))
 pm('a4-marker-parse-unreadable-file', 'a marker that cannot be opened is MARKER_INVALID', F('work', unreadable=True), err('MARKER_INVALID', P1))
 pm('a4-marker-parse-unreadable-parent-dir', 'an unreadable parent means no marker', None, pr('none'),
-   path='/home/p/locked/.claude-account', fs_extra={'/home/p/locked': D(unreadable=True)})
+   path='/home/p/locked/.claude-code-multi-account', fs_extra={'/home/p/locked': D(unreadable=True)})
 pm('a4-marker-parse-win32', 'win32 path and CRLF', F('work\r\n'), pr('account', 'work'), plat='win32')
-pm('a4-marker-parse-win32-invalid', 'win32 invalid target keeps the path', F('Work'), err('MARKER_INVALID', 'C:\\Users\\p\\proj\\.claude-account'), plat='win32')
+pm('a4-marker-parse-win32-invalid', 'win32 invalid target keeps the path', F('Work'), err('MARKER_INVALID', 'C:\\Users\\p\\proj\\.claude-code-multi-account'), plat='win32')
 
 # ================= marker through resolve
-WORKM = {'/home/p/proj/.claude-account': F('work\n')}
+WORKM = {'/home/p/proj/.claude-code-multi-account': F('work\n')}
 res('a4-default-nothing-matches', 'no env, no marker, no claim', 'A4 Step 3', ok(rr(wl, 'default', 'default')), fs={})
 res('a4-default-with-dir', 'default with a real ~/.claude', 'A4 Step 3', ok(rr(wl, 'default', 'default')),
     fs={'/home/p/.claude': D(), **WORK})
@@ -274,28 +274,28 @@ res('a4-default-dir-missing-still-exists', 'default always exists', ['A2 Discove
 res('a4-marker-at-cwd', 'marker in cwd', 'A4 Step 2.1', ok(rr(wl, 'work', 'marker-file', P1)), cwd='/home/p/proj', fs={**WORKM, **WORK})
 res('a4-marker-in-parent', 'marker found by walking up', 'A4 Step 2', ok(rr(wl, 'work', 'marker-file', P1)),
     cwd='/home/p/proj/a/b', fs={**WORKM, **WORK, '/home/p/proj/a/b': D()})
-res('a4-marker-in-home', 'marker in $HOME', 'A4 Step 2', ok(rr(wl, 'work', 'marker-file', '/home/p/.claude-account')),
-    cwd='/home/p/x/y', fs={'/home/p/.claude-account': F('work'), **WORK, '/home/p/x/y': D()})
-res('a4-marker-at-posix-root', 'the walk reaches the filesystem root', 'A4 Step 2', ok(rr(wl, 'work', 'marker-file', '/.claude-account')),
-    cwd='/home/p', fs={'/.claude-account': F('work'), **WORK})
+res('a4-marker-in-home', 'marker in $HOME', 'A4 Step 2', ok(rr(wl, 'work', 'marker-file', '/home/p/.claude-code-multi-account')),
+    cwd='/home/p/x/y', fs={'/home/p/.claude-code-multi-account': F('work'), **WORK, '/home/p/x/y': D()})
+res('a4-marker-at-posix-root', 'the walk reaches the filesystem root', 'A4 Step 2', ok(rr(wl, 'work', 'marker-file', '/.claude-code-multi-account')),
+    cwd='/home/p', fs={'/.claude-code-multi-account': F('work'), **WORK})
 res('a4-marker-nearest-wins', 'nearest marker wins', 'A4 Step 2',
-    ok(rr(wl, 'personal', 'marker-file', '/home/p/proj/a/.claude-account')), cwd='/home/p/proj/a/b',
-    fs={'/home/p/proj/a/.claude-account': F('personal\n'), **WORKM, **WP, '/home/p/proj/a/b': D()})
+    ok(rr(wl, 'personal', 'marker-file', '/home/p/proj/a/.claude-code-multi-account')), cwd='/home/p/proj/a/b',
+    fs={'/home/p/proj/a/.claude-code-multi-account': F('personal\n'), **WORKM, **WP, '/home/p/proj/a/b': D()})
 res('a4-marker-default-overrides-parent', 'marker "default" overrides a marker further up', 'A4 Marker parsing',
-    ok(rr(wl, 'default', 'marker-file', '/home/p/proj/a/.claude-account')), cwd='/home/p/proj/a',
-    fs={'/home/p/proj/a/.claude-account': F('default\n'), **WORKM, **WORK})
+    ok(rr(wl, 'default', 'marker-file', '/home/p/proj/a/.claude-code-multi-account')), cwd='/home/p/proj/a',
+    fs={'/home/p/proj/a/.claude-code-multi-account': F('default\n'), **WORKM, **WORK})
 res('a4-marker-default-overrides-claim', 'marker "default" overrides a claim further up', 'A4 Marker parsing',
-    ok(rr(wl, 'default', 'marker-file', '/home/p/dev/proj/.claude-account')), cwd='/home/p/dev/proj',
-    fs={'/home/p/dev/proj/.claude-account': F('default'), '/home/p/.claude-work/.multi-account.json': F(spec(directories=['~/dev']))})
-res('a4-marker-directory-ignored', 'a directory named .claude-account is skipped, the walk continues', 'A4 Marker parsing',
-    ok(rr(wl, 'work', 'marker-file', '/home/p/.claude-account')), cwd='/home/p/proj',
-    fs={'/home/p/proj/.claude-account': D(), '/home/p/.claude-account': F('work'), **WORK})
+    ok(rr(wl, 'default', 'marker-file', '/home/p/dev/proj/.claude-code-multi-account')), cwd='/home/p/dev/proj',
+    fs={'/home/p/dev/proj/.claude-code-multi-account': F('default'), '/home/p/.claude-work/.claude-code-multi-account.json': F(spec(directories=['~/dev']))})
+res('a4-marker-directory-ignored', 'a directory named .claude-code-multi-account is skipped, the walk continues', 'A4 Marker parsing',
+    ok(rr(wl, 'work', 'marker-file', '/home/p/.claude-code-multi-account')), cwd='/home/p/proj',
+    fs={'/home/p/proj/.claude-code-multi-account': D(), '/home/p/.claude-code-multi-account': F('work'), **WORK})
 res('a4-marker-directory-only-gives-default', 'only a directory marker: default', 'A4 Marker parsing',
-    ok(rr(wl, 'default', 'default')), cwd='/home/p/proj', fs={'/home/p/proj/.claude-account': D(), **WORK})
+    ok(rr(wl, 'default', 'default')), cwd='/home/p/proj', fs={'/home/p/proj/.claude-code-multi-account': D(), **WORK})
 res('a4-marker-fifo-invalid', 'a FIFO marker is MARKER_INVALID', 'A4 Marker parsing', err('MARKER_INVALID', P1),
     cwd='/home/p/proj', fs={P1: X()})
 res('a4-marker-invalid-no-fallback', 'an invalid marker never falls back to a parent marker', 'A4 Marker parsing',
-    err('MARKER_INVALID', P1), cwd='/home/p/proj', fs={P1: F('Bad Name'), '/home/p/.claude-account': F('work'), **WORK})
+    err('MARKER_INVALID', P1), cwd='/home/p/proj', fs={P1: F('Bad Name'), '/home/p/.claude-code-multi-account': F('work'), **WORK})
 res('a4-marker-oversized', 'oversized marker', 'A4 Marker parsing', err('MARKER_INVALID', P1), cwd='/home/p/proj',
     fs={P1: F('work\n' + '#' * 1020), **WORK})
 res('a4-marker-unreadable-file', 'unreadable marker file', 'A4 Marker parsing', err('MARKER_INVALID', P1), cwd='/home/p/proj',
@@ -309,7 +309,7 @@ res('a4-marker-target-not-found', 'binding to a missing account names the marker
 res('a4-marker-target-dangling-account', 'binding to a dangling account', 'A4 Step 2',
     err('ACCOUNT_UNAVAILABLE', '/home/p/.claude-work'), cwd='/home/p/proj', fs={**WORKM, '/home/p/.claude-work': L('/mnt/gone')})
 res('a4-marker-target-not-found-no-fallback', 'a missing account never falls back to a parent binding', 'A4 Step 2',
-    err('ACCOUNT_NOT_FOUND', P1), cwd='/home/p/proj', fs={P1: F('ghost'), '/home/p/.claude-account': F('work'), **WORK})
+    err('ACCOUNT_NOT_FOUND', P1), cwd='/home/p/proj', fs={P1: F('ghost'), '/home/p/.claude-code-multi-account': F('work'), **WORK})
 res('a4-marker-target-reserved-existing', 'marker names a reserved but existing account', ['A2 Names', 'A4 Step 2'],
     ok(rr(wl, 'account', 'marker-file', P1, warnings=['RESERVED_NAME'])), cwd='/home/p/proj',
     fs={P1: F('account\n'), '/home/p/.claude-account': D()})
@@ -317,8 +317,8 @@ res('a4-marker-pool', 'pool binding in Part A: account null, pool set, no launch
     ok(rr(wl, None, 'marker-file', P1, pool='team', configDir=None, canonical=False, exists=False, launchEnv=None)),
     cwd='/home/p/proj', fs={P1: F('@team\n')})
 res('a4-marker-pool-needs-no-accounts', 'pool binding does not look at accounts', 'A4 Pools',
-    ok(rr(wl, None, 'marker-file', '/home/p/.claude-account', pool='nothing-here', configDir=None, canonical=False, exists=False, launchEnv=None)),
-    cwd='/home/p/x', fs={'/home/p/.claude-account': F('@nothing-here')})
+    ok(rr(wl, None, 'marker-file', '/home/p/.claude-code-multi-account', pool='nothing-here', configDir=None, canonical=False, exists=False, launchEnv=None)),
+    cwd='/home/p/x', fs={'/home/p/.claude-code-multi-account': F('@nothing-here')})
 res('a4-marker-env-beats-marker', 'env selection beats a directory marker', 'A4 Step 1',
     ok(rr(wl, 'personal', 'env')), env={MA: 'personal'}, cwd='/home/p/proj', fs={**WORKM, **WP})
 res('a4-marker-config-dir-beats-marker', 'CLAUDE_CONFIG_DIR beats a directory marker', 'A4 Step 1',
@@ -326,45 +326,45 @@ res('a4-marker-config-dir-beats-marker', 'CLAUDE_CONFIG_DIR beats a directory ma
 res('a4-cwd-lexically-normalised', 'cwd is normalised lexically before walking', 'A4 Step 2',
     ok(rr(wl, 'work', 'marker-file', P1)), cwd='/home/p/proj/sub/../', fs={**WORKM, **WORK, '/home/p/proj/sub': D()})
 res('a4-marker-darwin-case-insensitive-cwd', 'matchedPath keeps the walked spelling', 'A4 Step 2',
-    ok(rr(wd, 'work', 'marker-file', '/Users/p/Proj/.claude-account')), plat='darwin', cwd='/Users/p/Proj/src',
-    fs={'/Users/p/proj/.claude-account': F('work\n'), '/Users/p/proj/src': D(), **acct(wd, 'work')})
+    ok(rr(wd, 'work', 'marker-file', '/Users/p/Proj/.claude-code-multi-account')), plat='darwin', cwd='/Users/p/Proj/src',
+    fs={'/Users/p/proj/.claude-code-multi-account': F('work\n'), '/Users/p/proj/src': D(), **acct(wd, 'work')})
 res('a4-marker-win32-walk', 'win32 walk with backslashes', 'A4 Step 2',
-    ok(rr(ww, 'work', 'marker-file', 'C:\\Users\\p\\proj\\.claude-account')), plat='win32', cwd='C:\\Users\\p\\proj\\src',
-    fs={'C:\\Users\\p\\proj\\.claude-account': F('work\r\n'), 'C:\\Users\\p\\proj\\src': D(), **acct(ww, 'work')})
+    ok(rr(ww, 'work', 'marker-file', 'C:\\Users\\p\\proj\\.claude-code-multi-account')), plat='win32', cwd='C:\\Users\\p\\proj\\src',
+    fs={'C:\\Users\\p\\proj\\.claude-code-multi-account': F('work\r\n'), 'C:\\Users\\p\\proj\\src': D(), **acct(ww, 'work')})
 res('a4-marker-win32-forward-slash-cwd', 'win32 cwd with forward slashes', 'A4 Step 2',
-    ok(rr(ww, 'work', 'marker-file', 'C:\\Users\\p\\proj\\.claude-account')), plat='win32', cwd='C:/Users/p/proj/src/',
-    fs={'C:\\Users\\p\\proj\\.claude-account': F('work'), 'C:\\Users\\p\\proj\\src': D(), **acct(ww, 'work')})
+    ok(rr(ww, 'work', 'marker-file', 'C:\\Users\\p\\proj\\.claude-code-multi-account')), plat='win32', cwd='C:/Users/p/proj/src/',
+    fs={'C:\\Users\\p\\proj\\.claude-code-multi-account': F('work'), 'C:\\Users\\p\\proj\\src': D(), **acct(ww, 'work')})
 res('a4-marker-win32-drive-root', 'win32 walk ends at the drive root', 'A4 Step 2',
-    ok(rr(ww, 'work', 'marker-file', 'C:\\.claude-account')), plat='win32', cwd='C:\\Users\\p',
-    fs={'C:\\.claude-account': F('work'), **acct(ww, 'work')})
+    ok(rr(ww, 'work', 'marker-file', 'C:\\.claude-code-multi-account')), plat='win32', cwd='C:\\Users\\p',
+    fs={'C:\\.claude-code-multi-account': F('work'), **acct(ww, 'work')})
 res('a4-marker-win32-junction-account', 'win32: marker binds to a junction account, link path kept', ['A2 Relocation', 'A4 Step 2'],
-    ok(rr(ww, 'work', 'marker-file', 'C:\\Users\\p\\proj\\.claude-account')), plat='win32', cwd='C:\\Users\\p\\proj',
-    fs={'C:\\Users\\p\\proj\\.claude-account': F('work'), 'C:\\Users\\p\\.claude-work': J('D:\\data\\work'), 'D:\\data\\work': D()})
+    ok(rr(ww, 'work', 'marker-file', 'C:\\Users\\p\\proj\\.claude-code-multi-account')), plat='win32', cwd='C:\\Users\\p\\proj',
+    fs={'C:\\Users\\p\\proj\\.claude-code-multi-account': F('work'), 'C:\\Users\\p\\.claude-work': J('D:\\data\\work'), 'D:\\data\\work': D()})
 res('a4-reserved-name-in-env-existing', 'reserved but existing account via env', ['A2 Names'],
     ok(rr(wl, 'swap-backup', 'env', warnings=['RESERVED_NAME'])), env={MA: 'swap-backup'}, fs=acct(wl, 'swap-backup'))
 res('a4-walk-unreadable-dir-no-error', 'a directory the walk cannot read counts as no marker', 'A4 Step 2',
-    ok(rr(wl, 'work', 'marker-file', '/home/p/.claude-account')), cwd='/home/p/locked/sub',
-    fs={'/home/p/locked': D(unreadable=True), '/home/p/.claude-account': F('work'), **WORK})
+    ok(rr(wl, 'work', 'marker-file', '/home/p/.claude-code-multi-account')), cwd='/home/p/locked/sub',
+    fs={'/home/p/locked': D(unreadable=True), '/home/p/.claude-code-multi-account': F('work'), **WORK})
 
 # ================= git working trees
 REPO = '/home/p/dev/repo'
-RM = REPO + '/.claude-account'
+RM = REPO + '/.claude-code-multi-account'
 GIT = {REPO + '/.git': D()}
 res('a4-git-marker-ignored-same-level', 'marker next to .git is ignored and listed', 'A4 Markers in git working trees',
     ok(rr(wl, 'default', 'default', ignoredMarkers=[RM], warnings=['MARKER_IGNORED_IN_REPO'])), cwd=REPO, fs={**GIT, RM: F('work\n'), **WORK})
 res('a4-git-marker-ignored-in-subdir', 'marker below the repo root is ignored too', 'A4 Markers in git working trees',
-    ok(rr(wl, 'default', 'default', ignoredMarkers=[REPO + '/sub/.claude-account'], warnings=['MARKER_IGNORED_IN_REPO'])),
-    cwd=REPO + '/sub/x', fs={**GIT, REPO + '/sub/.claude-account': F('work\n'), REPO + '/sub/x': D(), **WORK})
+    ok(rr(wl, 'default', 'default', ignoredMarkers=[REPO + '/sub/.claude-code-multi-account'], warnings=['MARKER_IGNORED_IN_REPO'])),
+    cwd=REPO + '/sub/x', fs={**GIT, REPO + '/sub/.claude-code-multi-account': F('work\n'), REPO + '/sub/x': D(), **WORK})
 res('a4-git-marker-above-repo-honoured', 'a marker above the repo root is not in the working tree', 'A4 Markers in git working trees',
-    ok(rr(wl, 'work', 'marker-file', '/home/p/dev/.claude-account')), cwd=REPO + '/sub',
-    fs={**GIT, '/home/p/dev/.claude-account': F('work\n'), REPO + '/sub': D(), **WORK})
+    ok(rr(wl, 'work', 'marker-file', '/home/p/dev/.claude-code-multi-account')), cwd=REPO + '/sub',
+    fs={**GIT, '/home/p/dev/.claude-code-multi-account': F('work\n'), REPO + '/sub': D(), **WORK})
 res('a4-git-ignored-then-parent-marker-binds', 'ignored marker listed, marker above the repo binds', 'A4 Markers in git working trees',
-    ok(rr(wl, 'work', 'marker-file', '/home/p/dev/.claude-account', ignoredMarkers=[RM], warnings=['MARKER_IGNORED_IN_REPO'])), cwd=REPO,
-    fs={**GIT, RM: F('personal\n'), '/home/p/dev/.claude-account': F('work\n'), **WP})
+    ok(rr(wl, 'work', 'marker-file', '/home/p/dev/.claude-code-multi-account', ignoredMarkers=[RM], warnings=['MARKER_IGNORED_IN_REPO'])), cwd=REPO,
+    fs={**GIT, RM: F('personal\n'), '/home/p/dev/.claude-code-multi-account': F('work\n'), **WP})
 res('a4-git-two-ignored-markers', 'every ignored marker on the way is listed, nearest first', 'A4 Markers in git working trees',
-    ok(rr(wl, 'default', 'default', ignoredMarkers=[REPO + '/sub/.claude-account', RM],
+    ok(rr(wl, 'default', 'default', ignoredMarkers=[REPO + '/sub/.claude-code-multi-account', RM],
           warnings=['MARKER_IGNORED_IN_REPO', 'MARKER_IGNORED_IN_REPO'])), cwd=REPO + '/sub',
-    fs={**GIT, REPO + '/sub/.claude-account': F('work'), RM: F('work'), **WORK})
+    fs={**GIT, REPO + '/sub/.claude-code-multi-account': F('work'), RM: F('work'), **WORK})
 res('a4-git-gitlink-file', '.git as a file (worktree or submodule) counts', 'A4 Markers in git working trees',
     ok(rr(wl, 'default', 'default', ignoredMarkers=[RM], warnings=['MARKER_IGNORED_IN_REPO'])), cwd=REPO,
     fs={REPO + '/.git': F('gitdir: /elsewhere\n'), RM: F('work\n'), **WORK})
@@ -378,20 +378,20 @@ res('a4-git-directory-marker-not-listed', 'a directory marker is ignored silentl
     ok(rr(wl, 'default', 'default')), cwd=REPO, fs={**GIT, RM: D()})
 res('a4-git-claim-not-affected', 'claims bind inside a git tree; the ignored marker is still listed', 'A4 Markers in git working trees',
     ok(rr(wl, 'work', 'claim', REPO, ignoredMarkers=[RM], warnings=['MARKER_IGNORED_IN_REPO'])), cwd=REPO,
-    fs={**GIT, RM: F('personal\n'), '/home/p/.claude-work/.multi-account.json': F(spec(directories=['~/dev/repo'])), **WP})
+    fs={**GIT, RM: F('personal\n'), '/home/p/.claude-work/.claude-code-multi-account.json': F(spec(directories=['~/dev/repo'])), **WP})
 res('a4-git-ceiling-cuts-lookahead', 'a ceiling below the repo root hides the .git from the lookahead', 'A4 Step 2',
-    ok(rr(wl, 'work', 'marker-file', REPO + '/sub/.claude-account')), cwd=REPO + '/sub', opts={'ceilingDirs': [REPO + '/sub']},
-    fs={**GIT, REPO + '/sub/.claude-account': F('work\n'), **WORK})
+    ok(rr(wl, 'work', 'marker-file', REPO + '/sub/.claude-code-multi-account')), cwd=REPO + '/sub', opts={'ceilingDirs': [REPO + '/sub']},
+    fs={**GIT, REPO + '/sub/.claude-code-multi-account': F('work\n'), **WORK})
 res('a4-git-ceiling-at-repo-root', 'ceiling at the repo root still sees its .git', 'A4 Step 2',
     ok(rr(wl, 'default', 'default', ignoredMarkers=[RM], warnings=['MARKER_IGNORED_IN_REPO'])), cwd=REPO, opts={'ceilingDirs': [REPO]},
     fs={**GIT, RM: F('work\n'), **WORK})
 res('a4-git-win32', 'win32 repo marker ignored', 'A4 Markers in git working trees',
-    ok(rr(ww, 'default', 'default', ignoredMarkers=['C:\\src\\r\\.claude-account'], warnings=['MARKER_IGNORED_IN_REPO'])), plat='win32',
-    cwd='C:\\src\\r\\pkg', fs={'C:\\src\\r\\.git': D(), 'C:\\src\\r\\.claude-account': F('work'), 'C:\\src\\r\\pkg': D(), **acct(ww, 'work')})
+    ok(rr(ww, 'default', 'default', ignoredMarkers=['C:\\src\\r\\.claude-code-multi-account'], warnings=['MARKER_IGNORED_IN_REPO'])), plat='win32',
+    cwd='C:\\src\\r\\pkg', fs={'C:\\src\\r\\.git': D(), 'C:\\src\\r\\.claude-code-multi-account': F('work'), 'C:\\src\\r\\pkg': D(), **acct(ww, 'work')})
 
 # ================= claims
 def cl(w, name, *dirs, **kw):
-    return {w('.claude-' + name, '.multi-account.json'): F(spec(directories=list(dirs), **kw))}
+    return {w('.claude-' + name, '.claude-code-multi-account.json'): F(spec(directories=list(dirs), **kw))}
 
 DEV = {'/home/p/dev/personal': D()}
 res('a4-claim-basic', 'tilde claim binds a directory below it', 'A4 Step 2.2',
@@ -438,16 +438,16 @@ res('a4-claim-nearest-level-wins', 'the nearest claimed level wins', 'A4 Step 2'
     fs={**cl(wl, 'work', '~/dev'), **cl(wl, 'personal', '~/dev/sub'), '/home/p/dev/sub/x': D()})
 res('a4-claim-default-account', 'default may claim directories', 'A3',
     ok(rr(wl, 'default', 'claim', '/home/p/dev')), cwd='/home/p/dev/x',
-    fs={'/home/p/.claude/.multi-account.json': F(spec(directories=['~/dev'])), '/home/p/dev/x': D(), **WORK})
+    fs={'/home/p/.claude/.claude-code-multi-account.json': F(spec(directories=['~/dev'])), '/home/p/dev/x': D(), **WORK})
 res('a4-claim-marker-beats-claim-same-level', 'at the same level the marker wins', 'A4 Step 2',
-    ok(rr(wl, 'personal', 'marker-file', '/home/p/dev/.claude-account')), cwd='/home/p/dev/x',
-    fs={'/home/p/dev/.claude-account': F('personal'), **cl(wl, 'work', '~/dev'), **WP, '/home/p/dev/x': D()})
+    ok(rr(wl, 'personal', 'marker-file', '/home/p/dev/.claude-code-multi-account')), cwd='/home/p/dev/x',
+    fs={'/home/p/dev/.claude-code-multi-account': F('personal'), **cl(wl, 'work', '~/dev'), **WP, '/home/p/dev/x': D()})
 res('a4-claim-nearer-claim-beats-parent-marker', 'a claim nearer than a marker wins', 'A4 Step 2',
     ok(rr(wl, 'personal', 'claim', '/home/p/dev/sub')), cwd='/home/p/dev/sub',
-    fs={'/home/p/dev/.claude-account': F('work'), **cl(wl, 'personal', '~/dev/sub'), **WP, '/home/p/dev/sub': D()})
+    fs={'/home/p/dev/.claude-code-multi-account': F('work'), **cl(wl, 'personal', '~/dev/sub'), **WP, '/home/p/dev/sub': D()})
 res('a4-claim-nearer-marker-beats-parent-claim', 'a marker nearer than a claim wins', 'A4 Step 2',
-    ok(rr(wl, 'personal', 'marker-file', '/home/p/dev/sub/.claude-account')), cwd='/home/p/dev/sub',
-    fs={'/home/p/dev/sub/.claude-account': F('personal'), **cl(wl, 'work', '~/dev'), **WP})
+    ok(rr(wl, 'personal', 'marker-file', '/home/p/dev/sub/.claude-code-multi-account')), cwd='/home/p/dev/sub',
+    fs={'/home/p/dev/sub/.claude-code-multi-account': F('personal'), **cl(wl, 'work', '~/dev'), **WP})
 res('a4-claim-conflict-reached', 'two accounts claim the same directory and the walk reaches it', 'A4 Step 2.2',
     err('CLAIM_CONFLICT', '/home/p/dev'), cwd='/home/p/dev/x',
     fs={**cl(wl, 'work', '~/dev'), **cl(wl, 'personal', '/home/p/dev'), '/home/p/dev/x': D()})
@@ -458,8 +458,8 @@ res('a4-claim-conflict-not-reached-nearer-claim', 'a conflict above a nearer cla
     ok(rr(wl, 'extra', 'claim', '/home/p/dev/sub')), cwd='/home/p/dev/sub/x',
     fs={**cl(wl, 'work', '~/dev'), **cl(wl, 'personal', '~/dev'), **cl(wl, 'extra', '~/dev/sub'), '/home/p/dev/sub/x': D()})
 res('a4-claim-conflict-not-reached-marker-same-level', 'a marker at the conflicted level wins before claims are looked at', 'A4 Step 2',
-    ok(rr(wl, 'work', 'marker-file', '/home/p/dev/.claude-account')), cwd='/home/p/dev/x',
-    fs={'/home/p/dev/.claude-account': F('work'), **cl(wl, 'work', '~/dev'), **cl(wl, 'personal', '~/dev'), '/home/p/dev/x': D()})
+    ok(rr(wl, 'work', 'marker-file', '/home/p/dev/.claude-code-multi-account')), cwd='/home/p/dev/x',
+    fs={'/home/p/dev/.claude-code-multi-account': F('work'), **cl(wl, 'work', '~/dev'), **cl(wl, 'personal', '~/dev'), '/home/p/dev/x': D()})
 res('a4-claim-conflict-not-reached-ceiling', 'a conflict above the ceiling is not reached', 'A4 Step 2',
     ok(rr(wl, 'default', 'default')), cwd='/home/p/dev/x', opts={'ceilingDirs': ['/home/p/dev/x']},
     fs={**cl(wl, 'work', '~/dev'), **cl(wl, 'personal', '~/dev'), '/home/p/dev/x': D()})
@@ -479,17 +479,17 @@ res('a4-claim-target-reserved-account', 'a claim by a reserved-name account reso
     fs={**cl(wl, 'profiles', '~/dev'), '/home/p/dev': D()})
 
 # spec file invalid at resolve time
-BAD = {'/home/p/.claude-bad/.multi-account.json': F('{nope')}
+BAD = {'/home/p/.claude-bad/.claude-code-multi-account.json': F('{nope')}
 res('a4-spec-invalid-reached-by-walk', 'the walk needs claims, so an invalid spec file fails', 'A3',
-    err('SPEC_FILE_INVALID', '/home/p/.claude-bad/.multi-account.json'), fs=BAD)
+    err('SPEC_FILE_INVALID', '/home/p/.claude-bad/.claude-code-multi-account.json'), fs=BAD)
 res('a4-spec-invalid-is-in-another-account', 'it does not matter which account owns the invalid file', 'A3',
-    err('SPEC_FILE_INVALID', '/home/p/.claude-bad/.multi-account.json'), cwd='/home/p/proj', fs={**BAD, **WORK, '/home/p/proj': D()})
+    err('SPEC_FILE_INVALID', '/home/p/.claude-bad/.claude-code-multi-account.json'), cwd='/home/p/proj', fs={**BAD, **WORK, '/home/p/proj': D()})
 res('a4-spec-invalid-first-in-order', 'the first invalid file in name order is reported', 'A3',
-    err('SPEC_FILE_INVALID', '/home/p/.claude-a/.multi-account.json'),
-    fs={'/home/p/.claude-b/.multi-account.json': F('x'), '/home/p/.claude-a/.multi-account.json': F('x')})
+    err('SPEC_FILE_INVALID', '/home/p/.claude-a/.claude-code-multi-account.json'),
+    fs={'/home/p/.claude-b/.claude-code-multi-account.json': F('x'), '/home/p/.claude-a/.claude-code-multi-account.json': F('x')})
 res('a4-spec-invalid-default-first', 'default is checked before named accounts', 'A3',
-    err('SPEC_FILE_INVALID', '/home/p/.claude/.multi-account.json'),
-    fs={'/home/p/.claude-a/.multi-account.json': F('x'), '/home/p/.claude/.multi-account.json': F('x')})
+    err('SPEC_FILE_INVALID', '/home/p/.claude/.claude-code-multi-account.json'),
+    fs={'/home/p/.claude-a/.claude-code-multi-account.json': F('x'), '/home/p/.claude/.claude-code-multi-account.json': F('x')})
 res('a4-spec-invalid-not-consulted-when-marker-binds', 'a marker bound before claims are needed', 'A3',
     ok(rr(wl, 'work', 'marker-file', P1)), cwd='/home/p/proj', fs={**BAD, **WORKM, **WORK})
 res('a4-spec-invalid-not-consulted-env', 'env selection never reads spec files', 'A3',
@@ -497,17 +497,17 @@ res('a4-spec-invalid-not-consulted-env', 'env selection never reads spec files',
 res('a4-spec-invalid-not-consulted-config-dir', 'CLAUDE_CONFIG_DIR never reads spec files', 'A3',
     ok(rr(wl, 'work', 'config-dir')), env={CC: '/home/p/.claude-work'}, fs={**BAD, **WORK})
 res('a4-spec-invalid-after-ignored-repo-marker', 'an ignored repo marker does not bind, so claims are needed', 'A3',
-    err('SPEC_FILE_INVALID', '/home/p/.claude-bad/.multi-account.json'), cwd=REPO, fs={**BAD, **GIT, RM: F('work')})
+    err('SPEC_FILE_INVALID', '/home/p/.claude-bad/.claude-code-multi-account.json'), cwd=REPO, fs={**BAD, **GIT, RM: F('work')})
 res('a4-spec-invalid-symlink-to-dir', 'a spec path that is a link to a directory is invalid', 'A3',
-    err('SPEC_FILE_INVALID', '/home/p/.claude-bad/.multi-account.json'),
-    fs={'/home/p/.claude-bad/.multi-account.json': L('/data/d'), '/data/d': D()})
+    err('SPEC_FILE_INVALID', '/home/p/.claude-bad/.claude-code-multi-account.json'),
+    fs={'/home/p/.claude-bad/.claude-code-multi-account.json': L('/data/d'), '/data/d': D()})
 res('a4-spec-unreadable-account-dir-link-not-consulted', 'an unreadable account has no readable spec and is skipped as unavailable', 'A2 Discovery',
     ok(rr(wl, 'default', 'default')), fs={'/home/p/.claude-locked': L('/mnt/x', unreadable=True)})
 
 # ceilings
 res('a4-ceiling-stops-walk', 'marker above the ceiling is not seen', 'A4 Step 2',
     ok(rr(wl, 'default', 'default')), cwd='/home/p/proj/sub', opts={'ceilingDirs': ['/home/p/proj']},
-    fs={'/home/p/.claude-account': F('work'), '/home/p/proj/sub': D(), **WORK})
+    fs={'/home/p/.claude-code-multi-account': F('work'), '/home/p/proj/sub': D(), **WORK})
 res('a4-ceiling-dir-itself-is-checked', 'the ceiling directory is the last level checked', 'A4 Step 2',
     ok(rr(wl, 'work', 'marker-file', P1)), cwd='/home/p/proj/sub', opts={'ceilingDirs': ['/home/p/proj']},
     fs={**WORKM, '/home/p/proj/sub': D(), **WORK})
@@ -516,19 +516,19 @@ res('a4-ceiling-claim-at-ceiling', 'a claim on the ceiling directory binds', 'A4
     fs={**cl(wl, 'work', '~/dev'), '/home/p/dev/x': D()})
 res('a4-ceiling-cwd-is-ceiling', 'cwd equal to the ceiling checks only cwd', 'A4 Step 2',
     ok(rr(wl, 'default', 'default')), cwd='/home/p/proj', opts={'ceilingDirs': ['/home/p/proj']},
-    fs={'/home/p/.claude-account': F('work'), **WORK})
+    fs={'/home/p/.claude-code-multi-account': F('work'), **WORK})
 res('a4-ceiling-normalised', 'ceiling entries are normalised', 'A4 Step 2',
     ok(rr(wl, 'default', 'default')), cwd='/home/p/proj/sub', opts={'ceilingDirs': ['/home/p/./proj/']},
-    fs={'/home/p/.claude-account': F('work'), '/home/p/proj/sub': D(), **WORK})
+    fs={'/home/p/.claude-code-multi-account': F('work'), '/home/p/proj/sub': D(), **WORK})
 res('a4-ceiling-multiple-nearest-stops', 'with several ceilings the nearest one stops the walk', 'A4 Step 2',
     ok(rr(wl, 'default', 'default')), cwd='/home/p/proj/sub', opts={'ceilingDirs': ['/home/p', '/home/p/proj/sub']},
-    fs={'/home/p/proj/.claude-account': F('work'), '/home/p/proj/sub': D(), **WORK})
+    fs={'/home/p/proj/.claude-code-multi-account': F('work'), '/home/p/proj/sub': D(), **WORK})
 res('a4-ceiling-case-sensitive-linux', 'on a case-sensitive fs a differently cased ceiling does not match', 'A4 Step 2',
-    ok(rr(wl, 'work', 'marker-file', '/home/p/.claude-account')), cwd='/home/p/proj', opts={'ceilingDirs': ['/home/p/PROJ']},
-    fs={'/home/p/.claude-account': F('work'), **WORK})
+    ok(rr(wl, 'work', 'marker-file', '/home/p/.claude-code-multi-account')), cwd='/home/p/proj', opts={'ceilingDirs': ['/home/p/PROJ']},
+    fs={'/home/p/.claude-code-multi-account': F('work'), **WORK})
 res('a4-ceiling-case-insensitive-darwin', 'on a case-insensitive fs the ceiling matches ignoring case', 'A4 Step 2',
     ok(rr(wd, 'default', 'default')), plat='darwin', cwd='/Users/p/proj/sub', opts={'ceilingDirs': ['/users/P/PROJ']},
-    fs={'/Users/p/.claude-account': F('work'), '/Users/p/proj/sub': D(), **acct(wd, 'work')})
+    fs={'/Users/p/.claude-code-multi-account': F('work'), '/Users/p/proj/sub': D(), **acct(wd, 'work')})
 res('a4-ceiling-win32', 'win32 ceiling', 'A4 Step 2',
     ok(rr(ww, 'default', 'default')), plat='win32', cwd='C:\\Users\\p\\proj\\sub', opts={'ceilingDirs': ['c:/users/p/proj']},
-    fs={'C:\\Users\\p\\.claude-account': F('work'), 'C:\\Users\\p\\proj\\sub': D(), **acct(ww, 'work')})
+    fs={'C:\\Users\\p\\.claude-code-multi-account': F('work'), 'C:\\Users\\p\\proj\\sub': D(), **acct(ww, 'work')})

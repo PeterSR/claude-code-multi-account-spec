@@ -10,7 +10,7 @@
   "cwd": "/home/p",
   "env": {
     "CLAUDE_CONFIG_DIR": "/opt/x",
-    "CLAUDE_MULTI_ACCOUNT_SOURCE": "hook"
+    "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE": "hook"
   },
   "options": {
     "ignoreHookEnv": true
@@ -38,11 +38,11 @@
       "aliasOf": null,
       "launchEnv": {
         "set": {
-          "CLAUDE_MULTI_ACCOUNT": "default"
+          "CLAUDE_CODE_MULTI_ACCOUNT": "default"
         },
         "unset": [
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
           "CLAUDE_CONFIG_DIR",
-          "CLAUDE_MULTI_ACCOUNT_SOURCE",
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },

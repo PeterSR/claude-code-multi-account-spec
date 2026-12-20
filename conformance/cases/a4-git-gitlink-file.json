@@ -19,7 +19,7 @@
       "type": "file",
       "content": "gitdir: /elsewhere\n"
     },
-    "/home/p/dev/repo/.claude-account": {
+    "/home/p/dev/repo/.claude-code-multi-account": {
       "type": "file",
       "content": "work\n"
     },
@@ -44,17 +44,17 @@
       "aliasOf": null,
       "launchEnv": {
         "set": {
-          "CLAUDE_MULTI_ACCOUNT": "default"
+          "CLAUDE_CODE_MULTI_ACCOUNT": "default"
         },
         "unset": [
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
           "CLAUDE_CONFIG_DIR",
-          "CLAUDE_MULTI_ACCOUNT_SOURCE",
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },
       "overriddenBy": [],
       "ignoredMarkers": [
-        "/home/p/dev/repo/.claude-account"
+        "/home/p/dev/repo/.claude-code-multi-account"
       ],
       "warnings": [
         "MARKER_IGNORED_IN_REPO"

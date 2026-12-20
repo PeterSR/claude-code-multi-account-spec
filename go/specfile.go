@@ -4,7 +4,7 @@ import (
 	"strings"
 )
 
-// SpecFile returns the account's validated .multi-account.json object verbatim (A3), nil when
+// SpecFile returns the account's validated .claude-code-multi-account.json object verbatim (A3), nil when
 // there is no file, and SPEC_FILE_INVALID (path: the file) when it is invalid.
 func SpecFile(in Inputs, name string) (doc map[string]any, err error) {
 	defer func() { err = ioErr(err) }()

@@ -7,7 +7,7 @@ import (
 )
 
 // LaunchEnv is the env delta to launch an account with. Launch with this, never with
-// CLAUDE_CONFIG_DIR=$configDir, and apply all of it, never CLAUDE_MULTI_ACCOUNT alone.
+// CLAUDE_CONFIG_DIR=$configDir, and apply all of it, never CLAUDE_CODE_MULTI_ACCOUNT alone.
 type LaunchEnv struct {
 	Set   map[string]string `json:"set"`
 	Unset []string          `json:"unset"`

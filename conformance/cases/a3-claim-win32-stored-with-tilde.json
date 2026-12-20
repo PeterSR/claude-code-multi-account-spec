@@ -15,7 +15,7 @@
     "C:\\Users\\p": {
       "type": "dir"
     },
-    "C:\\Users\\p\\.claude-work\\.multi-account.json": {
+    "C:\\Users\\p\\.claude-work\\.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1}"
     }
@@ -35,7 +35,7 @@
     }
   },
   "expectFs": {
-    "C:\\Users\\p\\.claude-work\\.multi-account.json": {
+    "C:\\Users\\p\\.claude-work\\.claude-code-multi-account.json": {
       "contentJson": {
         "version": 1,
         "directories": [

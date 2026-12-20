@@ -15,7 +15,7 @@
     "C:\\Users\\p": {
       "type": "dir"
     },
-    "C:\\Users\\p\\proj\\.claude-account": {
+    "C:\\Users\\p\\proj\\.claude-code-multi-account": {
       "type": "file",
       "content": "work"
     },
@@ -38,16 +38,16 @@
       "canonical": true,
       "reason": null,
       "source": "marker-file",
-      "matchedPath": "C:\\Users\\p\\proj\\.claude-account",
+      "matchedPath": "C:\\Users\\p\\proj\\.claude-code-multi-account",
       "exists": true,
       "aliasOf": null,
       "launchEnv": {
         "set": {
           "CLAUDE_CONFIG_DIR": "C:\\Users\\p\\.claude-work",
-          "CLAUDE_MULTI_ACCOUNT": "work"
+          "CLAUDE_CODE_MULTI_ACCOUNT": "work"
         },
         "unset": [
-          "CLAUDE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },

@@ -15,23 +15,23 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/.claude-a/.multi-account.json": {
+    "/home/p/.claude-a/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1, \"pool\": \"team\", \"priority\": 1}"
     },
-    "/home/p/.claude-b/.multi-account.json": {
+    "/home/p/.claude-b/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1, \"pool\": \"team\", \"priority\": 5}"
     },
-    "/home/p/.claude-c/.multi-account.json": {
+    "/home/p/.claude-c/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1, \"pool\": \"team\", \"priority\": 5}"
     },
-    "/home/p/.claude-d/.multi-account.json": {
+    "/home/p/.claude-d/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1, \"pool\": \"other\", \"priority\": 9}"
     },
-    "/home/p/.claude-b/.multi-account-state.json": {
+    "/home/p/.claude-b/.claude-code-multi-account-state.json": {
       "type": "file",
       "content": "{\"version\": 1, \"limits\": [{\"window\": \"five_hour\", \"model\": \"opus\", \"until\": \"2026-10-09T14:00:00Z\", \"reason\": \"rate_limit\", \"updatedBy\": \"x\", \"updatedAt\": \"2026-10-01T00:00:00Z\"}]}",
       "mode": "0600"

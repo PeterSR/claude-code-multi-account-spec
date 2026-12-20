@@ -34,7 +34,7 @@
       "type": "dir",
       "mode": "0700"
     },
-    "/home/p/.claude-work/.multi-account.json": {
+    "/home/p/.claude-work/.claude-code-multi-account.json": {
       "type": "file",
       "mode": "0600",
       "contentJson": {
@@ -42,6 +42,6 @@
         "createdAt": "2026-10-06T12:00:00Z"
       }
     },
-    "/home/p/.claude-work/.multi-account.json.lock": null
+    "/home/p/.claude-work/.claude-code-multi-account.json.lock": null
   }
 }

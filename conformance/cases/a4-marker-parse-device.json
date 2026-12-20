@@ -15,20 +15,20 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/proj/.claude-account": {
+    "/home/p/proj/.claude-code-multi-account": {
       "type": "device"
     }
   },
   "op": {
     "name": "parse_marker",
     "args": {
-      "path": "/home/p/proj/.claude-account"
+      "path": "/home/p/proj/.claude-code-multi-account"
     }
   },
   "expect": {
     "error": {
       "code": "MARKER_INVALID",
-      "path": "/home/p/proj/.claude-account"
+      "path": "/home/p/proj/.claude-code-multi-account"
     }
   }
 }

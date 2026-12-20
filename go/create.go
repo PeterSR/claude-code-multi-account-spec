@@ -8,7 +8,7 @@ type CreateResult struct {
 	ConfigDir string `json:"configDir"`
 }
 
-// Create makes $HOME/.claude-<name> (mode 0700) and writes a minimal .multi-account.json (A2).
+// Create makes $HOME/.claude-<name> (mode 0700) and writes a minimal .claude-code-multi-account.json (A2).
 // It fails with INVALID_NAME, RESERVED_NAME or ACCOUNT_EXISTS. Logging in is left to claude.
 func Create(in Inputs, name string) (res *CreateResult, err error) {
 	defer func() { err = ioErr(err) }()

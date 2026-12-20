@@ -24,12 +24,12 @@
     "/home/p/.claude-c": {
       "type": "dir"
     },
-    "/home/p/.claude-a/.multi-account-state.json": {
+    "/home/p/.claude-a/.claude-code-multi-account-state.json": {
       "type": "file",
       "content": "{\"version\": 1, \"limits\": [{\"window\": \"five_hour\", \"model\": null, \"until\": \"2026-10-09T14:00:00Z\", \"reason\": \"rate_limit\", \"updatedBy\": \"x\", \"updatedAt\": \"2026-10-01T00:00:00Z\"}]}",
       "mode": "0600"
     },
-    "/home/p/.claude-c/.multi-account-state.json": {
+    "/home/p/.claude-c/.claude-code-multi-account-state.json": {
       "type": "file",
       "content": "{\"version\": 1, \"limits\": [{\"window\": \"five_hour\", \"model\": null, \"until\": \"2026-10-09T14:00:00Z\", \"reason\": \"rate_limit\", \"updatedBy\": \"x\", \"updatedAt\": \"2026-10-01T00:00:00Z\"}]}",
       "mode": "0600"

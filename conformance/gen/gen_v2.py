@@ -25,7 +25,7 @@ mk('a2-discover-alias-rep-is-first-named', 'in a group of default and two named 
 
 def spec_case2(id, desc, entry, valid, hs=True, w=wl, plat='linux', sec='A3'):
     d = w('.claude-work')
-    p = d + w.sep + '.multi-account.json'
+    p = d + w.sep + '.claude-code-multi-account.json'
     se = None if valid else {'code': 'SPEC_FILE_INVALID', 'path': p}
     mk(id, desc, sec, op('discover'), disc([dacc(w), nacc(w, 'work', hs=hs, se=se)]), plat=plat, fs={p: entry})
 
@@ -47,7 +47,7 @@ spec_case2('a3-spec-linux-tilde-backslash-invalid', 'on linux ~\\dev is a relati
 
 # ================= A4 env
 CLAUDE = {'CLAUDECODE': '1'}
-res('a4-env-only-multi-not-applied-outside-claude', 'only CLAUDE_MULTI_ACCOUNT names a named account and nothing applied it', 'A4 Step 1.3',
+res('a4-env-only-multi-not-applied-outside-claude', 'only CLAUDE_CODE_MULTI_ACCOUNT names a named account and nothing applied it', 'A4 Step 1.3',
     ok(rr(wl, 'work', 'env', applied=False, warnings=['ENV_NOT_APPLIED'])), env={MA: 'work'}, fs=WORK)
 res('a4-env-only-multi-claudecode-other-value', 'CLAUDECODE must be exactly 1 to mean inside claude', 'A4 Step 1.3',
     ok(rr(wl, 'work', 'env', applied=False, warnings=['ENV_NOT_APPLIED'])), env={MA: 'work', 'CLAUDECODE': '0'}, fs=WORK)
@@ -148,7 +148,7 @@ pl('a4-marker-parse-invalid-utf8', 'invalid UTF-8 in a marker', FB(b'work # caf\
 pl('a4-marker-parse-invalid-utf8-comment-line', 'invalid UTF-8 in a comment line still invalidates the file', FB(b'# caf\xe9\nwork\n'), err('MARKER_INVALID', P1))
 pl('a4-marker-parse-valid-multibyte-comment', 'valid multibyte UTF-8 in a comment is fine', FB('# caf\u00e9\nwork\n'.encode('utf-8')), pr('account', 'work'))
 
-LM = {'/home/p/proj/.claude-account': F('work, personal\n')}
+LM = {'/home/p/proj/.claude-code-multi-account': F('work, personal\n')}
 res('a4-marker-list-resolve', 'a list binds the first entry and reports the full order', 'A4 Step 2.1',
     ok(rr(wl, 'work', 'marker-file', P1, candidates=['work', 'personal'])), cwd='/home/p/proj', fs={**LM, **WP})
 res('a4-marker-list-resolve-default-first', 'default first: launchEnv is for default', 'A4 Step 2.1',
@@ -171,9 +171,9 @@ res('a4-marker-list-two-unavailable', 'one warning per unavailable entry', 'A4 S
 res('a4-marker-list-default-first-later-missing', 'default first, a later entry missing', 'A4 Step 2.1',
     ok(rr(wl, 'default', 'marker-file', P1, candidates=['default', 'ghost'], warnings=['CANDIDATE_UNAVAILABLE'])), cwd='/home/p/proj', fs={P1: F('default, ghost')})
 res('a4-marker-list-missing-no-fallback', 'a missing first entry never falls back to a parent marker', 'A4 Step 2.1',
-    err('ACCOUNT_NOT_FOUND', P1), cwd='/home/p/proj', fs={P1: F('ghost, work'), **WORK, '/home/p/.claude-account': F('work')})
+    err('ACCOUNT_NOT_FOUND', P1), cwd='/home/p/proj', fs={P1: F('ghost, work'), **WORK, '/home/p/.claude-code-multi-account': F('work')})
 res('a4-marker-list-invalid-no-fallback', 'an invalid list never falls back to a parent marker', 'A4 Step 2.1',
-    err('MARKER_INVALID', P1), cwd='/home/p/proj', fs={P1: F('work, work'), '/home/p/.claude-account': F('work'), **WORK})
+    err('MARKER_INVALID', P1), cwd='/home/p/proj', fs={P1: F('work, work'), '/home/p/.claude-code-multi-account': F('work'), **WORK})
 res('a4-marker-list-in-git-tree-ignored', 'a list marker in a git working tree is ignored like any marker', 'A4 Markers in git working trees',
     ok(rr(wl, 'default', 'default', ignoredMarkers=[RM], warnings=['MARKER_IGNORED_IN_REPO'])), cwd=REPO, fs={**GIT, RM: F('work, personal\n'), **WP})
 res('a4-marker-list-in-git-tree-trusted', 'with trustRepoMarkers the list binds', 'A4 Markers in git working trees',
@@ -194,7 +194,7 @@ res('a4-claim-win32-tilde-backslash', 'win32 claim written ~\\dev', 'A3',
 # ================= B1
 def envcase(id, desc, name, env, set_, unset, ob_, fs=None, clear=False):
     mk(id, desc, 'B1', op('env', name=name, **({'clearAuthOverrides': True} if clear else {})),
-       ok({'set': set_, 'unset': unset, 'overriddenBy': ob_}), env=env, fs=fs)
+       ok({'set': set_, 'unset': sorted(unset), 'overriddenBy': ob_}), env=env, fs=fs)
 
 W_SET = {CC: '/home/p/.claude-work', MA: 'work'}
 envcase('b1-env-reports-more-auth-vars', 'the newer login replacements are reported', 'work',
@@ -221,7 +221,7 @@ ident_resolve('b2-identity-resolve-named', 'a named account via env', {CC: '/hom
 ident_resolve('b2-identity-resolve-default', 'plain default reads ~/.claude.json', {}, {'/home/p/.claude.json': F(jd({'oauthAccount': OA}))}, ok(IDENT))
 ident_resolve('b2-identity-resolve-foreign-dir', 'a foreign config dir reads its own .claude.json', {CC: '/opt/x'}, {'/opt/x/.claude.json': F(jd({'oauthAccount': OA}))}, ok(IDENT))
 ident_resolve('b2-identity-resolve-relative-dir-null', 'a relative config dir has no global config path', {CC: 'rel'}, {}, ok(None))
-ident_resolve('b2-identity-resolve-pool-null', 'a pool binding has no global config', {}, {'/home/p/proj/.claude-account': F('@team')}, ok(None), cwd='/home/p/proj')
+ident_resolve('b2-identity-resolve-pool-null', 'a pool binding has no global config', {}, {'/home/p/proj/.claude-code-multi-account': F('@team')}, ok(None), cwd='/home/p/proj')
 ident_resolve('b2-identity-resolve-error-propagates', 'a resolve error is returned as is', {CC: '/home/p/.claude-work', MA: 'personal'}, WP, err('ENV_CONFLICT', None))
 CUV = {'utilization': {'five_hour': {'utilization': 1, 'resets_at': '2026-10-06T15:00:00Z'}}, 'fetchedAtMs': FRESH}
 ident_resolve('b2-usage-resolve-config-dir-home-claude', 'usage follows the same global config', {CC: '/home/p/.claude'},
@@ -443,7 +443,7 @@ pf('b6-pick-from-model-aware-opus', 'limited for opus: skipped when opus is aske
 pf('b6-pick-from-expired-limit', 'an expired limit does not count', ['a', 'b'], 'a', fs=lim('a', until=OLD))
 pf('b6-pick-from-default', 'default is a candidate like any other', ['default', 'a'], 'default')
 pf('b6-pick-from-default-limited', 'default limited via ~/.claude state', ['default', 'a'], 'a',
-   fs={'/home/p/.claude/.multi-account-state.json': state({'window': 'w', 'model': None, 'until': FUT})})
+   fs={'/home/p/.claude/.claude-code-multi-account-state.json': state({'window': 'w', 'model': None, 'until': FUT})})
 pf('b6-pick-from-invalid-name', 'every candidate is validated', ['a', 'B'], err('INVALID_NAME', None), fs=None)
 pf('b6-pick-from-missing-account', 'a missing candidate is skipped as unavailable', ['ghost', 'a'], 'a')
 pf('b6-pick-from-dangling-account', 'a dangling candidate is skipped as unavailable', ['gone', 'a'], 'a', fs={'/home/p/.claude-gone': L('/mnt/gone')})
@@ -463,21 +463,21 @@ pf('b6-next-from-invalid-name', 'invalid candidate', ['a', 'X'], err('INVALID_NA
 pf('b6-next-from-missing-account', 'a missing candidate is skipped', ['a', 'ghost', 'b'], 'b', name='next_from', current='a')
 pf('b6-next-from-missing-wraps-to-current', 'only current is usable: current is returned', ['a', 'ghost'], 'a', name='next_from', current='a')
 
-SLOTPOOL = {**managed(wl), '/home/p/.claude-work/.multi-account.json': F(jd({'version': 1, 'pool': 'p'}))}
+SLOTPOOL = {**managed(wl), '/home/p/.claude-work/.claude-code-multi-account.json': F(jd({'version': 1, 'pool': 'p'}))}
 mk('b6-pick-alias-named-represents', 'default is the slot alias of work: the named account is the member, default is not', 'B6', op('pick', pool='p'),
    ok({'account': 'work'}), fs=SLOTPOOL)
 mk('b6-next-alias-named-represents', 'next sees one member for the group', 'B6', op('next', pool='p', current='work'), ok({'account': 'work'}), fs=SLOTPOOL)
 def prio(id, desc, p1, p2, expect, invalid=None):
-    fsd = {**poolspec('a', 'p', 0), '/home/p/.claude-b/.multi-account.json': F('{"version": 1, "pool": "p", "priority": %s}' % p2),
-           '/home/p/.claude-a/.multi-account.json': F('{"version": 1, "pool": "p", "priority": %s}' % p1)}
+    fsd = {**poolspec('a', 'p', 0), '/home/p/.claude-b/.claude-code-multi-account.json': F('{"version": 1, "pool": "p", "priority": %s}' % p2),
+           '/home/p/.claude-a/.claude-code-multi-account.json': F('{"version": 1, "pool": "p", "priority": %s}' % p1)}
     mk(id, desc, ['B6', 'A3'], op('pick', pool='p'), expect if invalid else ok({'account': expect}), fs=fsd)
 prio('b6-pick-priority-max-safe-beats-next', 'priorities near 2^53 compare exactly', 9007199254740990, 9007199254740991, 'b')
 prio('b6-pick-priority-2pow53-invalid', 'priority 2^53 makes the spec file invalid', 0, 9007199254740992,
-     err('SPEC_FILE_INVALID', '/home/p/.claude-b/.multi-account.json'), invalid=True)
+     err('SPEC_FILE_INVALID', '/home/p/.claude-b/.claude-code-multi-account.json'), invalid=True)
 prio('b6-pick-priority-fraction-invalid', 'a fractional priority makes the spec file invalid', 0, 1.5,
-     err('SPEC_FILE_INVALID', '/home/p/.claude-b/.multi-account.json'), invalid=True)
+     err('SPEC_FILE_INVALID', '/home/p/.claude-b/.claude-code-multi-account.json'), invalid=True)
 prio('b6-pick-priority-overflow-invalid', 'priority 1e400 makes the spec file invalid', 0, '1e400',
-     err('SPEC_FILE_INVALID', '/home/p/.claude-b/.multi-account.json'), invalid=True)
+     err('SPEC_FILE_INVALID', '/home/p/.claude-b/.claude-code-multi-account.json'), invalid=True)
 
 # ================= B7
 mk('b7-slot-broken-link-to-claude-default', '~/.claude linked to ~/.claude-default is not a slot account', 'B7', op('slot'), ok({'state': 'broken', 'name': None}),
@@ -639,7 +639,7 @@ mk('b5-limits-skips-malformed', 'junk and entries without a window or a readable
    fs={SP: F(jd({'version': 1, 'limits': ['x', {'until': FUT}, {'window': 'a', 'until': 'soon'}, {'window': 'w', 'until': FUT}]}))})
 mk('b5-limits-default', 'default reads ~/.claude', 'B5', op('limits', name='default'),
    ok({'limits': [{'window': 'seven_day', 'model': 'opus', 'until': '2026-10-09T14:00:00Z', 'reason': 'rate_limit', 'updatedBy': 'my-swapper', 'updatedAt': OLD}]}),
-   fs={'/home/p/.claude/.multi-account-state.json': state(LIM1)})
+   fs={'/home/p/.claude/.claude-code-multi-account-state.json': state(LIM1)})
 mk('b5-limits-account-not-found', 'unknown account', 'B5', op('limits', name='nope'), err('ACCOUNT_NOT_FOUND', '/home/p/.claude-nope'))
 def aa(id, desc, limits, expect, model=None):
     a = {'name': 'work'}
@@ -665,8 +665,8 @@ mk('b6-pool-members-includes-limited', 'availability is not applied', 'B6', op('
 mk('b6-pool-members-empty', 'unknown pool: empty', 'B6', op('pool_members', pool='nobody'), ok({'members': []}), fs=TEAM)
 mk('b6-pool-members-alias-once', 'an alias group is one member, the named representative', 'B6', op('pool_members', pool='p'), ok({'members': ['work']}), fs=SLOTPOOL)
 mk('b6-pool-members-invalid-pool', 'bad pool name', 'B6', op('pool_members', pool='Team'), err('INVALID_NAME', None))
-mk('b6-pool-members-invalid-spec', 'an invalid spec file anywhere', 'B6', op('pool_members', pool='team'), err('SPEC_FILE_INVALID', '/home/p/.claude-bad/.multi-account.json'),
-   fs={**TEAM, '/home/p/.claude-bad/.multi-account.json': F('{')})
+mk('b6-pool-members-invalid-spec', 'an invalid spec file anywhere', 'B6', op('pool_members', pool='team'), err('SPEC_FILE_INVALID', '/home/p/.claude-bad/.claude-code-multi-account.json'),
+   fs={**TEAM, '/home/p/.claude-bad/.claude-code-multi-account.json': F('{')})
 
 # ---- B3 session_of_pid
 def sop(id, desc, pid, expect, fs=None, name='work'):
@@ -768,7 +768,7 @@ mk('b2-usage-resolve-includes-windows', 'a resolution gives the same windows and
    fs={'/home/p/.claude.json': F(jd({'cachedUsageUtilization': CUV}))})
 
 # ---- A3 spec_file, update_spec_file, claim, unclaim
-SPW = '/home/p/.claude-work/.multi-account.json'
+SPW = '/home/p/.claude-work/.claude-code-multi-account.json'
 def sfc(id, desc, entry, expect):
     mk(id, desc, 'A3', op('spec_file', name='work'), expect, fs={SPW: entry} if entry is not None else acct(wl, 'work'))
 sfc('a3-spec-file-read', 'the validated object verbatim, unknown keys included', F(spec(label='W', pool='p', priority=2, directories=['~/dev'], extra={'a': 1})),
@@ -778,7 +778,7 @@ sfc('a3-spec-file-invalid', 'an invalid file is SPEC_FILE_INVALID', F('{'), err(
 sfc('a3-spec-file-invalid-priority', 'a priority the library rejects', F(spec(priority=1.5)), err('SPEC_FILE_INVALID', SPW))
 sfc('a3-spec-file-invalid-utf8', 'invalid UTF-8', FB(b'{"version": 1, "label": "caf\xe9"}'), err('SPEC_FILE_INVALID', SPW))
 mk('a3-spec-file-via-link-target', 'the same with a target present', 'A3', op('spec_file', name='work'), ok({'version': 1}), fs={SPW: L('/data/s.json'), '/data/s.json': F(spec())})
-mk('a3-spec-file-default', 'default reads ~/.claude', 'A3', op('spec_file', name='default'), ok({'version': 1, 'label': 'd'}), fs={'/home/p/.claude/.multi-account.json': F(spec(label='d'))})
+mk('a3-spec-file-default', 'default reads ~/.claude', 'A3', op('spec_file', name='default'), ok({'version': 1, 'label': 'd'}), fs={'/home/p/.claude/.claude-code-multi-account.json': F(spec(label='d'))})
 mk('a3-spec-file-account-not-found', 'unknown account', 'A3', op('spec_file', name='nope'), err('ACCOUNT_NOT_FOUND', '/home/p/.claude-nope'))
 mk('a3-spec-file-invalid-name', 'bad name', 'A3', op('spec_file', name='W'), err('INVALID_NAME', None))
 
@@ -802,11 +802,11 @@ usf('a3-update-spec-file-refuses-bad-directories', 'an invalid claim string', {'
 usf('a3-update-spec-file-refuses-too-deep', 'nested deeper than 100 levels', {'x': __import__('json').loads('[' * 100 + ']' * 100)}, err('INVALID_ENTRY', None), {SPW: F(spec())}, {SPW: {'contentJson': {'version': 1}}})
 usf('a3-update-spec-file-patch-not-object', 'the patch must be an object', ['x'], err('INVALID_ENTRY', None), {SPW: F(spec())})
 usf('a3-update-spec-file-lock-busy', 'a fresh lock', {'label': 'L'}, err('LOCK_BUSY', SPW + '.lock'), {SPW: F(spec()), SPW + '.lock': D()}, {SPW + '.lock': {'type': 'dir'}, SPW: {'contentJson': {'version': 1}}})
-usf('a3-update-spec-file-default', 'default writes ~/.claude/.multi-account.json', {'label': 'D'}, ok({'version': 1, 'label': 'D'}), {'/home/p/.claude': D()},
-    {'/home/p/.claude/.multi-account.json': {'contentJson': {'version': 1, 'label': 'D'}, 'mode': '0600'}}, name='default')
+usf('a3-update-spec-file-default', 'default writes ~/.claude/.claude-code-multi-account.json', {'label': 'D'}, ok({'version': 1, 'label': 'D'}), {'/home/p/.claude': D()},
+    {'/home/p/.claude/.claude-code-multi-account.json': {'contentJson': {'version': 1, 'label': 'D'}, 'mode': '0600'}}, name='default')
 usf('a3-update-spec-file-account-not-found', 'unknown account', {}, err('ACCOUNT_NOT_FOUND', '/home/p/.claude-work'), {}, {})
 usf('a3-update-spec-file-win32', 'win32 path', {'label': 'L'}, ok({'version': 1, 'label': 'L'}), acct(ww, 'work'),
-    {'C:\\Users\\p\\.claude-work\\.multi-account.json': {'contentJson': {'version': 1, 'label': 'L'}, 'mode': '0600'}}, plat='win32')
+    {'C:\\Users\\p\\.claude-work\\.claude-code-multi-account.json': {'contentJson': {'version': 1, 'label': 'L'}, 'mode': '0600'}}, plat='win32')
 
 def clm(id, desc, op_name, dir_, expect, fs, expectFs, name='work', **kw):
     mk(id, desc, 'A3', op(op_name, name=name, dir=dir_), expect, fs=fs, expectFs=expectFs, **kw)
@@ -830,29 +830,29 @@ clm('a3-claim-idempotent-by-identity', 'another spelling of the same directory i
     {SPW: F(spec(directories=['/srv/alink'])), '/srv/alink': L('/srv/a'), '/srv/a': D()}, {SPW: {'contentJson': {'version': 1, 'directories': ['/srv/alink']}}})
 clm('a3-claim-idempotent-no-file-write', 'an idempotent claim does not touch the file', 'claim', '/srv/a', ok({'directories': ['/srv/a']}),
     {SPW: F(spec(directories=['/srv/a'], x=1), mtime='2026-10-01T10:00:00Z'), '/srv/a': D()}, {SPW: {'contentJson': {'version': 1, 'directories': ['/srv/a'], 'x': 1}}, SPW + '.lock': None})
-OTHER = {'/home/p/.claude-personal/.multi-account.json': F(spec(directories=['/srv/a']))}
+OTHER = {'/home/p/.claude-personal/.claude-code-multi-account.json': F(spec(directories=['/srv/a']))}
 clm('a3-claim-conflict-other-account', 'another account claims the directory', 'claim', '/srv/a', err('CLAIM_CONFLICT', '/srv/a'),
     {SPW: F(spec()), **OTHER, '/srv/a': D()}, {SPW: {'contentJson': {'version': 1}}, SPW + '.lock': None})
 clm('a3-claim-conflict-by-identity', 'the conflict is by identity: a link spelling clashes', 'claim', '/srv/alias', err('CLAIM_CONFLICT', '/srv/alias'),
     {SPW: F(spec()), **OTHER, '/srv/a': D(), '/srv/alias': L('/srv/a')}, {SPW: {'contentJson': {'version': 1}}})
 clm('a3-claim-conflict-tilde-spelling', 'a ~/ claim by another account clashes with the absolute spelling', 'claim', '/home/p/dev', err('CLAIM_CONFLICT', '/home/p/dev'),
-    {SPW: F(spec()), '/home/p/.claude-personal/.multi-account.json': F(spec(directories=['~/dev'])), '/home/p/dev': D()}, {SPW: {'contentJson': {'version': 1}}})
+    {SPW: F(spec()), '/home/p/.claude-personal/.claude-code-multi-account.json': F(spec(directories=['~/dev'])), '/home/p/dev': D()}, {SPW: {'contentJson': {'version': 1}}})
 clm('a3-claim-missing-dir-conflicts-lexically', 'a directory that does not exist is compared by its normalised path', 'claim', '/srv/gone', err('CLAIM_CONFLICT', '/srv/gone'),
-    {SPW: F(spec()), '/home/p/.claude-personal/.multi-account.json': F(spec(directories=['/srv/gone']))}, {SPW: {'contentJson': {'version': 1}}})
+    {SPW: F(spec()), '/home/p/.claude-personal/.claude-code-multi-account.json': F(spec(directories=['/srv/gone']))}, {SPW: {'contentJson': {'version': 1}}})
 clm('a3-claim-missing-dir-allowed', 'a missing directory can be claimed', 'claim', '/srv/gone', ok({'directories': ['/srv/gone']}), {SPW: F(spec())}, {SPW: {'contentJson': {'version': 1, 'directories': ['/srv/gone']}}})
-clm('a3-claim-other-invalid-spec-file', 'an invalid spec file in another account is reported', 'claim', '/srv/a', err('SPEC_FILE_INVALID', '/home/p/.claude-personal/.multi-account.json'),
-    {SPW: F(spec()), '/home/p/.claude-personal/.multi-account.json': F('{')}, {SPW: {'contentJson': {'version': 1}}})
+clm('a3-claim-other-invalid-spec-file', 'an invalid spec file in another account is reported', 'claim', '/srv/a', err('SPEC_FILE_INVALID', '/home/p/.claude-personal/.claude-code-multi-account.json'),
+    {SPW: F(spec()), '/home/p/.claude-personal/.claude-code-multi-account.json': F('{')}, {SPW: {'contentJson': {'version': 1}}})
 clm('a3-claim-own-invalid-spec-file', 'the account own invalid file is never overwritten', 'claim', '/srv/a', err('SPEC_FILE_INVALID', SPW), {SPW: F('{')}, {SPW: {'content': '{'}})
 clm('a3-claim-relative-dir-invalid', 'a relative directory', 'claim', 'dev/x', err('INVALID_ENTRY', None), {SPW: F(spec())}, {SPW: {'contentJson': {'version': 1}}})
 clm('a3-claim-tilde-user-invalid', '~user is invalid', 'claim', '~bob/x', err('INVALID_ENTRY', None), {SPW: F(spec())}, {})
 clm('a3-claim-alias-of-same-account-no-conflict', 'default and the slot account are one account: no conflict between them', 'claim', '/srv/a', ok({'directories': ['/srv/a']}),
-    {**managed(wl), '/home/p/.claude-work/.multi-account.json': F(spec(directories=['/srv/a'])), '/srv/a': D()}, {'/home/p/.claude-work/.multi-account.json': {'contentJson': {'version': 1, 'directories': ['/srv/a']}}}, name='default')
+    {**managed(wl), '/home/p/.claude-work/.claude-code-multi-account.json': F(spec(directories=['/srv/a'])), '/srv/a': D()}, {'/home/p/.claude-work/.claude-code-multi-account.json': {'contentJson': {'version': 1, 'directories': ['/srv/a']}}}, name='default')
 clm('a3-claim-via-default-writes-slot-account-file', 'claiming for default while the slot holds work writes work spec file', 'claim', '/srv/b', ok({'directories': ['/srv/b']}),
-    {**managed(wl), '/srv/b': D()}, {'/home/p/.claude-work/.multi-account.json': {'contentJson': {'version': 1, 'directories': ['/srv/b']}}}, name='default')
+    {**managed(wl), '/srv/b': D()}, {'/home/p/.claude-work/.claude-code-multi-account.json': {'contentJson': {'version': 1, 'directories': ['/srv/b']}}}, name='default')
 clm('a3-claim-case-insensitive-conflict-darwin', 'on a case-insensitive filesystem a differently cased missing path conflicts', 'claim', '/Users/p/Proj', err('CLAIM_CONFLICT', '/Users/p/Proj'),
-    {'/Users/p/.claude-work/.multi-account.json': F(spec()), '/Users/p/.claude-personal/.multi-account.json': F(spec(directories=['/Users/p/proj']))}, {}, plat='darwin')
+    {'/Users/p/.claude-work/.claude-code-multi-account.json': F(spec()), '/Users/p/.claude-personal/.claude-code-multi-account.json': F(spec(directories=['/Users/p/proj']))}, {}, plat='darwin')
 clm('a3-claim-win32-stored-with-tilde', 'win32: under home is ~/ with forward slash', 'claim', 'C:\\Users\\p\\dev\\x', ok({'directories': ['~/dev/x']}),
-    {'C:\\Users\\p\\.claude-work\\.multi-account.json': F(spec())}, {'C:\\Users\\p\\.claude-work\\.multi-account.json': {'contentJson': {'version': 1, 'directories': ['~/dev/x']}}}, plat='win32')
+    {'C:\\Users\\p\\.claude-work\\.claude-code-multi-account.json': F(spec())}, {'C:\\Users\\p\\.claude-work\\.claude-code-multi-account.json': {'contentJson': {'version': 1, 'directories': ['~/dev/x']}}}, plat='win32')
 clm('a3-claim-account-not-found', 'unknown account', 'claim', '/srv/a', err('ACCOUNT_NOT_FOUND', '/home/p/.claude-work'), {}, {})
 clm('a3-claim-then-resolves-as-claim-form', 'the stored form is what resolve reads: ~/ entries are valid claims', 'claim', '/home/p/dev/a', ok({'directories': ['~/dev', '~/dev/a']}),
     {SPW: F(spec(directories=['~/dev'])), '/home/p/dev/a': D(), '/home/p/dev': D()}, {SPW: {'contentJson': {'version': 1, 'directories': ['~/dev', '~/dev/a']}}})

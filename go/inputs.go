@@ -105,9 +105,9 @@ type Inputs struct {
 
 // ResolveOptions are the A4 options.
 type ResolveOptions struct {
-	// TrustRepoMarkers honours .claude-account files inside git working trees.
+	// TrustRepoMarkers honours .claude-code-multi-account files inside git working trees.
 	TrustRepoMarkers bool
-	// IgnoreHookEnv drops the env selection when CLAUDE_MULTI_ACCOUNT_SOURCE is "hook".
+	// IgnoreHookEnv drops the env selection when CLAUDE_CODE_MULTI_ACCOUNT_SOURCE is "hook".
 	IgnoreHookEnv bool
 	// CeilingDirs stops the directory walk after any of these directories.
 	CeilingDirs []string

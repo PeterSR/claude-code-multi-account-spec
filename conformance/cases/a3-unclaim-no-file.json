@@ -32,7 +32,7 @@
     }
   },
   "expectFs": {
-    "/home/p/.claude-work/.multi-account.json": null,
-    "/home/p/.claude-work/.multi-account.json.lock": null
+    "/home/p/.claude-work/.claude-code-multi-account.json": null,
+    "/home/p/.claude-work/.claude-code-multi-account.json.lock": null
   }
 }

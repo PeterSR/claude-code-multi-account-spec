@@ -132,27 +132,27 @@ async function resolveImpl(inputs: Inputs, opts: ResolveOptions): Promise<Resolv
   const { P, fs } = ctx;
   const warnings: Warning[] = [];
   const env: Record<string, string | undefined> = { ...inputs.env };
-  for (const k of ["CLAUDE_CONFIG_DIR", "CLAUDE_MULTI_ACCOUNT", "CLAUDE_MULTI_ACCOUNT_SOURCE"]) {
+  for (const k of ["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_MULTI_ACCOUNT", "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE"]) {
     if (env[k] === "") {
       delete env[k];
       warnings.push(warn("EMPTY_ENV", `${k} is set but empty; treated as unset`));
     }
   }
-  if (opts.ignoreHookEnv && env["CLAUDE_MULTI_ACCOUNT_SOURCE"] === "hook") {
-    delete env["CLAUDE_MULTI_ACCOUNT"];
+  if (opts.ignoreHookEnv && env["CLAUDE_CODE_MULTI_ACCOUNT_SOURCE"] === "hook") {
+    delete env["CLAUDE_CODE_MULTI_ACCOUNT"];
     delete env["CLAUDE_CONFIG_DIR"];
   }
-  const M = env["CLAUDE_MULTI_ACCOUNT"];
+  const M = env["CLAUDE_CODE_MULTI_ACCOUNT"];
   const V = env["CLAUDE_CONFIG_DIR"];
   if (M !== undefined && !isValidName(M)) {
-    throw new MultiAccountError("INVALID_NAME", `invalid CLAUDE_MULTI_ACCOUNT: ${JSON.stringify(M)}`);
+    throw new MultiAccountError("INVALID_NAME", `invalid CLAUDE_CODE_MULTI_ACCOUNT: ${JSON.stringify(M)}`);
   }
 
   if (V !== undefined) {
     const m = await mapping(ctx, V);
     if (M !== undefined && !(m.account !== null && (await ctx.sameAccount(m.account, M)))) {
       if (M !== "default" && P.isAbsolute(V) && P.normalize(V).normalize("NFC") === ctx.canonical(M)) await ctx.gate(M);
-      throw new MultiAccountError("ENV_CONFLICT", `CLAUDE_MULTI_ACCOUNT=${M} disagrees with CLAUDE_CONFIG_DIR=${V}`);
+      throw new MultiAccountError("ENV_CONFLICT", `CLAUDE_CODE_MULTI_ACCOUNT=${M} disagrees with CLAUDE_CONFIG_DIR=${V}`);
     }
     const w = [...warnings];
     if (!m.canonical) w.push(warn("NON_CANONICAL_CONFIG_DIR", `${V} is not the canonical path of an account`));
@@ -199,12 +199,12 @@ async function resolveImpl(inputs: Inputs, opts: ResolveOptions): Promise<Resolv
     const r = await bindAccount(ctx, M, "env", null, warnings, [], null);
     if (await ctx.sameAccount(M, "default")) return r;
     if (env["CLAUDECODE"] === "1") {
-      throw new MultiAccountError("ENV_CONFLICT", `CLAUDE_MULTI_ACCOUNT=${M} was never applied: claude ignores it`);
+      throw new MultiAccountError("ENV_CONFLICT", `CLAUDE_CODE_MULTI_ACCOUNT=${M} was never applied: claude ignores it`);
     }
     return {
       ...r,
       applied: false,
-      warnings: [...r.warnings, warn("ENV_NOT_APPLIED", `CLAUDE_MULTI_ACCOUNT=${M} is ignored by claude; apply launchEnv`)],
+      warnings: [...r.warnings, warn("ENV_NOT_APPLIED", `CLAUDE_CODE_MULTI_ACCOUNT=${M} is ignored by claude; apply launchEnv`)],
     };
   }
   return walk(ctx, opts, warnings);
@@ -234,7 +234,7 @@ async function walk(ctx: Ctx, opts: ResolveOptions, warnings: Warning[]): Promis
   let claims: { entry: Entry; idents: Set<string> }[] | undefined;
 
   for (const [i, dir] of levels.entries()) {
-    const mp = P.join(dir, ".claude-account");
+    const mp = P.join(dir, ".claude-code-multi-account");
     let candidate = false;
     try {
       await fs.lstat(mp);

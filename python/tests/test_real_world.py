@@ -69,7 +69,7 @@ def test_repeated_mark_limited_replaces_on_real_fs(tmp_path: Path) -> None:
 
 def test_state_file_not_understood_is_never_overwritten(tmp_path: Path) -> None:
     create(_inp(tmp_path), "work")
-    state = tmp_path / ".claude-work" / ".multi-account-state.json"
+    state = tmp_path / ".claude-work" / ".claude-code-multi-account-state.json"
     state.write_text('{"version": 2, "limits": []}')
     assert _code(lambda: mark_limited(_inp(tmp_path), "work", LimitEntry("w", None, "2026-12-01T00:00:00Z"))) == "STATE_FILE_INVALID"
     assert state.read_text() == '{"version": 2, "limits": []}'
@@ -78,7 +78,7 @@ def test_state_file_not_understood_is_never_overwritten(tmp_path: Path) -> None:
 
 def test_fresh_lock_is_busy_and_retry_is_bounded(tmp_path: Path) -> None:
     create(_inp(tmp_path), "work")
-    lock = tmp_path / ".claude-work" / ".multi-account-state.json.lock"
+    lock = tmp_path / ".claude-work" / ".claude-code-multi-account-state.json.lock"
     lock.mkdir()
     os.utime(lock, (NOW.timestamp(), NOW.timestamp()))
     entry = LimitEntry("w", None, "2026-12-01T00:00:00Z")
@@ -165,7 +165,7 @@ def test_io_error_for_unreadable_file(tmp_path: Path) -> None:
 
 def test_pathological_spec_files_do_not_crash(tmp_path: Path) -> None:
     (tmp_path / ".claude-w").mkdir()
-    spec = tmp_path / ".claude-w" / ".multi-account.json"
+    spec = tmp_path / ".claude-w" / ".claude-code-multi-account.json"
     spec.write_text("[" * 20000 + "]" * 20000)
     assert _code(lambda: resolve(_inp(tmp_path))) == "SPEC_FILE_INVALID"
     spec.write_text('{"version": 1, "pool": "p", "priority": 1e400}')

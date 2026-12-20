@@ -15,14 +15,14 @@
     "/home/p": {
       "type": "dir"
     },
-    "/home/p/proj/.claude-account": {
+    "/home/p/proj/.claude-code-multi-account": {
       "type": "file",
       "content": "ghost, work"
     },
     "/home/p/.claude-work": {
       "type": "dir"
     },
-    "/home/p/.claude-account": {
+    "/home/p/.claude-code-multi-account": {
       "type": "file",
       "content": "work"
     }
@@ -34,7 +34,7 @@
   "expect": {
     "error": {
       "code": "ACCOUNT_NOT_FOUND",
-      "path": "/home/p/proj/.claude-account"
+      "path": "/home/p/proj/.claude-code-multi-account"
     }
   }
 }

@@ -75,7 +75,7 @@ interfaces SPEC.md requires.
   "caseInsensitive": false,
   "home": "/home/p",
   "cwd": "/home/p/proj",
-  "env": {"CLAUDE_MULTI_ACCOUNT": "work"},
+  "env": {"CLAUDE_CODE_MULTI_ACCOUNT": "work"},
   "options": {},
   "now": "2026-10-06T12:00:00Z",
   "reserved": null,
@@ -333,7 +333,7 @@ grammar exactly (for example `.claude-Work`, `.claude-`, `.claude-a.b`) are igno
 `default` is always listed with state `ok`, even if `~/.claude` is missing (then both `has*` are
 false).
 
-`hasSpecFile`: `lstat(<config home>/.multi-account.json)` succeeds and `stat` gives a regular file.
+`hasSpecFile`: `lstat(<config home>/.claude-code-multi-account.json)` succeeds and `stat` gives a regular file.
 `hasGlobalConfig`: the effective global config file of section 4 exists as a regular file after
 `stat`. Both are false when the account is not `ok`.
 
@@ -342,7 +342,7 @@ the representative is the first named member in name order; `default` is the rep
 when it is alone (a group of just `default`). Every member other than the representative gets
 `aliasOf` = the representative's name; the representative gets null.
 
-Spec file: `<config home>/.multi-account.json`. Absent (lstat ENOENT or ENOTDIR) means no spec file.
+Spec file: `<config home>/.claude-code-multi-account.json`. Absent (lstat ENOENT or ENOTDIR) means no spec file.
 Present means: `stat` must give a regular file (a dir, a dangling link, an EACCES error, ELOOP are
 all invalid), the content must be valid UTF-8 and parse as a JSON object nested at most 100 levels,
 `version` must be the number 1, `priority` if present must be a number with an integer value
@@ -371,13 +371,13 @@ and group claims by identity. A group claimed by two or more distinct accounts i
  "ignoredMarkers": [paths], "warnings": [codes]}
 ```
 
-Step 0: for each of `CLAUDE_CONFIG_DIR`, `CLAUDE_MULTI_ACCOUNT`, `CLAUDE_MULTI_ACCOUNT_SOURCE`, in that
+Step 0: for each of `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_MULTI_ACCOUNT`, `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE`, in that
 order, an empty value is treated as unset and adds one `EMPTY_ENV` warning (so two empty vars give
 two warnings). Other variables are not checked for emptiness (`CLAUDE_SECURESTORAGE_CONFIG_DIR` counts
-as set even when empty, see `overriddenBy`). Then `ignoreHookEnv` and `CLAUDE_MULTI_ACCOUNT_SOURCE ==
+as set even when empty, see `overriddenBy`). Then `ignoreHookEnv` and `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE ==
 "hook"` unsets the other two.
 
-Step 1 (M = `CLAUDE_MULTI_ACCOUNT`, V = `CLAUDE_CONFIG_DIR`):
+Step 1 (M = `CLAUDE_CODE_MULTI_ACCOUNT`, V = `CLAUDE_CONFIG_DIR`):
 
 1. M set and failing the grammar: `INVALID_NAME` immediately, before anything else (even if V is set).
 2. V set: map it per `map_config_dir`.
@@ -460,7 +460,7 @@ comma always has two or more parts, so `work,` is invalid (empty second part).
 **`create`** args `{name}`. Write op. Order of checks: `INVALID_NAME`, `RESERVED_NAME`, then
 `ACCOUNT_EXISTS` if `lstat(join(home,".claude-"+name))` succeeds (any type, a dangling link
 counts; on a case-insensitive fs a differently-cased entry counts), path = that path. Then
-`mkdir` it mode `0700`, then atomic-write (section 4) `<dir>/.multi-account.json` with exactly the
+`mkdir` it mode `0700`, then atomic-write (section 4) `<dir>/.claude-code-multi-account.json` with exactly the
 JSON `{"version": 1, "createdAt": "<now>"}`. Result `{"name": name, "configDir": "<canonical path>"}`.
 Error `path` for `INVALID_NAME` and `RESERVED_NAME` is null.
 
@@ -473,7 +473,7 @@ Error `path` for `INVALID_NAME` and `RESERVED_NAME` is null.
 3. A marker at level `i` is ignored in a git tree iff `trustRepoMarkers` is false and `git[j]` is true
    for some level `j >= i` within the walked levels (the level itself or any ancestor level the
    walk covers; the ceiling cuts the lookahead).
-4. At each level from nearest: look at the entry `<level>/.claude-account`. If `lstat` fails: no
+4. At each level from nearest: look at the entry `<level>/.claude-code-multi-account`. If `lstat` fails: no
    marker. If it is a candidate marker (anything that `stat` shows as a non-directory: regular
    file, fifo, device; a dangling link and a directory are not candidates) and the level is in a
    git tree per 3 (and not trusted): append its path to `ignoredMarkers`, add warning
@@ -499,8 +499,8 @@ Error `path` for `INVALID_NAME` and `RESERVED_NAME` is null.
 
 **`env`** args `{name, clearAuthOverrides?}`. Pure. Result `{"set": {..}, "unset": [..],
 "overriddenBy": [..]}`. Named: `set` is `CLAUDE_CONFIG_DIR` = canonical path and
-`CLAUDE_MULTI_ACCOUNT` = name. `default`: no `CLAUDE_CONFIG_DIR` in `set`; `CLAUDE_MULTI_ACCOUNT`
-= `default`; `CLAUDE_CONFIG_DIR` is in `unset`. Always in `unset`: `CLAUDE_MULTI_ACCOUNT_SOURCE`,
+`CLAUDE_CODE_MULTI_ACCOUNT` = name. `default`: no `CLAUDE_CONFIG_DIR` in `set`; `CLAUDE_CODE_MULTI_ACCOUNT`
+= `default`; `CLAUDE_CONFIG_DIR` is in `unset`. Always in `unset`: `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE`,
 `CLAUDE_SECURESTORAGE_CONFIG_DIR`. With `clearAuthOverrides`: also `CLAUDE_CODE_OAUTH_TOKEN`,
 `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
 `CLAUDE_CODE_USE_FOUNDRY` and `ANTHROPIC_PROFILE`. `unset` is sorted bytewise ascending, no
@@ -611,7 +611,7 @@ only).
 "updatedBy"}` (`model` may be null). Write op. Account gate, then entry validation (`INVALID_ENTRY`,
 path null): `window` a non-empty string, `model` null or a non-empty string, `until` an RFC 3339
 instant (section 4), `reason` and `updatedBy` strings if present. State file
-`<config home>/.multi-account-state.json`. Under the lock (section 4) read the file: if `stat`
+`<config home>/.claude-code-multi-account-state.json`. Under the lock (section 4) read the file: if `stat`
 fails with ENOENT or ENOTDIR (also a link with a missing target) the state is
 `{"version":1,"limits":[]}`; any other failure to read, a non-file, invalid UTF-8, unparseable or too
 deeply nested JSON, a non-object, `version` that is not the number 1, or `limits` present but not an
@@ -695,7 +695,7 @@ id ascending bytewise.
 as in `discover`), `null` if absent, else error `SPEC_FILE_INVALID` (path = the file).
 
 **`update_spec_file`** args `{name, patch}`. Write op. Account gate. `patch` not an object:
-`INVALID_ENTRY`. Under the lock on `<config home>/.multi-account.json` (section 4): read it (absent:
+`INVALID_ENTRY`. Under the lock on `<config home>/.claude-code-multi-account.json` (section 4): read it (absent:
 `{"version": 1}`; invalid: `SPEC_FILE_INVALID`, path = the file, nothing written); copy it, then for each
 key of `patch`: a null value deletes the key, any other value sets it; if the result fails the spec file
 validity rules (version number 1, `priority`, `directories` entries, depth 100) it is `INVALID_ENTRY`

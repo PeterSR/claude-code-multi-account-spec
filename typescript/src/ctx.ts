@@ -287,7 +287,7 @@ export class Ctx {
 
   /** Reads and validates the spec file afresh (no cache). */
   async loadSpec(e: Entry): Promise<SpecState> {
-    const p = this.P.join(e.dir, ".multi-account.json");
+    const p = this.P.join(e.dir, ".claude-code-multi-account.json");
     try {
       await this.fs.lstat(p);
     } catch (err) {

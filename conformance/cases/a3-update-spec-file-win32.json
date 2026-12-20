@@ -35,7 +35,7 @@
     }
   },
   "expectFs": {
-    "C:\\Users\\p\\.claude-work\\.multi-account.json": {
+    "C:\\Users\\p\\.claude-work\\.claude-code-multi-account.json": {
       "contentJson": {
         "version": 1,
         "label": "L"

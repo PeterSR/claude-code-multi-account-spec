@@ -59,9 +59,9 @@ export interface Inputs {
 
 /** Options of `resolve` (A4). */
 export interface ResolveOptions {
-  /** Honour `.claude-account` files inside git working trees. Default false. */
+  /** Honour `.claude-code-multi-account` files inside git working trees. Default false. */
   trustRepoMarkers?: boolean;
-  /** Ignore `CLAUDE_MULTI_ACCOUNT` and `CLAUDE_CONFIG_DIR` when the source is `hook`. Default false. */
+  /** Ignore `CLAUDE_CODE_MULTI_ACCOUNT` and `CLAUDE_CONFIG_DIR` when the source is `hook`. Default false. */
   ignoreHookEnv?: boolean;
   /** Stop the upward walk after any of these directories. */
   ceilingDirs?: readonly string[];
@@ -137,7 +137,7 @@ export interface ResolveResult {
   aliasOf: string | null;
   /** Ordered accounts the binding allows; `account` is the first. Empty for a pool or a foreign directory. */
   candidates: string[];
-  /** False only for CLAUDE_MULTI_ACCOUNT alone naming an account `claude` will not run as (ENV_NOT_APPLIED). */
+  /** False only for CLAUDE_CODE_MULTI_ACCOUNT alone naming an account `claude` will not run as (ENV_NOT_APPLIED). */
   applied: boolean;
   /** The effective global config path `claude` will use; null for a pool or a relative CLAUDE_CONFIG_DIR. */
   globalConfig: string | null;

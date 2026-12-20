@@ -24,7 +24,7 @@
     "/home/p/.claude-c": {
       "type": "dir"
     },
-    "/home/p/.claude/.multi-account-state.json": {
+    "/home/p/.claude/.claude-code-multi-account-state.json": {
       "type": "file",
       "content": "{\"version\": 1, \"limits\": [{\"window\": \"w\", \"model\": null, \"until\": \"2026-10-09T14:00:00Z\"}]}",
       "mode": "0600"
