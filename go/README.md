@@ -41,7 +41,8 @@ func main() {
 	// hop a session to another account, keeping its id, and record the hop (B8)
 	plan, err := cma.FlowPlan(in, "work:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10", "personal")
 	if err != nil {
-		panic(err)
+		fmt.Println(err) // for example SESSION_NOT_FOUND
+		return
 	}
 	fmt.Println(plan.TargetHolds, plan.CrossesOrg, plan.Resume.Args)
 }
