@@ -38,7 +38,9 @@ def _link_file(target: Path, link: Path) -> None:
 def test_lstat_and_stat_on_link(tmp_path: Path, fs: OsFs) -> None:
     (tmp_path / "real").mkdir()
     _link_dir(fs, tmp_path / "real", tmp_path / "link")
+    (tmp_path / "missing").mkdir()  # Windows makes no junction to a directory that is not there
     _link_dir(fs, tmp_path / "missing", tmp_path / "dangling")
+    (tmp_path / "missing").rmdir()
     assert fs.lstat(str(tmp_path / "link")).type == ("junction" if WIN else "symlink")  # a junction is not a symlink
     assert fs.lstat(str(tmp_path / "link")).is_link
     assert fs.stat(str(tmp_path / "link")).type == "dir"
