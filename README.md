@@ -24,7 +24,7 @@ Logins are never copied or rewritten, and the libraries make no network requests
 
 ```sh
 npm install claude-code-multi-account-core
-go get github.com/PeterSR/claude-code-multi-account-spec/go@v0.3.0
+go get github.com/PeterSR/claude-code-multi-account-spec/go@v0.4.0
 pip install claude-code-multi-account-core   # import claude_code_multi_account
 ```
 
@@ -114,8 +114,8 @@ switcher and launcher built on the Go library.
 
 ## Status
 
-Version 0.3.0, a draft: names and behavior can still change between minor versions. The three
-libraries are held to the same behavior by a shared suite of more than 1,400 cases. The suite covers
+Version 0.4.0, a draft: names and behavior can still change between minor versions. The three
+libraries are held to the same behavior by a shared suite of more than 1,500 cases. The suite covers
 macOS and Windows paths, but neither has been tested on a real machine yet. Some features read
 Claude Code files that are not a documented interface; [SPEC.md](SPEC.md) lists what it relies on
 and the versions it was checked against.

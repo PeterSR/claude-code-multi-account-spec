@@ -1,6 +1,6 @@
 # claude-code-multi-account-core
 
-Python library for version 0.3.0 of the
+Python library for version 0.4.0 of the
 [Claude Code multi account spec](https://github.com/PeterSR/claude-code-multi-account-spec): where
 several Claude Code accounts live on one machine (`~/.claude-<name>`), which one applies in a
 directory, and building blocks such as session lookup, handover between accounts and limit

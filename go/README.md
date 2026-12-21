@@ -1,13 +1,13 @@
 # claude-code-multi-account-spec/go
 
-Go library for version 0.3.0 of the
+Go library for version 0.4.0 of the
 [Claude Code multi account spec](https://github.com/PeterSR/claude-code-multi-account-spec): where
 several Claude Code accounts live on one machine (`~/.claude-<name>`), which one applies in a
 directory, and building blocks such as session lookup, handover between accounts, the active slot
 and limit records. Go 1.25 or newer, standard library only.
 
 ```sh
-go get github.com/PeterSR/claude-code-multi-account-spec/go@v0.3.0
+go get github.com/PeterSR/claude-code-multi-account-spec/go@v0.4.0
 ```
 
 ```go
