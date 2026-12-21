@@ -146,10 +146,12 @@ class Identity:
 
 @dataclass(frozen=True)
 class AccountDir:
-    """B1: one account to look in, its name and its config home."""
+    """B1: one account to look in: its name, its config home and its global config file (A1), which
+    for `default` is outside the config home. The file may not exist."""
 
     name: str
     config_dir: str
+    global_config: str
 
 
 @dataclass(frozen=True)

@@ -1153,12 +1153,12 @@ anc('b8-ancestors-stops-after-1000-steps', 'a chain of 1002 sessions: 1000 paren
 def sel(id, desc, files, expect, names=None, **kw):
     a = {} if names is None else {'names': names}
     if isinstance(expect, list):
-        expect = ok({'accounts': [{'name': n, 'configDir': d} for n, d in expect]})
+        expect = ok({'accounts': [{'name': n, 'configDir': d, 'globalConfig': g} for n, d, g in expect]})
     mk(id, desc, 'B1', op('select_accounts', **a), expect, fs=files, **kw)
 
 
 def ad(name):
-    return (name, cfgdir(name))
+    return (name, cfgdir(name), HOMEP + '/.claude.json' if name == 'default' else cfgdir(name) + '/.claude.json')
 
 
 TWO = {cfgdir('work'): DIRE(), cfgdir('personal'): DIRE()}
@@ -1169,6 +1169,8 @@ sel('b1-select-accounts-linked-names-count-once', 'two names for one directory: 
 sel('b1-select-accounts-all-skips-not-ok', 'without names dangling and unreadable accounts are left out',
     {**TWO, cfgdir('gone'): LNK('/mnt/gone'), cfgdir('un'): LNK('/data/un', unreadable=True), '/data/un': DIRE()}, [ad('default'), ad('personal'), ad('work')])
 sel('b1-select-accounts-invalid-spec-file-does-not-matter', 'spec files are not read', {**TWO, cfgdir('work') + '/.claude-code-multi-account.json': F('{')}, [ad('default'), ad('personal'), ad('work')])
+sel('b1-select-accounts-config-json', 'an existing .config.json is the global config (A1)', {**TWO, cfgdir('work') + '/.config.json': F('{}')},
+    [(*ad('work')[:2], cfgdir('work') + '/.config.json')], names=['work'])
 sel('b1-select-accounts-named-in-order', 'named accounts come in the order given, and default only when named', TWO, [ad('work'), ad('personal')], names=['work', 'personal'])
 sel('b1-select-accounts-named-duplicate', 'a name given twice counts once', TWO, [ad('work'), ad('personal')], names=['work', 'personal', 'work'])
 sel('b1-select-accounts-named-alias', 'default named while the slot holds work is work, once', managed(wl), [ad('work')], names=['default', 'work'])

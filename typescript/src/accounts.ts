@@ -18,10 +18,13 @@ export function canonicalPath(home: string, name: string, platform: Platform): s
   return P.join(home, name === "default" ? ".claude" : `.claude-${name}`).normalize("NFC");
 }
 
-/** One account to look in: its name and its config home. */
+/** One account to look in. */
 export interface AccountDir {
   name: string;
+  /** Its config home. */
   configDir: string;
+  /** Its global config file (A1), for `default` outside the config home. It may not exist. */
+  globalConfig: string;
 }
 
 /**
@@ -38,7 +41,9 @@ export function selectAccounts(inputs: Inputs, names?: readonly string[] | null)
       entries.push(e.rep ?? e);
     }
     entries = entries.filter((e, i) => entries.findIndex((x) => x.name === e.name) === i);
-    return entries.map((e) => ({ name: e.name, configDir: ctx.configHome(e.name) }));
+    const out: AccountDir[] = [];
+    for (const e of entries) out.push({ name: e.name, configDir: ctx.configHome(e.name), globalConfig: await ctx.globalConfigPath(e.name) });
+    return out;
   });
 }
 

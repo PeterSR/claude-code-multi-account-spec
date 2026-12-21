@@ -45,7 +45,8 @@
       "accounts": [
         {
           "name": "work",
-          "configDir": "/home/p/.claude-work"
+          "configDir": "/home/p/.claude-work",
+          "globalConfig": "/home/p/.claude-work/.claude.json"
         }
       ]
     }

@@ -37,11 +37,13 @@
       "accounts": [
         {
           "name": "work",
-          "configDir": "/home/p/.claude-work"
+          "configDir": "/home/p/.claude-work",
+          "globalConfig": "/home/p/.claude-work/.claude.json"
         },
         {
           "name": "personal",
-          "configDir": "/home/p/.claude-personal"
+          "configDir": "/home/p/.claude-personal",
+          "globalConfig": "/home/p/.claude-personal/.claude.json"
         }
       ]
     }

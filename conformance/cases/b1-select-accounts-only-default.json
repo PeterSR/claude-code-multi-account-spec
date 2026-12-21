@@ -25,7 +25,8 @@
       "accounts": [
         {
           "name": "default",
-          "configDir": "/home/p/.claude"
+          "configDir": "/home/p/.claude",
+          "globalConfig": "/home/p/.claude.json"
         }
       ]
     }

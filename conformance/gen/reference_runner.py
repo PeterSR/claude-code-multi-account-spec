@@ -1743,7 +1743,7 @@ class Lib:
                 r = self.rep_name(n)
                 if r not in found:
                     found.append(r)
-        return {'accounts': [{'name': n, 'configDir': self.cfg_home(n)} for n in found]}
+        return {'accounts': [{'name': n, 'configDir': self.cfg_home(n), 'globalConfig': self.global_config(n)} for n in found]}
 
     def op_limit_from_status_line(self, args):
         return {'entries': self.from_status_line(args['payload'])}

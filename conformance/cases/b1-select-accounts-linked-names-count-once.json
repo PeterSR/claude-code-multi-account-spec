@@ -32,11 +32,13 @@
       "accounts": [
         {
           "name": "default",
-          "configDir": "/home/p/.claude"
+          "configDir": "/home/p/.claude",
+          "globalConfig": "/home/p/.claude.json"
         },
         {
           "name": "abc",
-          "configDir": "/home/p/.claude-abc"
+          "configDir": "/home/p/.claude-abc",
+          "globalConfig": "/home/p/.claude-abc/.claude.json"
         }
       ]
     }

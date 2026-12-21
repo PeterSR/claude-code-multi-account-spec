@@ -640,8 +640,8 @@ function: it does not look for the account on disk and ignores reservation.
 ### Accounts to look in
 
 `selectAccounts(names)` is for tools that read what accounts hold (transcripts, sessions, settings) and
-should look in all of them, or in the ones a user chose. It returns `[{name, configDir}]` with every
-login once.
+should look in all of them, or in the ones a user chose. It returns
+`[{name, configDir, globalConfig}]` with every login once.
 
 - Without `names`: every account whose state is `ok`, one per alias group (its representative),
   `default` first, then by name bytewise. Accounts that cannot be reached are left out. A new account is
@@ -652,6 +652,8 @@ login once.
   empty list gives an empty list.
 
 Spec files are not read. `configDir` is the account's config home, which for `default` may not exist.
+`globalConfig` is the path of its global config file by A1's rule, whether or not the file exists: it is
+where Claude Code keeps the login and per-project trust, and for `default` it is outside `configDir`.
 
 ### OS directories
 

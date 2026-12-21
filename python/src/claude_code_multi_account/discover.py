@@ -45,7 +45,7 @@ def select_accounts(inp: Inputs, names: Sequence[str] | None = None) -> list[Acc
         chosen = [e.name for e in ctx.primaries()]
     else:
         chosen = [(e.representative or e).name for e in map(ctx.gate, names)]
-    return [AccountDir(n, ctx.config_home(n)) for n in dict.fromkeys(chosen)]
+    return [AccountDir(n, ctx.config_home(n), ctx.global_config_path(n)) for n in dict.fromkeys(chosen)]
 
 
 def _conflicts(ctx: Context) -> list[Conflict]:

@@ -443,10 +443,12 @@ func MapConfigDir(in Inputs, value string) (res *MapResult, err error) {
 	return res, nil
 }
 
-// AccountDir is one account to look in: its name and its config home.
+// AccountDir is one account to look in: its name, its config home and its global config file (A1),
+// which for the default account is outside the config home. The file may not exist.
 type AccountDir struct {
-	Name      string `json:"name"`
-	ConfigDir string `json:"configDir"`
+	Name         string `json:"name"`
+	ConfigDir    string `json:"configDir"`
+	GlobalConfig string `json:"globalConfig"`
 }
 
 // SelectAccounts gives the accounts a tool should look in, each login once (B1). With nil names it is
@@ -459,7 +461,7 @@ func SelectAccounts(in Inputs, names []string) (res []AccountDir, err error) {
 	out := []AccountDir{}
 	if names == nil {
 		for _, a := range w.primaries() {
-			out = append(out, AccountDir{a.name, a.dir})
+			out = append(out, AccountDir{a.name, a.dir, w.globalConfigPath(a.name)})
 		}
 		return out, nil
 	}
@@ -474,7 +476,7 @@ func SelectAccounts(in Inputs, names []string) (res []AccountDir, err error) {
 		}
 		if !seen[a.name] {
 			seen[a.name] = true
-			out = append(out, AccountDir{a.name, a.dir})
+			out = append(out, AccountDir{a.name, a.dir, w.globalConfigPath(a.name)})
 		}
 	}
 	return out, nil

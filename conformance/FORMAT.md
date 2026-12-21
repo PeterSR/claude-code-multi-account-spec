@@ -512,7 +512,7 @@ folded, a trailing newline fails. Result `{"account": str, "sessionId": str}`.
 
 ### Part B
 
-**`select_accounts`** args `{names?}`. Result `{"accounts": [{"name", "configDir"}]}` (SPEC.md B1). Without
+**`select_accounts`** args `{names?}`. Result `{"accounts": [{"name", "configDir", "globalConfig"}]}` (SPEC.md B1). Without
 `names`: the account set of `locate_session`, `default` first, then by name. With `names`: the account
 gate for each in order, then its group's representative, duplicates dropped.
 
