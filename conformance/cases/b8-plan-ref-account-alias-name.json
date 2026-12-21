@@ -33,7 +33,7 @@
     }
   },
   "op": {
-    "name": "flow_plan",
+    "name": "plan_move",
     "args": {
       "ref": "zed:sess-1",
       "to": "b"

@@ -1,0 +1,102 @@
+{
+  "id": "b8-move-win32-state-path",
+  "description": "on Windows the state directory is under %LOCALAPPDATA%, created with its missing parents",
+  "spec": [
+    "B8"
+  ],
+  "platform": "win32",
+  "caseInsensitive": true,
+  "home": "C:\\Users\\p",
+  "cwd": "C:\\Users\\p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "C:\\Users\\p": {
+      "type": "dir"
+    },
+    "C:\\Users\\p\\.claude-a\\projects\\C--src-r\\sess-1.jsonl": {
+      "type": "file",
+      "content": "{\"type\": \"user\", \"cwd\": \"C:\\\\src\\\\r\"}\n{\"type\": \"session-owner\", \"accountUuid\": \"acc-a\", \"organizationUuid\": \"org-a\"}\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "C:\\Users\\p\\.claude-b\\.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-b\", \"organizationUuid\": \"org-b\"}}"
+    }
+  },
+  "op": {
+    "name": "move_session",
+    "args": {
+      "ref": "a:sess-1",
+      "to": "b"
+    }
+  },
+  "expect": {
+    "result": {
+      "hop": {
+        "version": 1,
+        "via": "switch",
+        "at": "2026-10-06T12:00:00Z",
+        "from": {
+          "account": "a",
+          "sessionId": "sess-1",
+          "accountUuid": "acc-a",
+          "organizationUuid": "org-a"
+        },
+        "to": {
+          "account": "b",
+          "sessionId": "sess-1",
+          "accountUuid": "acc-b",
+          "organizationUuid": "org-b"
+        }
+      },
+      "copied": [
+        "projects/C--src-r/sess-1.jsonl"
+      ],
+      "skipped": [],
+      "resume": {
+        "cwd": "C:\\src\\r",
+        "args": [
+          "--resume",
+          "sess-1",
+          "--allow-account-switch"
+        ]
+      }
+    }
+  },
+  "expectFs": {
+    "C:\\Users\\p\\AppData": {
+      "type": "dir",
+      "mode": "0700"
+    },
+    "C:\\Users\\p\\AppData\\Local": {
+      "type": "dir",
+      "mode": "0700"
+    },
+    "C:\\Users\\p\\AppData\\Local\\claude-code-multi-account\\hops": {
+      "type": "dir",
+      "mode": "0700"
+    },
+    "C:\\Users\\p\\AppData\\Local\\claude-code-multi-account\\hops\\20261006T120000Z-1.json": {
+      "type": "file",
+      "contentJson": {
+        "version": 1,
+        "via": "switch",
+        "at": "2026-10-06T12:00:00Z",
+        "from": {
+          "account": "a",
+          "sessionId": "sess-1",
+          "accountUuid": "acc-a",
+          "organizationUuid": "org-a"
+        },
+        "to": {
+          "account": "b",
+          "sessionId": "sess-1",
+          "accountUuid": "acc-b",
+          "organizationUuid": "org-b"
+        }
+      }
+    }
+  }
+}

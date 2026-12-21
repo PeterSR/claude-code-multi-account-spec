@@ -62,8 +62,8 @@ Names below record the current library APIs; the libraries must match this table
 | format a session reference (pure; case result `{ref}`) | `format_session_ref` | A6 | `FormatSessionRef(account, sessionID)` | `formatSessionRef(account, sessionId)` | `format_session_ref(account, session_id)` |
 | find a session in every account (case result `{entries}`; the libraries return the list) | `locate_session` | B4 | `LocateSession(in, id)` returns `[]SessionLocation` | `locateSession(in, id)` returns `SessionLocation[]` | `locate_session(in, id)` returns `list[SessionLocation]` |
 | sessions of a project in every account (case result `{sessions}`; the libraries return the list) | `sessions_for_all` | B4 | `SessionsForAll(in, cwd)` returns `[]AccountSession` | `sessionsForAll(in, cwd)` returns `AccountSession[]` | `sessions_for_all(in, cwd)` returns `list[AccountSession]` |
-| plan a hop of a session to another account (case result: the plan; read only) | `flow_plan` | B8 | `FlowPlan(in, ref, to)` returns `*FlowPlanResult` (`AccountsDiffer` and `CrossesOrg` are `Tri`, marshalled as `true`, `false` or `"unknown"`) | `flowPlan(in, ref, to)` returns `FlowPlan` | `flow_plan(inp, ref, to)` returns `FlowPlan` |
-| hop a session: handover with fast-forward, then write a hop record (case result `{hop, copied, skipped, resume}`) | `flow` | B8 | `Flow(in, ref, to, FlowOptions{Force})` returns `*FlowResult` | `flow(in, ref, to, {force})` returns `FlowResult` | `flow(inp, ref, to, force=False)` returns `FlowResult` |
+| plan a hop of a session to another account (case result: the plan; read only) | `plan_move` | B8 | `PlanMove(in, ref, to)` returns `*MovePlan` (`AccountsDiffer` and `CrossesOrg` are `Tri`, marshalled as `true`, `false` or `"unknown"`) | `planMove(in, ref, to)` returns `MovePlan` | `plan_move(inp, ref, to)` returns `MovePlan` |
+| hop a session: handover with fast-forward, then write a hop record (case result `{hop, copied, skipped, resume}`) | `move_session` | B8 | `MoveSession(in, ref, to, MoveOptions{Force})` returns `*MoveResult` | `moveSession(in, ref, to, {force})` returns `MoveResult` | `move_session(inp, ref, to, force=False)` returns `MoveResult` |
 | hop records that start or end at a session, each with `file` (case result `{hops}`; the libraries return the list of records as written) | `hops_of` | B8 | `HopsOf(in, ref)` returns `[]map[string]any` | `hopsOf(in, ref)` returns `StoredHop[]` | `hops_of(inp, ref)` returns `list[dict]` |
 | ancestry of a session, oldest first (case result `{entries}`; the libraries return the list) | `ancestors` | B8 | `Ancestors(in, ref)` returns `[]Ancestor` | `ancestors(in, ref)` returns `Ancestor[]` | `ancestors(inp, ref)` returns `list[Ancestor]` |
 | limit entries from a status line payload (pure, never fails; case result `{entries}`, the libraries return the list) | `limit_from_status_line` | B5 | `LimitFromStatusLine(payload, now)` returns `[]LimitEntry` | `limitFromStatusLine(payload, now)` returns `LimitInput[]` | `limit_from_status_line(payload, now)` returns `list[LimitEntry]` |
@@ -97,7 +97,7 @@ never returns the refresh token.
 Since spec v0.3: `identity` returns `accountUuid` and nulls every value that is not a string;
 `parse_session_ref`, `format_session_ref`, `locate_session`, `sessions_for_all`, `limit_from_status_line` and
 `limit_from_stop_failure` are new suite ops; `handover_session` takes `fastForward` and `SESSION_DIVERGED` is
-a new error; `INVALID_SESSION_REF` is a new error; `adopt` and `activate` take `exemptPids`; `flow_plan`, `flow`, `hops_of` and `ancestors` (B8) are new suite ops.
+a new error; `INVALID_SESSION_REF` is a new error; `adopt` and `activate` take `exemptPids`; `plan_move`, `move_session`, `hops_of` and `ancestors` (B8) are new suite ops.
 
 ## Rules
 

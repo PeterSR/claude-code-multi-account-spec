@@ -6,7 +6,7 @@ from .env import credential_locations, env
 from .errors import MultiAccountError
 from .fs import Fs, FsError, Stat
 from .handover import handover_session
-from .hops import ancestors, flow, flow_plan, hops_of
+from .hops import ancestors, move_session, plan_move, hops_of
 from .identity import credentials, identity, identity_for, usage, usage_for
 from .locate import locate_session
 from .projects import project_slug, sessions_for, sessions_for_all
@@ -29,8 +29,8 @@ from .models import (
     Account,
     AccountList,
     Ancestor,
-    FlowPlan,
-    FlowResult,
+    MovePlan,
+    MoveResult,
     Resume,
     AccountSession,
     ConfigDirMapping,
@@ -68,7 +68,7 @@ from .slot import activate, adopt, slot
 from .timeutil import Clock, FixedClock, SystemClock
 
 __all__ = [
-    "Ancestor", "FlowPlan", "FlowResult", "Resume", "ancestors", "flow", "flow_plan", "hops_of",
+    "Ancestor", "MovePlan", "MoveResult", "Resume", "ancestors", "move_session", "plan_move", "hops_of",
     "AccountSession", "SessionLocation", "SessionOwner", "SessionRef", "format_session_ref", "limit_from_status_line",
     "limit_from_stop_failure", "locate_session", "parse_session_ref", "sessions_for_all",
     "available_at", "claim", "identity_for", "limits", "pool_members", "project_slug", "session_of_pid",

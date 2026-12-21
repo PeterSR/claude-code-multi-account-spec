@@ -39,7 +39,7 @@ func main() {
 	}
 
 	// hop a session to another account, keeping its id, and record the hop (B8)
-	plan, err := cma.FlowPlan(in, "work:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10", "personal")
+	plan, err := cma.PlanMove(in, "work:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10", "personal")
 	if err != nil {
 		fmt.Println(err) // for example SESSION_NOT_FOUND
 		return
@@ -48,7 +48,7 @@ func main() {
 }
 ```
 
-`Flow(in, ref, to, FlowOptions{})` performs the hop, `HopsOf` reads the records and `Ancestors` walks
+`MoveSession(in, ref, to, MoveOptions{})` performs the hop, `HopsOf` reads the records and `Ancestors` walks
 a session back through hops and `derived-from` records.
 
 Every operation takes an `Inputs` value (environment, working directory, home, platform,

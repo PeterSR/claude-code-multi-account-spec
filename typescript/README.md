@@ -33,12 +33,12 @@ for (const hit of await locateSession(fromProcess(), "4f1c2b9e-0d7a-4c55-9a51-6c
 Plan and perform a hop of a session to another account, then read where it came from (B8):
 
 ```ts
-import { ancestors, flow, flowPlan, fromProcess } from "claude-code-multi-account-core";
+import { ancestors, moveSession, planMove, fromProcess } from "claude-code-multi-account-core";
 
 const inputs = fromProcess();
 const ref = "work:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10";
-const plan = await flowPlan(inputs, ref, "personal");   // changes nothing
-if (plan.crossesOrg === false) await flow(inputs, ref, "personal");
+const plan = await planMove(inputs, ref, "personal");   // changes nothing
+if (plan.crossesOrg === false) await moveSession(inputs, ref, "personal");
 console.log(await ancestors(inputs, "personal:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10"));
 ```
 

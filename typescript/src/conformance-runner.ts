@@ -10,8 +10,8 @@ import {
   activate,
   ancestors,
   availableAt,
-  flow,
-  flowPlan,
+  moveSession,
+  planMove,
   hopsOf,
   claim,
   identityFor,
@@ -70,7 +70,7 @@ interface Case {
   op: { name: string; args?: Record<string, unknown> };
 }
 
-const WRITE_OPS = new Set(["flow", "create", "handover_session", "mark_limited", "clear_limited", "adopt", "activate", "update_spec_file", "claim", "unclaim"]);
+const WRITE_OPS = new Set(["move_session", "create", "handover_session", "mark_limited", "clear_limited", "adopt", "activate", "update_spec_file", "claim", "unclaim"]);
 
 function readStdin(): string {
   return readFileSync(0, "utf8");
@@ -121,10 +121,10 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
         force: a["force"] === true,
         fastForward: a["fastForward"] === true,
       });
-    case "flow_plan":
-      return flowPlan(inputs, a["ref"] as string, a["to"] as string);
-    case "flow":
-      return flow(inputs, a["ref"] as string, a["to"] as string, { force: a["force"] === true });
+    case "plan_move":
+      return planMove(inputs, a["ref"] as string, a["to"] as string);
+    case "move_session":
+      return moveSession(inputs, a["ref"] as string, a["to"] as string, { force: a["force"] === true });
     case "hops_of":
       return { hops: await hopsOf(inputs, a["ref"] as string) };
     case "ancestors":

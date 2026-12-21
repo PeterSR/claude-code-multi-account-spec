@@ -16,8 +16,8 @@ from typing import Any
 from . import (
     FixedClock,
     ancestors,
-    flow,
-    flow_plan,
+    move_session,
+    plan_move,
     hops_of,
     LimitEntry,
     Resolution,
@@ -73,7 +73,7 @@ from . import (
 from .models import jsonable
 from .timeutil import parse_time
 
-WRITE_OPS = {"flow", "update_spec_file", "claim", "unclaim", "create", "handover_session", "mark_limited", "clear_limited", "adopt", "activate"}
+WRITE_OPS = {"move_session", "update_spec_file", "claim", "unclaim", "create", "handover_session", "mark_limited", "clear_limited", "adopt", "activate"}
 
 
 class _FakeProcessTable:
@@ -169,8 +169,8 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
             inp, args["id"], args["from"], args["to"], bool(args.get("overwrite")), bool(args.get("force")),
             bool(args.get("fastForward")),
         ),
-        "flow_plan": lambda: flow_plan(inp, args["ref"], args["to"]),
-        "flow": lambda: flow(inp, args["ref"], args["to"], bool(args.get("force"))),
+        "plan_move": lambda: plan_move(inp, args["ref"], args["to"]),
+        "move_session": lambda: move_session(inp, args["ref"], args["to"], bool(args.get("force"))),
         "hops_of": lambda: {"hops": hops_of(inp, args["ref"])},
         "ancestors": lambda: {"entries": ancestors(inp, args["ref"])},
         "parse_session_ref": lambda: parse_session_ref(args["ref"]),

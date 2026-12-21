@@ -1459,7 +1459,7 @@ class Lib:
         """locate_session entries of one (representative) account, newest first."""
         return [e for e in self.op_locate_session({'id': sid})['entries'] if e['account'] == account]
 
-    def flow_checks(self, ref, to):
+    def move_checks(self, ref, to):
         account, sid = self.hop_ref(ref)
         self.gate(account)
         self.gate(to)
@@ -1489,14 +1489,14 @@ class Lib:
                 'resume': {'cwd': src['cwd'], 'args': args}}
         return account, sid, to, src, ident, plan
 
-    def op_flow_plan(self, args):
-        return self.flow_checks(args['ref'], args['to'])[5]
+    def op_plan_move(self, args):
+        return self.move_checks(args['ref'], args['to'])[5]
 
     def hops_dir(self):
         return self.P.join(self.op_os_dirs({})['state'], 'hops')
 
-    def op_flow(self, args):
-        account, sid, to, src, ident, plan = self.flow_checks(args['ref'], args['to'])
+    def op_move_session(self, args):
+        account, sid, to, src, ident, plan = self.move_checks(args['ref'], args['to'])
         res = self.op_handover_session({'id': sid, 'from': account, 'to': to, 'force': args.get('force'), 'fastForward': True})
         at = iso(self.now)
         o = src['owner'] or {}
@@ -2294,7 +2294,7 @@ class Lib:
         return self.resolve_account('default', 'default', None, warnings, ignored)
 
 
-WRITE_OPS = ('create', 'flow', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim')
+WRITE_OPS = ('create', 'move_session', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim')
 
 
 def main():

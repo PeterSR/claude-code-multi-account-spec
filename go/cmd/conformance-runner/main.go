@@ -64,7 +64,7 @@ func (f fakeProcs) Lookup(pid int) (ma.ProcessInfo, ma.LookupState) {
 	return ma.ProcessInfo{Start: e.ProcStart, StartFt: e.ProcStartFt}, ma.ProcFound
 }
 
-var writeOps = map[string]bool{"flow": true, "create": true, "handover_session": true, "mark_limited": true, "clear_limited": true, "adopt": true, "activate": true, "update_spec_file": true, "claim": true, "unclaim": true}
+var writeOps = map[string]bool{"move_session": true, "create": true, "handover_session": true, "mark_limited": true, "clear_limited": true, "adopt": true, "activate": true, "update_spec_file": true, "claim": true, "unclaim": true}
 
 func main() {
 	var c testCase
@@ -210,10 +210,10 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		return ma.LiveSessions(in, a.Name)
 	case "handover_session":
 		return ma.HandoverSession(in, a.ID, a.From, a.To, ma.HandoverOptions{Overwrite: a.Overwrite, Force: a.Force, FastForward: a.FastForward})
-	case "flow_plan":
-		return ma.FlowPlan(in, a.Ref, a.To)
-	case "flow":
-		return ma.Flow(in, a.Ref, a.To, ma.FlowOptions{Force: a.Force})
+	case "plan_move":
+		return ma.PlanMove(in, a.Ref, a.To)
+	case "move_session":
+		return ma.MoveSession(in, a.Ref, a.To, ma.MoveOptions{Force: a.Force})
 	case "hops_of":
 		hops, err := ma.HopsOf(in, a.Ref)
 		if err != nil {

@@ -36,8 +36,8 @@ type Resume struct {
 	Args []string `json:"args"`
 }
 
-// FlowPlanResult is the result of FlowPlan (B8).
-type FlowPlanResult struct {
+// MovePlan is the result of PlanMove (B8).
+type MovePlan struct {
 	// SourceStatus is the status of the newest source entry: live, unknown, dead or none.
 	SourceStatus string `json:"sourceStatus"`
 	// TargetStatus is B3's status for the session id in the target account: live, unknown, dead or none.
@@ -66,14 +66,14 @@ type HopRecord struct {
 	To      HopEnd `json:"to"`
 }
 
-// FlowOptions are the options of Flow.
-type FlowOptions struct {
+// MoveOptions are the options of MoveSession.
+type MoveOptions struct {
 	// Force proceeds although B3 reports an unknown source session. It never overrides a live one.
 	Force bool
 }
 
-// FlowResult is the result of Flow (B8).
-type FlowResult struct {
+// MoveResult is the result of MoveSession (B8).
+type MoveResult struct {
 	Hop     HopRecord `json:"hop"`
 	Copied  []string  `json:"copied"`
 	Skipped []string  `json:"skipped"`
@@ -101,15 +101,15 @@ func (w *world) representative(name string) string {
 	return name
 }
 
-type flowPlanned struct {
-	plan   FlowPlanResult
+type checkedMove struct {
+	plan   MovePlan
 	ref    SessionRef
 	source SessionLocation
 	toRep  string
 	ident  *IdentityInfo
 }
 
-func (w *world) planFlow(ref, to string) (*flowPlanned, error) {
+func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 	r, err := ParseSessionRef(ref)
 	if err != nil {
 		return nil, err
@@ -166,8 +166,8 @@ func (w *world) planFlow(ref, to string) (*flowPlanned, error) {
 	if differ != TriFalse {
 		args = append(args, "--allow-account-switch")
 	}
-	return &flowPlanned{
-		plan:   FlowPlanResult{SourceStatus: source.Status, TargetStatus: targetStatus, TargetHolds: holds, AccountsDiffer: differ, CrossesOrg: crosses, Resume: Resume{Cwd: source.Cwd, Args: args}},
+	return &checkedMove{
+		plan:   MovePlan{SourceStatus: source.Status, TargetStatus: targetStatus, TargetHolds: holds, AccountsDiffer: differ, CrossesOrg: crosses, Resume: Resume{Cwd: source.Cwd, Args: args}},
 		ref:    r,
 		source: source,
 		toRep:  w.representative(to),
@@ -182,13 +182,13 @@ func boolTri(b bool) Tri {
 	return TriFalse
 }
 
-// FlowPlan describes a hop of ref ("<account>:<session-id>") to the account to without changing
+// PlanMove describes a hop of ref ("<account>:<session-id>") to the account to without changing
 // anything (B8). Errors in order: INVALID_SESSION_REF, the account gate for the ref's account then
 // to, SAME_ACCOUNT, SESSION_NOT_FOUND (the source account holds no <id>.jsonl). Liveness is reported
 // in SourceStatus, never refused.
-func FlowPlan(in Inputs, ref, to string) (res *FlowPlanResult, err error) {
+func PlanMove(in Inputs, ref, to string) (res *MovePlan, err error) {
 	defer func() { err = ioErr(err) }()
-	p, err := newWorld(in).planFlow(ref, to)
+	p, err := newWorld(in).checkMove(ref, to)
 	if err != nil {
 		return nil, err
 	}
@@ -249,13 +249,13 @@ func (w *world) writeHop(hop HopRecord) error {
 	}
 }
 
-// Flow hops ref to the account to (B8): the checks of FlowPlan, then HandoverSession with
+// MoveSession hops ref to the account to (B8): the checks of PlanMove, then HandoverSession with
 // FastForward and Force (so SESSION_LIVE and SESSION_DIVERGED apply), then a hop record in
 // <state>/hops/. The Hop of the result is the record as written.
-func Flow(in Inputs, ref, to string, opts FlowOptions) (res *FlowResult, err error) {
+func MoveSession(in Inputs, ref, to string, opts MoveOptions) (res *MoveResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	p, err := w.planFlow(ref, to)
+	p, err := w.checkMove(ref, to)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +281,7 @@ func Flow(in Inputs, ref, to string, opts FlowOptions) (res *FlowResult, err err
 	if err := w.writeHop(hop); err != nil {
 		return nil, err
 	}
-	return &FlowResult{Hop: hop, Copied: h.Copied, Skipped: h.Skipped, Resume: p.plan.Resume}, nil
+	return &MoveResult{Hop: hop, Copied: h.Copied, Skipped: h.Skipped, Resume: p.plan.Resume}, nil
 }
 
 func isHopEnd(v any) bool {

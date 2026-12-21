@@ -16,7 +16,7 @@ from .inputs import Inputs
 from .ioerr import io_errors
 from .jsonio import parse_json
 from .locate import locate_in
-from .models import Ancestor, FlowPlan, FlowResult, Resume, SessionLocation
+from .models import Ancestor, MovePlan, MoveResult, Resume, SessionLocation
 from .osdirs import os_dirs
 from .sessions import live_sessions_in
 from .sessionref import SESSION_ID_RE, parse_session_ref
@@ -31,8 +31,8 @@ def _representative(ctx: Context, name: str) -> str:
     return e.representative.name if e is not None and e.representative is not None else name
 
 
-def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[FlowPlan, SessionLocation, str, Any]:
-    """The checks shared by `flow_plan` and `flow`: (plan, source entry, representative of `to`, identity of `to`)."""
+def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[MovePlan, SessionLocation, str, Any]:
+    """The checks shared by `plan_move` and `move_session`: (plan, source entry, representative of `to`, identity of `to`)."""
     r = parse_session_ref(ref)
     ctx.gate(r.account)
     ctx.gate(to)
@@ -59,7 +59,7 @@ def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[FlowPlan, Sessi
         args.append("--allow-account-switch")
     to_states = {x.status for x in live_sessions_in(ctx, to) if x.session_id == r.session_id}
     target_status = next((x for x in ("live", "unknown", "dead") if x in to_states), "none")
-    plan = FlowPlan(source.status, target_status, holds, differ, crosses, Resume(source.cwd, args))
+    plan = MovePlan(source.status, target_status, holds, differ, crosses, Resume(source.cwd, args))
     return plan, source, _representative(ctx, to), ident
 
 
@@ -104,7 +104,7 @@ def _write_hop(ctx: Context, inp: Inputs, hop: dict[str, Any], at: str) -> None:
 
 
 @io_errors
-def flow_plan(inp: Inputs, ref: str, to: str) -> FlowPlan:
+def plan_move(inp: Inputs, ref: str, to: str) -> MovePlan:
     """Describe a hop of `ref` to account `to` without changing anything (B8).
 
     Errors in order: `INVALID_SESSION_REF`, the account gate for the ref's account then `to`,
@@ -115,8 +115,8 @@ def flow_plan(inp: Inputs, ref: str, to: str) -> FlowPlan:
 
 
 @io_errors
-def flow(inp: Inputs, ref: str, to: str, force: bool = False) -> FlowResult:
-    """Hop `ref` to account `to` (B8): the checks of `flow_plan`, then `handover_session` with
+def move_session(inp: Inputs, ref: str, to: str, force: bool = False) -> MoveResult:
+    """Hop `ref` to account `to` (B8): the checks of `plan_move`, then `handover_session` with
     `fast_forward` and `force` (so `SESSION_LIVE` and `SESSION_DIVERGED` apply), then a hop record in
     `<state>/hops/`. Returns `{hop, copied, skipped, resume}`; `hop` is the record as written."""
     ctx = Context(inp)
@@ -144,7 +144,7 @@ def flow(inp: Inputs, ref: str, to: str, force: bool = False) -> FlowResult:
         },
     }
     _write_hop(ctx, inp, hop, at)
-    return FlowResult(hop, result.copied, result.skipped, plan.resume)
+    return MoveResult(hop, result.copied, result.skipped, plan.resume)
 
 
 def _is_end(x: object) -> bool:

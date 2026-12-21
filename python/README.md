@@ -25,9 +25,9 @@ Plan and perform a hop of a session to another account (B8), then read where it 
 
 ```python
 ref = "work:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10"
-plan = cma.flow_plan(inp, ref, "personal")  # changes nothing
+plan = cma.plan_move(inp, ref, "personal")  # changes nothing
 if plan.crosses_org is False:
-    cma.flow(inp, ref, "personal")
+    cma.move_session(inp, ref, "personal")
 print(cma.ancestors(inp, "personal:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10"))
 ```
 

@@ -229,7 +229,7 @@ class Resume:
 
 
 @dataclass(frozen=True)
-class FlowPlan:
+class MovePlan:
     """B8: what a hop would do. `accounts_differ` and `crosses_org` are True, False or "unknown"."""
 
     source_status: str  # "live" | "unknown" | "dead" | "none"
@@ -241,7 +241,7 @@ class FlowPlan:
 
 
 @dataclass(frozen=True)
-class FlowResult:
+class MoveResult:
     """B8: the hop record as written (a plain dict, key order fixed), what was copied and skipped, and how to resume."""
 
     hop: dict[str, Any]

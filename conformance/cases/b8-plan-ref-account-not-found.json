@@ -20,7 +20,7 @@
     }
   },
   "op": {
-    "name": "flow_plan",
+    "name": "plan_move",
     "args": {
       "ref": "zz:sess-1",
       "to": "b"

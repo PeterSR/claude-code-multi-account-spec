@@ -38,7 +38,7 @@ failure. Output:
 ```
 
 plus `"fs": {...}` (a full dump, section 3.6) for every write op, on success AND on error. Write ops
-are `create`, `handover_session`, `flow`, `mark_limited`, `clear_limited`, `adopt`, `activate`,
+are `create`, `handover_session`, `move_session`, `mark_limited`, `clear_limited`, `adopt`, `activate`,
 `update_spec_file`, `claim`, `unclaim`. Read ops
 MUST NOT change the fs and need not dump it.
 
@@ -782,7 +782,7 @@ Entries are sorted by `mtime` descending, then `account` bytewise, then `slug` b
 `sessions_for(account, cwd)` listing. Result `{"sessions": [{"account", "id", "mtime"}]}` sorted by `mtime`
 descending, then `account` bytewise, then `id` bytewise.
 
-**`flow_plan`** args `{ref, to}`. Read only (no `fs` dump). `ref` is a string `<account>:<session-id>`. Checks in order:
+**`plan_move`** args `{ref, to}`. Read only (no `fs` dump). `ref` is a string `<account>:<session-id>`. Checks in order:
 `INVALID_SESSION_REF` (as `parse_session_ref`); the account gate for the ref's account, then for `to`; `SAME_ACCOUNT`
 (as `handover_session`, step 3); `SESSION_NOT_FOUND` when `locate_session` has no entry for the id whose `account` is the
 representative of the ref's account (the ref may name any member of an alias group). It never fails on liveness. The source
@@ -806,7 +806,7 @@ is the first (newest) such entry. Result `{"sourceStatus", "targetStatus", "targ
 - `resume`: `{"cwd": <entry cwd or null>, "args": ["--resume", <id>]}` with `"--allow-account-switch"` appended unless
   `accountsDiffer` is `false`.
 
-**`flow`** args `{ref, to, force?}`. Write op. The checks of `flow_plan` in the same order, then (a clock is needed: the time is
+**`move_session`** args `{ref, to, force?}`. Write op. The checks of `plan_move` in the same order, then (a clock is needed: the time is
 read here) `handover_session(id, <ref account>, to, {fastForward: true, force})` with all its errors (`SESSION_LIVE`,
 `DESTINATION_BLOCKED`, `SESSION_DIVERGED`, `SESSION_EXISTS`, ...), then the hop record. `<state>` is `os_dirs().state`.
 The directory `<state>/hops` is created, if missing, with mode `0700`, and so are its missing parents that are the state

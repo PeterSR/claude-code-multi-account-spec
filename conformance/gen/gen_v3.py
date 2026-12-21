@@ -707,7 +707,7 @@ def plan_of(status='none', holds='none', differ=True, crosses=True, cwd=PCWD, al
 
 
 def fp(id, desc, files, expect, ref='a:' + SID, to='b', **kw):
-    mk(id, desc, 'B8', op('flow_plan', ref=ref, to=to), expect if 'error' in expect else ok(expect), fs=files, **kw)
+    mk(id, desc, 'B8', op('plan_move', ref=ref, to=to), expect if 'error' in expect else ok(expect), fs=files, **kw)
 
 
 SRC = tfile('a', trn())
@@ -810,15 +810,15 @@ fp('b8-plan-not-found-only-other-locations', 'a tasks folder without a transcrip
 fp('b8-plan-not-found-transcript-only-in-target', 'the transcript is only in the target account', {cfgdir('a'): DIRE(), **tfile('b', trn())}, err('SESSION_NOT_FOUND', None))
 
 
-# ---- flow
-def flow_case(id, desc, files, expect, ref='a:' + SID, to='b', force=None, expectFs=None, **kw):
+# ---- move_session
+def move_case(id, desc, files, expect, ref='a:' + SID, to='b', force=None, expectFs=None, **kw):
     a = {'ref': ref, 'to': to}
     if force is not None:
         a['force'] = force
-    mk(id, desc, 'B8', op('flow', **a), expect, fs=files, expectFs=expectFs, **kw)
+    mk(id, desc, 'B8', op('move_session', **a), expect, fs=files, expectFs=expectFs, **kw)
 
 
-def flow_ok(hop, copied=None, skipped=None, resume=None, **plan_kw):
+def move_ok(hop, copied=None, skipped=None, resume=None, **plan_kw):
     return ok({'hop': hop, 'copied': copied if copied is not None else ['projects/%s/%s.jsonl' % (PSLUG, SID)], 'skipped': skipped or [],
                'resume': resume if resume is not None else plan_of(**plan_kw)['resume']})
 
@@ -826,134 +826,134 @@ def flow_ok(hop, copied=None, skipped=None, resume=None, **plan_kw):
 HOP_AB = hrec('a', SID, 'b', SID, 'acc-a', 'org-a', 'acc-b', 'org-b')
 DIRS_0700 = {HOMEP + '/.local': {'type': 'dir', 'mode': '0700'}, HOMEP + '/.local/state': {'type': 'dir', 'mode': '0700'},
              STATE: {'type': 'dir', 'mode': '0700'}, HOPS: {'type': 'dir', 'mode': '0700'}}
-flow_case('b8-flow-first-hop', 'the first hop copies the session and writes the record, creating the state directories with mode 0700',
-          {**SRC, **TGT}, flow_ok(HOP_AB),
+move_case('b8-move-first-hop', 'the first hop copies the session and writes the record, creating the state directories with mode 0700',
+          {**SRC, **TGT}, move_ok(HOP_AB),
           expectFs={**DIRS_0700, HOPS + '/' + H1: {'type': 'file', 'mode': '0600', 'content': cj(HOP_AB)},
                     tpath('b'): {'type': 'file', 'content': trn()}, tpath('a'): {'type': 'file', 'content': trn()}})
-flow_case('b8-flow-hop-record-key-order', 'the record is written with fixed key order and no spaces: version, via, at, from, to; account, sessionId, accountUuid, organizationUuid',
-          {**SRC, **TGT}, flow_ok(HOP_AB),
+move_case('b8-move-hop-record-key-order', 'the record is written with fixed key order and no spaces: version, via, at, from, to; account, sessionId, accountUuid, organizationUuid',
+          {**SRC, **TGT}, move_ok(HOP_AB),
           expectFs={HOPS + '/' + H1: {'content': '{"version":1,"via":"switch","at":"2026-10-06T12:00:00Z","from":{"account":"a","sessionId":"sess-1","accountUuid":"acc-a",'
                                                  '"organizationUuid":"org-a"},"to":{"account":"b","sessionId":"sess-1","accountUuid":"acc-b","organizationUuid":"org-b"}}\n'}})
-flow_case('b8-flow-existing-state-dirs-untouched', 'existing state directories keep their mode', {**SRC, **TGT, STATE: DIRE(mode='0755'), HOPS: DIRE(mode='0750')}, flow_ok(HOP_AB),
+move_case('b8-move-existing-state-dirs-untouched', 'existing state directories keep their mode', {**SRC, **TGT, STATE: DIRE(mode='0755'), HOPS: DIRE(mode='0750')}, move_ok(HOP_AB),
           expectFs={STATE: {'mode': '0755'}, HOPS: {'mode': '0750'}, HOPS + '/' + H1: {'type': 'file', 'contentJson': HOP_AB}})
-flow_case('b8-flow-missing-parents-inside-home-created', 'missing parents inside home are created with mode 0700 too',
-          {**SRC, **TGT}, flow_ok(HOP_AB), env={'XDG_STATE_HOME': HOMEP + '/deep/er/state'},
+move_case('b8-move-missing-parents-inside-home-created', 'missing parents inside home are created with mode 0700 too',
+          {**SRC, **TGT}, move_ok(HOP_AB), env={'XDG_STATE_HOME': HOMEP + '/deep/er/state'},
           expectFs={HOMEP + '/deep': {'type': 'dir', 'mode': '0700'}, HOMEP + '/deep/er': {'type': 'dir', 'mode': '0700'},
                     HOMEP + '/deep/er/state': {'type': 'dir', 'mode': '0700'}, HOMEP + '/deep/er/state/' + NAME + '/hops': {'type': 'dir', 'mode': '0700'},
                     HOMEP + '/deep/er/state/' + NAME + '/hops/' + H1: {'type': 'file', 'contentJson': HOP_AB}})
-flow_case('b8-flow-xdg-state-home', 'XDG_STATE_HOME is honoured', {**SRC, **TGT, '/xdg/st': DIRE()}, flow_ok(HOP_AB), env={'XDG_STATE_HOME': '/xdg/st'},
+move_case('b8-move-xdg-state-home', 'XDG_STATE_HOME is honoured', {**SRC, **TGT, '/xdg/st': DIRE()}, move_ok(HOP_AB), env={'XDG_STATE_HOME': '/xdg/st'},
           expectFs={'/xdg/st/' + NAME + '/hops/' + H1: {'type': 'file', 'contentJson': HOP_AB}, HOPS + '/' + H1: None, '/xdg/st/' + NAME: {'type': 'dir', 'mode': '0700'}})
-flow_case('b8-flow-xdg-state-home-missing-outside-home', 'a missing XDG_STATE_HOME outside home is not created: IO_ERROR (the copy has been made)',
+move_case('b8-move-xdg-state-home-missing-outside-home', 'a missing XDG_STATE_HOME outside home is not created: IO_ERROR (the copy has been made)',
           {**SRC, **TGT}, err('IO_ERROR'), env={'XDG_STATE_HOME': '/xdg/st'},
           expectFs={'/xdg': None, tpath('b'): {'type': 'file', 'content': trn()}})
-flow_case('b8-flow-xdg-relative-ignored', 'a relative XDG_STATE_HOME is ignored', {**SRC, **TGT}, flow_ok(HOP_AB), env={'XDG_STATE_HOME': 'rel/st'},
+move_case('b8-move-xdg-relative-ignored', 'a relative XDG_STATE_HOME is ignored', {**SRC, **TGT}, move_ok(HOP_AB), env={'XDG_STATE_HOME': 'rel/st'},
           expectFs={HOPS + '/' + H1: {'type': 'file'}})
-flow_case('b8-flow-second-hop-same-second-gets-2', 'a hop record of the same second exists: the new one is -2', {**SRC, **TGT, **hfile(hrec('x', 'o', 'y', 'o'))},
-          flow_ok(HOP_AB), expectFs={HOPS + '/' + H1: {'contentJson': hrec('x', 'o', 'y', 'o')}, HOPS + '/20261006T120000Z-2.json': {'type': 'file', 'contentJson': HOP_AB},
+move_case('b8-move-second-hop-same-second-gets-2', 'a hop record of the same second exists: the new one is -2', {**SRC, **TGT, **hfile(hrec('x', 'o', 'y', 'o'))},
+          move_ok(HOP_AB), expectFs={HOPS + '/' + H1: {'contentJson': hrec('x', 'o', 'y', 'o')}, HOPS + '/20261006T120000Z-2.json': {'type': 'file', 'contentJson': HOP_AB},
                                      HOPS + '/20261006T120000Z-3.json': None})
-flow_case('b8-flow-smallest-free-n', 'the smallest free n is used, not the next after the highest', {**SRC, **TGT, **hfile('x', '20261006T120000Z-1.json'),
-          **hfile('x', '20261006T120000Z-3.json')}, flow_ok(HOP_AB),
+move_case('b8-move-smallest-free-n', 'the smallest free n is used, not the next after the highest', {**SRC, **TGT, **hfile('x', '20261006T120000Z-1.json'),
+          **hfile('x', '20261006T120000Z-3.json')}, move_ok(HOP_AB),
           expectFs={HOPS + '/20261006T120000Z-2.json': {'type': 'file', 'contentJson': HOP_AB}, HOPS + '/20261006T120000Z-4.json': None})
-flow_case('b8-flow-existing-garbage-file-is-skipped-over', 'an existing -1 that is not a hop record still takes its name', {**SRC, **TGT, **hfile('half writt')}, flow_ok(HOP_AB),
+move_case('b8-move-existing-garbage-file-is-skipped-over', 'an existing -1 that is not a hop record still takes its name', {**SRC, **TGT, **hfile('half writt')}, move_ok(HOP_AB),
           expectFs={HOPS + '/' + H1: {'content': 'half writt'}, HOPS + '/20261006T120000Z-2.json': {'contentJson': HOP_AB}})
-flow_case('b8-flow-existing-directory-takes-the-name', 'a directory named -1 counts as existing', {**SRC, **TGT, HOPS + '/' + H1: DIRE()}, flow_ok(HOP_AB),
+move_case('b8-move-existing-directory-takes-the-name', 'a directory named -1 counts as existing', {**SRC, **TGT, HOPS + '/' + H1: DIRE()}, move_ok(HOP_AB),
           expectFs={HOPS + '/20261006T120000Z-2.json': {'contentJson': HOP_AB}})
-flow_case('b8-flow-other-second-restarts-n', 'a record of another second does not count: n starts at 1', {**SRC, **TGT, **hfile(hrec('x', 'o', 'y', 'o'), '20261006T115959Z-1.json')},
-          flow_ok(HOP_AB), expectFs={HOPS + '/' + H1: {'contentJson': HOP_AB}})
-flow_case('b8-flow-back-fast-forward', 'moving a session back to an account holding an older copy replaces it', {**SRC, **TGT, **tfile('b', trn()[:20]),
-          cfgdir('b') + '/tasks/sess-1/old.json': F('old')}, flow_ok(HOP_AB),
+move_case('b8-move-other-second-restarts-n', 'a record of another second does not count: n starts at 1', {**SRC, **TGT, **hfile(hrec('x', 'o', 'y', 'o'), '20261006T115959Z-1.json')},
+          move_ok(HOP_AB), expectFs={HOPS + '/' + H1: {'contentJson': HOP_AB}})
+move_case('b8-move-back-fast-forward', 'moving a session back to an account holding an older copy replaces it', {**SRC, **TGT, **tfile('b', trn()[:20]),
+          cfgdir('b') + '/tasks/sess-1/old.json': F('old')}, move_ok(HOP_AB),
           expectFs={tpath('b'): {'content': trn()}, cfgdir('b') + '/tasks/sess-1/old.json': None, HOPS + '/' + H1: {'contentJson': HOP_AB}})
-flow_case('b8-flow-back-with-other-account-roles', 'the hop back from b to a: the same machinery, the other direction',
+move_case('b8-move-back-with-other-account-roles', 'the hop back from b to a: the same machinery, the other direction',
           {**tfile('b', trn(owner=('acc-b', 'org-b'))), **tfile('a', trn(owner=('acc-b', 'org-b'))[:20]), **gcfg('a', 'acc-a', 'org-a')},
-          flow_ok(hrec('b', SID, 'a', SID, 'acc-b', 'org-b', 'acc-a', 'org-a')), ref='b:' + SID, to='a',
+          move_ok(hrec('b', SID, 'a', SID, 'acc-b', 'org-b', 'acc-a', 'org-a')), ref='b:' + SID, to='a',
           expectFs={tpath('a'): {'content': trn(owner=('acc-b', 'org-b'))}, HOPS + '/' + H1: {'contentJson': hrec('b', SID, 'a', SID, 'acc-b', 'org-b', 'acc-a', 'org-a')}})
-flow_case('b8-flow-live-source-refused', 'a live source session is SESSION_LIVE and nothing is written', {**SRC, **TGT, cfgdir('a') + '/sessions/200.json': sess(200, sid=SID)},
+move_case('b8-move-live-source-refused', 'a live source session is SESSION_LIVE and nothing is written', {**SRC, **TGT, cfgdir('a') + '/sessions/200.json': sess(200, sid=SID)},
           err('SESSION_LIVE', None), processes=LIVE_P, expectFs={tpath('b'): None, STATE: None, HOMEP + '/.local': None})
-flow_case('b8-flow-live-not-forceable', 'force never overrides a live session', {**SRC, **TGT, cfgdir('a') + '/sessions/200.json': sess(200, sid=SID)},
+move_case('b8-move-live-not-forceable', 'force never overrides a live session', {**SRC, **TGT, cfgdir('a') + '/sessions/200.json': sess(200, sid=SID)},
           err('SESSION_LIVE', None), force=True, processes=LIVE_P, expectFs={tpath('b'): None, STATE: None})
-flow_case('b8-flow-unknown-source-refused', 'an unknown source session is refused without force', {**SRC, **TGT, cfgdir('a') + '/sessions/201.json': sess(201, sid=SID, dom='container-9')},
+move_case('b8-move-unknown-source-refused', 'an unknown source session is refused without force', {**SRC, **TGT, cfgdir('a') + '/sessions/201.json': sess(201, sid=SID, dom='container-9')},
           err('SESSION_LIVE', None), expectFs={tpath('b'): None, STATE: None})
-flow_case('b8-flow-force-with-unknown', 'force lets an unknown source session through', {**SRC, **TGT, cfgdir('a') + '/sessions/201.json': sess(201, sid=SID, dom='container-9')},
-          flow_ok(HOP_AB, status='unknown'), force=True, expectFs={tpath('b'): {'content': trn()}, HOPS + '/' + H1: {'contentJson': HOP_AB}})
-flow_case('b8-flow-diverged-refused', 'a diverged target is SESSION_DIVERGED with its path and nothing is written', {**SRC, **TGT, **tfile('b', 'other\n')},
+move_case('b8-move-force-with-unknown', 'force lets an unknown source session through', {**SRC, **TGT, cfgdir('a') + '/sessions/201.json': sess(201, sid=SID, dom='container-9')},
+          move_ok(HOP_AB, status='unknown'), force=True, expectFs={tpath('b'): {'content': trn()}, HOPS + '/' + H1: {'contentJson': HOP_AB}})
+move_case('b8-move-diverged-refused', 'a diverged target is SESSION_DIVERGED with its path and nothing is written', {**SRC, **TGT, **tfile('b', 'other\n')},
           err('SESSION_DIVERGED', tpath('b')), expectFs={tpath('b'): {'content': 'other\n'}, STATE: None})
-flow_case('b8-flow-other-locations-session-exists', 'target locations without a transcript pair: SESSION_EXISTS', {**SRC, **TGT, cfgdir('b') + '/tasks/sess-1/t.json': F('{}')},
+move_case('b8-move-other-locations-session-exists', 'target locations without a transcript pair: SESSION_EXISTS', {**SRC, **TGT, cfgdir('b') + '/tasks/sess-1/t.json': F('{}')},
           err('SESSION_EXISTS', None), expectFs={tpath('b'): None, STATE: None})
-flow_case('b8-flow-live-checked-before-diverged', 'SESSION_LIVE comes before SESSION_DIVERGED', {**SRC, **TGT, **tfile('b', 'other\n'), cfgdir('a') + '/sessions/200.json': sess(200, sid=SID)},
+move_case('b8-move-live-checked-before-diverged', 'SESSION_LIVE comes before SESSION_DIVERGED', {**SRC, **TGT, **tfile('b', 'other\n'), cfgdir('a') + '/sessions/200.json': sess(200, sid=SID)},
           err('SESSION_LIVE', None), processes=LIVE_P)
 P300 = {'300': {'procStart': 'T1', 'pidDomain': 'host-1'}}
 LIVE_TGT = {cfgdir('b') + '/sessions/300.json': sess(300, sid=SID)}
 UNK_TGT = {cfgdir('b') + '/sessions/301.json': sess(301, sid=SID, dom='container-9')}
 OLD_B = tfile('b', trn()[:20])
-flow_case('b8-flow-target-live-refused', 'a live copy in the target is SESSION_LIVE and nothing is written', {**SRC, **TGT, **OLD_B, **LIVE_TGT},
+move_case('b8-move-target-live-refused', 'a live copy in the target is SESSION_LIVE and nothing is written', {**SRC, **TGT, **OLD_B, **LIVE_TGT},
           err('SESSION_LIVE', None), processes=P300, expectFs={tpath('b'): {'content': trn()[:20]}, STATE: None})
-flow_case('b8-flow-target-live-not-forceable', 'force never overrides a live target', {**SRC, **TGT, **OLD_B, **LIVE_TGT},
+move_case('b8-move-target-live-not-forceable', 'force never overrides a live target', {**SRC, **TGT, **OLD_B, **LIVE_TGT},
           err('SESSION_LIVE', None), force=True, processes=P300, expectFs={tpath('b'): {'content': trn()[:20]}, STATE: None})
-flow_case('b8-flow-target-unknown-refused', 'an unknown target session is refused without force', {**SRC, **TGT, **OLD_B, **UNK_TGT},
+move_case('b8-move-target-unknown-refused', 'an unknown target session is refused without force', {**SRC, **TGT, **OLD_B, **UNK_TGT},
           err('SESSION_LIVE', None), expectFs={tpath('b'): {'content': trn()[:20]}, STATE: None})
-flow_case('b8-flow-target-unknown-force-proceeds', 'force lets an unknown target session through', {**SRC, **TGT, **OLD_B, **UNK_TGT},
-          flow_ok(HOP_AB), force=True, expectFs={tpath('b'): {'content': trn()}, HOPS + '/' + H1: {'contentJson': HOP_AB}})
-flow_case('b8-flow-target-dead-proceeds', 'a dead record in the target does not block', {**SRC, **TGT, **OLD_B, cfgdir('b') + '/sessions/302.json': sess(302, sid=SID)},
-          flow_ok(HOP_AB), expectFs={tpath('b'): {'content': trn()}, HOPS + '/' + H1: {'contentJson': HOP_AB}})
-flow_case('b8-flow-target-live-without-copy-refused', 'a live target session with no copy there yet still refuses the hop', {**SRC, **TGT, **LIVE_TGT},
+move_case('b8-move-target-unknown-force-proceeds', 'force lets an unknown target session through', {**SRC, **TGT, **OLD_B, **UNK_TGT},
+          move_ok(HOP_AB), force=True, expectFs={tpath('b'): {'content': trn()}, HOPS + '/' + H1: {'contentJson': HOP_AB}})
+move_case('b8-move-target-dead-proceeds', 'a dead record in the target does not block', {**SRC, **TGT, **OLD_B, cfgdir('b') + '/sessions/302.json': sess(302, sid=SID)},
+          move_ok(HOP_AB), expectFs={tpath('b'): {'content': trn()}, HOPS + '/' + H1: {'contentJson': HOP_AB}})
+move_case('b8-move-target-live-without-copy-refused', 'a live target session with no copy there yet still refuses the hop', {**SRC, **TGT, **LIVE_TGT},
           err('SESSION_LIVE', None), processes=P300, expectFs={tpath('b'): None, STATE: None})
-flow_case('b8-flow-target-live-checked-before-diverged', 'target SESSION_LIVE comes before SESSION_DIVERGED', {**SRC, **TGT, **tfile('b', 'other\n'), **LIVE_TGT},
+move_case('b8-move-target-live-checked-before-diverged', 'target SESSION_LIVE comes before SESSION_DIVERGED', {**SRC, **TGT, **tfile('b', 'other\n'), **LIVE_TGT},
           err('SESSION_LIVE', None), processes=P300)
-flow_case('b8-flow-unpaired-target-transcript-refused', 'a target transcript under a slug the source lacks is SESSION_EXISTS and nothing is written',
+move_case('b8-move-unpaired-target-transcript-refused', 'a target transcript under a slug the source lacks is SESSION_EXISTS and nothing is written',
           {**SRC, **TGT, **OLD_B, **tfile('b', 'keep', slug='-home-p-other')}, err('SESSION_EXISTS', None),
           expectFs={tpath('b'): {'content': trn()[:20]}, tpath('b', '-home-p-other'): {'content': 'keep'}, STATE: None})
-flow_case('b8-flow-unpaired-checked-before-diverged', 'the unpaired target transcript is refused before SESSION_DIVERGED', {**SRC, **TGT, **tfile('b', 'other\n'), **tfile('b', 'keep', slug='-home-p-other')},
+move_case('b8-move-unpaired-checked-before-diverged', 'the unpaired target transcript is refused before SESSION_DIVERGED', {**SRC, **TGT, **tfile('b', 'other\n'), **tfile('b', 'keep', slug='-home-p-other')},
           err('SESSION_EXISTS', None))
-flow_case('b8-flow-invalid-ref', 'an invalid ref fails before anything else', {**SRC, **TGT}, err('INVALID_SESSION_REF', None), ref='a-' + SID, expectFs={STATE: None})
-flow_case('b8-flow-ref-account-not-found', 'the account gate applies', {**TGT}, err('ACCOUNT_NOT_FOUND', HOMEP + '/.claude-a'), expectFs={STATE: None})
-flow_case('b8-flow-to-account-not-found', 'the target account gate applies', {**SRC}, err('ACCOUNT_NOT_FOUND', HOMEP + '/.claude-b'), expectFs={STATE: None})
-flow_case('b8-flow-same-account', 'SAME_ACCOUNT', {**SRC}, err('SAME_ACCOUNT', None), to='a', expectFs={STATE: None})
-flow_case('b8-flow-session-not-found', 'SESSION_NOT_FOUND', {cfgdir('a'): DIRE(), cfgdir('b'): DIRE()}, err('SESSION_NOT_FOUND', None), expectFs={STATE: None})
-flow_case('b8-flow-record-with-unknowns-null', 'unknown owner and identity are null in the record', {**tfile('a', trn(owner=None)), cfgdir('b'): DIRE()},
-          flow_ok(hrec('a', SID, 'b', SID), differ='unknown', crosses='unknown'), expectFs={HOPS + '/' + H1: {'contentJson': hrec('a', SID, 'b', SID)}})
-flow_case('b8-flow-result-resume-without-switch-flag', 'same accountUuid: the result resume has no --allow-account-switch',
-          {**tfile('a', trn(owner=('acc-1', 'org-a'))), **gcfg('b', 'acc-1', 'org-a')}, flow_ok(hrec('a', SID, 'b', SID, 'acc-1', 'org-a', 'acc-1', 'org-a'), differ=False, crosses=False),
+move_case('b8-move-invalid-ref', 'an invalid ref fails before anything else', {**SRC, **TGT}, err('INVALID_SESSION_REF', None), ref='a-' + SID, expectFs={STATE: None})
+move_case('b8-move-ref-account-not-found', 'the account gate applies', {**TGT}, err('ACCOUNT_NOT_FOUND', HOMEP + '/.claude-a'), expectFs={STATE: None})
+move_case('b8-move-to-account-not-found', 'the target account gate applies', {**SRC}, err('ACCOUNT_NOT_FOUND', HOMEP + '/.claude-b'), expectFs={STATE: None})
+move_case('b8-move-same-account', 'SAME_ACCOUNT', {**SRC}, err('SAME_ACCOUNT', None), to='a', expectFs={STATE: None})
+move_case('b8-move-session-not-found', 'SESSION_NOT_FOUND', {cfgdir('a'): DIRE(), cfgdir('b'): DIRE()}, err('SESSION_NOT_FOUND', None), expectFs={STATE: None})
+move_case('b8-move-record-with-unknowns-null', 'unknown owner and identity are null in the record', {**tfile('a', trn(owner=None)), cfgdir('b'): DIRE()},
+          move_ok(hrec('a', SID, 'b', SID), differ='unknown', crosses='unknown'), expectFs={HOPS + '/' + H1: {'contentJson': hrec('a', SID, 'b', SID)}})
+move_case('b8-move-result-resume-without-switch-flag', 'same accountUuid: the result resume has no --allow-account-switch',
+          {**tfile('a', trn(owner=('acc-1', 'org-a'))), **gcfg('b', 'acc-1', 'org-a')}, move_ok(hrec('a', SID, 'b', SID, 'acc-1', 'org-a', 'acc-1', 'org-a'), differ=False, crosses=False),
           expectFs={HOPS + '/' + H1: {'contentJson': hrec('a', SID, 'b', SID, 'acc-1', 'org-a', 'acc-1', 'org-a')}})
-flow_case('b8-flow-to-default', 'a hop to the default account: the record names default, the copy lands in ~/.claude',
-          {**SRC, **gcfg('default', 'acc-d', 'org-d')}, flow_ok(hrec('a', SID, 'default', SID, 'acc-a', 'org-a', 'acc-d', 'org-d')), to='default',
+move_case('b8-move-to-default', 'a hop to the default account: the record names default, the copy lands in ~/.claude',
+          {**SRC, **gcfg('default', 'acc-d', 'org-d')}, move_ok(hrec('a', SID, 'default', SID, 'acc-a', 'org-a', 'acc-d', 'org-d')), to='default',
           expectFs={HOMEP + '/.claude/projects/%s/%s.jsonl' % (PSLUG, SID): {'content': trn()},
                     HOPS + '/' + H1: {'contentJson': hrec('a', SID, 'default', SID, 'acc-a', 'org-a', 'acc-d', 'org-d')}})
-flow_case('b8-flow-from-default', 'a hop from the default account: the record names default', {**tfile('default', trn()), **TGT},
-          flow_ok(hrec('default', SID, 'b', SID, 'acc-a', 'org-a', 'acc-b', 'org-b')), ref='default:' + SID,
+move_case('b8-move-from-default', 'a hop from the default account: the record names default', {**tfile('default', trn()), **TGT},
+          move_ok(hrec('default', SID, 'b', SID, 'acc-a', 'org-a', 'acc-b', 'org-b')), ref='default:' + SID,
           expectFs={HOPS + '/' + H1: {'contentJson': hrec('default', SID, 'b', SID, 'acc-a', 'org-a', 'acc-b', 'org-b')}, tpath('b'): {'content': trn()}})
-flow_case('b8-flow-from-default-in-slot-group', 'a hop from default while the slot holds work: the record names the group representative work', {**SLOT_SRC, **TGT},
-          flow_ok(hrec('work', SID, 'b', SID, 'acc-a', 'org-a', 'acc-b', 'org-b')), ref='default:' + SID,
+move_case('b8-move-from-default-in-slot-group', 'a hop from default while the slot holds work: the record names the group representative work', {**SLOT_SRC, **TGT},
+          move_ok(hrec('work', SID, 'b', SID, 'acc-a', 'org-a', 'acc-b', 'org-b')), ref='default:' + SID,
           expectFs={HOPS + '/' + H1: {'contentJson': hrec('work', SID, 'b', SID, 'acc-a', 'org-a', 'acc-b', 'org-b')}, tpath('b'): {'content': trn()}})
-flow_case('b8-flow-record-uses-group-representatives', 'account names in the record are the representatives of their alias groups',
+move_case('b8-move-record-uses-group-representatives', 'account names in the record are the representatives of their alias groups',
           {HOMEP + '/.claude-zed': DIRE(), HOMEP + '/.claude-abc': LNK(HOMEP + '/.claude-zed'), HOMEP + '/.claude-zed/projects/%s/%s.jsonl' % (PSLUG, SID): F(trn(), mtime='2026-10-01T10:00:00Z'),
            cfgdir('q'): DIRE(), HOMEP + '/.claude-r': LNK(cfgdir('q')), HOMEP + '/.claude-q/.claude.json': F(jd({'oauthAccount': {'accountUuid': 'acc-q', 'organizationUuid': 'org-q'}}))},
-          flow_ok(hrec('abc', SID, 'q', SID, 'acc-a', 'org-a', 'acc-q', 'org-q')), ref='zed:' + SID, to='r',
+          move_ok(hrec('abc', SID, 'q', SID, 'acc-a', 'org-a', 'acc-q', 'org-q')), ref='zed:' + SID, to='r',
           expectFs={HOPS + '/' + H1: {'contentJson': hrec('abc', SID, 'q', SID, 'acc-a', 'org-a', 'acc-q', 'org-q')}, HOMEP + '/.claude-q/projects/%s/%s.jsonl' % (PSLUG, SID): {'content': trn()}})
-flow_case('b8-flow-two-slugs-copied', 'every transcript of the session in the source is copied; the newest decides owner and cwd',
+move_case('b8-move-two-slugs-copied', 'every transcript of the session in the source is copied; the newest decides owner and cwd',
           {**tfile('a', trn(), slug='-aaa', mtime='2026-10-01T10:00:00Z'), **tfile('a', trn(), slug='-bbb', mtime='2026-10-02T10:00:00Z'), **TGT},
-          flow_ok(HOP_AB, copied=['projects/-aaa/sess-1.jsonl', 'projects/-bbb/sess-1.jsonl'], cwd=None),
+          move_ok(HOP_AB, copied=['projects/-aaa/sess-1.jsonl', 'projects/-bbb/sess-1.jsonl'], cwd=None),
           expectFs={HOPS + '/' + H1: {'contentJson': HOP_AB}})
-flow_case('b8-flow-hops-dir-is-a-file', 'a regular file where the hops directory should be: IO_ERROR after the copy', {**SRC, **TGT, HOPS: F('x')}, err('IO_ERROR'),
+move_case('b8-move-hops-dir-is-a-file', 'a regular file where the hops directory should be: IO_ERROR after the copy', {**SRC, **TGT, HOPS: F('x')}, err('IO_ERROR'),
           expectFs={tpath('b'): {'content': trn()}, HOPS: {'type': 'file', 'content': 'x'}})
-flow_case('b8-flow-darwin-state-path', 'on macOS the state directory is under Library/Application Support (XDG ignored)',
+move_case('b8-move-darwin-state-path', 'on macOS the state directory is under Library/Application Support (XDG ignored)',
           {'/Users/p/.claude-a/projects/-Users-p-proj/sess-1.jsonl': F(trn(cwd='/Users/p/proj'), mtime='2026-10-01T10:00:00Z'),
            '/Users/p/.claude-b/.claude.json': F(jd({'oauthAccount': {'accountUuid': 'acc-b', 'organizationUuid': 'org-b'}}))},
-          flow_ok(HOP_AB, copied=['projects/-Users-p-proj/sess-1.jsonl'], cwd='/Users/p/proj'), plat='darwin', home='/Users/p', env={'XDG_STATE_HOME': '/xdg/st'},
+          move_ok(HOP_AB, copied=['projects/-Users-p-proj/sess-1.jsonl'], cwd='/Users/p/proj'), plat='darwin', home='/Users/p', env={'XDG_STATE_HOME': '/xdg/st'},
           expectFs={'/Users/p/Library': {'type': 'dir', 'mode': '0700'}, '/Users/p/Library/Application Support': {'type': 'dir', 'mode': '0700'},
                     '/Users/p/Library/Application Support/' + NAME + '/hops/' + H1: {'type': 'file', 'contentJson': HOP_AB}})
 WS = 'C:\\Users\\p\\AppData\\Local\\' + NAME
-flow_case('b8-flow-win32-state-path', 'on Windows the state directory is under %LOCALAPPDATA%, created with its missing parents',
+move_case('b8-move-win32-state-path', 'on Windows the state directory is under %LOCALAPPDATA%, created with its missing parents',
           {'C:\\Users\\p\\.claude-a\\projects\\C--src-r\\sess-1.jsonl': F(trn(cwd='C:\\src\\r'), mtime='2026-10-01T10:00:00Z'),
            'C:\\Users\\p\\.claude-b\\.claude.json': F(jd({'oauthAccount': {'accountUuid': 'acc-b', 'organizationUuid': 'org-b'}}))},
-          flow_ok(HOP_AB, copied=['projects/C--src-r/sess-1.jsonl'], cwd='C:\\src\\r'), plat='win32',
+          move_ok(HOP_AB, copied=['projects/C--src-r/sess-1.jsonl'], cwd='C:\\src\\r'), plat='win32',
           expectFs={'C:\\Users\\p\\AppData': {'type': 'dir', 'mode': '0700'}, 'C:\\Users\\p\\AppData\\Local': {'type': 'dir', 'mode': '0700'},
                     WS + '\\hops': {'type': 'dir', 'mode': '0700'}, WS + '\\hops\\' + H1: {'type': 'file', 'contentJson': HOP_AB}})
-flow_case('b8-flow-win32-localappdata', 'win32 with an absolute %LOCALAPPDATA%',
+move_case('b8-move-win32-localappdata', 'win32 with an absolute %LOCALAPPDATA%',
           {'C:\\Users\\p\\.claude-a\\projects\\C--src-r\\sess-1.jsonl': F(trn(cwd='C:\\src\\r'), mtime='2026-10-01T10:00:00Z'), 'D:\\la': DIRE(),
            'C:\\Users\\p\\.claude-b\\.claude.json': F(jd({'oauthAccount': {'accountUuid': 'acc-b', 'organizationUuid': 'org-b'}}))},
-          flow_ok(HOP_AB, copied=['projects/C--src-r/sess-1.jsonl'], cwd='C:\\src\\r'), plat='win32', env={'LOCALAPPDATA': 'D:\\la'},
+          move_ok(HOP_AB, copied=['projects/C--src-r/sess-1.jsonl'], cwd='C:\\src\\r'), plat='win32', env={'LOCALAPPDATA': 'D:\\la'},
           expectFs={'D:\\la\\' + NAME + '\\hops\\' + H1: {'type': 'file', 'contentJson': HOP_AB}})
-flow_case('b8-flow-at-is-now-utc', 'the record and the file name use the case time in UTC, whole seconds', {**SRC, **TGT}, flow_ok({**HOP_AB, 'at': '2027-01-02T03:04:05Z'}),
+move_case('b8-move-at-is-now-utc', 'the record and the file name use the case time in UTC, whole seconds', {**SRC, **TGT}, move_ok({**HOP_AB, 'at': '2027-01-02T03:04:05Z'}),
           now='2027-01-02T03:04:05Z', expectFs={HOPS + '/20270102T030405Z-1.json': {'type': 'file', 'contentJson': {**HOP_AB, 'at': '2027-01-02T03:04:05Z'}}})
 
 

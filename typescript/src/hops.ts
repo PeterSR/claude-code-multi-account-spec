@@ -18,8 +18,8 @@ export interface Resume {
   args: string[];
 }
 
-/** Result of {@link flowPlan} (B8). `accountsDiffer` and `crossesOrg` are `true`, `false` or `"unknown"`. */
-export interface FlowPlan {
+/** Result of {@link planMove} (B8). `accountsDiffer` and `crossesOrg` are `true`, `false` or `"unknown"`. */
+export interface MovePlan {
   sourceStatus: "live" | "unknown" | "dead" | "none";
   targetStatus: "live" | "unknown" | "dead" | "none";
   targetHolds: TargetHolds;
@@ -45,16 +45,16 @@ export interface HopRecord {
   to: HopEnd;
 }
 
-/** Result of {@link flow}. `hop` is the record as written. */
-export interface FlowResult {
+/** Result of {@link moveSession}. `hop` is the record as written. */
+export interface MoveResult {
   hop: HopRecord;
   copied: string[];
   skipped: string[];
   resume: Resume;
 }
 
-/** Options of {@link flow}. `force` overrides sessions of unknown state, never live ones. */
-export interface FlowOptions {
+/** Options of {@link moveSession}. `force` overrides sessions of unknown state, never live ones. */
+export interface MoveOptions {
   force?: boolean;
 }
 
@@ -78,7 +78,7 @@ async function representative(ctx: Ctx, name: string): Promise<string> {
 }
 
 interface Planned {
-  plan: FlowPlan;
+  plan: MovePlan;
   account: string;
   sessionId: string;
   source: SessionLocation;
@@ -86,7 +86,7 @@ interface Planned {
   ident: Identity | null;
 }
 
-async function planFlow(ctx: Ctx, inputs: Inputs, ref: string, to: string): Promise<Planned> {
+async function checkMove(ctx: Ctx, inputs: Inputs, ref: string, to: string): Promise<Planned> {
   const { account, sessionId } = parseSessionRef(ref);
   await ctx.gate(account);
   await ctx.gate(to);
@@ -120,13 +120,13 @@ async function planFlow(ctx: Ctx, inputs: Inputs, ref: string, to: string): Prom
 }
 
 /**
- * `flowPlan(ref, to)`: describes a hop of `ref` (`<account>:<session-id>`) to the account `to` without changing
+ * `planMove(ref, to)`: describes a hop of `ref` (`<account>:<session-id>`) to the account `to` without changing
  * anything (B8). Errors in order: `INVALID_SESSION_REF`, the account gate for the ref's account then `to`,
  * `SAME_ACCOUNT`, `SESSION_NOT_FOUND` (the source account holds no `<id>.jsonl`). Liveness is reported in
  * `sourceStatus`, never refused.
  */
-export function flowPlan(inputs: Inputs, ref: string, to: string): Promise<FlowPlan> {
-  return guarded(async () => (await planFlow(new Ctx(inputs), inputs, ref, to)).plan);
+export function planMove(inputs: Inputs, ref: string, to: string): Promise<MovePlan> {
+  return guarded(async () => (await checkMove(new Ctx(inputs), inputs, ref, to)).plan);
 }
 
 /** Creates `path` with mode 0700, and missing parents inside home (or the state and hops directories themselves). */
@@ -176,14 +176,14 @@ async function writeHop(ctx: Ctx, inputs: Inputs, hop: HopRecord): Promise<void>
 }
 
 /**
- * `flow(ref, to, {force})`: hops `ref` to the account `to` (B8): the checks of {@link flowPlan}, then
+ * `moveSession(ref, to, {force})`: hops `ref` to the account `to` (B8): the checks of {@link planMove}, then
  * `handoverSession` with `fastForward` and `force` (so `SESSION_LIVE` and `SESSION_DIVERGED` apply), then a hop
  * record in `<state>/hops/`. `hop` in the result is the record as written.
  */
-export function flow(inputs: Inputs, ref: string, to: string, opts: FlowOptions = {}): Promise<FlowResult> {
+export function moveSession(inputs: Inputs, ref: string, to: string, opts: MoveOptions = {}): Promise<MoveResult> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    const p = await planFlow(ctx, inputs, ref, to);
+    const p = await checkMove(ctx, inputs, ref, to);
     const at = ctx.requireClock().now().toISOString().slice(0, 19) + "Z";
     const moved = await handoverSession(inputs, p.sessionId, p.account, to, { fastForward: true, force: opts.force === true });
     const owner = p.source.owner;

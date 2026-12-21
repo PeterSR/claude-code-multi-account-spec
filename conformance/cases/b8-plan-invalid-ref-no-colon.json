@@ -17,7 +17,7 @@
     }
   },
   "op": {
-    "name": "flow_plan",
+    "name": "plan_move",
     "args": {
       "ref": "asess-1",
       "to": "b"

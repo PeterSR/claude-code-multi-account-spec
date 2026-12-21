@@ -1037,13 +1037,13 @@ Moving a conversation to another organization lets that organization's admins re
 which Claude Code warns about. A conforming tool MUST have the user's explicit choice before it
 acts on a plan whose `crossesOrg` is not `false`. This spec does not store that choice.
 
-- `flowPlan(ref, to)` describes a hop without changing anything. `ref` is parsed (A6), then the
+- `planMove(ref, to)` describes a hop without changing anything. `ref` is parsed (A6), then the
   account gate for its account and for `to`, then `SAME_ACCOUNT`, then `SESSION_NOT_FOUND` when the
   source holds no `<id>.jsonl` (the `locateSession` entries of the source account). It never fails
   on liveness. The newest source entry (as `locateSession` orders them) is the source. Result:
   - `sourceStatus`: the entry's `status`.
   - `targetStatus`: B3's status for this session id in `to` (`live`, `unknown`, `dead` or
-    `none`), since `flow` refuses a target copy that is in use.
+    `none`), since `moveSession` refuses a target copy that is in use.
   - `targetHolds`: `none` when `to` holds no location of the id; `prefix` when `fastForward` would
     replace it (liveness aside); `diverged` when it would fail with `SESSION_DIVERGED`; `other` when locations exist
     but no transcript in a source slug (B4 step 7 would refuse).
@@ -1055,7 +1055,7 @@ acts on a plan whose `crossesOrg` is not `false`. This spec does not store that 
   - `resume`: `{cwd, args}`, the entry's `cwd` and `["--resume", <id>]`, followed by
     `"--allow-account-switch"` unless `accountsDiffer` is `false` (so also when it is `"unknown"`:
     Claude Code refuses without the flag, and the flag is harmless when the accounts are equal).
-- `flow(ref, to, {force})` performs the hop. It makes the same checks as `flowPlan`, then
+- `moveSession(ref, to, {force})` performs the hop. It makes the same checks as `planMove`, then
   `handoverSession(id, from, to, {fastForward: true, force})` (so a live source is `SESSION_LIVE`
   and a diverged target is `SESSION_DIVERGED`), then writes a hop record. It returns
   `{hop, copied, skipped, resume}`.
@@ -1071,8 +1071,8 @@ acts on a plan whose `crossesOrg` is not `false`. This spec does not store that 
   `from` carries the source `owner`, `to` carries `identity(to)`, with `null` for what is unknown;
   account names are group representatives. `at` is `now` in UTC with whole seconds. The file is
   compact JSON with keys in the order shown (and `account`, `sessionId`, `accountUuid`,
-  `organizationUuid` inside `from` and `to`), followed by one `\n`, mode 0600. `flowPlan` and
-  `flow` accept any name of an alias group in `ref` and in `to`. The clock is read before the copy.
+  `organizationUuid` inside `from` and `to`), followed by one `\n`, mode 0600. `planMove` and
+  `moveSession` accept any name of an alias group in `ref` and in `to`. The clock is read before the copy.
   A failure to write the record after a successful copy is `IO_ERROR`; the copy stays, since the
   source is untouched and a copy alone is harmless. A missing parent of `<state>` outside the home
   directory is not created (`IO_ERROR`).
@@ -1212,7 +1212,7 @@ Known caveats, not relied on:
 - B4: `locateSession` and `sessionsForAll` across accounts; `fastForward` for `handoverSession`.
 - B5: `limitFromStatusLine` and `limitFromStopFailure`.
 - B7: `exemptPids` for `adopt` and `activate`.
-- B8: hops between accounts (`flowPlan`, `flow`, `hopsOf`, `ancestors`), with the consent rule for
+- B8: hops between accounts (`planMove`, `moveSession`, `hopsOf`, `ancestors`), with the consent rule for
   moving a conversation to another organization.
 - B9: what a tool must never share between accounts.
 - "Relies on" gains the Claude Code 2.1.353 facts about session ownership, lineage and resuming
