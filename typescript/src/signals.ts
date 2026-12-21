@@ -29,14 +29,6 @@ export function limitFromStatusLine(payload: unknown, now: Date): LimitInput[] {
   return out;
 }
 
-/**
- * `limitFromStopFailure(input, lastPayload, now)` (B5): for a hook input whose `error` is `rate_limit` the last
- * status line payload decides (the hook carries no reset time), otherwise no entries. `lastPayload` may be null.
- */
-export function limitFromStopFailure(input: unknown, lastPayload: unknown, now: Date): LimitInput[] {
-  return isObject(input) && input["error"] === "rate_limit" ? limitFromStatusLine(lastPayload, now) : [];
-}
-
 /** The keys of the cached usage that limit Claude Code, as window and model. */
 const USAGE_WINDOWS = [
   ["five_hour", "five_hour", null],

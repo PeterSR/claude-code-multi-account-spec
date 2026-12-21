@@ -1,4 +1,4 @@
-"""B5: limit entries from what Claude Code itself reports (status line payload, StopFailure hook)."""
+"""B5: limit entries from what Claude Code itself reports (cached usage, status line payload)."""
 
 from __future__ import annotations
 
@@ -46,14 +46,6 @@ def limit_from_status_line(payload: Any, now: datetime) -> list[LimitEntry]:
         until = datetime.fromtimestamp(whole, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         out.append(LimitEntry(window, None, until, "rate_limit"))
     return out
-
-
-def limit_from_stop_failure(stop_input: Any, last_payload: Any, now: datetime) -> list[LimitEntry]:
-    """Entries from a StopFailure hook input: for `error == "rate_limit"` the last status line payload
-    decides (the hook carries no reset time), otherwise none. `last_payload` may be None."""
-    if isinstance(stop_input, dict) and stop_input.get("error") == "rate_limit":
-        return limit_from_status_line(last_payload, now)
-    return []
 
 
 # The keys of the cached usage that limit Claude Code, as window and model.

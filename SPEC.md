@@ -671,7 +671,7 @@ not absolute); otherwise it counts as unset and the fallback applies, as the XDG
 names are matched exactly. WSL is `linux`. macOS never reads the `XDG_*` variables, so every tool on
 one machine agrees on one directory. A writer creates a missing directory, and any missing parents
 inside `home`, with mode 0700. Only the names Part B reserves live at the top of these directories
-(`hops/` in `state`, `statusline/` in `state`); a tool keeps its own files under
+(`hops/` in `state`); a tool keeps its own files under
 `tools/<tool name>/`.
 
 ## B2. Identity and usage
@@ -924,10 +924,16 @@ depends on the mode and model.
 - Results are `{limits}` (the written list), `{available}`, `{limits}` for `limits`, and
   `{availableAt}`.
 
-**Entries from Claude Code's own signals.** Three pure functions turn what a status line command or
-a hook receives, or the usage Claude Code cached, into entries for `markLimited`. They never fail; input they do not understand gives
-no entries.
+**Where entries come from.** `markLimited` does not care: a tool may learn of a limit from anything,
+or have a person type it in. The state file is the shared part, not the source. Two optional pure
+functions cover sources Claude Code has today. They never fail; input they do not understand gives no
+entries. Neither needs the other, and nothing else in this spec depends on either.
 
+- `limitFromUsage(usage, now)` takes the result of `usage` (B2). It looks at the windows `five_hour`,
+  `seven_day`, `seven_day_opus` and `seven_day_sonnet`, in that order; the last two give `seven_day` with
+  `model` `opus` or `sonnet`. A window gives an entry when its `utilization` is at least 100 and its
+  `resetsAt` is an RFC 3339 instant later than `now` (compared before rounding), with `until` truncated to whole
+  seconds as UTC `YYYY-MM-DDTHH:MM:SSZ`, `reason` `rate_limit` and `model` `null` unless given above. Other windows do not limit Claude Code itself. `null`, or a usage that is `stale`, gives none.
 - `limitFromStatusLine(payload, now)` looks at `payload.rate_limits.five_hour` and then
   `payload.rate_limits.seven_day`. A window gives an entry when it is an object whose
   `used_percentage` is a number of at least 100 and whose `resets_at` is a number of Unix epoch
@@ -935,21 +941,9 @@ no entries.
   null, until, reason: "rate_limit"}`, with `until` the reset instant truncated to whole seconds
   and formatted as UTC `YYYY-MM-DDTHH:MM:SSZ`. Booleans and non-finite values are not numbers, and
   a reset after year 9999 is ignored. A window below 100 is never limited, whatever extra usage allows.
-- `limitFromUsage(usage, now)` takes the result of `usage` (B2). It looks at the windows `five_hour`,
-  `seven_day`, `seven_day_opus` and `seven_day_sonnet`, in that order; the last two give `seven_day` with
-  `model` `opus` or `sonnet`. A window gives an entry when its `utilization` is at least 100 and its
-  `resetsAt` is an RFC 3339 instant later than `now` (compared before rounding), with `until` and `reason`
-  as above. Other windows do not limit Claude Code itself. `null`, or a usage that is `stale`, gives none.
-- `limitFromStopFailure(input, lastPayload, now)` returns `limitFromStatusLine(lastPayload, now)`
-  when `input.error` is the string `rate_limit`, else no entries. The hook carries no reset time,
-  and a `rate_limit` stop with no window at 100 percent may be a short-lived refusal, so the status
-  line payload decides. `lastPayload` may be `null`.
 - The result is `{entries}`. The caller adds `updatedBy` and passes each entry to `markLimited`.
-- A status line command that keeps its payload for a hook stores it at
-  `<state>/statusline/<session-id>.json` (B1), only for a session id that matches B4's grammar
-  (anything else could climb out of the directory), replacing it by writing a temporary sibling and
-  renaming it over the old file, without the A3 lock: the status line runs often and the last
-  writer may win.
+- A `StopFailure` hook with `error: "rate_limit"` says that a limit was met but not until when, and it
+  may be a short-lived refusal. Treat it as a reason to look at a source again, not as an entry.
 
 ## B6. Pools and ordered candidates
 
@@ -1232,7 +1226,7 @@ Known caveats, not relied on:
 - A6: session references `<account>:<session-id>`, `parseSessionRef`, `formatSessionRef`.
 - B2: `identity` reports `accountUuid`; non-string values are `null`.
 - B4: `locateSession` and `sessionsForAll` across accounts; `fastForward` for `handoverSession`.
-- B5: `limitFromStatusLine`, `limitFromStopFailure` and `limitFromUsage`.
+- B5: `limitFromUsage` and `limitFromStatusLine`, two optional sources of limit entries.
 - B7: `exemptPids` for `adopt` and `activate`.
 - B8: hops between accounts (`planMove`, `moveSession`, `hopsOf`, `ancestors`), with the consent rule for
   moving a conversation to another organization.

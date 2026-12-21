@@ -35,7 +35,7 @@ OPS = {
     'parse_session_ref': {'ref'}, 'format_session_ref': {'account', 'sessionId'},
     'locate_session': {'id'}, 'sessions_for_all': {'cwd'},
     'plan_move': {'ref', 'to'}, 'move_session': {'ref', 'to', 'force'}, 'hops_of': {'ref'}, 'ancestors': {'ref'},
-    'limit_from_status_line': {'payload'}, 'limit_from_stop_failure': {'input', 'lastPayload'},
+    'limit_from_status_line': {'payload'},
     'limit_from_usage': {'usage'}, 'select_accounts': {'names'},
     'mark_limited': {'name', 'entry'},
     'clear_limited': {'name', 'window', 'model'},
@@ -58,7 +58,7 @@ OP_REQUIRED = {
     'adopt': {'name'}, 'activate': {'name'},
     'parse_session_ref': {'ref'}, 'format_session_ref': {'account', 'sessionId'}, 'locate_session': {'id'}, 'sessions_for_all': {'cwd'},
     'plan_move': {'ref', 'to'}, 'move_session': {'ref', 'to'}, 'hops_of': {'ref'}, 'ancestors': {'ref'},
-    'limit_from_status_line': {'payload'}, 'limit_from_stop_failure': {'input', 'lastPayload'},
+    'limit_from_status_line': {'payload'},
     'limit_from_usage': {'usage'}, 'select_accounts': set(),
 }
 WRITE_OPS = {'create', 'move_session', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim'}

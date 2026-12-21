@@ -1688,12 +1688,6 @@ class Lib:
     def op_limit_from_status_line(self, args):
         return {'entries': self.from_status_line(args['payload'])}
 
-    def op_limit_from_stop_failure(self, args):
-        i = args['input']
-        if isinstance(i, dict) and i.get('error') == 'rate_limit':
-            return {'entries': self.from_status_line(args['lastPayload'])}
-        return {'entries': []}
-
     # spec file read and update
     def spec_account(self, name):
         a = self.gate(name)

@@ -249,7 +249,7 @@ given value, key order irrelevant). Paths not listed are not checked, except for
   (`INVALID_NAME`), then `default` is always present; otherwise the account must be discovered
   (`ACCOUNT_NOT_FOUND`, path = `join(home, ".claude-"+name)`), and not dangling or unreadable
   (`ACCOUNT_UNAVAILABLE`, same path). Pure ops (`canonical_path`, `env`, `credential_locations`, `os_dirs`, `project_slug`, `parse_session_ref`,
-  `format_session_ref`, `limit_from_status_line`, `limit_from_stop_failure`) do not gate; `locate_session` and
+  `format_session_ref`, `limit_from_status_line`, `limit_from_usage`) do not gate; `locate_session` and
   `sessions_for_all` search every `ok` account instead of taking one. `hops_of` and `ancestors` do not gate either: they read
   records, and the accounts they name may be gone.
 - **Config home** of an account: `default` is `join(home, ".claude")`, a named account is its
@@ -725,10 +725,6 @@ booleans, null, missing keys, a window below 100) gives no entry for that window
 **`limit_from_usage`** args `{usage}`. Pure; `now` is the case's `now`. `usage` is a result of `usage` or
 `null`. Result `{"entries": [...]}` in the order `five_hour`, `seven_day`, `seven_day_opus`,
 `seven_day_sonnet` (SPEC.md B5). `null` or `stale: true` gives `[]`.
-
-**`limit_from_stop_failure`** args `{input, lastPayload}`. Pure. Result `{"entries": [...]}`: the entries of
-`limit_from_status_line` for `lastPayload` when `input` is an object whose `error` is the string
-`rate_limit`, else `[]` (also for a `null` or non-object `lastPayload`).
 
 **`pool_members`** args `{pool}`. Result `{"members": [names]}`: the members of `pick`, in `pick`
 order, without availability. Same errors as `pick` (`INVALID_NAME`, `SPEC_FILE_INVALID`).

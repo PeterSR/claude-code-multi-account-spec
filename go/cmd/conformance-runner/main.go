@@ -158,8 +158,6 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		Payload            any            `json:"payload"`
 		Names              []string       `json:"names"`
 		Usage              *ma.UsageInfo  `json:"usage"`
-		Input              any            `json:"input"`
-		LastPayload        any            `json:"lastPayload"`
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &a); err != nil {
@@ -258,8 +256,6 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		return map[string]any{"entries": signalEntries(ma.LimitFromUsage(a.Usage, now))}, nil
 	case "limit_from_status_line":
 		return map[string]any{"entries": signalEntries(ma.LimitFromStatusLine(a.Payload, now))}, nil
-	case "limit_from_stop_failure":
-		return map[string]any{"entries": signalEntries(ma.LimitFromStopFailure(a.Input, a.LastPayload, now))}, nil
 	case "mark_limited":
 		return ma.MarkLimited(in, a.Name, limitEntry(a.Entry))
 	case "clear_limited":

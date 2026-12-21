@@ -11,7 +11,7 @@ from .identity import credentials, identity, identity_for, usage, usage_for
 from .locate import locate_session
 from .projects import project_slug, sessions_for, sessions_for_all
 from .sessionref import format_session_ref, parse_session_ref
-from .signals import limit_from_status_line, limit_from_stop_failure, limit_from_usage
+from .signals import limit_from_status_line, limit_from_usage
 from .specfile import claim, spec_file, unclaim, update_spec_file
 from .inputs import (
     EmptyProcessTable,
@@ -72,7 +72,7 @@ __all__ = [
     "Ancestor", "MovePlan", "MoveResult", "Resume", "ancestors", "move_session", "plan_move", "hops_of",
     "AccountSession", "SessionLocation", "SessionOwner", "SessionRef", "format_session_ref", "limit_from_status_line",
     "AccountDir", "select_accounts", "limit_from_usage",
-    "limit_from_stop_failure", "locate_session", "parse_session_ref", "sessions_for_all",
+    "locate_session", "parse_session_ref", "sessions_for_all",
     "available_at", "claim", "identity_for", "limits", "pool_members", "project_slug", "session_of_pid",
     "sessions_for", "spec_file", "unclaim", "update_spec_file", "usage_for",
     "HandoverResult", "LimitEntry", "Limits", "SlotState", "activate", "adopt", "available", "clear_limited",

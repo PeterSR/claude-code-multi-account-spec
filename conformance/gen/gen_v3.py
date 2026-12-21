@@ -500,10 +500,6 @@ def sline(id, desc, payload, entries, now=NOW):
     mk(id, desc, 'B5', op('limit_from_status_line', payload=payload), ok({'entries': entries}), now=now)
 
 
-def sfail(id, desc, input_, last, entries):
-    mk(id, desc, 'B5', op('limit_from_stop_failure', input=input_, lastPayload=last), ok({'entries': entries}))
-
-
 R5, R7 = NOW_S + 3600, NOW_S + 86400
 BOTH = {'rate_limits': {'five_hour': win(100, R5), 'seven_day': win(100, R7)}}
 sline('b5-status-line-both-windows-at-100', 'both windows at 100 percent give two entries', BOTH, [lent('five_hour', R5), lent('seven_day', R7)])
@@ -546,22 +542,6 @@ sline('b5-status-line-payload-string', 'a payload that is a string', 'rate_limit
 sline('b5-status-line-payload-number', 'a payload that is a number', 100, [])
 sline('b5-status-line-uses-the-case-now', 'now comes from the case: a later now makes the same reset past', {'rate_limits': {'five_hour': win(100, R5)}}, [], now='2026-10-06T13:00:00Z')
 sline('b5-status-line-negative-reset', 'a negative resets_at is long past', {'rate_limits': {'five_hour': win(100, -5)}}, [])
-SF_ERR = {'error': 'rate_limit'}
-sfail('b5-stop-failure-rate-limit-uses-last-payload', 'a rate_limit stop reads the last status line payload', SF_ERR, BOTH, [lent('five_hour', R5), lent('seven_day', R7)])
-sfail('b5-stop-failure-rate-limit-no-window-at-100', 'a rate_limit stop with no window at 100 gives nothing', SF_ERR, {'rate_limits': {'five_hour': win(60, R5), 'seven_day': win(99.9, R7)}}, [])
-sfail('b5-stop-failure-rate-limit-null-last-payload', 'a rate_limit stop with no stored payload', SF_ERR, None, [])
-sfail('b5-stop-failure-other-error', 'another error gives nothing even with a limited payload', {'error': 'server_error'}, BOTH, [])
-sfail('b5-stop-failure-error-case-sensitive', 'the error string is compared exactly', {'error': 'RATE_LIMIT'}, BOTH, [])
-sfail('b5-stop-failure-error-not-a-string', 'an error that is not a string', {'error': ['rate_limit']}, BOTH, [])
-sfail('b5-stop-failure-no-error-key', 'an input without error', {'reason': 'rate_limit'}, BOTH, [])
-sfail('b5-stop-failure-input-null', 'a null input', None, BOTH, [])
-sfail('b5-stop-failure-input-string', 'an input that is a string', 'rate_limit', BOTH, [])
-sfail('b5-stop-failure-input-array', 'an input that is an array', [SF_ERR], BOTH, [])
-sfail('b5-stop-failure-last-payload-not-an-object', 'a last payload that is not an object', SF_ERR, 'x', [])
-sfail('b5-stop-failure-extra-input-keys-ignored', 'extra input keys do not matter', {'error': 'rate_limit', 'session_id': 'x', 'error_details': 'y'}, {'rate_limits': {'seven_day': win(100, R7)}},
-      [lent('seven_day', R7)])
-sfail('b5-stop-failure-reset-in-the-past', 'a stale last payload whose reset has passed gives nothing', SF_ERR, {'rate_limits': {'five_hour': win(100, NOW_S - 60)}}, [])
-
 # ---- B7 exemptPids
 XP = {'procStart': 'T1', 'pidDomain': 'host-1'}
 

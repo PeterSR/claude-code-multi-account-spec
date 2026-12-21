@@ -44,7 +44,6 @@ from . import (
     limit_from_status_line,
     limit_from_usage,
     select_accounts,
-    limit_from_stop_failure,
     limits,
     locate_session,
     parse_session_ref,
@@ -186,9 +185,6 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
         "select_accounts": lambda: {"accounts": select_accounts(inp, args.get("names"))},
         "limit_from_usage": lambda: {"entries": [_signal(e) for e in limit_from_usage(_usage(args["usage"]), parse_time(case["now"]))]},
         "limit_from_status_line": lambda: {"entries": [_signal(e) for e in limit_from_status_line(args["payload"], parse_time(case["now"]))]},
-        "limit_from_stop_failure": lambda: {
-            "entries": [_signal(e) for e in limit_from_stop_failure(args["input"], args["lastPayload"], parse_time(case["now"]))]
-        },
         "mark_limited": lambda: mark_limited(inp, args["name"], _entry(args["entry"])),
         "clear_limited": lambda: clear_limited(inp, args["name"], args["window"], args.get("model")),
         "available": lambda: {"available": available(inp, args["name"], args.get("model"))},

@@ -63,18 +63,6 @@ func LimitFromStatusLine(payload any, now time.Time) []LimitEntry {
 	return out
 }
 
-// LimitFromStopFailure turns a StopFailure hook input into entries for MarkLimited (B5): when the
-// input's error is the string "rate_limit" the last status line payload decides (the hook carries no
-// reset time), otherwise there are none. lastPayload may be nil. The list is never nil.
-func LimitFromStopFailure(input, lastPayload any, now time.Time) []LimitEntry {
-	if m, ok := input.(map[string]any); ok {
-		if e, ok := m["error"].(string); ok && e == "rate_limit" {
-			return LimitFromStatusLine(lastPayload, now)
-		}
-	}
-	return []LimitEntry{}
-}
-
 // usageLimitWindows maps the keys of the cached usage that limit Claude Code to a window and model.
 var usageLimitWindows = []struct{ key, window, model string }{
 	{"five_hour", "five_hour", ""}, {"seven_day", "seven_day", ""},

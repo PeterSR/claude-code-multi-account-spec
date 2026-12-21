@@ -67,7 +67,6 @@ Names below record the current library APIs; the libraries must match this table
 | hop records that start or end at a session, each with `file` (case result `{hops}`; the libraries return the list of records as written) | `hops_of` | B8 | `HopsOf(in, ref)` returns `[]map[string]any` | `hopsOf(in, ref)` returns `StoredHop[]` | `hops_of(inp, ref)` returns `list[dict]` |
 | ancestry of a session, oldest first (case result `{entries}`; the libraries return the list) | `ancestors` | B8 | `Ancestors(in, ref)` returns `[]Ancestor` | `ancestors(in, ref)` returns `Ancestor[]` | `ancestors(inp, ref)` returns `list[Ancestor]` |
 | limit entries from a status line payload (pure, never fails; case result `{entries}`, the libraries return the list) | `limit_from_status_line` | B5 | `LimitFromStatusLine(payload, now)` returns `[]LimitEntry` | `limitFromStatusLine(payload, now)` returns `LimitInput[]` | `limit_from_status_line(payload, now)` returns `list[LimitEntry]` |
-| limit entries from a StopFailure hook input (pure, never fails) | `limit_from_stop_failure` | B5 | `LimitFromStopFailure(input, lastPayload, now)` | `limitFromStopFailure(input, lastPayload, now)` | `limit_from_stop_failure(input, last_payload, now)` |
 | limit entries from cached usage (pure; the result of `usage` or null) | `limit_from_usage` | B5 | `LimitFromUsage(usage, now)` returns `[]LimitEntry` | `limitFromUsage(usage, now)` returns `LimitInput[]` | `limit_from_usage(usage, now)` returns `list[LimitEntry]` |
 | all or some accounts to look in, each login once (case result `{accounts}`; the libraries return the list) | `select_accounts` | B1 | `SelectAccounts(in, names)` returns `[]AccountDir`; `nil` is all | `selectAccounts(in, names?)` returns `AccountDir[]` | `select_accounts(inp, names=None)` returns `list[AccountDir]` |
 | read the validated spec file | `spec_file` | A3 | `SpecFile(in, name)` | `specFile(in, name)` | `spec_file(in, name)` |
@@ -98,7 +97,7 @@ milliseconds; `limits`, `available_at`, `pool_members`, `session_of_pid`, `proje
 never returns the refresh token.
 Since spec v0.3: `identity` returns `accountUuid` and nulls every value that is not a string;
 `parse_session_ref`, `format_session_ref`, `locate_session`, `sessions_for_all`, `limit_from_status_line` and
-`limit_from_stop_failure` are new suite ops; `handover_session` takes `fastForward` and `SESSION_DIVERGED` is
+`limit_from_usage` are new suite ops; `handover_session` takes `fastForward` and `SESSION_DIVERGED` is
 a new error; `INVALID_SESSION_REF` is a new error; `adopt` and `activate` take `exemptPids`; `plan_move`, `move_session`, `hops_of` and `ancestors` (B8) are new suite ops.
 
 ## Rules

@@ -19,7 +19,7 @@ export { projectSlug, sessionsFor, sessionsForAll } from "./project.js";
 export type { AccountSession, ProjectSession } from "./project.js";
 export { formatSessionRef, parseSessionRef } from "./sessionref.js";
 export type { SessionRef } from "./sessionref.js";
-export { limitFromStatusLine, limitFromStopFailure, limitFromUsage } from "./signals.js";
+export { limitFromStatusLine, limitFromUsage } from "./signals.js";
 export { claim, specFile, unclaim, updateSpecFile } from "./spec-file.js";
 export { parseMarker } from "./marker.js";
 export { NodeFs } from "./node-fs.js";

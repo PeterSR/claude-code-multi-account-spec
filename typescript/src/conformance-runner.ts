@@ -36,7 +36,6 @@ import {
   limitFromStatusLine,
   limitFromUsage,
   selectAccounts,
-  limitFromStopFailure,
   locateSession,
   markLimited,
   next,
@@ -145,8 +144,6 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
       return { entries: limitFromUsage(a["usage"] as Usage | null, new Date(c.now)) };
     case "limit_from_status_line":
       return { entries: limitFromStatusLine(a["payload"], new Date(c.now)) };
-    case "limit_from_stop_failure":
-      return { entries: limitFromStopFailure(a["input"], a["lastPayload"], new Date(c.now)) };
     case "mark_limited":
       return markLimited(inputs, name, a["entry"] as LimitInput);
     case "clear_limited":
