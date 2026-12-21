@@ -13,6 +13,8 @@ This project provides the missing part, so you don't have to design it yourself:
 
 - **One place to look.** Account `work` is `~/.claude-work`. No registry, no setup step, and
   directories people already have under that name count as they are.
+- **Names you can change.** An account can have a fixed directory of its own and several names that lead to it, so
+  renaming one never moves its data or signs anyone out.
 - **One answer to "which account?"** A directory can belong to an account, and every tool that
   uses the spec gives the same answer for it.
 - **The awkward parts done.** Finding a session in any account, knowing which account has usage
@@ -70,7 +72,9 @@ Use one of these or all of them. Each works without the others.
 | List accounts, or launch as a given one | `list`, `env` |
 | Tie a directory to an account | `claim`, or a `.claude-code-multi-account` file in it |
 | Show who is logged in, and how much usage is left | `identity`, `usage` |
-| Tell whether two accounts are the same login, or find the local name of one | `login`, `accountsWithLogin` |
+| Tell whether two accounts are the same login, or find the local name of one | `login`, `resolveReference` |
+| Give an account another name, or rename it | `addAlias`, `renameAlias`, `homes` |
+| Notice that somebody else is signed in than before | `confirmLogin` |
 | Provide usage numbers, for your own program or for every tool on the machine | `usageSource`, `publishUsage` |
 | Look in all accounts, or some | `selectAccounts` |
 | Find a session, or a project's sessions, in every account | `locateSession`, `sessionsForAll` |
@@ -90,7 +94,8 @@ A few choices that matter when you build on it:
   way or is in use. `planMove` tells you when a move crosses organizations, so your tool can ask
   first.
 - **Names say where, logins say who.** `work` is only your local name for a directory. To compare accounts,
-  or to say which one something belongs to, use the login: Claude Code's own account and organization ids.
+  or to say which one something belongs to, use the login: Claude Code's own account and organization ids. Every
+  operation takes a name, the id of a directory, or a login.
 - **Usage limits are shared knowledge.** When one tool records a limit, the others can see it, and it
   applies to every directory with the same login.
   An account nobody has recorded a limit for counts as available.
@@ -99,8 +104,8 @@ A few choices that matter when you build on it:
 
 The basics are small enough to follow by hand:
 
-1. Accounts are the directories `~/.claude-<name>`. `~/.claude` is the account `default`.
-2. To run as `<name>`, set `CLAUDE_CONFIG_DIR` to its directory. For `default`, unset the variable;
+1. Accounts are the directories, or links to directories, `~/.claude-<name>`. `~/.claude` is the account `default`.
+2. To run as `<name>`, set `CLAUDE_CONFIG_DIR` to its directory, or for a link to where it leads. For `default`, unset the variable;
    setting it to `~/.claude` makes Claude Code look for a different global config file.
 3. Never copy credentials between accounts.
 
@@ -115,8 +120,8 @@ switcher and launcher built on the Go library.
 ## Status
 
 Version 0.4.0, a draft: names and behavior can still change between minor versions. The three
-libraries are held to the same behavior by a shared suite of more than 1,500 cases. The suite covers
-macOS and Windows paths, but neither has been tested on a real machine yet. Some features read
+libraries are held to the same behavior by a shared suite of more than 1,700 cases. Their tests
+also run on macOS and Windows machines, but nobody has signed in to Claude there with them yet. Some features read
 Claude Code files that are not a documented interface; [SPEC.md](SPEC.md) lists what it relies on
 and the versions it was checked against.
 
