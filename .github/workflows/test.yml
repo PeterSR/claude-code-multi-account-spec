@@ -38,3 +38,52 @@ jobs:
         run: uv run --frozen --project python python conformance/validate_cases.py
       - name: Cross-library conformance
         run: conformance/run.sh --require-all
+
+  platforms:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff # v6
+        with:
+          python-version: '3.14'
+      - name: Go tests
+        working-directory: go
+        run: go vet ./... && go test ./...
+      - name: TypeScript build and tests
+        if: ${{ !cancelled() }}
+        working-directory: typescript
+        run: npm ci && npm run build && npm test
+      - name: Python tests
+        if: ${{ !cancelled() }}
+        run: uv run --frozen --project python pytest -q
+
+  go-builds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Compile for every system and architecture
+        working-directory: go
+        run: |
+          for t in linux darwin windows; do
+            for a in amd64 arm64; do
+              echo "$t/$a"
+              CGO_ENABLED=0 GOOS=$t GOARCH=$a go vet ./...
+            done
+          done
