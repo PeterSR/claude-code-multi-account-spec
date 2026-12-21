@@ -286,6 +286,13 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 	case "limit_from_status_line":
 		return map[string]any{"entries": signalEntries(ma.LimitFromStatusLine(a.Payload, now))}, nil
 	case "mark_limited":
+		if a.Resolve {
+			r, err := ma.Resolve(in, opts)
+			if err != nil {
+				return nil, err
+			}
+			return ma.MarkLimitedFor(in, r, limitEntry(a.Entry))
+		}
 		return ma.MarkLimited(in, a.Name, limitEntry(a.Entry))
 	case "clear_limited":
 		return ma.ClearLimited(in, a.Name, a.Window, a.Model)

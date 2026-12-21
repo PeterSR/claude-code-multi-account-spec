@@ -69,28 +69,60 @@ var usageLimitWindows = []struct{ key, window, model string }{
 	{"seven_day_opus", "seven_day", "opus"}, {"seven_day_sonnet", "seven_day", "sonnet"},
 }
 
-// LimitFromUsage turns the result of [Usage] into entries for MarkLimited (B5): one for each window at
-// 100 percent or more that resets after now. A stale cache, or nil, gives none. The caller sets
+// limitKey maps a meter to a window and model, by its kind only.
+func (l UsageLimit) limitKey() (window string, model *string, ok bool) {
+	switch {
+	case l.Kind == "session":
+		return "five_hour", nil, true
+	case l.Kind == "weekly_all":
+		return "seven_day", nil, true
+	case l.Kind == "weekly_scoped" && l.ScopeKey != nil:
+		return "seven_day", l.ScopeKey, true
+	}
+	return "", nil, false
+}
+
+// LimitFromUsage turns the result of [Usage] into entries for MarkLimited (B5): one for each window or meter
+// at 100 percent or more that resets after now, and the later reset when both report the same limit. Model
+// is Claude Code's scope key, such as "opus", not a model id. A stale cache, or nil, gives none. The caller sets
 // UpdatedBy. The list is never nil.
 func LimitFromUsage(usage *UsageInfo, now time.Time) []LimitEntry {
 	out := []LimitEntry{}
 	if usage == nil || usage.Stale {
 		return out
 	}
-	for _, k := range usageLimitWindows {
-		w, ok := usage.Windows[k.key]
-		if !ok || w.Utilization == nil || !(*w.Utilization >= 100) || w.ResetsAt == nil {
-			continue
+	add := func(window string, model *string, percent *float64, resetsAt *string) {
+		if percent == nil || !(*percent >= 100) || resetsAt == nil {
+			return
 		}
-		until, ok := parseInstant(*w.ResetsAt)
+		until, ok := parseInstant(*resetsAt)
 		if !ok || !until.After(now) {
-			continue
+			return
 		}
-		e := LimitEntry{Window: k.window, Until: until.UTC().Truncate(time.Second), Reason: "rate_limit"}
-		if k.model != "" {
-			e.Model = strp(k.model)
+		e := LimitEntry{Window: window, Model: model, Until: until.UTC().Truncate(time.Second), Reason: "rate_limit"}
+		for i, o := range out {
+			if sameKey(o.Window, o.Model, window, model) {
+				if e.Until.After(o.Until) {
+					out[i] = e
+				}
+				return
+			}
 		}
 		out = append(out, e)
+	}
+	for _, k := range usageLimitWindows {
+		var model *string
+		if k.model != "" {
+			model = strp(k.model)
+		}
+		if w, ok := usage.Windows[k.key]; ok {
+			add(k.window, model, w.Utilization, w.ResetsAt)
+		}
+	}
+	for _, l := range usage.Limits {
+		if window, model, ok := l.limitKey(); ok {
+			add(window, model, l.Percent, l.ResetsAt)
+		}
 	}
 	return out
 }

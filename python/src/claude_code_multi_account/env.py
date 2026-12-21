@@ -26,6 +26,18 @@ def _applies(key: str, value: object) -> bool:
     return value.strip().lower() in _TRUTHY if key in _USE_VARS else True
 
 
+def settings_replace_login(ctx: Context, config_home: str) -> bool:
+    """Whether the account's own `settings.json` makes Claude Code use something else than the login. Unlike
+    a variable, that holds for every program that asks."""
+    settings = ctx.read_json(ctx.P.join(config_home, "settings.json"))
+    if not isinstance(settings, dict):
+        return False
+    env_block, helper = settings.get("env"), settings.get("apiKeyHelper")
+    if isinstance(helper, str) and helper:
+        return True
+    return isinstance(env_block, dict) and any(_applies(k, env_block.get(k)) for k in _AUTH_VARS)
+
+
 def launch_env(ctx: Context, name: str, clear_auth_overrides: bool = False) -> LaunchEnv:
     """The env delta for `name` (sorted `unset`, no duplicates)."""
     set_: dict[str, str] = {"CLAUDE_CODE_MULTI_ACCOUNT": name}

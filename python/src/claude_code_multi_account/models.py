@@ -178,23 +178,30 @@ class UsageReport:
     """What a usage provider says about one login (B2). Any program that knows can be a provider.
 
     `fetched_at` is an RFC 3339 instant; `windows` maps Claude Code's window keys, such as
-    `five_hour`, to `{"utilization": percent or None, "resetsAt": RFC 3339 or None}`.
+    `five_hour`, to `{"utilization": percent or None, "resetsAt": RFC 3339 or None}`. `limits` is for a provider
+    that knows them, as in `Usage`; without it, model limits that have no window of their own are not reported.
     """
 
     source: str
     fetched_at: str
     windows: dict[str, dict[str, Any]]
+    limits: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
 class Usage:
-    """`source` is a provider's name or `claude-code`; `data` is Claude Code's cache verbatim, else None."""
+    """`source` is a provider's name or `claude-code`; `data` is Claude Code's cache verbatim, else None.
+
+    `limits` holds the meters Claude Code reports by kind, which also name limits of one model:
+    `{"kind", "scopeKey", "percent", "resetsAt"}`, where all but `kind` can be None.
+    """
 
     source: str
     fetched_at: str | None
     data: dict[str, Any] | None
     windows: dict[str, dict[str, Any]]
     stale: bool
+    limits: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

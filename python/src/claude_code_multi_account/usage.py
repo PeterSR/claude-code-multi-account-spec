@@ -39,9 +39,45 @@ def _windows(value: Any, reset_key: str) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     for key, w in value.items() if isinstance(value, dict) else ():
         if isinstance(w, dict):
-            u, r = w.get("utilization"), w.get(reset_key)
-            out[key] = {"utilization": u if _is_num(u) else None, "resetsAt": r if isinstance(r, str) else None}
+            precise = w.get("utilization_precise") if reset_key == "resets_at" else None
+            r = w.get(reset_key)
+            out[key] = {"utilization": _first_num(precise, w.get("utilization")), "resetsAt": r if isinstance(r, str) else None}
     return out
+
+
+def _first_num(*values: object) -> Any:
+    """The first number. Claude Code rounds percentages up, so its precise ones come first."""
+    return next((v for v in values if _is_num(v)), None)
+
+
+def _limits(value: Any) -> list[dict[str, Any]]:
+    """The meters of a list, leaving out what is not an object with a kind."""
+    out: list[dict[str, Any]] = []
+    for m in value if isinstance(value, list) else ():
+        if not isinstance(m, dict) or not isinstance(m.get("kind"), str) or not m["kind"]:
+            continue
+        s, r = m.get("scopeKey"), m.get("resetsAt")
+        out.append({
+            "kind": m["kind"], "scopeKey": s if isinstance(s, str) and s else None,
+            "percent": _first_num(m.get("percent")), "resetsAt": r if isinstance(r, str) else None,
+        })
+    return out
+
+
+def _cached_limits(value: Any) -> list[dict[str, Any]]:
+    """Claude Code's list, leaving out the meters of one surface: they do not limit an account."""
+    rows = []
+    for m in value if isinstance(value, list) else ():
+        if not isinstance(m, dict):
+            continue
+        scope = m.get("scope")
+        if isinstance(scope, dict) and scope.get("surface") is not None:
+            continue
+        rows.append({
+            "kind": m.get("kind"), "scopeKey": m.get("scope_key"),
+            "percent": _first_num(m.get("percent_precise"), m.get("percent")), "resetsAt": m.get("resets_at"),
+        })
+    return _limits(rows)
 
 
 def _millis(fetched_at: object) -> int | None:
@@ -49,12 +85,12 @@ def _millis(fetched_at: object) -> int | None:
     return None if at is None else at[0] * 1000 + at[1] // 1_000_000
 
 
-def _from_report(ctx: Context, source: object, fetched_at: object, windows: object) -> Usage | None:
+def _from_report(ctx: Context, source: object, fetched_at: object, windows: object, limits: object) -> Usage | None:
     """A provider's report as a `usage` result, None when it has no source or no valid time."""
     ms = _millis(fetched_at)
     if not isinstance(source, str) or not source or ms is None:
         return None
-    return Usage(source, format_millis(ms), None, _windows(windows, "resetsAt"), _stale_at(ctx, ms))
+    return Usage(source, format_millis(ms), None, _windows(windows, "resetsAt"), _stale_at(ctx, ms), _limits(limits))
 
 
 def _published(ctx: Context, inp: Inputs, login: Login | None) -> Usage | None:
@@ -65,7 +101,7 @@ def _published(ctx: Context, inp: Inputs, login: Login | None) -> Usage | None:
         return None
     if login_of(d.get("accountUuid"), d.get("organizationUuid")) != login:
         return None
-    return _from_report(ctx, d.get("source"), d.get("fetchedAt"), d.get("windows"))
+    return _from_report(ctx, d.get("source"), d.get("fetchedAt"), d.get("windows"), d.get("limits"))
 
 
 def _cached(ctx: Context, config: dict[str, Any]) -> Usage | None:
@@ -78,7 +114,9 @@ def _cached(ctx: Context, config: dict[str, Any]) -> Usage | None:
     mine = oauth.get("accountUuid", _MISSING) if isinstance(oauth, dict) else _MISSING
     stale = not _is_num(ms) or _stale_at(ctx, ms) or cached.get("accountUuid", _MISSING) != mine
     fetched = format_millis(ms) if _is_num(ms) else None
-    return Usage("claude-code", fetched, cached, _windows(cached.get("utilization"), "resets_at"), stale)
+    u = cached.get("utilization")
+    limits = _cached_limits(u.get("limits")) if isinstance(u, dict) else []
+    return Usage("claude-code", fetched, cached, _windows(u, "resets_at"), stale, limits)
 
 
 def usage_from(ctx: Context, inp: Inputs, config: Any, account: str | None) -> Usage | None:
@@ -87,7 +125,7 @@ def usage_from(ctx: Context, inp: Inputs, config: Any, account: str | None) -> U
     login = config_login(config)
     if inp.usage_source is not None:
         r = inp.usage_source(UsageLogin(account, login))
-        own = None if r is None else _from_report(ctx, r.source, r.fetched_at, r.windows)
+        own = None if r is None else _from_report(ctx, r.source, r.fetched_at, r.windows, r.limits)
         if own is not None:
             return own
     cache, pub = _cached(ctx, config), _published(ctx, inp, login)
@@ -107,12 +145,15 @@ def publish_usage(inp: Inputs, login: Login, report: UsageReport) -> str:
     """
     ms = _millis(report.fetched_at)
     ok = (
-        login_of(login.account_uuid, login.organization_uuid) is not None
+        isinstance(login, Login)
+        and login_of(login.account_uuid, login.organization_uuid) is not None
         and isinstance(report.source, str)
         and report.source != ""
         and ms is not None
         and isinstance(report.windows, dict)
         and all(_valid_window(w) for w in report.windows.values())
+        and isinstance(report.limits, list)
+        and all(_valid_limit(m) for m in report.limits)
     )
     if not ok or ms is None:
         raise MultiAccountError(E.INVALID_ENTRY, "invalid usage report")
@@ -123,7 +164,7 @@ def publish_usage(inp: Inputs, login: Login, report: UsageReport) -> str:
     windows = {k: {"utilization": w.get("utilization"), "resetsAt": w.get("resetsAt")} for k, w in report.windows.items()}
     doc = {
         "version": 2, "accountUuid": login.account_uuid, "organizationUuid": login.organization_uuid,
-        "source": report.source, "fetchedAt": format_millis(ms), "windows": windows,
+        "source": report.source, "fetchedAt": format_millis(ms), "windows": windows, "limits": _limits(report.limits),
     }
     # no lock: the whole file is replaced, and the last writer wins
     data = (json.dumps(doc, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
@@ -134,5 +175,15 @@ def publish_usage(inp: Inputs, login: Login, report: UsageReport) -> str:
 def _valid_window(w: object) -> bool:
     if not isinstance(w, dict):
         return False
-    u, r = w.get("utilization"), w.get("resetsAt")
+    return _valid_amount(w.get("utilization"), w.get("resetsAt"))
+
+
+def _valid_limit(m: object) -> bool:
+    if not isinstance(m, dict) or not isinstance(m.get("kind"), str) or not m["kind"]:
+        return False
+    s = m.get("scopeKey")
+    return (s is None or (isinstance(s, str) and s != "")) and _valid_amount(m.get("percent"), m.get("resetsAt"))
+
+
+def _valid_amount(u: Any, r: object) -> bool:
     return (u is None or (_is_num(u) and u >= 0)) and (r is None or parse_instant(r) is not None)

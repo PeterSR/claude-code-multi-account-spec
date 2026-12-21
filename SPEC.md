@@ -53,8 +53,9 @@ and two machines can call one login different names. So, throughout this spec:
 
 - **Names locate.** Addressing, claims, pools, sessions and transcripts belong to a directory and go by
   account name.
-- **Logins identify.** Usage and limits belong to a login, and "is this the same account as that one"
-  is a comparison of logins (B2), never of names or email addresses.
+- **Logins identify.** Usage and limits belong to a login, and "is the same person signed in to both"
+  is a comparison of logins (B2), never of names or email addresses. Where this spec says "the same account"
+  it means the same directory (A2), and "the same login" when it means this.
 
 Claude Code computes
 its **config home** as
@@ -706,7 +707,7 @@ Two logins are the same when both ids are equal, compared exactly. `null` equals
 
 A tool that stores or sends which account something belongs to SHOULD use the login, and turn it into a
 name when showing it. A tool that also sends the name does so for display only: a receiver shows its own
-name for the login when it has one, and the sender's name when it does not. Users type names; a name typed on
+name for the login when it has one (the first that `accountsWithLogin` gives), and the sender's name when it does not. Users type names; a name typed on
 a machine is looked up on that machine. The ids are not secret, but they identify a person, so a tool SHOULD NOT send
 them where the user would not expect it. A login says who is signed in, not who is billed when a variable or
 setting replaces the login (A1).
@@ -719,16 +720,21 @@ it cannot be parsed, or there is no `oauthAccount` object. No credential is read
 never triggers a keychain prompt on macOS.
 
 `usage(name)` says how much of its limits an account has used, as
-`{source, fetchedAt, data, windows, stale}`, or `null` when nobody knows. `windows` maps Claude Code's
+`{source, fetchedAt, data, windows, limits, stale}`, or `null` when nobody knows. `windows` maps Claude Code's
 own window keys (`five_hour`, `seven_day`, `seven_day_opus`, ...) to `{utilization, resetsAt}`: a
-percentage or `null`, and an RFC 3339 string or `null`. `source` names who said so. `stale` is `true`
+percentage or `null`, and an RFC 3339 string or `null`. `limits` is Claude Code's own list of meters, each
+`{kind, scopeKey, percent, resetsAt}`: its `kind` (`session`, `weekly_all`, `weekly_scoped`, ...), its short key for
+what a scoped one is limited to (such as `fable`, else `null`), and a percentage and reset as above. The list names limits of
+one model that have no window key of their own, so new models need no change here. `[]` means that the source does not
+say. (It is what the source reports; the entries recorded in B5 are something else.) `source` names who said so. `stale` is `true`
 when `fetchedAt` is missing, in the future or more than one hour (3 600 000 ms; exactly one hour is
 fresh) before the caller's `now`. A stale answer is still returned, so a caller can show it marked as old.
 
 A caller of `usage` does not need to know where the numbers come from. Anything that knows them can
-provide them, by making a **usage report**: `{source, fetchedAt, windows}`, where `source` is the
-provider's own name (not empty) and `fetchedAt` is the RFC 3339 instant the numbers were true. There
-are three sources, asked in this order:
+provide them, by making a **usage report**: `{source, fetchedAt, windows, limits?}`, where `source` is the
+provider's own name (not empty) and `fetchedAt` is the RFC 3339 instant the numbers were true. A provider SHOULD
+include `limits` when it knows them, since a report is used whole and is never filled in from another source, and
+SHOULD give percentages that are not rounded up. There are three sources, asked in this order:
 
 1. **The program's own.** An optional function in the inputs, `usageSource({account, login})`,
    that returns a report or `null`. It is for one program or project that has its own way to know.
@@ -736,7 +742,7 @@ are three sources, asked in this order:
    `account` is the name asked for (`null` for a resolution without one) and `login` its login
    (`null` when there is none).
 2. **A published report**, for every tool on the machine: `<state>/usage/<login key>.json` (B1), an
-   object `{"version": 2, "accountUuid", "organizationUuid", "source", "fetchedAt", "windows"}`. It is keyed by login, not by
+   object `{"version": 2, "accountUuid", "organizationUuid", "source", "fetchedAt", "windows", "limits"}`. It is keyed by login, not by
    account name, so it stays right when a directory logs in as someone else and when two directories
    hold one login. Without a login there is no published report.
 3. **Claude Code's cache**, `cachedUsageUtilization` in the global config, with `source`
@@ -745,23 +751,27 @@ are three sources, asked in this order:
 Between 2 and 3 the published report is used, unless the cache is fresh and the report is either stale
 or older than the cache. A report that is not an object, has another `version`, `accountUuid` or `organizationUuid`, or lacks
 a non-empty `source` or a readable `fetchedAt` counts as absent, as does such an answer from 1. In
-`windows`, values that are not objects are left out and fields of the wrong type are `null`.
+`windows` and `limits`, values that are not objects are left out, as are rows of `limits` without a non-empty string
+`kind`, and fields of the wrong type (and an empty `scopeKey`) are `null`. A `limits` that is absent or not a list is `[]`.
 `fetchedAt` in the result is UTC with exactly three fractional digits (finer digits dropped).
 
 `publishUsage(login, report)` writes source 2 and returns its path. It creates `<state>/usage/`
 (B1's rules) and replaces the whole file by a temporary sibling and a rename (A3 steps 3 and 4, no
 lock: the last writer wins). An argument that is not a known login, an empty `source`, a `fetchedAt` or `resetsAt` that is not
-RFC 3339, or a negative `utilization` is `INVALID_ENTRY` and nothing is written. A provider that also
+RFC 3339, a negative `utilization` or `percent`, or an empty `kind` or `scopeKey` is `INVALID_ENTRY` and nothing is written. A `kind` this spec does not know is accepted. A provider that also
 wants limits recorded calls `markLimited` (B5) itself, for example with `limitFromUsage`.
 
 Claude Code writes its cache as
 `{fetchedAtMs, accountUuid?, utilization: {five_hour: {utilization, resets_at}, seven_day: ...,
-seven_day_opus: ...}}`. For source 3, `data` is that object verbatim (it is `null` for the others),
+seven_day_opus: ..., limits: [{kind, percent, resets_at, scope, scope_key}]}}`. For source 3, `data` is that object verbatim (it is `null` for the others),
 `fetchedAt` is its `fetchedAtMs` (`null` if absent) and `windows` comes from `data.utilization` (`{}`
-without one). It is also `stale` when its `accountUuid` differs from the global config's
+without one). `limits` comes from `data.utilization.limits`, leaving out rows whose `scope.surface` is not `null`: those
+limit one surface and not the account. Claude Code rounds its percentages up, so 99.1 is shown as 100 while the account
+still works. `utilization_precise` and `percent_precise` are therefore used when they are numbers. It is also `stale` when its `accountUuid` differs from the global config's
 `oauthAccount.accountUuid` (both absent counts as equal). That is Claude Code's own rule for ignoring
 the cache. Claude Code writes it at most once a minute and only when it fetches usage, so it can lag a
-live session.
+live session. The cache belongs to a directory, so without a published report two directories with one login can
+show different numbers.
 
 `login`, `identity` and `usage` take **either a name or a resolution** (the result of `resolve()`), and then read that
 resolution's `globalConfig`. A status line MUST pass the resolution, because for
@@ -950,8 +960,21 @@ an account is therefore
 - `.claude-code-multi-account-state.json` in the account dir when it has none. Entries in it do not apply
   once the account has a login.
 
+An account whose own `settings.json` replaces the login (an `env` block or `apiKeyHelper`, A1) counts as having none here:
+what it runs into is not the login's limit. A variable can replace the login too, but only the caller knows whether the
+`claude` it speaks of runs with it. So a tool MUST NOT record a limit that a session met while its resolution has
+`overriddenBy`, and MUST NOT record what `usage` says of the login for an account whose login is replaced.
+
+"Has no login" means that the global config is missing or names none. When it is there but is not a
+readable UTF-8 JSON object, who is signed in is not known, and `markLimited` and `clearLimited` fail with
+`STATE_FILE_INVALID` and the path of the global config: an entry in the wrong file would be lost without a word. Reads
+use the file in the account dir then.
+
 Every function here takes an account name and finds the file through it, so a caller never handles ids. The
-login is read once per call.
+login is read once per call. `markLimited` also takes a resolution (as in B2) and then uses its `configDir` and
+`globalConfig`; a program that runs inside a session, such as a status line or a hook, SHOULD pass that, for the reason
+given in B2. A resolution without either is `ACCOUNT_NOT_FOUND`. The file is found through the environment (B1), so tools
+that disagree on `XDG_STATE_HOME` do not see each other's limits.
 
 ```json
 {
@@ -965,14 +988,16 @@ login is read once per call.
 }
 ```
 
-- One entry per `(window, model)`; `model` is `null` (or absent) for a window covering all models.
+- One entry per `(window, model)`; `model` is `null` (or absent) for a window covering all models, and otherwise
+  Claude Code's own key for the limit (`opus`, `sonnet`, `fable`: the `scopeKey` of B2). It is compared exactly and is not a model
+  id: Claude Code does not say which ids a key covers, so a caller that starts from an id picks the key itself.
   `until` is an RFC 3339 instant with upper-case `T` and `Z` or a numeric offset, and optional
   fractional seconds (`2026-10-09T14:00:00Z`, `2026-10-09T16:00:00+02:00`); instants are always
   compared as instants. `updatedAt` is written as UTC with whole seconds.
 - `markLimited(name, entry)` and `clearLimited(name, window, model)` read, merge and write under
   the A3 lock. An `entry` needs a non-empty string `window`, a `model` that is `null` or a
   non-empty string, a valid `until`, and string `reason` and `updatedBy` if present; anything else
-  is `INVALID_ENTRY` (checked after the account gate). Merging keeps the new entry for a key when
+  is `INVALID_ENTRY` (checked after the account gate and before the login). Merging keeps the new entry for a key when
   its `until` is equal or later, and the old one otherwise, then drops entries whose `until <= now`.
   An entry for a new key is appended. A past `until` in the new entry is dropped too.
 - Everything else is preserved verbatim: other top-level keys, entries written by other tools
@@ -1007,7 +1032,10 @@ entries. Neither needs the other, and nothing else in this spec depends on eithe
 
 - `limitFromUsage(usage, now)` takes the result of `usage` (B2). It looks at the windows `five_hour`,
   `seven_day`, `seven_day_opus` and `seven_day_sonnet`, in that order; the last two give `seven_day` with
-  `model` `opus` or `sonnet`. A window gives an entry when its `utilization` is at least 100 and its
+  `model` `opus` or `sonnet`. Then it looks at each row of `limits`, by `kind` and never by a label: `session` gives `five_hour`,
+  `weekly_all` gives `seven_day`, and `weekly_scoped` with a `scopeKey` gives `seven_day` with that key as the `model`. Other
+  kinds give nothing. Both are read because a source may have only one of them; when two give the same `(window, model)` there is one
+  entry, in the place of the first, with the later `until`. A window or row gives an entry when its `utilization` or `percent` is at least 100 and its
   `resetsAt` is an RFC 3339 instant later than `now` (compared before rounding), with `until` truncated to whole
   seconds as UTC `YYYY-MM-DDTHH:MM:SSZ`, `reason` `rate_limit` and `model` `null` unless given above. Other windows do not limit Claude Code itself. `null`, or a usage that is `stale`, gives none.
 - `limitFromStatusLine(payload, now)` looks at `payload.rate_limits.five_hour` and then
@@ -1032,7 +1060,9 @@ name bytewise (`default` is just a name here). `next(pool, current, now, {model}
 available member after `current` in that order, wrapping; the candidates after `current` come
 first, then the ones up to and including `current`, so when only `current` is available it is
 returned. A `current` that is not a member starts from the top. Both return `null` when no member is
-available. A bad pool name is `INVALID_NAME`, and an invalid spec file in any `ok` account (`default`
+available. In `next` and `nextFrom`, the candidates with the same login as `current` (B2, and `null` when settings replace
+it, B5) come after all the others, in their order: a limit belongs to the login, so they are no way around one, also when it
+has not been recorded yet. A bad pool name is `INVALID_NAME`, and an invalid spec file in any `ok` account (`default`
 first, then names), whether or not it names the pool, is `SPEC_FILE_INVALID`. Availability is B5's, so
 members with the same login are limited together.
 
@@ -1308,8 +1338,14 @@ Known caveats, not relied on:
   `publishUsage` take the login, and published reports are stored per login (`version` 2), so one person in
   two organizations no longer has one report overwrite the other. `identity` uses Claude Code's own field
   names: `emailAddress`, `organizationName` and `organizationUuid` instead of `email`, `orgName` and `orgUuid`.
+- B2: `usage` returns `limits`, Claude Code's own list, which names limits of one model such as Fable's, and reports may
+  carry it. Claude Code's precise percentages are used, since the others are rounded up and reached 100 too early.
 - B5: breaking: limits are stored per login in the OS state directory. They no longer follow a directory that
-  is signed in to another login, and directories with the same login share them.
+  is signed in to another login, and directories with the same login share them. `limitFromUsage` also reads `limits`. `markLimited` takes a
+  resolution too, and refuses when it cannot tell who is signed in. An account whose settings replace the login keeps its
+  own limits.
+- B6: `next` and `nextFrom` try accounts with another login first.
+- Files of 0.3 are ignored and can be deleted: `usage/<accountUuid>.json`, and the state file of an account that has a login.
 - B1: `selectAccounts` returns the `login`, and says that it lists directories.
 - B8: breaking: `loginsDiffer` replaces `accountsDiffer` and also compares the organization.
 

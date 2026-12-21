@@ -75,9 +75,11 @@ is sufficient on its own. What is left:
 
 ## Added in v0.4.0
 
-- `limitFromUsage` reads fixed window keys (`seven_day_opus`, `seven_day_sonnet`). Claude Code 2.1.353 also caches a
-  `limits` list (`kind`, `percent`, `resets_at`, `scope.model`, `scope_key`) that names model limits without a window
-  key of their own, seen with `scope_key` `fable`. Such a limit is not recorded today. Reading that list would follow Claude Code
-  instead of a list of models kept here.
+- A meter at its limit has not been observed in Claude Code's cache, only lower ones. Each window there also has a `locked_reason`,
+  seen only as `null`, which may be a better sign of a limit than 100 percent.
+- Claude Code's cache names the account but not the organization. When a directory is signed in to another organization of the
+  same account, the cache could pass as fresh for up to an hour and be filed under the new login. Whether Claude Code clears
+  it at sign-in is not known.
+- Claude Code does not say which model ids a scope key such as `fable` covers, so nothing here maps one to the other.
 - Whether Claude Code refuses a resume on the same account in another organization is not observed. `loginsDiffer` counts it
   as another login, which only adds a flag that is harmless when it is not needed.

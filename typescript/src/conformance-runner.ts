@@ -39,6 +39,7 @@ import {
   publishUsage,
   locateSession,
   markLimited,
+  markLimitedFor,
   next,
   nextFrom,
   pick,
@@ -159,7 +160,9 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
     case "limit_from_status_line":
       return { entries: limitFromStatusLine(a["payload"], new Date(c.now)) };
     case "mark_limited":
-      return markLimited(inputs, name, a["entry"] as LimitInput);
+      return a["resolve"] === true
+        ? markLimitedFor(inputs, await resolve(inputs, c.options ?? {}), a["entry"] as LimitInput)
+        : markLimited(inputs, name, a["entry"] as LimitInput);
     case "clear_limited":
       return clearLimited(inputs, name, a["window"] as string, (a["model"] as string | null | undefined) ?? null);
     case "available":

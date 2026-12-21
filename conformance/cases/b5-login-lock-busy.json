@@ -1,0 +1,52 @@
+{
+  "id": "b5-login-lock-busy",
+  "description": "the lock is that of the login's file",
+  "spec": [
+    "B5"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-1\", \"organizationUuid\": \"org-1\"}}"
+    },
+    "/home/p/.local/state/claude-code-multi-account/limits/acc-1.org-1.json.lock": {
+      "type": "dir",
+      "mtime": "2026-10-06T12:00:00Z"
+    }
+  },
+  "op": {
+    "name": "mark_limited",
+    "args": {
+      "name": "work",
+      "entry": {
+        "window": "five_hour",
+        "model": null,
+        "until": "2026-10-06T14:00:00Z",
+        "reason": "rate_limit",
+        "updatedBy": "t"
+      }
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "LOCK_BUSY",
+      "path": "/home/p/.local/state/claude-code-multi-account/limits/acc-1.org-1.json.lock"
+    }
+  },
+  "expectFs": {
+    "/home/p/.local/state/claude-code-multi-account/limits/acc-1.org-1.json": null,
+    "/home/p/.local/state/claude-code-multi-account/limits/acc-1.org-1.json.lock": {
+      "type": "dir"
+    }
+  }
+}

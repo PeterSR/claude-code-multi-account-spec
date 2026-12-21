@@ -39,25 +39,34 @@ function counts(src: Readonly<Record<string, string | undefined>>, k: string): b
   return TRUTHY_VARS.has(k) ? TRUTHY.has(v.trim().toLowerCase()) : v !== "";
 }
 
+/** The string values of the `env` block of an account's `settings.json`, and whether it has an `apiKeyHelper`. */
+async function readSettings(ctx: Ctx, configDir: string | null): Promise<{ settingsEnv: Record<string, string>; helper: boolean }> {
+  const settings = configDir === null ? undefined : await ctx.readJson(ctx.P.join(configDir, "settings.json"));
+  if (!isObject(settings)) return { settingsEnv: {}, helper: false };
+  const e = isObject(settings["env"]) ? settings["env"] : {};
+  const h = settings["apiKeyHelper"];
+  return {
+    settingsEnv: Object.fromEntries(Object.entries(e).filter((kv): kv is [string, string] => typeof kv[1] === "string")),
+    helper: typeof h === "string" && h !== "",
+  };
+}
+
+/**
+ * Whether the account's own `settings.json` makes Claude Code use something else than the login. Unlike a variable,
+ * that holds for every program that asks.
+ */
+export async function settingsReplaceLogin(ctx: Ctx, configDir: string): Promise<boolean> {
+  const { settingsEnv, helper } = await readSettings(ctx, configDir);
+  return helper || AUTH_CLEARABLE.some((k) => counts(settingsEnv, k));
+}
+
 /**
  * Variables and settings that replace the login (A4 `overriddenBy`), in fixed order. `configDir` is
  * where `settings.json` is looked up (its `env` block and `apiKeyHelper`); null skips that.
  */
 export async function overriddenBy(ctx: Ctx, configDir: string | null, clearAuthOverrides = false): Promise<string[]> {
   const env = ctx.inputs.env;
-  let settingsEnv: Record<string, string> = {};
-  let helper = false;
-  if (configDir !== null) {
-    const settings = await ctx.readJson(ctx.P.join(configDir, "settings.json"));
-    if (isObject(settings)) {
-      const e = settings["env"];
-      if (isObject(e)) {
-        settingsEnv = Object.fromEntries(Object.entries(e).filter((kv): kv is [string, string] => typeof kv[1] === "string"));
-      }
-      const h = settings["apiKeyHelper"];
-      helper = typeof h === "string" && h !== "";
-    }
-  }
+  const { settingsEnv, helper } = await readSettings(ctx, configDir);
   const out: string[] = [];
   for (const k of AUTH_CLEARABLE) if ((!clearAuthOverrides && counts(env, k)) || counts(settingsEnv, k)) out.push(k);
   if (env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] !== undefined) out.push("CLAUDE_SECURESTORAGE_CONFIG_DIR");

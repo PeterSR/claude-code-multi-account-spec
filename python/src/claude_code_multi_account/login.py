@@ -62,7 +62,7 @@ def login_for(inp: Inputs, resolution: Resolution) -> Login | None:
 def accounts_with_login(inp: Inputs, wanted: Login) -> list[str]:
     """Turns a login back into names, `default` first, then by name. Several directories can hold one
     login. A login without two usable ids is `INVALID_ENTRY`."""
-    if login_of(wanted.account_uuid, wanted.organization_uuid) is None:
+    if not isinstance(wanted, Login) or login_of(wanted.account_uuid, wanted.organization_uuid) is None:
         raise MultiAccountError(E.INVALID_ENTRY, "invalid login")
     ctx = Context(inp)
     return [e.name for e in ctx.primaries() if account_login(ctx, e.name) == wanted]

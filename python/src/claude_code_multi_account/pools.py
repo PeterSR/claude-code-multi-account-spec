@@ -7,7 +7,7 @@ from .context import Context
 from .errors import MultiAccountError
 from .inputs import Inputs
 from .ioerr import io_errors
-from .limits import is_available
+from .limits import is_available, other_logins_first
 from .paths import is_valid_name
 
 
@@ -50,7 +50,7 @@ def pick(inp: Inputs, pool: str, model: str | None = None) -> str | None:
 def next_in_pool(inp: Inputs, pool: str, current: str, model: str | None = None) -> str | None:
     """The next available member after `current` in pick order, wrapping; None if none."""
     ctx = Context(inp)
-    return _first_available(ctx, _rotation(_members(ctx, pool), current), model)
+    return _first_available(ctx, other_logins_first(ctx, _rotation(_members(ctx, pool), current), current), model)
 
 
 def _usable(ctx: Context, candidates: list[str]) -> list[str]:
@@ -75,7 +75,7 @@ def next_from(inp: Inputs, candidates: list[str], current: str, model: str | Non
     """The next available account after `current` in an ordered list, wrapping; None if none.
 
     An alias group counts as one account: candidates that are the same account as `current` are
-    tried last, and only once.
+    tried last, and only once. Those with the login of `current` come after all others.
     """
     ctx = Context(inp)
     usable = _usable(ctx, list(candidates))
@@ -85,7 +85,7 @@ def next_from(inp: Inputs, candidates: list[str], current: str, model: str | Non
     else:
         rest = usable[pos + 1:] + usable[:pos]
         order = [n for n in rest if not ctx.same_account(n, current)] + [usable[pos]]
-    return _first_available(ctx, order, model)
+    return _first_available(ctx, other_logins_first(ctx, order, current), model)
 
 
 @io_errors

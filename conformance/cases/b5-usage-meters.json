@@ -1,0 +1,75 @@
+{
+  "id": "b5-usage-meters",
+  "description": "each kind gives its window, and a scoped one its scope key as the model",
+  "spec": [
+    "B5"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "limit_from_usage",
+    "args": {
+      "usage": {
+        "source": "x",
+        "fetchedAt": "2026-10-06T11:59:00.000Z",
+        "data": null,
+        "stale": false,
+        "limits": [
+          {
+            "kind": "weekly_scoped",
+            "scopeKey": "fable",
+            "percent": 100,
+            "resetsAt": "2026-10-09T14:00:00Z"
+          },
+          {
+            "kind": "session",
+            "scopeKey": null,
+            "percent": 100,
+            "resetsAt": "2026-10-06T14:00:00Z"
+          },
+          {
+            "kind": "weekly_all",
+            "scopeKey": null,
+            "percent": 100,
+            "resetsAt": "2026-10-09T14:00:00Z"
+          }
+        ],
+        "windows": {}
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": [
+        {
+          "window": "seven_day",
+          "model": "fable",
+          "until": "2026-10-09T14:00:00Z",
+          "reason": "rate_limit"
+        },
+        {
+          "window": "five_hour",
+          "model": null,
+          "until": "2026-10-06T14:00:00Z",
+          "reason": "rate_limit"
+        },
+        {
+          "window": "seven_day",
+          "model": null,
+          "until": "2026-10-09T14:00:00Z",
+          "reason": "rate_limit"
+        }
+      ]
+    }
+  }
+}

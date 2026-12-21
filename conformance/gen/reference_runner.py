@@ -888,7 +888,7 @@ class Lib:
         ws = r.get('windows') if isinstance(r.get('windows'), dict) else {}
         inner = {k: dict(v, resets_at=v.get('resetsAt')) for k, v in ws.items() if isinstance(v, dict)}
         return {'source': r['source'], 'fetchedAt': at.strftime('%Y-%m-%dT%H:%M:%S.') + '%03dZ' % (at.microsecond // 1000), 'data': None,
-                'windows': self.usage_windows({'utilization': inner}), 'stale': not datetime.timedelta(0) <= age <= datetime.timedelta(hours=1)}
+                'windows': self.usage_windows({'utilization': inner}, False), 'limits': self.usage_rows(r.get('limits'), 'scopeKey', 'resetsAt', ['percent']), 'stale': not datetime.timedelta(0) <= age <= datetime.timedelta(hours=1)}
 
     def usage_file(self, ids):
         return self.P.join(self.P.join(self.op_os_dirs({})['state'], 'usage'), '.'.join(ids) + '.json')
@@ -924,13 +924,18 @@ class Lib:
                 good = False
             if w['resetsAt'] is not None and self.entry_until({'until': w['resetsAt']}) is None:
                 good = False
+        for m in r.get('limits', []):
+            if not m.get('kind') or m.get('scopeKey') == '' or (m.get('percent') or 0) < 0:
+                good = False
+            if m.get('resetsAt') is not None and self.entry_until({'until': m['resetsAt']}) is None:
+                good = False
         if not good:
             raise Err('INVALID_ENTRY')
         path = self.usage_file(ids)
         directory = self.P.dirname(path)
         self.make_state_dir(directory, directory)
         u = self.report_usage(r)
-        self.write_file(path, json.dumps({'version': 2, **self.login_doc(ids), 'source': r['source'], 'fetchedAt': u['fetchedAt'], 'windows': u['windows']}))
+        self.write_file(path, json.dumps({'version': 2, **self.login_doc(ids), 'source': r['source'], 'fetchedAt': u['fetchedAt'], 'windows': u['windows'], 'limits': u['limits']}))
         return {'path': path}
 
     def cached_usage(self, d):
@@ -942,18 +947,35 @@ class Lib:
         if isinstance(ms, (int, float)) and not isinstance(ms, bool):
             dt = datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc)
             fa = dt.strftime('%Y-%m-%dT%H:%M:%S.') + '%03dZ' % (int(ms) % 1000)
-        return {'source': 'claude-code', 'fetchedAt': fa, 'data': u, 'windows': self.usage_windows(u), 'stale': self.usage_stale(u, d)}
+        inner = u.get('utilization')
+        rows = inner.get('limits') if isinstance(inner, dict) else None
+        rows = [m for m in rows if not (isinstance(m, dict) and isinstance(m.get('scope'), dict) and m['scope'].get('surface') is not None)] if isinstance(rows, list) else None
+        return {'source': 'claude-code', 'fetchedAt': fa, 'data': u, 'windows': self.usage_windows(u, True), 'limits': self.usage_rows(rows, 'scope_key', 'resets_at', ['percent_precise', 'percent']), 'stale': self.usage_stale(u, d)}
 
     @staticmethod
-    def usage_windows(u):
+    def num(m, keys):
+        for k in keys:
+            if isinstance(m.get(k), (int, float)) and not isinstance(m[k], bool):
+                return m[k]
+        return None
+
+    def usage_rows(self, rows, scope, resets, percents):
+        out = []
+        for m in rows if isinstance(rows, list) else []:
+            if isinstance(m, dict) and isinstance(m.get('kind'), str) and m['kind'] != '':
+                sk, ra = m.get(scope), m.get(resets)
+                out.append({'kind': m['kind'], 'scopeKey': sk if isinstance(sk, str) and sk != '' else None,
+                            'percent': self.num(m, percents), 'resetsAt': ra if isinstance(ra, str) else None})
+        return out
+
+    def usage_windows(self, u, precise):
         w = {}
         inner = u.get('utilization')
         if isinstance(inner, dict):
             for k, v in inner.items():
                 if isinstance(v, dict):
-                    pc = v.get('utilization')
                     ra = v.get('resets_at')
-                    w[k] = {'utilization': pc if isinstance(pc, (int, float)) and not isinstance(pc, bool) else None,
+                    w[k] = {'utilization': self.num(v, ['utilization_precise', 'utilization'] if precise else ['utilization']),
                             'resetsAt': ra if isinstance(ra, str) else None}
         return w
 
@@ -1109,33 +1131,65 @@ class Lib:
         return {'name': n, 'configDir': self.canon(n)}
 
     # state file
-    def state_path(self, name):
-        ids = self.login_in(self.global_config(name))
+    def place(self, args):
+        """(config home, global config) of a name, or of the resolution."""
+        if args.get('resolve'):
+            r = self.op_resolve({})
+            if r['configDir'] is None or r['globalConfig'] is None:
+                raise Err('ACCOUNT_NOT_FOUND')
+            return r['configDir'], r['globalConfig']
+        self.gate(args['name'])
+        return self.place_of(args['name'])
+
+    def place_of(self, name):
+        return self.cfg_home(name), self.global_config(name)
+
+    def limits_ids(self, place):
+        senv, helper = self.settings_env(place[0])
+        replaced = helper or any(senv.get(k, '') != '' and (k not in TRUTHY_VARS or senv[k].strip().lower() in TRUTHY) for k in AUTH_CLEARABLE)
+        return None if replaced else self.login_in(place[1])
+
+    def check_known(self, place):
+        """Writes need to know who is signed in: a global config that is there must be an object."""
+        senv, helper = self.settings_env(place[0])
+        if helper or any(senv.get(k, '') != '' and (k not in TRUTHY_VARS or senv[k].strip().lower() in TRUTHY) for k in AUTH_CLEARABLE):
+            return
+        try:
+            self.fs.stat(place[1])
+        except FsErr as e:
+            if e.code in ('ENOENT', 'ENOTDIR'):
+                return
+        if not isinstance(self.read_json(place[1]), dict):
+            raise Err('STATE_FILE_INVALID', place[1])
+
+    def state_path(self, place):
+        ids = self.limits_ids(place)
         if ids is not None:
             return self.P.join(self.P.join(self.op_os_dirs({})['state'], 'limits'), '.'.join(ids) + '.json')
-        return self.P.join(self.cfg_home(name), '.claude-code-multi-account-state.json')
+        return self.P.join(place[0], '.claude-code-multi-account-state.json')
 
     def read_state(self, name):
         """For reads: anything not understood is an empty state."""
-        d = self.read_json(self.state_path(name))
-        if not self.state_ok(d, name):
+        place = self.place_of(name)
+        d = self.read_json(self.state_path(place))
+        if not self.state_ok(d, place):
             return {'version': 1, 'limits': []}
         d.setdefault('limits', [])
         return d
 
-    def state_ok(self, d, name):
-        ids = self.login_in(self.global_config(name))
+    def state_ok(self, d, place):
+        ids = self.limits_ids(place)
         return (isinstance(d, dict) and not isinstance(d.get('version'), bool) and d.get('version') == 1
                 and (ids is None or self.login_ids(d) == ids)
                 and ('limits' not in d or isinstance(d['limits'], list)) and json_depth(d) <= MAX_DEPTH)
 
-    def read_state_for_write(self, name):
-        sp = self.state_path(name)
+    def read_state_for_write(self, place):
+        sp = self.state_path(place)
         try:
             n = self.fs.stat(sp)
         except FsErr as e:
             if e.code in ('ENOENT', 'ENOTDIR'):
-                return {'version': 1, **(self.login_doc(self.login_in(self.global_config(name))) or {}), 'limits': []}
+                return {'version': 1, **(self.login_doc(self.limits_ids(place)) or {}), 'limits': []}
             raise Err('STATE_FILE_INVALID', sp)
         try:
             if n.type != 'file' or n.unreadable:
@@ -1143,7 +1197,7 @@ class Lib:
             d = json.loads(n.content.decode('utf-8'))
         except (ValueError, RecursionError):
             raise Err('STATE_FILE_INVALID', sp)
-        if not self.state_ok(d, name):
+        if not self.state_ok(d, place):
             raise Err('STATE_FILE_INVALID', sp)
         d.setdefault('limits', [])
         return d
@@ -1182,21 +1236,21 @@ class Lib:
         return out
 
     def op_mark_limited(self, args):
-        name = args['name']
-        self.gate(name)
+        place = self.place(args)
         e = dict(args['entry'])
         if not self.valid_entry(e):
             raise Err('INVALID_ENTRY')
+        self.check_known(place)
         e['updatedAt'] = iso(self.now)
         e.setdefault('model', None)
-        sp = self.state_path(name)
-        if self.login_in(self.global_config(name)) is not None:
+        sp = self.state_path(place)
+        if self.limits_ids(place) is not None:
             directory = self.P.dirname(sp)
             self.make_state_dir(directory, directory)
         box = {}
 
         def fn():
-            st = self.read_state_for_write(name)
+            st = self.read_state_for_write(place)
             lim = st['limits']
             k = self.entry_key(e)
             for i, o in enumerate(lim):
@@ -1214,9 +1268,9 @@ class Lib:
         return {'limits': box['st']['limits']}
 
     def op_clear_limited(self, args):
-        name = args['name']
-        self.gate(name)
-        sp = self.state_path(name)
+        place = self.place(args)
+        self.check_known(place)
+        sp = self.state_path(place)
         try:
             self.fs.lstat(sp)
         except FsErr:
@@ -1224,7 +1278,7 @@ class Lib:
         box = {}
 
         def fn():
-            st = self.read_state_for_write(name)
+            st = self.read_state_for_write(place)
             k = (args['window'], args.get('model'))
             st['limits'] = self.drop_past([x for x in st['limits'] if self.entry_key(x) != k])
             box['st'] = st
@@ -1279,6 +1333,10 @@ class Lib:
             cands = m
         else:
             cands = [n for n in m[pos + 1:] + m[:pos] if not self.same_account(n, cur)] + [m[pos]]
+        ids = self.limits_ids(self.place_of(cur)) if self.usable(cur) else None
+        if ids is not None:
+            same = {n for n in cands if self.limits_ids(self.place_of(n)) == ids}
+            cands = [n for n in cands if n not in same] + [n for n in cands if n in same]
         return self.first_available(cands, model)
 
     def op_pick(self, args):
@@ -1748,14 +1806,26 @@ class Lib:
         u, out = args['usage'], []
         if u is None or u['stale']:
             return {'entries': out}
-        for key, model in (('five_hour', None), ('seven_day', None), ('seven_day_opus', 'opus'), ('seven_day_sonnet', 'sonnet')):
-            w = u['windows'].get(key)
+        all_ = [('five_hour', None, u['windows'].get('five_hour')), ('seven_day', None, u['windows'].get('seven_day')),
+                ('seven_day', 'opus', u['windows'].get('seven_day_opus')), ('seven_day', 'sonnet', u['windows'].get('seven_day_sonnet'))]
+        for m in u.get('limits', []):
+            row = {'utilization': m['percent'], 'resetsAt': m['resetsAt']}
+            if m['kind'] == 'session':
+                all_.append(('five_hour', None, row))
+            elif m['kind'] == 'weekly_all':
+                all_.append(('seven_day', None, row))
+            elif m['kind'] == 'weekly_scoped' and m['scopeKey']:
+                all_.append(('seven_day', m['scopeKey'], row))
+        best = {}
+        for window, model, w in all_:
             if w is None or w['utilization'] is None or w['utilization'] < 100:
                 continue
             until = self.entry_until({'until': w['resetsAt']})
             if until is None or until <= self.now:
                 continue
-            out.append({'window': 'seven_day' if model else key, 'model': model, 'until': until.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+            best[window, model] = max(until, best.get((window, model), until))
+        for (window, model), until in best.items():
+            out.append({'window': window, 'model': model, 'until': until.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
                         'reason': 'rate_limit'})
         return {'entries': out}
 

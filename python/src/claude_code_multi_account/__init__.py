@@ -23,7 +23,7 @@ from .inputs import (
 )
 from .login import accounts_with_login, login, login_for
 from .usage import publish_usage
-from .limits import available, available_at, clear_limited, limits, mark_limited
+from .limits import available, available_at, clear_limited, limits, mark_limited, mark_limited_for
 from .mapping import map_config_dir
 from .marker import parse_marker
 from .memfs import MemoryFs
@@ -82,7 +82,7 @@ __all__ = [
     "available_at", "claim", "identity_for", "limits", "pool_members", "project_slug", "session_of_pid",
     "sessions_for", "spec_file", "unclaim", "update_spec_file", "usage_for",
     "HandoverResult", "LimitEntry", "Limits", "SlotState", "activate", "adopt", "available", "clear_limited",
-    "handover_session", "mark_limited", "next_from", "next_in_pool", "pick", "pick_from", "slot",
+    "handover_session", "mark_limited", "mark_limited_for", "next_from", "next_in_pool", "pick", "pick_from", "slot",
     "Account", "AccountList", "Clock", "ConfigDirMapping", "Conflict", "Created", "CredentialLocation",
     "Credentials", "EmptyProcessTable", "EnvDelta", "FixedClock", "Fs", "FsError", "Identity", "Inputs",
     "Keychain", "LaunchEnv", "Marker", "MemoryFs", "MultiAccountError", "OsDirs", "OsFs", "ProcessInfo",

@@ -63,7 +63,8 @@
             "utilization": 7.5,
             "resetsAt": null
           }
-        }
+        },
+        "limits": []
       }
     }
   }

@@ -11,13 +11,14 @@ from typing import Any
 from . import errors as E
 from .atomic import lock_dir, write_file_atomic
 from .context import Context
+from .env import settings_replace_login
 from .errors import MultiAccountError
 from .fs import FILE, FsError
 from .inputs import Inputs
 from .ioerr import io_errors
 from .jsonio import MAX_DEPTH, parse_json
-from .login import account_login, login_key, login_of
-from .models import LimitEntry, Limits, Login
+from .login import config_login, login_key, login_of
+from .models import LimitEntry, Limits, Login, Resolution
 from .osdirs import os_dirs
 from .statedir import mkdir_state
 from .timeutil import Instant, format_time, instant_of, parse_instant
@@ -31,13 +32,50 @@ class _File:
 
     path: str
     login: Login | None
+    # the global config that is there but cannot be understood, so who is signed in is not known
+    unclear: str | None = None
 
 
 def _limits_file(ctx: Context, name: str) -> _File:
-    login = account_login(ctx, name)
+    return _limits_file_at(ctx, ctx.config_home(name), ctx.global_config_path(name))
+
+
+def _limits_file_at(ctx: Context, config_dir: str, global_config: str) -> _File:
+    own = ctx.P.join(config_dir, STATE_FILE)
+    if settings_replace_login(ctx, config_dir):
+        return _File(own, None)
+    config = ctx.read_json(global_config)
+    if not isinstance(config, dict):
+        return _File(own, None, None if _is_missing(ctx, global_config) else global_config)
+    login = config_login(config)
     if login is None:
-        return _File(ctx.P.join(ctx.config_home(name), STATE_FILE), None)
+        return _File(own, None)
     return _File(ctx.P.join(os_dirs(ctx.inp).state, "limits", login_key(login) + ".json"), login)
+
+
+def _is_missing(ctx: Context, path: str) -> bool:
+    try:
+        ctx.fs.stat(path)
+    except FsError as e:
+        return e.code in ("ENOENT", "ENOTDIR")
+    return False
+
+
+def _check_clear(file: _File) -> None:
+    """Refuses when who is signed in is not known: the entry could end up where nobody looks."""
+    if file.unclear is not None:
+        raise MultiAccountError(E.STATE_FILE_INVALID, "the global config cannot be read, so whose limit this is is not known", file.unclear)
+
+
+def other_logins_first(ctx: Context, candidates: list[str], current: str) -> list[str]:
+    """Moves the candidates that share `current`'s login behind the others, keeping the order (B6). A limit
+    belongs to the login, so they are no way around one."""
+    if current != "default" and ctx.entry(current) is None:
+        return candidates
+    mine = _limits_file(ctx, current).login
+    if mine is None:
+        return candidates
+    return sorted(candidates, key=lambda n: _limits_file(ctx, n).login == mine)
 
 
 class _Invalid(Exception):
@@ -122,8 +160,26 @@ def mark_limited(inp: Inputs, name: str, entry: LimitEntry) -> Limits:
     """
     ctx = Context(inp)
     ctx.gate(name)
+    return _mark(ctx, _limits_file(ctx, name), entry)
+
+
+@io_errors
+def mark_limited_for(inp: Inputs, resolution: Resolution, entry: LimitEntry) -> Limits:
+    """Like `mark_limited` but for a `resolve()` result, for a program that runs inside a session, such as a
+    status line or a hook.
+
+    A limit seen while the resolution has `overridden_by` is not the login's and must not be recorded. A
+    resolution without a directory (a pool) is `ACCOUNT_NOT_FOUND`.
+    """
+    if resolution.config_dir is None or resolution.global_config is None:
+        raise MultiAccountError(E.ACCOUNT_NOT_FOUND, "the resolution has no account directory")
+    ctx = Context(inp)
+    return _mark(ctx, _limits_file_at(ctx, resolution.config_dir, resolution.global_config), entry)
+
+
+def _mark(ctx: Context, file: _File, entry: LimitEntry) -> Limits:
     _validate(entry)
-    file = _limits_file(ctx, name)
+    _check_clear(file)
     new: dict[str, Any] = {"window": entry.window, "model": entry.model, "until": entry.until}
     if entry.reason is not None:
         new["reason"] = entry.reason
@@ -155,6 +211,7 @@ def clear_limited(inp: Inputs, name: str, window: str, model: str | None = None)
     ctx = Context(inp)
     ctx.gate(name)
     file = _limits_file(ctx, name)
+    _check_clear(file)
     try:
         ctx.fs.lstat(file.path)
     except FsError:

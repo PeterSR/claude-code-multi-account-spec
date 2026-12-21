@@ -1,0 +1,98 @@
+{
+  "id": "b2-publish-usage-limits",
+  "description": "the list is stored, kinds this spec does not know included",
+  "spec": [
+    "B2"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "publish_usage",
+    "args": {
+      "login": {
+        "accountUuid": "acc-1",
+        "organizationUuid": "org-1"
+      },
+      "report": {
+        "source": "usage-monitor",
+        "fetchedAt": "2026-10-06T11:50:00Z",
+        "windows": {
+          "five_hour": {
+            "utilization": 42,
+            "resetsAt": "2026-10-06T14:00:00Z"
+          },
+          "seven_day": {
+            "utilization": 7.5,
+            "resetsAt": null
+          }
+        },
+        "limits": [
+          {
+            "kind": "weekly_scoped",
+            "scopeKey": "fable",
+            "percent": 100,
+            "resetsAt": "2026-10-09T14:00:00Z"
+          },
+          {
+            "kind": "new",
+            "scopeKey": null,
+            "percent": null,
+            "resetsAt": null
+          }
+        ]
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "path": "/home/p/.local/state/claude-code-multi-account/usage/acc-1.org-1.json"
+    }
+  },
+  "expectFs": {
+    "/home/p/.local/state/claude-code-multi-account/usage/acc-1.org-1.json": {
+      "type": "file",
+      "mode": "0600",
+      "contentJson": {
+        "version": 2,
+        "accountUuid": "acc-1",
+        "organizationUuid": "org-1",
+        "source": "usage-monitor",
+        "fetchedAt": "2026-10-06T11:50:00.000Z",
+        "windows": {
+          "five_hour": {
+            "utilization": 42,
+            "resetsAt": "2026-10-06T14:00:00Z"
+          },
+          "seven_day": {
+            "utilization": 7.5,
+            "resetsAt": null
+          }
+        },
+        "limits": [
+          {
+            "kind": "weekly_scoped",
+            "scopeKey": "fable",
+            "percent": 100,
+            "resetsAt": "2026-10-09T14:00:00Z"
+          },
+          {
+            "kind": "new",
+            "scopeKey": null,
+            "percent": null,
+            "resetsAt": null
+          }
+        ]
+      }
+    }
+  }
+}

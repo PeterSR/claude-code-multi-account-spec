@@ -62,7 +62,8 @@
         }
       },
       "stale": false,
-      "source": "claude-code"
+      "source": "claude-code",
+      "limits": []
     }
   }
 }

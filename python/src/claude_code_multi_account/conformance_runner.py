@@ -67,6 +67,7 @@ from . import (
     live_sessions,
     map_config_dir,
     mark_limited,
+    mark_limited_for,
     next_from,
     next_in_pool,
     pick_from,
@@ -133,15 +134,15 @@ def _entry(e: Mapping[str, Any]) -> LimitEntry:
 
 
 def _usage(u: Mapping[str, Any] | None) -> Usage | None:
-    return None if u is None else Usage("test", u["fetchedAt"], u["data"], u["windows"], u["stale"])
+    return None if u is None else Usage("test", u["fetchedAt"], u["data"], u["windows"], u["stale"], u.get("limits", []))
 
 
-def _login(v: Mapping[str, Any]) -> Login:
-    return Login(v["accountUuid"], v["organizationUuid"])
+def _login(v: Mapping[str, Any] | None) -> Login | None:
+    return None if v is None else Login(v.get("accountUuid"), v.get("organizationUuid"))  # type: ignore[arg-type]
 
 
 def _report(r: Mapping[str, Any] | None) -> UsageReport | None:
-    return None if r is None else UsageReport(r.get("source"), r.get("fetchedAt"), r.get("windows"))  # type: ignore[arg-type]
+    return None if r is None else UsageReport(r.get("source"), r.get("fetchedAt"), r.get("windows"), r.get("limits", []))  # type: ignore[arg-type]
 
 
 def _signal(e: LimitEntry) -> dict[str, Any]:
@@ -204,7 +205,7 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
         "publish_usage": lambda: {"path": publish_usage(inp, _login(args["login"]), _report(args["report"]))},  # type: ignore[arg-type]
         "limit_from_usage": lambda: {"entries": [_signal(e) for e in limit_from_usage(_usage(args["usage"]), parse_time(case["now"]))]},
         "limit_from_status_line": lambda: {"entries": [_signal(e) for e in limit_from_status_line(args["payload"], parse_time(case["now"]))]},
-        "mark_limited": lambda: mark_limited(inp, args["name"], _entry(args["entry"])),
+        "mark_limited": lambda: mark_limited_for(inp, resolve(inp, options), _entry(args["entry"])) if args.get("resolve") else mark_limited(inp, args["name"], _entry(args["entry"])),
         "clear_limited": lambda: clear_limited(inp, args["name"], args["window"], args.get("model")),
         "available": lambda: {"available": available(inp, args["name"], args.get("model"))},
         "pick": lambda: {"account": pick(inp, args["pool"], args.get("model"))},

@@ -48,7 +48,8 @@
           "resetsAt": null
         }
       },
-      "stale": true
+      "stale": true,
+      "limits": []
     }
   }
 }

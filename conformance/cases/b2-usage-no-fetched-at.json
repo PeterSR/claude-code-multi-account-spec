@@ -61,7 +61,8 @@
           "resetsAt": "2026-10-09T14:00:00Z"
         }
       },
-      "stale": true
+      "stale": true,
+      "limits": []
     }
   }
 }

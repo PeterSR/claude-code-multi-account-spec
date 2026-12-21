@@ -36,5 +36,5 @@ export type { HandoverOptions, TargetHolds } from "./handover.js";
 export { next, nextFrom, poolMembers, pick, pickFrom } from "./pools.js";
 export { adopt, activate, slot } from "./slot.js";
 export type { SlotInfo, SlotOptions, SlotState } from "./slot.js";
-export { available, availableAt, clearLimited, limits, markLimited } from "./state.js";
+export { available, availableAt, clearLimited, limits, markLimited, markLimitedFor } from "./state.js";
 export type { LimitEntry, LimitInput, LimitsResult, LimitView } from "./state.js";

@@ -1,0 +1,49 @@
+{
+  "id": "b5-login-unclear-array",
+  "description": "nothing is recorded when the global config is not an object",
+  "spec": [
+    "B5"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work/.claude.json": {
+      "type": "file",
+      "content": "[]"
+    }
+  },
+  "op": {
+    "name": "mark_limited",
+    "args": {
+      "name": "work",
+      "entry": {
+        "window": "five_hour",
+        "model": null,
+        "until": "2026-10-06T14:00:00Z",
+        "reason": "rate_limit",
+        "updatedBy": "t"
+      }
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "STATE_FILE_INVALID",
+      "path": "/home/p/.claude-work/.claude.json"
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-work/.claude-code-multi-account-state.json": null,
+    "/home/p/.local/state/claude-code-multi-account/limits": null
+  }
+}

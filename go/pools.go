@@ -64,14 +64,35 @@ func (w *world) firstAvailable(cands []string, now time.Time, model string) *Pic
 	return &PickResult{}
 }
 
+// otherLoginsFirst moves the candidates that share current's login behind the others, keeping the order. A
+// limit belongs to the login, so they are no way around one.
+func (w *world) otherLoginsFirst(cands []string, current string) []string {
+	if !w.usable(current) {
+		return cands
+	}
+	login := w.limitsFile(current).login
+	if login == nil {
+		return cands
+	}
+	var others, same []string
+	for _, c := range cands {
+		if l := w.limitsFile(c).login; l != nil && *l == *login {
+			same = append(same, c)
+		} else {
+			others = append(others, c)
+		}
+	}
+	return append(others, same...)
+}
+
 // nextOf orders the candidates after current first, then those up to and including it, wrapping;
-// a current outside the list starts from the top.
+// a current outside the list starts from the top. Members with current's login come last.
 func (w *world) nextOf(list []string, current string, now time.Time, model string) *PickResult {
 	cands := list
 	if i := slices.Index(list, current); i >= 0 {
 		cands = append(append([]string{}, list[i+1:]...), list[:i+1]...)
 	}
-	return w.firstAvailable(cands, now, model)
+	return w.firstAvailable(w.otherLoginsFirst(cands, current), now, model)
 }
 
 // Pick returns the available pool member with the highest priority, ties broken by name (B6).
@@ -134,7 +155,8 @@ func PickFrom(in Inputs, candidates []string, now time.Time, model string) (res 
 // group is one account: the position is the first candidate that is the same account as current,
 // the candidates after it come first, then those before it, each skipping any that are the same
 // account as current, and finally the candidate at the position itself. Without a match all
-// candidates are tried in order. Unusable candidates are skipped.
+// candidates are tried in order. Unusable candidates are skipped. Candidates with current's login come after
+// all others.
 func NextFrom(in Inputs, candidates []string, current string, now time.Time, model string) (res *PickResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
@@ -149,7 +171,7 @@ func NextFrom(in Inputs, candidates []string, current string, now time.Time, mod
 		}
 	}
 	if pos < 0 {
-		return w.firstUsableAvailable(candidates, now, model), nil
+		return w.firstUsableAvailable(w.otherLoginsFirst(candidates, current), now, model), nil
 	}
 	var order []string
 	for _, c := range append(append([]string{}, candidates[pos+1:]...), candidates[:pos]...) {
@@ -158,7 +180,7 @@ func NextFrom(in Inputs, candidates []string, current string, now time.Time, mod
 		}
 	}
 	order = append(order, candidates[pos])
-	return w.firstUsableAvailable(order, now, model), nil
+	return w.firstUsableAvailable(w.otherLoginsFirst(order, current), now, model), nil
 }
 
 // PoolMembersResult is the result of PoolMembers.

@@ -43,13 +43,14 @@ Names below record the current library APIs; the libraries must match this table
 | the accounts signed in to a login (case result `{accounts}`; the libraries return the names) | `accounts_with_login` | B2 | `AccountsWithLogin(in, login)` | `accountsWithLogin(in, login)` | `accounts_with_login(inp, login)` |
 | identity by name (Claude Code's own field names; a value that is not a string is `null`) | `identity` | B2 | `Identity(in, name)` | `identity(in, name)` | `identity(in, name)` |
 | identity of a resolution (`{resolve: true}`) | `identity` | B2 | `IdentityFor(in, res)` | `identityFor(in, res)` | `identity_for(in, res)` |
-| usage by name, from the best source (`source`, `windows`, `stale`) | `usage` | B2 | `Usage(in, name)` | `usage(in, name)` | `usage(in, name)` |
+| usage by name, from the best source (`source`, `windows`, `limits`, `stale`) | `usage` | B2 | `Usage(in, name)` | `usage(in, name)` | `usage(in, name)` |
 | usage of a resolution | `usage` | B2 | `UsageFor(in, res)` | `usageFor(in, res)` | `usage_for(in, res)` |
 | a program's own usage provider (case arg `source`) | `usage` | B2 | `Inputs.UsageSource` `func(UsageLogin) (*UsageReport, error)` | `Inputs.usageSource` `({account, login}) => UsageReport or null`, may be async | `Inputs.usage_source` `(UsageLogin) -> UsageReport or None` |
 | publish usage for every tool on the machine (case result `{path}`; the libraries return the path) | `publish_usage` | B2 | `PublishUsage(in, login, report)` | `publishUsage(in, login, report)` | `publish_usage(inp, login, report)` |
 | live sessions | `live_sessions` | B3 | `LiveSessions(in, name)` | `liveSessions(in, name)` | `live_sessions(in, name)` |
 | session handover (`overwrite`, `force`, `fastForward`; result `copied` and `skipped`; error `SESSION_DIVERGED`) | `handover_session` | B4 | `HandoverSession(in, id, from, to, opts)` with `HandoverOptions{Overwrite, Force, FastForward}` | `handoverSession(in, id, from, to, opts)` with `{overwrite, force, fastForward}` | `handover_session(in, id, from, to, overwrite=False, force=False, fast_forward=False)` |
 | mark limited | `mark_limited` | B5 | `MarkLimited(in, name, entry)` | `markLimited(in, name, entry)` | `mark_limited(in, name, entry)` |
+| mark limited, for a resolution | `mark_limited` | B5 | `MarkLimitedFor(in, res, entry)` | `markLimitedFor(in, res, entry)` | `mark_limited_for(in, res, entry)` |
 | clear limited | `clear_limited` | B5 | `ClearLimited(in, name, window, model)` | `clearLimited(in, name, window, model)` | `clear_limited(in, name, window, model)` |
 | available | `available` | B5 | `Available(in, name, now, model)` | `available(in, name, now, {model})` | `available(in, name, now, model=None)` |
 | pick from pool | `pick` | B6 | `Pick(in, pool, now, model)` | `pick(in, pool, now, {model})` | `pick(in, pool, now, model=None)` |
@@ -106,7 +107,7 @@ Since spec v0.3: `identity` returns `accountUuid` and nulls every value that is 
 a new error; `INVALID_SESSION_REF` is a new error; `adopt` and `activate` take `exemptPids`; `plan_move`, `move_session`, `hops_of` and `ancestors` (B8) are new suite ops.
 Since spec v0.4: `login` and `accounts_with_login` are new suite ops; `publish_usage` takes `login`; `select_accounts`
 returns `login`; `identity` returns `emailAddress`, `organizationName` and `organizationUuid`; limits are kept per login;
-`plan_move` returns `loginsDiffer`.
+`plan_move` returns `loginsDiffer`; `usage` returns `limits`; `mark_limited` takes `resolve`.
 
 ## Rules
 

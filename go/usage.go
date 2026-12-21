@@ -11,6 +11,9 @@ type UsageReport struct {
 	FetchedAt string `json:"fetchedAt"`
 	// Windows holds each window by Claude Code's own key, such as "five_hour" and "seven_day".
 	Windows map[string]UsageWindow `json:"windows"`
+	// Limits holds the meters by kind, for a provider that knows them. Without it, limits of one model that
+	// have no window of their own are not reported.
+	Limits []UsageLimit `json:"limits,omitempty"`
 }
 
 // UsageLogin says whose usage is wanted from a [UsageSource].
@@ -46,12 +49,24 @@ func (w *world) reportInfo(r *UsageReport) *UsageInfo {
 		return nil
 	}
 	ms := float64(at.UnixMilli())
-	out := &UsageInfo{Source: r.Source, FetchedAt: strp(formatMillis(ms)), Windows: map[string]UsageWindow{}, Stale: w.staleAt(ms)}
+	out := &UsageInfo{Source: r.Source, FetchedAt: strp(formatMillis(ms)), Windows: map[string]UsageWindow{}, Limits: []UsageLimit{}, Stale: w.staleAt(ms)}
 	for k, v := range r.Windows {
 		if v.Utilization != nil && (math.IsNaN(*v.Utilization) || math.IsInf(*v.Utilization, 0)) {
 			v.Utilization = nil
 		}
 		out.Windows[k] = v
+	}
+	for _, l := range r.Limits {
+		if l.Kind == "" {
+			continue
+		}
+		if l.Percent != nil && (math.IsNaN(*l.Percent) || math.IsInf(*l.Percent, 0)) {
+			l.Percent = nil
+		}
+		if l.ScopeKey != nil && *l.ScopeKey == "" {
+			l.ScopeKey = nil
+		}
+		out.Limits = append(out.Limits, l)
 	}
 	return out
 }
@@ -70,10 +85,66 @@ func (w *world) publishedUsage(l *Login) *UsageInfo {
 	}
 	source, _ := d["source"].(string)
 	at, _ := d["fetchedAt"].(string)
-	return w.reportInfo(&UsageReport{Source: source, FetchedAt: at, Windows: usageWindows(d["windows"], "resetsAt")})
+	return w.reportInfo(&UsageReport{Source: source, FetchedAt: at, Windows: usageWindows(d["windows"], "resetsAt"), Limits: reportLimits(d["limits"])})
 }
 
-// usageWindows reads an object of windows, leaving out what is not an object.
+// objects gives the objects of a decoded list.
+func objects(v any) []map[string]any {
+	var out []map[string]any
+	list, _ := v.([]any)
+	for _, x := range list {
+		if m, ok := x.(map[string]any); ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func usageLimit(m map[string]any, scopeKey, resetKey string, percentKeys ...string) (UsageLimit, bool) {
+	kind, _ := m["kind"].(string)
+	l := UsageLimit{Kind: kind, ScopeKey: strField(m, scopeKey), Percent: firstNumber(m, percentKeys...), ResetsAt: strField(m, resetKey)}
+	if l.ScopeKey != nil && *l.ScopeKey == "" {
+		l.ScopeKey = nil
+	}
+	return l, kind != ""
+}
+
+// cachedLimits reads Claude Code's list, leaving out meters of one surface: they do not limit an account.
+func cachedLimits(v any) []UsageLimit {
+	out := []UsageLimit{}
+	for _, m := range objects(v) {
+		if scope, _ := m["scope"].(map[string]any); scope["surface"] != nil {
+			continue
+		}
+		if l, ok := usageLimit(m, "scope_key", "resets_at", "percent_precise", "percent"); ok {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func reportLimits(v any) []UsageLimit {
+	out := []UsageLimit{}
+	for _, m := range objects(v) {
+		if l, ok := usageLimit(m, "scopeKey", "resetsAt", "percent"); ok {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// firstNumber is the first of the keys that holds a number.
+func firstNumber(m map[string]any, keys ...string) *float64 {
+	for _, k := range keys {
+		if f, ok := numberValue(m[k]); ok {
+			return &f
+		}
+	}
+	return nil
+}
+
+// usageWindows reads an object of windows, leaving out what is not an object. Claude Code rounds utilization
+// up, so its precise value is used when there is one.
 func usageWindows(v any, resetKey string) map[string]UsageWindow {
 	out := map[string]UsageWindow{}
 	m, _ := v.(map[string]any)
@@ -82,11 +153,11 @@ func usageWindows(v any, resetKey string) map[string]UsageWindow {
 		if !ok {
 			continue
 		}
-		uw := UsageWindow{ResetsAt: strField(x, resetKey)}
-		if f, ok := numberValue(x["utilization"]); ok {
-			uw.Utilization = &f
+		keys := []string{"utilization"}
+		if resetKey == "resets_at" {
+			keys = []string{"utilization_precise", "utilization"}
 		}
-		out[k] = uw
+		out[k] = UsageWindow{Utilization: firstNumber(x, keys...), ResetsAt: strField(x, resetKey)}
 	}
 	return out
 }
@@ -124,17 +195,27 @@ func PublishUsage(in Inputs, login Login, report UsageReport) (path string, err 
 	if !ok || report.Source == "" || !login.valid() {
 		return "", newError(CodeInvalidEntry, "", "invalid usage report")
 	}
+	valid := func(percent *float64, resetsAt *string) bool {
+		if percent != nil && !(*percent >= 0 && !math.IsInf(*percent, 0)) {
+			return false
+		}
+		if resetsAt == nil {
+			return true
+		}
+		_, ok := parseInstant(*resetsAt)
+		return ok
+	}
 	windows := map[string]UsageWindow{}
 	for k, v := range report.Windows {
-		if v.Utilization != nil && !(*v.Utilization >= 0 && !math.IsInf(*v.Utilization, 0)) {
-			return "", newError(CodeInvalidEntry, "", "invalid utilization in usage report")
-		}
-		if v.ResetsAt != nil {
-			if _, ok := parseInstant(*v.ResetsAt); !ok {
-				return "", newError(CodeInvalidEntry, "", "invalid resetsAt in usage report")
-			}
+		if !valid(v.Utilization, v.ResetsAt) {
+			return "", newError(CodeInvalidEntry, "", "invalid window %q in usage report", k)
 		}
 		windows[k] = v
+	}
+	for _, l := range report.Limits {
+		if l.Kind == "" || l.ScopeKey != nil && *l.ScopeKey == "" || !valid(l.Percent, l.ResetsAt) {
+			return "", newError(CodeInvalidEntry, "", "invalid limit %q in usage report", l.Kind)
+		}
 	}
 	w := newWorld(in)
 	path = w.usageReportPath(login)
@@ -144,7 +225,7 @@ func PublishUsage(in Inputs, login Login, report UsageReport) (path string, err 
 	}
 	data, err := marshalPlain(map[string]any{
 		"version": 2, "accountUuid": login.AccountUUID, "organizationUuid": login.OrganizationUUID, "source": report.Source,
-		"fetchedAt": formatMillis(float64(at.UnixMilli())), "windows": windows,
+		"fetchedAt": formatMillis(float64(at.UnixMilli())), "windows": windows, "limits": nonNil(report.Limits),
 	})
 	if err != nil {
 		return "", err

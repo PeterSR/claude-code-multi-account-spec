@@ -36,7 +36,8 @@
       },
       "windows": {},
       "stale": true,
-      "source": "claude-code"
+      "source": "claude-code",
+      "limits": []
     }
   }
 }

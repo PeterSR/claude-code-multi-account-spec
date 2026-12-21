@@ -1,0 +1,73 @@
+{
+  "id": "b2-usage-precise",
+  "description": "Claude Code rounds up, so the precise values are used",
+  "spec": [
+    "B2"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-1\", \"organizationUuid\": \"org-1\"}, \"cachedUsageUtilization\": {\"fetchedAtMs\": 1791287400000, \"accountUuid\": \"acc-1\", \"utilization\": {\"seven_day\": {\"utilization\": 100, \"utilization_precise\": 99.1, \"resets_at\": \"2026-10-09T14:00:00Z\"}, \"limits\": [{\"kind\": \"weekly_all\", \"group\": \"x\", \"percent\": 100, \"resets_at\": \"2026-10-09T14:00:00Z\", \"severity\": \"normal\", \"is_active\": false, \"scope\": null, \"percent_precise\": 99.1}]}}}"
+    }
+  },
+  "op": {
+    "name": "usage",
+    "args": {
+      "name": "work"
+    }
+  },
+  "expect": {
+    "result": {
+      "source": "claude-code",
+      "fetchedAt": "2026-10-06T11:50:00.000Z",
+      "data": {
+        "fetchedAtMs": 1791287400000,
+        "accountUuid": "acc-1",
+        "utilization": {
+          "seven_day": {
+            "utilization": 100,
+            "utilization_precise": 99.1,
+            "resets_at": "2026-10-09T14:00:00Z"
+          },
+          "limits": [
+            {
+              "kind": "weekly_all",
+              "group": "x",
+              "percent": 100,
+              "resets_at": "2026-10-09T14:00:00Z",
+              "severity": "normal",
+              "is_active": false,
+              "scope": null,
+              "percent_precise": 99.1
+            }
+          ]
+        }
+      },
+      "windows": {
+        "seven_day": {
+          "utilization": 99.1,
+          "resetsAt": "2026-10-09T14:00:00Z"
+        }
+      },
+      "limits": [
+        {
+          "kind": "weekly_all",
+          "scopeKey": null,
+          "percent": 99.1,
+          "resetsAt": "2026-10-09T14:00:00Z"
+        }
+      ],
+      "stale": false
+    }
+  }
+}

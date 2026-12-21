@@ -1301,8 +1301,8 @@ def pub(id, desc, report, expect='ok', uuid='acc-1', org=ORG, stored=None, fs=No
        expectFs={p: {'type': 'file', 'mode': '0600', 'contentJson': stored}} if good else None, now=UNOW, **kw)
 
 
-def ust(at='2026-10-06T11:50:00.000Z', windows=UW1, uuid='acc-1'):
-    return {'version': 2, **login(uuid), 'source': 'usage-monitor', 'fetchedAt': at, 'windows': windows}
+def ust(at='2026-10-06T11:50:00.000Z', windows=UW1, uuid='acc-1', limits=None):
+    return {'version': 2, **login(uuid), 'source': 'usage-monitor', 'fetchedAt': at, 'windows': windows, 'limits': limits or []}
 
 
 pub('b2-publish-usage-creates', 'the file and its directories are created', urep(), stored=ust())
@@ -1411,3 +1411,134 @@ mk('b5-login-available-at', 'when the login is available again', 'B5', op('avail
 POOL = {cfgdir(n) + '/.claude-code-multi-account.json': F(jd({'version': 1, 'pool': 'team'})) for n in ('abc', 'work', 'zed')}
 mk('b6-pick-same-login-limited-together', 'a member with the same login as a limited one is passed over', 'B6', op('pick', pool='team'), ok({'account': 'zed'}),
    fs={**POOL, **lf('abc'), **lf('work'), **lf('zed', 'acc-2'), **LIMITED}, now=UNOW)
+
+
+# ----- Claude Code's own list of limits, and its precise percentages (B2, B5)
+def meter(kind, pct, key=None, resets=R2, precise=None, surface=None):
+    m = {'kind': kind, 'group': 'x', 'percent': pct, 'resets_at': resets, 'severity': 'normal', 'is_active': False,
+         'scope': {'model': {'id': None, 'display_name': 'A label'}, 'surface': surface} if key or surface else None}
+    if key:
+        m['scope_key'] = key
+    if precise is not None:
+        m['percent_precise'] = precise
+    return m
+
+
+def urow(kind, pct, key=None, resets=R2):
+    return {'kind': kind, 'scopeKey': key, 'percent': pct, 'resetsAt': resets}
+
+
+def cc(id, desc, inner, windows, limits):
+    ms = (NOW_S - 600) * 1000
+    c = {'fetchedAtMs': ms, 'accountUuid': 'acc-1', 'utilization': inner}
+    mk(id, desc, 'B2', op('usage', name='work'),
+       ok({'source': 'claude-code', 'fetchedAt': '2026-10-06T11:50:00.000Z', 'data': c, 'windows': windows, 'limits': limits, 'stale': False}),
+       fs={gpath('work'): F(jd({'oauthAccount': login(), 'cachedUsageUtilization': c}))}, now=UNOW)
+
+
+cc('b2-usage-precise', 'Claude Code rounds up, so the precise values are used', {
+    'seven_day': {'utilization': 100, 'utilization_precise': 99.1, 'resets_at': R2}, 'limits': [meter('weekly_all', 100, precise=99.1)]},
+   {'seven_day': {'utilization': 99.1, 'resetsAt': R2}}, [urow('weekly_all', 99.1)])
+cc('b2-usage-precise-not-number', 'a precise value that is not a number is passed over', {
+    'seven_day': {'utilization': 7, 'utilization_precise': 'x', 'resets_at': R2}, 'limits': [meter('weekly_all', 7, precise=True)]},
+   {'seven_day': {'utilization': 7, 'resetsAt': R2}}, [urow('weekly_all', 7)])
+cc('b2-usage-limits', 'the list in its order, with the scope key and unknown kinds', {
+    'limits': [meter('session', 10), meter('weekly_scoped', 20, 'fable'), meter('monthly_new', 30)]},
+   {}, [urow('session', 10), urow('weekly_scoped', 20, 'fable'), urow('monthly_new', 30)])
+cc('b2-usage-limits-odd-rows', 'rows without a kind are left out and odd fields are null', {
+    'limits': [5, None, {}, {'kind': ''}, {'kind': 3}, {'kind': 'session', 'percent': '9', 'resets_at': 4, 'scope_key': ''}]},
+   {}, [urow('session', None, resets=None)])
+cc('b2-usage-limits-surface', 'a meter of one surface does not limit the account', {
+    'limits': [meter('weekly_scoped', 100, 'cowork', surface='cowork'), meter('session', 1)]}, {}, [urow('session', 1)])
+cc('b2-usage-limits-not-list', 'a list that is an object', {'limits': {'kind': 'session'}}, {'limits': {'utilization': None, 'resetsAt': None}}, [])
+
+usrc('b2-usage-published-limits', 'a published report may carry the list', {**uconf(), **ufile(limits=[urow('weekly_scoped', 100, 'fable'), {'kind': 1}])},
+     ures(), None)
+CASES['b2-usage-published-limits']['expect']['result']['limits'] = [urow('weekly_scoped', 100, 'fable')]
+pub('b2-publish-usage-limits', 'the list is stored, kinds this spec does not know included', urep(limits=[urow('weekly_scoped', 100, 'fable'), urow('new', None, resets=None)]),
+    stored=ust(limits=[urow('weekly_scoped', 100, 'fable'), urow('new', None, resets=None)]))
+for i, bad in (('kind', urow('', 1)), ('percent', urow('session', -1)), ('resets', urow('session', 1, resets='soon')), ('scope', {**urow('weekly_scoped', 1), 'scopeKey': ''})):
+    pub('b2-publish-usage-limits-bad-' + i, 'a row that is not valid', urep(limits=[bad]), 'bad')
+mk('b2-publish-usage-login-null', 'no login to publish for', 'B2', op('publish_usage', login=None, report=urep()), err('INVALID_ENTRY'), now=UNOW)
+mk('b2-accounts-with-login-null', 'no login to look for', 'B2', op('accounts_with_login', login=None), err('INVALID_ENTRY'))
+mk('b2-accounts-with-login-partial', 'a login lacks an id', 'B2', op('accounts_with_login', login={'accountUuid': 'acc-1'}), err('INVALID_ENTRY'))
+
+
+def fmet(id, desc, limits, entries, windows=None):
+    u = {'source': 'x', 'fetchedAt': '2026-10-06T11:59:00.000Z', 'data': None, 'stale': False, 'limits': limits,
+         'windows': {k: {'utilization': p, 'resetsAt': r} for k, (p, r) in (windows or {}).items()}}
+    mk(id, desc, 'B5', op('limit_from_usage', usage=u), ok({'entries': entries}), now=UNOW)
+
+
+R3 = '2026-10-10T14:00:00Z'
+fmet('b5-usage-meters', 'each kind gives its window, and a scoped one its scope key as the model',
+     [urow('weekly_scoped', 100, 'fable'), urow('session', 100, resets=R1), urow('weekly_all', 100)],
+     [lim('seven_day', R2, 'fable'), lim('five_hour', R1), lim('seven_day', R2)])
+fmet('b5-usage-meters-and-windows', 'both are read, so a list without the session does not hide it', [urow('weekly_scoped', 100, 'fable')],
+     [lim('five_hour', R1), lim('seven_day', R2, 'fable')], {'five_hour': (100, R1)})
+fmet('b5-usage-meters-same-limit', 'a limit both report is one entry with the later reset',
+     [urow('weekly_scoped', 100, 'opus', R3), urow('weekly_all', 100, resets=R2)], [lim('seven_day', R3), lim('seven_day', R3, 'opus')],
+     {'seven_day': (100, R3), 'seven_day_opus': (100, R2)})
+fmet('b5-usage-meters-below', 'below 100 is not limited', [urow('weekly_all', 99.99)], [])
+fmet('b5-usage-meters-unknown', 'unknown kinds, and a scoped one without a key, limit nothing known',
+     [urow('monthly_new', 100), urow('weekly_scoped', 100), urow('session', None), urow('session', 100, resets=None)], [])
+mk('b5-available-scope-key', 'the model is a scope key', 'B5', op('available', name='work', model='fable'), ok({'available': False}),
+   fs={**lf('work'), LFILE: F(jd(ldoc({**LS, 'model': 'fable'})))}, now=UNOW)
+mk('b5-available-model-id-does-not-match', 'a model id is not turned into a scope key', 'B5', op('available', name='work', model='claude-fable-5-2'),
+   ok({'available': True}), fs={**lf('work'), LFILE: F(jd(ldoc({**LS, 'model': 'fable'})))}, now=UNOW)
+
+# ----- whose limit it is (B5)
+GW = gpath('work')
+for i, d, entry in (('unparseable', 'is cut short', F('{"oauthAccount": {')), ('bom', 'starts with a byte order mark', F('\ufeff{}')),
+                    ('array', 'is not an object', F('[]')), ('unreadable', 'cannot be read', F('{}', unreadable=True)), ('dir', 'is a directory', DIRE())):
+    lmark('b5-login-unclear-' + i, 'nothing is recorded when the global config ' + d, {cfgdir('work'): DIRE(), GW: entry}, err('STATE_FILE_INVALID', GW), {OWN: None, LDIR: None})
+mk('b5-login-unclear-clear', 'clearing needs to know the login too', 'B5', op('clear_limited', name='work', window='five_hour', model=None), err('STATE_FILE_INVALID', GW),
+   fs={GW: F('{'), OWN: F(jd({'version': 1, 'limits': [LS]}))}, expectFs={OWN: {'contentJson': {'version': 1, 'limits': [LS]}}}, now=UNOW)
+lavail('b5-login-unclear-available', 'reads use the file in the account', {GW: F('{'), OWN: F(jd({'version': 1, 'limits': [LS]}))}, False)
+lmark('b5-login-config-link-to-nothing', 'a link to a missing global config is no login', {cfgdir('work'): DIRE(), GW: LNK('/gone')},
+      expectFs={OWN: {'contentJson': {'version': 1, 'limits': [LS]}}})
+lmark('b5-login-legacy-config', 'the login in a legacy global config', {cfgdir('work') + '/.config.json': F(jd({'oauthAccount': login()}))}, expectFs={LFILE: {'contentJson': ldoc(LS)}})
+SET = cfgdir('work') + '/settings.json'
+for i, s in (('env', {'env': {'ANTHROPIC_API_KEY': 'k'}}), ('helper', {'apiKeyHelper': 'get-key'})):
+    lmark('b5-login-replaced-' + i, 'settings replace the login, so the limit is not the login\'s', {**lf('work'), SET: F(jd(s))},
+          expectFs={OWN: {'contentJson': {'version': 1, 'limits': [LS]}}, LFILE: None})
+    lavail('b5-login-replaced-' + i + '-available', 'a limit of the login does not apply when settings replace it', {**lf('work'), SET: F(jd(s)), **LIMITED}, True)
+lmark('b5-login-replaced-false', 'a provider switched off replaces nothing', {**lf('work'), SET: F(jd({'env': {'CLAUDE_CODE_USE_BEDROCK': '0', 'ANTHROPIC_API_KEY': ''}}))},
+      expectFs={LFILE: {'contentJson': ldoc(LS)}, OWN: None})
+lmark('b5-login-variable-is-the-callers', 'a variable of the caller does not change the file', lf('work'), env={'ANTHROPIC_API_KEY': 'k'}, expectFs={LFILE: {'contentJson': ldoc(LS)}})
+lmark('b5-login-lock-busy', 'the lock is that of the login\'s file', {**lf('work'), LFILE + '.lock': DIRE(mtime=UNOW)}, err('LOCK_BUSY', LFILE + '.lock'), {LFILE: None, LFILE + '.lock': {'type': 'dir'}})
+lmark('b5-login-file-link', 'a link in place of the file is written through', {**lf('work'), LFILE: LNK('/data/l.json'), '/data/l.json': F(jd(ldoc()))},
+      expectFs={LFILE: {'type': 'symlink', 'target': '/data/l.json'}, '/data/l.json': {'contentJson': ldoc(LS)}})
+mk('b5-login-clear-shared', 'clearing through another directory with the login', 'B5', op('clear_limited', name='abc', window='five_hour', model=None), ok({'limits': []}),
+   fs={**lf('work'), **lf('abc'), **LIMITED}, expectFs={LFILE: {'contentJson': ldoc()}}, now=UNOW)
+mk('b5-mark-resolve-default-dir', 'CLAUDE_CONFIG_DIR set to ~/.claude uses the global config inside it', 'B5', op('mark_limited', resolve=True, entry=LE), ok({'limits': [LS]}),
+   fs={**lf('default', 'acc-9'), HOMEP + '/.claude/.claude.json': F(jd({'oauthAccount': login()}))}, env={'CLAUDE_CONFIG_DIR': HOMEP + '/.claude'},
+   expectFs={LFILE: {'contentJson': ldoc(LS)}, LDIR + '/acc-9.org-1.json': None}, now=UNOW)
+mk('b5-mark-resolve-foreign-dir', 'a directory that is not an account', 'B5', op('mark_limited', resolve=True, entry=LE), ok({'limits': [LS]}),
+   fs={'/srv/cc': DIRE()}, env={'CLAUDE_CONFIG_DIR': '/srv/cc'},
+   expectFs={'/srv/cc/.claude-code-multi-account-state.json': {'contentJson': {'version': 1, 'limits': [LS]}}}, now=UNOW)
+mk('b5-mark-resolve-relative', 'a resolution without a usable directory', 'B5', op('mark_limited', resolve=True, entry=LE), err('ACCOUNT_NOT_FOUND', None),
+   env={'CLAUDE_CONFIG_DIR': 'rel'}, now=UNOW)
+
+# ----- the next account is another login when there is one (B6)
+SHARED = {**POOL, **lf('abc'), **lf('work'), **lf('zed', 'acc-2')}
+
+
+def nx(id, desc, expect, files, current='abc', cands=None):
+    o = op('next_from', candidates=cands, current=current) if cands else op('next', pool='team', current=current)
+    mk(id, desc, 'B6', o, ok({'account': expect}), fs=files, now=UNOW)
+
+
+ZL = {LDIR + '/acc-2.org-1.json': F(jd({**ldoc(LS), 'accountUuid': 'acc-2'}))}
+nx('b6-next-other-login-first', 'a member with the same login is no way around a limit', 'zed', SHARED)
+nx('b6-next-from-other-login-first', 'the same in a list', 'zed', SHARED, cands=['abc', 'work', 'zed'])
+nx('b6-next-same-login-last', 'it is offered before current when no other login is available', 'work', {**SHARED, **ZL})
+nx('b6-next-from-same-login-last', 'the same in a list', 'work', {**SHARED, **ZL}, cands=['abc', 'work', 'zed'])
+nx('b6-next-from-unlisted-current-login', 'an account outside the list still has a login', 'zed', SHARED, cands=['work', 'zed'])
+nx('b6-next-no-login', 'accounts without a login are not the same login', 'work', {**POOL})
+nx('b6-next-replaced-login', 'settings that replace the login make it another one', 'work', {**SHARED, SET: F(jd({'apiKeyHelper': 'x'}))})
+
+# every usage result carries the list, empty unless given above
+for _c in CASES.values():
+    if _c['op']['name'] == 'usage' and isinstance(_c['expect'].get('result'), dict):
+        _c['expect']['result'].setdefault('limits', [])

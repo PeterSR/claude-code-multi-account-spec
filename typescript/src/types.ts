@@ -197,6 +197,16 @@ export interface UsageWindow {
   resetsAt: string | null;
 }
 
+/** One meter of Claude Code's own list of limits (B2). */
+export interface UsageLimit {
+  /** Claude Code's name for the meter, such as `session`, `weekly_all` or `weekly_scoped`. */
+  kind: string;
+  /** Claude Code's short key for what the meter is limited to, such as `fable`, or null for all. */
+  scopeKey: string | null;
+  percent: number | null;
+  resetsAt: string | null;
+}
+
 export interface Usage {
   /** Who said so: a provider's name, or `claude-code` for Claude Code's own cache. */
   source: string;
@@ -206,6 +216,8 @@ export interface Usage {
   data: Record<string, unknown> | null;
   /** Each window by Claude Code's own key, such as `five_hour`. */
   windows: Record<string, UsageWindow>;
+  /** The meters Claude Code reports by kind, which also name limits of one model. */
+  limits: UsageLimit[];
   /** True when it is older than an hour, from the future, undated, or belongs to another account uuid. */
   stale: boolean;
 }
@@ -217,6 +229,8 @@ export interface UsageReport {
   /** When the numbers were true, an RFC 3339 instant. */
   fetchedAt: string;
   windows: Record<string, UsageWindow>;
+  /** For a provider that knows them. Without it, model limits that have no window of their own are not reported. */
+  limits?: UsageLimit[];
 }
 
 /** A program's own usage provider (`Inputs.usageSource`). Null when it does not know; a failure reaches the caller of `usage`. */

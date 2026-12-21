@@ -1,7 +1,7 @@
 import { byteCompare } from "./bytes.js";
 import { Ctx, isValidName } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
-import { isAvailable } from "./state.js";
+import { isAvailable, otherLoginsFirst } from "./state.js";
 import type { Inputs } from "./types.js";
 
 async function members(ctx: Ctx, pool: string): Promise<string[]> {
@@ -47,7 +47,7 @@ export function pick(inputs: Inputs, pool: string, now: Date, opts: { model?: st
   });
 }
 
-/** `next(pool, current, now, {model})`: the next available member after `current`, wrapping; null if none (B6). */
+/** `next(pool, current, now, {model})`: the next available member after `current`, wrapping, members with its login last; null if none (B6). */
 export function next(
   inputs: Inputs,
   pool: string,
@@ -57,7 +57,8 @@ export function next(
 ): Promise<string | null> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    return firstAvailable(ctx, afterCurrent(await members(ctx, pool), current), now, opts.model ?? null);
+    const order = await otherLoginsFirst(ctx, afterCurrent(await members(ctx, pool), current), current);
+    return firstAvailable(ctx, order, now, opts.model ?? null);
   });
 }
 
@@ -93,7 +94,7 @@ export function pickFrom(
 /**
  * `nextFrom(candidates, current, now, {model})`: the next available candidate after `current`, wrapping (B6).
  * An alias group is one account, so the candidates that are the same account as `current` are passed over until
- * the last step.
+ * the last step. Candidates with the login of `current` come after all others.
  */
 export function nextFrom(
   inputs: Inputs,
@@ -121,6 +122,7 @@ export function nextFrom(
       }
       order.push(candidates[pos] as string);
     }
-    return firstAvailable(ctx, order.filter((c) => ok.has(c)), now, opts.model ?? null);
+    order = [...(await otherLoginsFirst(ctx, order.filter((c) => ok.has(c)), current))];
+    return firstAvailable(ctx, order, now, opts.model ?? null);
   });
 }

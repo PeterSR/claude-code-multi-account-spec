@@ -57,20 +57,35 @@ _USAGE_WINDOWS: tuple[tuple[str, str, str | None], ...] = (
 )
 
 
+# Claude Code's meter kinds that limit all models, as windows.
+_METERS = {"session": "five_hour", "weekly_all": "seven_day"}
+
+
 def limit_from_usage(usage: Usage | None, now: datetime) -> list[LimitEntry]:
     """Entries for `mark_limited` from the result of `usage` (B5).
 
-    One for each window at 100 percent or more that resets after `now`. A stale cache, or None, gives
-    none. The caller adds `updated_by`.
+    One for each window or meter at 100 percent or more that resets after `now`, and the later reset when both
+    report the same limit. A stale cache, or None, gives none. `model` is Claude Code's scope key, such as
+    `opus`, not a model id. The caller adds `updated_by`.
     """
     if usage is None or usage.stale:
         return []
-    out: list[LimitEntry] = []
+    found: list[tuple[str, str | None, Any, Any]] = []
     for key, window, model in _USAGE_WINDOWS:
         w = usage.windows.get(key) or {}
-        pct, until = w.get("utilization"), parse_instant(w.get("resetsAt"))
+        found.append((window, model, w.get("utilization"), w.get("resetsAt")))
+    for m in usage.limits:
+        kind, scope = m.get("kind"), m.get("scopeKey")
+        if kind in _METERS or (kind == "weekly_scoped" and scope is not None):
+            found.append((_METERS.get(kind, "seven_day"), None if kind in _METERS else scope, m.get("percent"), m.get("resetsAt")))
+    out: dict[tuple[str, str | None], LimitEntry] = {}
+    for window, model, pct, resets in found:
+        until = parse_instant(resets)
         if not _is_number(pct) or not pct >= 100 or until is None or not until > instant_of(now):
             continue
         text = datetime.fromtimestamp(until[0], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        out.append(LimitEntry(window, model, text, "rate_limit"))
-    return out
+        old = out.get((window, model))
+        # both are UTC with whole seconds, so they compare as text
+        if old is None or text > old.until:
+            out[window, model] = LimitEntry(window, model, text, "rate_limit")
+    return list(out.values())

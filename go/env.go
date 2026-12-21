@@ -82,6 +82,13 @@ func (w *world) settingsEnv(cfg string) (env map[string]string, helper bool) {
 	return env, h != ""
 }
 
+// settingsReplaceLogin says whether the account's own settings.json makes Claude Code use something else than
+// the login. Unlike a variable, that holds for every program that asks.
+func (w *world) settingsReplaceLogin(cfg string) bool {
+	senv, helper := w.settingsEnv(cfg)
+	return helper || slices.ContainsFunc(authClearable, func(k string) bool { return authVarApplies(senv, k) })
+}
+
 func authVarApplies(src map[string]string, k string) bool {
 	v, ok := src[k]
 	if !ok {

@@ -67,13 +67,35 @@ func ParseInstant(s string) (time.Time, bool) { return parseInstant(s) }
 type limitsFile struct {
 	path  string
 	login *Login
+	// unclear is the global config that is there but cannot be understood, so who is signed in is not known.
+	unclear string
 }
 
 func (w *world) limitsFile(name string) limitsFile {
-	if l := w.loginAt(w.globalConfigPath(name)); l != nil {
-		return limitsFile{w.p.join(OSDirs(w.in).State, "limits", l.key()+".json"), l}
+	return w.limitsFileAt(w.configHome(name), w.globalConfigPath(name))
+}
+
+func (w *world) limitsFileAt(configDir, globalConfig string) limitsFile {
+	own := limitsFile{path: w.p.join(configDir, StateFileName)}
+	if w.settingsReplaceLogin(configDir) {
+		return own
 	}
-	return limitsFile{w.p.join(w.configHome(name), StateFileName), nil}
+	if d, ok := w.readJSONObject(globalConfig); ok {
+		if l := configLogin(d); l != nil {
+			return limitsFile{path: w.p.join(OSDirs(w.in).State, "limits", l.key()+".json"), login: l}
+		}
+	} else if _, err := w.fs.Stat(globalConfig); !isErrno(err, ENOENT, ENOTDIR) {
+		own.unclear = globalConfig
+	}
+	return own
+}
+
+// forWrite refuses when who is signed in is not known: the entry could end up where nobody looks.
+func (f limitsFile) forWrite() error {
+	if f.unclear != "" {
+		return newError(CodeStateFileInvalid, f.unclear, "the global config cannot be read, so whose limit this is is not known")
+	}
+	return nil
 }
 
 // doc checks a decoded limits document: an object, version 1, the login's ids, limits absent or an
@@ -275,6 +297,15 @@ type LimitEntry struct {
 // present but not understood is never overwritten (STATE_FILE_INVALID). updatedAt is set to the
 // clock's now.
 func MarkLimited(in Inputs, name string, entry LimitEntry) (res *LimitsResult, err error) {
+	defer func() { err = ioErr(err) }()
+	w := newWorld(in)
+	if _, err := w.gate(name); err != nil {
+		return nil, err
+	}
+	return w.markLimited(w.limitsFile(name), entry.document())
+}
+
+func (entry LimitEntry) document() map[string]any {
 	m := map[string]any{"window": entry.Window, "model": nil, "until": ""}
 	if entry.Model != nil {
 		m["model"] = *entry.Model
@@ -288,17 +319,27 @@ func MarkLimited(in Inputs, name string, entry LimitEntry) (res *LimitsResult, e
 	if entry.UpdatedBy != "" {
 		m["updatedBy"] = entry.UpdatedBy
 	}
-	return markLimited(in, name, m)
+	return m
 }
 
-func markLimited(in Inputs, name string, entry map[string]any) (res *LimitsResult, err error) {
+// MarkLimitedFor is MarkLimited for a resolution (see [IdentityFor]), for a program that runs inside a
+// session, such as a status line or a hook. A limit seen while the resolution has OverriddenBy is not the
+// login's and must not be recorded. A resolution without a directory (a pool) is ACCOUNT_NOT_FOUND.
+func MarkLimitedFor(in Inputs, r *Resolution, entry LimitEntry) (res *LimitsResult, err error) {
 	defer func() { err = ioErr(err) }()
-	w := newWorld(in)
-	if _, err := w.gate(name); err != nil {
-		return nil, err
+	if r == nil || r.ConfigDir == nil || r.GlobalConfig == nil {
+		return nil, newError(CodeAccountNotFound, "", "the resolution has no account directory")
 	}
+	w := newWorld(in)
+	return w.markLimited(w.limitsFileAt(*r.ConfigDir, *r.GlobalConfig), entry.document())
+}
+
+func (w *world) markLimited(f limitsFile, entry map[string]any) (*LimitsResult, error) {
 	if !validEntry(entry) {
 		return nil, newError(CodeInvalidEntry, "", "invalid limit entry")
+	}
+	if err := f.forWrite(); err != nil {
+		return nil, err
 	}
 	if err := w.needClock(); err != nil {
 		return nil, err
@@ -313,7 +354,6 @@ func markLimited(in Inputs, name string, entry map[string]any) (res *LimitsResul
 	}
 	ew, em, _ := entryKey(e)
 	nu, _ := parseInstant(e["until"].(string))
-	f := w.limitsFile(name)
 	if f.login != nil {
 		dir := w.p.dirname(f.path)
 		if err := w.mkdirState(dir, w.p.dirname(dir), dir); err != nil {
@@ -352,6 +392,9 @@ func ClearLimited(in Inputs, name, window string, model *string) (res *LimitsRes
 		return nil, err
 	}
 	f := w.limitsFile(name)
+	if err := f.forWrite(); err != nil {
+		return nil, err
+	}
 	if _, err := w.fs.Lstat(f.path); err != nil {
 		return &LimitsResult{Limits: []any{}}, nil
 	}

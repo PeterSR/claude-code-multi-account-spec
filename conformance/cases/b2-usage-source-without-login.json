@@ -56,7 +56,8 @@
           "resetsAt": null
         }
       },
-      "stale": false
+      "stale": false,
+      "limits": []
     }
   }
 }

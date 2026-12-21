@@ -83,6 +83,16 @@ type UsageWindow struct {
 	ResetsAt    *string  `json:"resetsAt"`
 }
 
+// UsageLimit is one meter of Claude Code's own list of limits (B2).
+type UsageLimit struct {
+	// Kind is Claude Code's name for the meter, such as "session", "weekly_all" or "weekly_scoped".
+	Kind string `json:"kind"`
+	// ScopeKey is Claude Code's short key for what the meter is limited to, such as "fable", nil for all.
+	ScopeKey *string  `json:"scopeKey"`
+	Percent  *float64 `json:"percent"`
+	ResetsAt *string  `json:"resetsAt"`
+}
+
 // UsageInfo is how much of its limits an account has used (B2).
 type UsageInfo struct {
 	// Source is who said so: a provider's name, or "claude-code" for Claude Code's own cache.
@@ -93,6 +103,8 @@ type UsageInfo struct {
 	Data json.RawMessage `json:"data"`
 	// Windows holds each window by key; empty when there is none.
 	Windows map[string]UsageWindow `json:"windows"`
+	// Limits holds the meters Claude Code reports by kind, which also name limits of one model.
+	Limits []UsageLimit `json:"limits"`
 	// Stale says it should not be trusted: no fetch time, a fetch time in the future or more
 	// than an hour old, or an accountUuid that is not the logged-in account's.
 	Stale bool `json:"stale"`
@@ -108,7 +120,10 @@ func (w *world) cachedUsage(d map[string]any) *UsageInfo {
 	if err != nil {
 		return nil
 	}
-	out := &UsageInfo{Source: sourceClaudeCode, Data: raw, Windows: usageWindows(u["utilization"], "resets_at"), Stale: true}
+	out := &UsageInfo{Source: sourceClaudeCode, Data: raw, Windows: usageWindows(u["utilization"], "resets_at"), Limits: []UsageLimit{}, Stale: true}
+	if m, ok := u["utilization"].(map[string]any); ok {
+		out.Limits = cachedLimits(m["limits"])
+	}
 	if ms, ok := numberValue(u["fetchedAtMs"]); ok {
 		out.FetchedAt = strp(formatMillis(ms))
 		out.Stale = w.staleAt(ms)

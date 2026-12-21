@@ -568,11 +568,11 @@ is `<accountUuid>.<organizationUuid>`.
 **`usage`** args `{name, source?}` or `{"resolve": true, source?}` (as `identity`). The sources and their order are
 SPEC.md B2. `source`, when given, makes the runner set the program's own usage source: a map from the login key
 (`""` without a login) to a report; a missing key is `null`. The published report is a file in the case's `fs`.
-`null` when no source answers. For a report the result is `{"source", "fetchedAt", "data": null, "windows", "stale"}`.
+`null` when no source answers. For a report the result is `{"source", "fetchedAt", "data": null, "windows", "limits", "stale"}`.
 
 Claude Code's cache has `"source": "claude-code"` and works as follows. It reads `cachedUsageUtilization` from
 the global config. Result `null` when absent or not an object, else `{"source", "fetchedAt": <string|null>,
-"data": <the object verbatim>, "windows": {...}, "stale": bool}`. `fetchedAt` is `fetchedAtMs` (a number inside the object) as an RFC
+"data": <the object verbatim>, "windows": {...}, "limits": [{"kind", "scopeKey", "percent", "resetsAt"}], "stale": bool}`. `fetchedAt` is `fetchedAtMs` (a number inside the object) as an RFC
 3339 UTC string with exactly three fractional digits, `null` if `fetchedAtMs` is not a number.
 `windows`: for each key of `data.utilization` (if that is an object) whose value is an object,
 `{"utilization": <number or null>, "resetsAt": <string or null>}` from that value's `utilization`
@@ -583,7 +583,7 @@ equal to the global config's `oauthAccount.accountUuid` (absent, or `oauthAccoun
 as undefined).
 
 **`publish_usage`** args `{login, report}`. Write op. Result `{"path": <the file>}`. The file holds
-`version` (2), `accountUuid`, `organizationUuid`, `source`, `fetchedAt` (UTC, three fractional digits) and `windows`, mode `0600`. Errors
+`version` (2), `accountUuid`, `organizationUuid`, `source`, `fetchedAt` (UTC, three fractional digits), `windows` and `limits` (`[]` when not given), mode `0600`. Errors
 `INVALID_ENTRY` (SPEC.md B2).
 
 **`credentials`** args `{name}`. Account gate. Reads `<config home>/.credentials.json` (never a keychain).
@@ -664,10 +664,13 @@ Result `{"copied": [relative file paths, `/` separated, relative to the config h
 bytewise], "skipped": [relative paths of skipped entries, sorted bytewise]}` (`copied` is files
 only).
 
-**`mark_limited`** args `{name, entry}` with `entry = {"window", "model", "until", "reason",
+**`mark_limited`** args `{name, entry}` or `{"resolve": true, entry}` (as `identity`; no `configDir` or `globalConfig` is
+`ACCOUNT_NOT_FOUND`) with `entry = {"window", "model", "until", "reason",
 "updatedBy"}` (`model` may be null). Write op. Account gate, then entry validation (`INVALID_ENTRY`,
 path null): `window` a non-empty string, `model` null or a non-empty string, `until` an RFC 3339
-instant (section 4), `reason` and `updatedBy` strings if present. The limits file is
+instant (section 4), `reason` and `updatedBy` strings if present. Then `STATE_FILE_INVALID` with the path of the global config when that is
+there (`stat` does not fail with ENOENT or ENOTDIR) but is not a readable JSON object. An account whose `settings.json` replaces
+the login counts as having none, and skips that check. The limits file is
 `<state>/limits/<login key>.json` when the account has a login (the directory is created as `move_session` creates
 `hops`, before the lock), else `<config home>/.claude-code-multi-account-state.json`; "state file" below and in the
 next operations means that file. Under the lock (section 4) read the file: if `stat`
@@ -705,7 +708,8 @@ a name here). Result is the first member that is available (B5 with `now` and `m
 **`next`** args `{pool, current, model?}`. Result `{"account": str|null}`. Members and order as
 `pick`. Candidates are the members after `current` in order, then the members up to and including
 `current`. If `current` is not a member, candidates are all members in order. Result is the first
-available candidate, else null.
+available candidate, else null. Before that, candidates whose login (as `mark_limited` finds it) equals that of `current`
+move behind the others, keeping the order; this also holds for `next_from`.
 
 **`pick_from`** args `{candidates: [names], model?}`. Result `{"account": str|null}`. Every candidate
 name is validated first (`INVALID_NAME`); a candidate that is not `default` or an `ok` account
@@ -742,7 +746,7 @@ booleans, null, missing keys, a window below 100) gives no entry for that window
 
 **`limit_from_usage`** args `{usage}`. Pure; `now` is the case's `now`. `usage` is a result of `usage` or
 `null`. Result `{"entries": [...]}` in the order `five_hour`, `seven_day`, `seven_day_opus`,
-`seven_day_sonnet` (SPEC.md B5). `null` or `stale: true` gives `[]`.
+`seven_day_sonnet`, then the rows of `limits` (which may be absent) in their order (SPEC.md B5). `null` or `stale: true` gives `[]`.
 
 **`pool_members`** args `{pool}`. Result `{"members": [names]}`: the members of `pick`, in `pick`
 order, without availability. Same errors as `pick` (`INVALID_NAME`, `SPEC_FILE_INVALID`).

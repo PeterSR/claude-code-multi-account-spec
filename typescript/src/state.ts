@@ -1,11 +1,12 @@
 import { mkdirState, withFileLock, writeFileAtomic } from "./atomic.js";
 import { decodeUtf8 } from "./bytes.js";
 import { Ctx, isObject, jsonDepth, MAX_DEPTH, parseRfc3339 } from "./ctx.js";
+import { settingsReplaceLogin } from "./env.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { fsCode } from "./fs.js";
-import { loginAt, loginKey } from "./login.js";
+import { loginKey, loginOf, sameLogin } from "./login.js";
 import { osDirs } from "./osdirs.js";
-import type { Inputs, Login } from "./types.js";
+import type { Inputs, Login, ResolveResult } from "./types.js";
 
 /** One availability limit (B5). `model` is null (or absent) for a window covering all models. */
 export interface LimitEntry {
@@ -31,15 +32,55 @@ type StateDoc = Record<string, unknown> & { limits: unknown[] };
 interface LimitsFile {
   path: string;
   login: Login | null;
+  /** The global config that is there but cannot be understood, so who is signed in is not known. */
+  unclear?: string;
 }
 
 const limitsDir = (ctx: Ctx): string => ctx.P.join(osDirs(ctx.inputs).state, "limits");
 
 /** A file of the login, so that limits follow it and not the directory, or one in the account when it has none. */
 async function limitsFile(ctx: Ctx, name: string): Promise<LimitsFile> {
-  const login = await loginAt(ctx, await ctx.globalConfigPath(name));
-  if (login) return { path: ctx.P.join(limitsDir(ctx), `${loginKey(login)}.json`), login };
-  return { path: ctx.P.join(ctx.configHome(name), ".claude-code-multi-account-state.json"), login };
+  return limitsFileAt(ctx, ctx.configHome(name), await ctx.globalConfigPath(name));
+}
+
+async function limitsFileAt(ctx: Ctx, configDir: string, globalConfig: string): Promise<LimitsFile> {
+  const own: LimitsFile = { path: ctx.P.join(configDir, ".claude-code-multi-account-state.json"), login: null };
+  if (await settingsReplaceLogin(ctx, configDir)) return own;
+  const d = await ctx.readJson(globalConfig);
+  if (!isObject(d)) return (await isMissing(ctx, globalConfig)) ? own : { ...own, unclear: globalConfig };
+  const login = loginOf(d["oauthAccount"]);
+  return login ? { path: ctx.P.join(limitsDir(ctx), `${loginKey(login)}.json`), login } : own;
+}
+
+async function isMissing(ctx: Ctx, path: string): Promise<boolean> {
+  try {
+    await ctx.fs.stat(path);
+    return false;
+  } catch (e) {
+    const c = fsCode(e);
+    return c === "ENOENT" || c === "ENOTDIR";
+  }
+}
+
+/** Refuses when who is signed in is not known: the entry could end up where nobody looks. */
+function checkClear({ unclear }: LimitsFile): void {
+  if (unclear === undefined) return;
+  throw new MultiAccountError("STATE_FILE_INVALID", `global config not understood, so whose limit this is is not known: ${unclear}`, unclear);
+}
+
+/**
+ * Moves the candidates that share `current`'s login behind the others, keeping the order (B6). A limit belongs to
+ * the login, so they are no way around one.
+ */
+export async function otherLoginsFirst(ctx: Ctx, candidates: readonly string[], current: string): Promise<readonly string[]> {
+  const mine = (await ctx.entry(current)) ? (await limitsFile(ctx, current)).login : null;
+  if (!mine) return candidates;
+  const [others, same]: [string[], string[]] = [[], []];
+  for (const c of candidates) {
+    const l = (await limitsFile(ctx, c)).login;
+    (l && sameLogin(l, mine) ? same : others).push(c);
+  }
+  return [...others, ...same];
 }
 
 function stateUnderstood(d: unknown, login: Login | null): d is Record<string, unknown> {
@@ -118,31 +159,54 @@ export function markLimited(inputs: Inputs, name: string, entry: LimitInput): Pr
   return guarded(async () => {
     const ctx = new Ctx(inputs);
     await ctx.gate(name);
-    if (!validEntry(entry)) throw new MultiAccountError("INVALID_ENTRY", "invalid limit entry");
-    const now = ctx.requireClock().now();
-    const e: Record<string, unknown> = {
-      ...entry,
-      model: entry.model ?? null,
-      updatedAt: now.toISOString().replace(/\.\d{3}Z$/, "Z"),
-    };
-    const file = await limitsFile(ctx, name);
-    const path = file.path;
-    if (file.login) await mkdirState(ctx, limitsDir(ctx), osDirs(inputs).state, limitsDir(ctx));
-    return withFileLock(ctx, path, async () => {
-      const st = await readStateForWrite(ctx, file);
-      const limits = st.limits;
-      const key = entryKey(e);
-      const i = limits.findIndex((o) => entryKey(o) === key);
-      if (i < 0) limits.push(e);
-      else {
-        const ou = untilOf(limits[i]);
-        if (ou === null || (parseRfc3339(e["until"]) as number) >= ou) limits[i] = e;
-      }
-      st.limits = dropPast(limits, nowUs(now));
-      st["version"] = 1;
-      await writeFileAtomic(ctx, path, JSON.stringify(st));
-      return { limits: st.limits };
-    });
+    return mark(ctx, await limitsFile(ctx, name), entry);
+  });
+}
+
+/**
+ * `markLimitedFor(resolution, entry)`: as `markLimited`, for a program that runs inside a session, such as a status
+ * line or a hook. A limit seen while the resolution has `overriddenBy` is not the login's and must not be recorded.
+ * A resolution without a directory (a pool) is `ACCOUNT_NOT_FOUND`.
+ */
+export function markLimitedFor(
+  inputs: Inputs,
+  res: Pick<ResolveResult, "configDir" | "globalConfig">,
+  entry: LimitInput,
+): Promise<LimitsResult> {
+  return guarded(async () => {
+    if (res.configDir === null || res.globalConfig === null) {
+      throw new MultiAccountError("ACCOUNT_NOT_FOUND", "the resolution has no account directory");
+    }
+    const ctx = new Ctx(inputs);
+    return mark(ctx, await limitsFileAt(ctx, res.configDir, res.globalConfig), entry);
+  });
+}
+
+async function mark(ctx: Ctx, file: LimitsFile, entry: LimitInput): Promise<LimitsResult> {
+  if (!validEntry(entry)) throw new MultiAccountError("INVALID_ENTRY", "invalid limit entry");
+  checkClear(file);
+  const now = ctx.requireClock().now();
+  const e: Record<string, unknown> = {
+    ...entry,
+    model: entry.model ?? null,
+    updatedAt: now.toISOString().replace(/\.\d{3}Z$/, "Z"),
+  };
+  const path = file.path;
+  if (file.login) await mkdirState(ctx, limitsDir(ctx), osDirs(ctx.inputs).state, limitsDir(ctx));
+  return withFileLock(ctx, path, async () => {
+    const st = await readStateForWrite(ctx, file);
+    const limits = st.limits;
+    const key = entryKey(e);
+    const i = limits.findIndex((o) => entryKey(o) === key);
+    if (i < 0) limits.push(e);
+    else {
+      const ou = untilOf(limits[i]);
+      if (ou === null || (parseRfc3339(e["until"]) as number) >= ou) limits[i] = e;
+    }
+    st.limits = dropPast(limits, nowUs(now));
+    st["version"] = 1;
+    await writeFileAtomic(ctx, path, JSON.stringify(st));
+    return { limits: st.limits };
   });
 }
 
@@ -152,6 +216,7 @@ export function clearLimited(inputs: Inputs, name: string, window: string, model
     const ctx = new Ctx(inputs);
     await ctx.gate(name);
     const file = await limitsFile(ctx, name);
+    checkClear(file);
     const path = file.path;
     try {
       await ctx.fs.lstat(path);

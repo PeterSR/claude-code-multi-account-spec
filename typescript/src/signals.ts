@@ -38,19 +38,32 @@ const USAGE_WINDOWS = [
 ] as const;
 
 /**
- * `limitFromUsage(usage, now)` (B5): entries for `markLimited` from the result of `usage`, one for each window at
- * 100 percent or more that resets after `now`. A stale cache, or null, gives none. The caller adds `updatedBy`.
+ * `limitFromUsage(usage, now)` (B5): entries for `markLimited` from the result of `usage`, one for each window or
+ * meter at 100 percent or more that resets after `now`, and the later reset when both report the same limit.
+ * `model` is Claude Code's scope key, such as `opus`, not a model id. A stale cache, or null, gives none. The caller adds `updatedBy`.
  */
 export function limitFromUsage(usage: Usage | null, now: Date): LimitInput[] {
   const out: LimitInput[] = [];
   if (usage === null || usage.stale) return out;
+  const add = (window: string, model: string | null, percent: number | null, resetsAt: string | null): void => {
+    if (percent === null || !(percent >= 100)) return;
+    const us = parseRfc3339(resetsAt);
+    if (us === null || !(us > now.getTime() * 1000)) return;
+    const until = new Date(Math.floor(us / 1_000_000) * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const i = out.findIndex((o) => o.window === window && o.model === model);
+    const entry = { window, model, until, reason: "rate_limit" };
+    if (i < 0) out.push(entry);
+    // both are UTC with whole seconds, so they compare as text
+    else if (until > (out[i] as LimitInput).until) out[i] = entry;
+  };
   for (const [key, window, model] of USAGE_WINDOWS) {
     const w = Object.hasOwn(usage.windows, key) ? usage.windows[key] : undefined;
-    if (!w || w.utilization === null || !(w.utilization >= 100)) continue;
-    const us = parseRfc3339(w.resetsAt);
-    if (us === null || !(us > now.getTime() * 1000)) continue;
-    const until = new Date(Math.floor(us / 1_000_000) * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
-    out.push({ window, model, until, reason: "rate_limit" });
+    if (w) add(window, model, w.utilization, w.resetsAt);
+  }
+  for (const l of usage.limits ?? []) {
+    if (l.kind === "session") add("five_hour", null, l.percent, l.resetsAt);
+    else if (l.kind === "weekly_all") add("seven_day", null, l.percent, l.resetsAt);
+    else if (l.kind === "weekly_scoped" && l.scopeKey !== null) add("seven_day", l.scopeKey, l.percent, l.resetsAt);
   }
   return out;
 }

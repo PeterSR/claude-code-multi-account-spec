@@ -3,7 +3,7 @@ import { Ctx, isObject, parseRfc3339 } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { osDirs } from "./osdirs.js";
 import { loginKey, loginOf } from "./login.js";
-import type { Inputs, Login, Usage, UsageReport } from "./types.js";
+import type { Inputs, Login, Usage, UsageLimit, UsageReport } from "./types.js";
 
 const isNumber = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 
@@ -21,13 +21,48 @@ function isoMillis(ms: number): string | null {
   return Number.isNaN(t.getTime()) ? null : t.toISOString();
 }
 
+/** The first of the values that is a number. Claude Code rounds percentages up, so its precise ones come first. */
+const firstNumber = (...xs: unknown[]): number | null => xs.find(isNumber) ?? null;
+
+/** Claude Code's list of meters, leaving out those of one surface: they do not limit an account. */
+function cachedLimits(x: unknown): UsageLimit[] {
+  return limitsOf(
+    (Array.isArray(x) ? x : [])
+      .filter(isObject)
+      .filter((l) => !isObject(l["scope"]) || (l["scope"]["surface"] ?? null) === null)
+      .map((l) => ({
+        kind: l["kind"],
+        scopeKey: l["scope_key"],
+        percent: firstNumber(l["percent_precise"], l["percent"]),
+        resetsAt: l["resets_at"],
+      })),
+  );
+}
+
+/** The meters of a list, leaving out what is not an object with a kind. */
+function limitsOf(x: unknown): UsageLimit[] {
+  const out: UsageLimit[] = [];
+  for (const l of Array.isArray(x) ? x : []) {
+    if (!isObject(l) || typeof l["kind"] !== "string" || l["kind"] === "") continue;
+    const [scopeKey, resetsAt] = [l["scopeKey"], l["resetsAt"]];
+    out.push({
+      kind: l["kind"],
+      scopeKey: typeof scopeKey === "string" && scopeKey !== "" ? scopeKey : null,
+      percent: firstNumber(l["percent"]),
+      resetsAt: typeof resetsAt === "string" ? resetsAt : null,
+    });
+  }
+  return out;
+}
+
 /** The windows of an object, leaving out what is not an object. */
-function windowsOf(x: unknown, resetKey: string): Usage["windows"] {
+function windowsOf(x: unknown, resetKey: "resetsAt" | "resets_at"): Usage["windows"] {
   const windows: Usage["windows"] = {};
   for (const [k, v] of Object.entries(isObject(x) ? x : {})) {
     if (!isObject(v)) continue;
-    const [pct, resets] = [v["utilization"], v[resetKey]];
-    windows[k] = { utilization: isNumber(pct) ? pct : null, resetsAt: typeof resets === "string" ? resets : null };
+    const resets = v[resetKey];
+    const precise = resetKey === "resets_at" ? v["utilization_precise"] : null;
+    windows[k] = { utilization: firstNumber(precise, v["utilization"]), resetsAt: typeof resets === "string" ? resets : null };
   }
   return windows;
 }
@@ -38,7 +73,7 @@ function fromReport(ctx: Ctx, r: unknown): Usage | null {
   const us = parseRfc3339(r["fetchedAt"]);
   if (us === null) return null;
   const ms = Math.floor(us / 1000);
-  return { source: r["source"], fetchedAt: isoMillis(ms), data: null, windows: windowsOf(r["windows"], "resetsAt"), stale: staleAt(ctx, ms) };
+  return { source: r["source"], fetchedAt: isoMillis(ms), data: null, windows: windowsOf(r["windows"], "resetsAt"), limits: limitsOf(r["limits"]), stale: staleAt(ctx, ms) };
 }
 
 async function published(ctx: Ctx, l: Login | null): Promise<Usage | null> {
@@ -60,6 +95,7 @@ function cached(ctx: Ctx, d: Record<string, unknown>): Usage | null {
     fetchedAt: typeof ms === "number" ? isoMillis(ms) : null,
     data: u,
     windows: windowsOf(u["utilization"], "resets_at"),
+    limits: cachedLimits(isObject(u["utilization"]) ? u["utilization"]["limits"] : null),
     stale: typeof ms !== "number" || staleAt(ctx, ms) || u["accountUuid"] !== own,
   };
 }
@@ -90,20 +126,29 @@ export function publishUsage(inputs: Inputs, login: Login, report: UsageReport):
     const us = parseRfc3339(report.fetchedAt);
     if (us === null) throw bad("fetchedAt");
     if (!isObject(report.windows)) throw bad("windows");
+    const valid = (percent: unknown, resetsAt: unknown): boolean =>
+      (percent === null || (isNumber(percent) && percent >= 0)) && (resetsAt === null || parseRfc3339(resetsAt) !== null);
     const windows: Usage["windows"] = {};
     for (const [k, v] of Object.entries(report.windows)) {
       if (!isObject(v)) throw bad(k);
       const { utilization = null, resetsAt = null } = v;
-      if (utilization !== null && !(isNumber(utilization) && utilization >= 0)) throw bad(k);
-      if (resetsAt !== null && parseRfc3339(resetsAt) === null) throw bad(k);
+      if (!valid(utilization, resetsAt)) throw bad(k);
       windows[k] = { utilization, resetsAt };
     }
+    const given = report.limits ?? [];
+    if (!Array.isArray(given)) throw bad("limits");
+    for (const v of given as unknown[]) {
+      if (!isObject(v) || typeof v["kind"] !== "string" || v["kind"] === "") throw bad("limits");
+      const { scopeKey = null, percent = null, resetsAt = null } = v;
+      if ((scopeKey !== null && (typeof scopeKey !== "string" || scopeKey === "")) || !valid(percent, resetsAt)) throw bad(v["kind"]);
+    }
+    const limits = limitsOf(given);
     const ctx = new Ctx(inputs);
     const path = reportPath(ctx, l);
     await mkdirState(ctx, usageDir(ctx), osDirs(inputs).state, usageDir(ctx));
     const fetchedAt = isoMillis(Math.floor(us / 1000));
     // no lock: the whole file is replaced, and the last writer wins
-    await writeFileAtomic(ctx, path, `${JSON.stringify({ version: 2, ...l, source: report.source, fetchedAt, windows })}\n`);
+    await writeFileAtomic(ctx, path, `${JSON.stringify({ version: 2, ...l, source: report.source, fetchedAt, windows, limits })}\n`);
     return path;
   });
 }
