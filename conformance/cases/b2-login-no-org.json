@@ -1,6 +1,6 @@
 {
-  "id": "b2-usage-published-version-2",
-  "description": "a version that is not understood is ignored",
+  "id": "b2-login-no-org",
+  "description": "an account without an organization is not a known login",
   "spec": [
     "B2"
   ],
@@ -21,14 +21,10 @@
     "/home/p/.claude-work/.claude.json": {
       "type": "file",
       "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-1\"}}"
-    },
-    "/home/p/.local/state/claude-code-multi-account/usage/acc-1.json": {
-      "type": "file",
-      "content": "{\"source\": \"usage-monitor\", \"fetchedAt\": \"2026-10-06T11:50:00Z\", \"windows\": {\"five_hour\": {\"utilization\": 42, \"resetsAt\": \"2026-10-06T14:00:00Z\"}, \"seven_day\": {\"utilization\": 7.5, \"resetsAt\": null}}, \"version\": 2, \"accountUuid\": \"acc-1\"}"
     }
   },
   "op": {
-    "name": "usage",
+    "name": "login",
     "args": {
       "name": "work"
     }

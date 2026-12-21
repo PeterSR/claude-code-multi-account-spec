@@ -44,6 +44,10 @@ from . import (
     identity_for,
     limit_from_status_line,
     limit_from_usage,
+    Login,
+    accounts_with_login,
+    login,
+    login_for,
     select_accounts,
     publish_usage,
     limits,
@@ -132,6 +136,10 @@ def _usage(u: Mapping[str, Any] | None) -> Usage | None:
     return None if u is None else Usage("test", u["fetchedAt"], u["data"], u["windows"], u["stale"])
 
 
+def _login(v: Mapping[str, Any]) -> Login:
+    return Login(v["accountUuid"], v["organizationUuid"])
+
+
 def _report(r: Mapping[str, Any] | None) -> UsageReport | None:
     return None if r is None else UsageReport(r.get("source"), r.get("fetchedAt"), r.get("windows"))  # type: ignore[arg-type]
 
@@ -150,7 +158,7 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
         ceiling_dirs=tuple(o.get("ceilingDirs", [])),
     )
     if "source" in args and op == "usage":
-        inp = replace(inp, usage_source=lambda who: _report(args["source"].get(who.account_uuid or "")))
+        inp = replace(inp, usage_source=lambda who: _report(args["source"].get(f"{who.login.account_uuid}.{who.login.organization_uuid}" if who.login else "")))
     ops: dict[str, Callable[[], Any]] = {
         "canonical_path": lambda: {"path": canonical_path(inp.home, args["name"], inp.platform)},
         "discover": lambda: list_accounts(inp),
@@ -161,6 +169,8 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
         "env": lambda: env(inp, args["name"], bool(args.get("clearAuthOverrides"))),
         "credential_locations": lambda: {"locations": credential_locations(inp, args["name"])},
         "identity": lambda: identity_for(inp, resolve(inp, options)) if args.get("resolve") else identity(inp, args["name"]),
+        "login": lambda: login_for(inp, resolve(inp, options)) if args.get("resolve") else login(inp, args["name"]),
+        "accounts_with_login": lambda: {"accounts": accounts_with_login(inp, _login(args["login"]))},
         "usage": lambda: usage_for(inp, resolve(inp, options)) if args.get("resolve") else usage(inp, args["name"]),
         "limits": lambda: limits(inp, args["name"]),
         "available_at": lambda: {"availableAt": available_at(inp, args["name"], args.get("model"))},
@@ -191,7 +201,7 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
         "locate_session": lambda: {"entries": locate_session(inp, args["id"])},
         "sessions_for_all": lambda: {"sessions": sessions_for_all(inp, args["cwd"])},
         "select_accounts": lambda: {"accounts": select_accounts(inp, args.get("names"))},
-        "publish_usage": lambda: {"path": publish_usage(inp, args["accountUuid"], _report(args["report"]))},  # type: ignore[arg-type]
+        "publish_usage": lambda: {"path": publish_usage(inp, _login(args["login"]), _report(args["report"]))},  # type: ignore[arg-type]
         "limit_from_usage": lambda: {"entries": [_signal(e) for e in limit_from_usage(_usage(args["usage"]), parse_time(case["now"]))]},
         "limit_from_status_line": lambda: {"entries": [_signal(e) for e in limit_from_status_line(args["payload"], parse_time(case["now"]))]},
         "mark_limited": lambda: mark_limited(inp, args["name"], _entry(args["entry"])),

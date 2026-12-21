@@ -20,9 +20,9 @@
     },
     "/home/p/.claude-work/.claude.json": {
       "type": "file",
-      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-1\"}, \"cachedUsageUtilization\": {\"fetchedAtMs\": 1791286800000, \"utilization\": {\"five_hour\": {\"utilization\": 1, \"resets_at\": null}}, \"accountUuid\": \"acc-1\"}}"
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-1\", \"organizationUuid\": \"org-1\"}, \"cachedUsageUtilization\": {\"fetchedAtMs\": 1791286800000, \"utilization\": {\"five_hour\": {\"utilization\": 1, \"resets_at\": null}}, \"accountUuid\": \"acc-1\"}}"
     },
-    "/home/p/.local/state/claude-code-multi-account/usage/acc-1.json": {
+    "/home/p/.local/state/claude-code-multi-account/usage/acc-1.org-1.json": {
       "type": "file",
       "content": "{"
     }

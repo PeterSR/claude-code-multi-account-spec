@@ -52,7 +52,7 @@
       "sourceStatus": "none",
       "targetStatus": "none",
       "targetHolds": "diverged",
-      "accountsDiffer": true,
+      "loginsDiffer": true,
       "crossesOrg": true,
       "resume": {
         "cwd": null,

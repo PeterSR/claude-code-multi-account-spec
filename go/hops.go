@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Tri is a true, false or unknown answer (B8 accountsDiffer and crossesOrg). It marshals to the JSON
+// Tri is a true, false or unknown answer (B8 loginsDiffer and crossesOrg). It marshals to the JSON
 // values true, false and "unknown".
 type Tri int
 
@@ -43,10 +43,10 @@ type MovePlan struct {
 	// TargetStatus is B3's status for the session id in the target account: live, unknown, dead or none.
 	TargetStatus string `json:"targetStatus"`
 	// TargetHolds is none, prefix, diverged or other.
-	TargetHolds    string `json:"targetHolds"`
-	AccountsDiffer Tri    `json:"accountsDiffer"`
-	CrossesOrg     Tri    `json:"crossesOrg"`
-	Resume         Resume `json:"resume"`
+	TargetHolds  string `json:"targetHolds"`
+	LoginsDiffer Tri    `json:"loginsDiffer"`
+	CrossesOrg   Tri    `json:"crossesOrg"`
+	Resume       Resume `json:"resume"`
 }
 
 // HopEnd is one side of a hop record. A uuid is nil when unknown.
@@ -143,11 +143,11 @@ func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 		fromUUID, fromOrg = source.Owner.AccountUUID, source.Owner.OrganizationUUID
 	}
 	if ident != nil {
-		toUUID, toOrg = ident.AccountUUID, ident.OrgUUID
+		toUUID, toOrg = ident.AccountUUID, ident.OrganizationUUID
 	}
 	differ := TriUnknown
-	if fromUUID != nil && toUUID != nil {
-		differ = boolTri(*fromUUID != *toUUID)
+	if from, to := loginOf(fromUUID, fromOrg), loginOf(toUUID, toOrg); from != nil && to != nil {
+		differ = boolTri(*from != *to)
 	}
 	orgs := append([]string{}, source.OrgsSeen...)
 	if fromOrg != nil {
@@ -167,7 +167,7 @@ func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 		args = append(args, "--allow-account-switch")
 	}
 	return &checkedMove{
-		plan:   MovePlan{SourceStatus: source.Status, TargetStatus: targetStatus, TargetHolds: holds, AccountsDiffer: differ, CrossesOrg: crosses, Resume: Resume{Cwd: source.Cwd, Args: args}},
+		plan:   MovePlan{SourceStatus: source.Status, TargetStatus: targetStatus, TargetHolds: holds, LoginsDiffer: differ, CrossesOrg: crosses, Resume: Resume{Cwd: source.Cwd, Args: args}},
 		ref:    r,
 		source: source,
 		toRep:  w.representative(to),
@@ -271,7 +271,7 @@ func MoveSession(in Inputs, ref, to string, opts MoveOptions) (res *MoveResult, 
 		fromUUID, fromOrg = o.AccountUUID, o.OrganizationUUID
 	}
 	if p.ident != nil {
-		toUUID, toOrg = p.ident.AccountUUID, p.ident.OrgUUID
+		toUUID, toOrg = p.ident.AccountUUID, p.ident.OrganizationUUID
 	}
 	hop := HopRecord{
 		Version: 1, Via: "switch", At: w.now.UTC().Format("2006-01-02T15:04:05Z"),

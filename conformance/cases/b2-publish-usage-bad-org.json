@@ -1,0 +1,47 @@
+{
+  "id": "b2-publish-usage-bad-org",
+  "description": "an organizationUuid that is not a plain name",
+  "spec": [
+    "B2"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "publish_usage",
+    "args": {
+      "login": {
+        "accountUuid": "acc-1",
+        "organizationUuid": "a.b"
+      },
+      "report": {
+        "source": "usage-monitor",
+        "fetchedAt": "2026-10-06T11:50:00Z",
+        "windows": {
+          "five_hour": {
+            "utilization": 42,
+            "resetsAt": "2026-10-06T14:00:00Z"
+          },
+          "seven_day": {
+            "utilization": 7.5,
+            "resetsAt": null
+          }
+        }
+      }
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "INVALID_ENTRY"
+    }
+  }
+}

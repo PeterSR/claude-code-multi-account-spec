@@ -33,10 +33,10 @@
   },
   "expect": {
     "result": {
-      "email": "legacy@b.c",
+      "emailAddress": "legacy@b.c",
       "accountUuid": "acc-1",
-      "orgName": "Acme",
-      "orgUuid": "org-1",
+      "organizationName": "Acme",
+      "organizationUuid": "org-1",
       "organizationType": "claude_max",
       "billingType": "stripe_subscription",
       "userRateLimitTier": "default_claude_max_5x",

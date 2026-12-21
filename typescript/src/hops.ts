@@ -7,6 +7,7 @@ import { fastForwardState, handoverSession, surveyHandover } from "./handover.js
 import type { TargetHolds } from "./handover.js";
 import { readSessions } from "./sessions.js";
 import { identity } from "./identity.js";
+import { loginOf, sameLogin } from "./login.js";
 import { locateIn } from "./locate.js";
 import type { LocatedSession, SessionLocation } from "./locate.js";
 import { osDirs } from "./osdirs.js";
@@ -19,12 +20,12 @@ export interface Resume {
   args: string[];
 }
 
-/** Result of {@link planMove} (B8). `accountsDiffer` and `crossesOrg` are `true`, `false` or `"unknown"`. */
+/** Result of {@link planMove} (B8). `loginsDiffer` and `crossesOrg` are `true`, `false` or `"unknown"`. */
 export interface MovePlan {
   sourceStatus: "live" | "unknown" | "dead" | "none";
   targetStatus: "live" | "unknown" | "dead" | "none";
   targetHolds: TargetHolds;
-  accountsDiffer: boolean | "unknown";
+  loginsDiffer: boolean | "unknown";
   crossesOrg: boolean | "unknown";
   resume: Resume;
 }
@@ -101,17 +102,16 @@ async function checkMove(ctx: Ctx, inputs: Inputs, ref: string, to: string): Pro
   const toStates = new Set((await readSessions(ctx, to)).filter((x) => x.sessionId === sessionId).map((x) => x.status));
   const targetStatus = (["live", "unknown", "dead"] as const).find((x) => toStates.has(x)) ?? "none";
   const ident = await identity(inputs, to);
-  const fromUuid = source.owner?.accountUuid ?? null;
-  const toUuid = ident?.accountUuid ?? null;
-  const accountsDiffer: boolean | "unknown" = fromUuid === null || toUuid === null ? "unknown" : fromUuid !== toUuid;
+  const [fromLogin, toLogin] = [loginOf(source.owner), loginOf(ident)];
+  const loginsDiffer: boolean | "unknown" = fromLogin && toLogin ? !sameLogin(fromLogin, toLogin) : "unknown";
   const orgs = [...source.orgsSeen];
   if (source.owner?.organizationUuid != null) orgs.push(source.owner.organizationUuid);
-  const toOrg = ident?.orgUuid ?? null;
+  const toOrg = ident?.organizationUuid ?? null;
   const crossesOrg: boolean | "unknown" = toOrg === null || orgs.length === 0 ? "unknown" : orgs.some((o) => o !== toOrg);
   const args = ["--resume", sessionId];
-  if (accountsDiffer !== false) args.push("--allow-account-switch");
+  if (loginsDiffer !== false) args.push("--allow-account-switch");
   return {
-    plan: { sourceStatus: source.status, targetStatus, targetHolds: holds, accountsDiffer, crossesOrg, resume: { cwd: source.cwd, args } },
+    plan: { sourceStatus: source.status, targetStatus, targetHolds: holds, loginsDiffer, crossesOrg, resume: { cwd: source.cwd, args } },
     account,
     sessionId,
     source,
@@ -172,7 +172,7 @@ export function moveSession(inputs: Inputs, ref: string, to: string, opts: MoveO
       via: "switch",
       at,
       from: { account: p.source.account, sessionId: p.sessionId, accountUuid: owner?.accountUuid ?? null, organizationUuid: owner?.organizationUuid ?? null },
-      to: { account: p.toRep, sessionId: p.sessionId, accountUuid: p.ident?.accountUuid ?? null, organizationUuid: p.ident?.orgUuid ?? null },
+      to: { account: p.toRep, sessionId: p.sessionId, accountUuid: p.ident?.accountUuid ?? null, organizationUuid: p.ident?.organizationUuid ?? null },
     };
     await writeHop(ctx, inputs, hop);
     return { hop, copied: moved.copied, skipped: moved.skipped, resume: p.plan.resume };

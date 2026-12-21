@@ -1,6 +1,6 @@
 {
   "id": "b8-plan-accounts-unknown-no-identity",
-  "description": "no identity for the target: accountsDiffer and crossesOrg are unknown, the switch flag is kept",
+  "description": "no identity for the target: loginsDiffer and crossesOrg are unknown, the switch flag is kept",
   "spec": [
     "B8"
   ],
@@ -36,7 +36,7 @@
       "sourceStatus": "none",
       "targetStatus": "none",
       "targetHolds": "none",
-      "accountsDiffer": "unknown",
+      "loginsDiffer": "unknown",
       "crossesOrg": "unknown",
       "resume": {
         "cwd": "/home/p/proj",

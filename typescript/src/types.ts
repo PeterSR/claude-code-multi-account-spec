@@ -169,11 +169,21 @@ export type CredentialLocation =
   | { keychain: { service: string; account: string } }
   | { credentialManager: Record<string, never> };
 
+/**
+ * Who is signed in, by Claude Code's own ids (B2). Both are needed: one account can belong to several
+ * organizations, each with its own plan and limits.
+ */
+export interface Login {
+  accountUuid: string;
+  organizationUuid: string;
+}
+
+/** The `oauthAccount` of a global config, under Claude Code's own field names. */
 export interface Identity {
-  email: string | null;
+  emailAddress: string | null;
   accountUuid: string | null;
-  orgName: string | null;
-  orgUuid: string | null;
+  organizationName: string | null;
+  organizationUuid: string | null;
   organizationType: string | null;
   billingType: string | null;
   userRateLimitTier: string | null;
@@ -213,8 +223,8 @@ export interface UsageReport {
 export type UsageSource = (login: {
   /** The name asked for, or null for a resolution without one. */
   account: string | null;
-  /** The login, or null when nobody is logged in with a subscription. */
-  accountUuid: string | null;
+  /** Who is signed in, or null when nobody is. */
+  login: Login | null;
 }) => UsageReport | null | Promise<UsageReport | null>;
 
 /** A stored OAuth token, read only. The refresh token is never returned. */

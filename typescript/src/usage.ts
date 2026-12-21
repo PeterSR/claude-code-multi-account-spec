@@ -2,13 +2,13 @@ import { mkdirState, writeFileAtomic } from "./atomic.js";
 import { Ctx, isObject, parseRfc3339 } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { osDirs } from "./osdirs.js";
-import type { Inputs, Usage, UsageReport } from "./types.js";
+import { loginKey, loginOf } from "./login.js";
+import type { Inputs, Login, Usage, UsageReport } from "./types.js";
 
-const ACCOUNT_UUID = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 const isNumber = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 
 const usageDir = (ctx: Ctx): string => ctx.P.join(osDirs(ctx.inputs).state, "usage");
-const reportPath = (ctx: Ctx, uuid: string): string => ctx.P.join(usageDir(ctx), `${uuid}.json`);
+const reportPath = (ctx: Ctx, l: Login): string => ctx.P.join(usageDir(ctx), `${loginKey(l)}.json`);
 
 function staleAt(ctx: Ctx, ms: number): boolean {
   const age = ctx.requireClock().now().getTime() - ms;
@@ -41,10 +41,11 @@ function fromReport(ctx: Ctx, r: unknown): Usage | null {
   return { source: r["source"], fetchedAt: isoMillis(ms), data: null, windows: windowsOf(r["windows"], "resetsAt"), stale: staleAt(ctx, ms) };
 }
 
-async function published(ctx: Ctx, uuid: string | null): Promise<Usage | null> {
-  if (uuid === null || !ACCOUNT_UUID.test(uuid)) return null;
-  const d = await ctx.readJson(reportPath(ctx, uuid));
-  return isObject(d) && d["version"] === 1 && d["accountUuid"] === uuid ? fromReport(ctx, d) : null;
+async function published(ctx: Ctx, l: Login | null): Promise<Usage | null> {
+  if (l === null) return null;
+  const d = await ctx.readJson(reportPath(ctx, l));
+  if (!isObject(d) || d["version"] !== 2) return null;
+  return d["accountUuid"] === l.accountUuid && d["organizationUuid"] === l.organizationUuid ? fromReport(ctx, d) : null;
 }
 
 /** `cachedUsageUtilization` of a parsed global config. */
@@ -66,25 +67,25 @@ function cached(ctx: Ctx, d: Record<string, unknown>): Usage | null {
 /** The best usage there is for a global config (B2): the program's source, a published report or the cache. */
 export async function usageFrom(ctx: Ctx, config: Record<string, unknown> | null, account: string | null): Promise<Usage | null> {
   const d = config ?? {};
-  const oauth = d["oauthAccount"];
-  const uuid = isObject(oauth) && typeof oauth["accountUuid"] === "string" ? oauth["accountUuid"] : null;
-  const own = fromReport(ctx, await ctx.inputs.usageSource?.({ account, accountUuid: uuid }));
+  const login = loginOf(d["oauthAccount"]);
+  const own = fromReport(ctx, await ctx.inputs.usageSource?.({ account, login }));
   if (own) return own;
-  const [cache, pub] = [cached(ctx, d), await published(ctx, uuid)];
+  const [cache, pub] = [cached(ctx, d), await published(ctx, login)];
   if (!pub) return cache;
   const cacheWins = cache !== null && !cache.stale && (pub.stale || (cache.fetchedAt as string) > (pub.fetchedAt as string));
   return cacheWins ? cache : pub;
 }
 
 /**
- * `publishUsage(accountUuid, report)`: publishes a report for every tool on the machine (B2) by replacing
- * `<state>/usage/<accountUuid>.json`. `usage` prefers it over Claude Code's cache while it is the newer of the two.
- * Returns the path. A report or `accountUuid` that is not valid is `INVALID_ENTRY`.
+ * `publishUsage(login, report)`: publishes a report for every tool on the machine (B2) by replacing
+ * the file of that login in `<state>/usage/`. `usage` prefers it over Claude Code's cache while it is the newer of the two.
+ * Returns the path. A report or login that is not valid is `INVALID_ENTRY`.
  */
-export function publishUsage(inputs: Inputs, accountUuid: string, report: UsageReport): Promise<string> {
+export function publishUsage(inputs: Inputs, login: Login, report: UsageReport): Promise<string> {
   return guarded(async () => {
     const bad = (what: string): MultiAccountError => new MultiAccountError("INVALID_ENTRY", `invalid usage report: ${what}`);
-    if (typeof accountUuid !== "string" || !ACCOUNT_UUID.test(accountUuid)) throw bad("accountUuid");
+    const l = loginOf(login);
+    if (!l) throw bad("login");
     if (!isObject(report) || typeof report.source !== "string" || report.source === "") throw bad("source");
     const us = parseRfc3339(report.fetchedAt);
     if (us === null) throw bad("fetchedAt");
@@ -98,11 +99,11 @@ export function publishUsage(inputs: Inputs, accountUuid: string, report: UsageR
       windows[k] = { utilization, resetsAt };
     }
     const ctx = new Ctx(inputs);
-    const path = reportPath(ctx, accountUuid);
+    const path = reportPath(ctx, l);
     await mkdirState(ctx, usageDir(ctx), osDirs(inputs).state, usageDir(ctx));
     const fetchedAt = isoMillis(Math.floor(us / 1000));
     // no lock: the whole file is replaced, and the last writer wins
-    await writeFileAtomic(ctx, path, `${JSON.stringify({ version: 1, accountUuid, source: report.source, fetchedAt, windows })}\n`);
+    await writeFileAtomic(ctx, path, `${JSON.stringify({ version: 2, ...l, source: report.source, fetchedAt, windows })}\n`);
     return path;
   });
 }

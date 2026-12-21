@@ -36,17 +36,20 @@
         {
           "name": "default",
           "configDir": "/home/p/.claude",
-          "globalConfig": "/home/p/.claude.json"
+          "globalConfig": "/home/p/.claude.json",
+          "login": null
         },
         {
           "name": "personal",
           "configDir": "/home/p/.claude-personal",
-          "globalConfig": "/home/p/.claude-personal/.claude.json"
+          "globalConfig": "/home/p/.claude-personal/.claude.json",
+          "login": null
         },
         {
           "name": "work",
           "configDir": "/home/p/.claude-work",
-          "globalConfig": "/home/p/.claude-work/.claude.json"
+          "globalConfig": "/home/p/.claude-work/.claude.json",
+          "login": null
         }
       ]
     }

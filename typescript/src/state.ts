@@ -1,9 +1,11 @@
-import { withFileLock, writeFileAtomic } from "./atomic.js";
+import { mkdirState, withFileLock, writeFileAtomic } from "./atomic.js";
 import { decodeUtf8 } from "./bytes.js";
 import { Ctx, isObject, jsonDepth, MAX_DEPTH, parseRfc3339 } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { fsCode } from "./fs.js";
-import type { Inputs } from "./types.js";
+import { loginAt, loginKey } from "./login.js";
+import { osDirs } from "./osdirs.js";
+import type { Inputs, Login } from "./types.js";
 
 /** One availability limit (B5). `model` is null (or absent) for a window covering all models. */
 export interface LimitEntry {
@@ -25,12 +27,26 @@ export interface LimitsResult {
 
 type StateDoc = Record<string, unknown> & { limits: unknown[] };
 
-const statePath = (ctx: Ctx, name: string): string => ctx.P.join(ctx.configHome(name), ".claude-code-multi-account-state.json");
+/** Where an account's limits are kept (B5). */
+interface LimitsFile {
+  path: string;
+  login: Login | null;
+}
 
-function stateUnderstood(d: unknown): d is Record<string, unknown> {
+const limitsDir = (ctx: Ctx): string => ctx.P.join(osDirs(ctx.inputs).state, "limits");
+
+/** A file of the login, so that limits follow it and not the directory, or one in the account when it has none. */
+async function limitsFile(ctx: Ctx, name: string): Promise<LimitsFile> {
+  const login = await loginAt(ctx, await ctx.globalConfigPath(name));
+  if (login) return { path: ctx.P.join(limitsDir(ctx), `${loginKey(login)}.json`), login };
+  return { path: ctx.P.join(ctx.configHome(name), ".claude-code-multi-account-state.json"), login };
+}
+
+function stateUnderstood(d: unknown, login: Login | null): d is Record<string, unknown> {
   return (
     isObject(d) &&
     d["version"] === 1 &&
+    (login === null || (d["accountUuid"] === login.accountUuid && d["organizationUuid"] === login.organizationUuid)) &&
     (!("limits" in d) || Array.isArray(d["limits"])) &&
     jsonDepth(d) <= MAX_DEPTH
   );
@@ -38,21 +54,21 @@ function stateUnderstood(d: unknown): d is Record<string, unknown> {
 
 /** For reads: anything not understood is an empty state. */
 async function readState(ctx: Ctx, name: string): Promise<unknown[]> {
-  const d = await ctx.readJson(statePath(ctx, name));
-  if (!stateUnderstood(d)) return [];
+  const f = await limitsFile(ctx, name);
+  const d = await ctx.readJson(f.path);
+  if (!stateUnderstood(d, f.login)) return [];
   return (d["limits"] as unknown[] | undefined) ?? [];
 }
 
 /** For writes: a missing file is empty, any other problem is STATE_FILE_INVALID and nothing is written. */
-async function readStateForWrite(ctx: Ctx, name: string): Promise<StateDoc> {
-  const path = statePath(ctx, name);
+async function readStateForWrite(ctx: Ctx, { path, login }: LimitsFile): Promise<StateDoc> {
   const invalid = (): MultiAccountError => new MultiAccountError("STATE_FILE_INVALID", `state file not understood: ${path}`, path);
   let type: string;
   try {
     type = (await ctx.fs.stat(path)).type;
   } catch (e) {
     const c = fsCode(e);
-    if (c === "ENOENT" || c === "ENOTDIR") return { version: 1, limits: [] };
+    if (c === "ENOENT" || c === "ENOTDIR") return { version: 1, ...login, limits: [] };
     throw invalid();
   }
   if (type !== "file") throw invalid();
@@ -62,7 +78,7 @@ async function readStateForWrite(ctx: Ctx, name: string): Promise<StateDoc> {
   } catch {
     throw invalid();
   }
-  if (!stateUnderstood(d)) throw invalid();
+  if (!stateUnderstood(d, login)) throw invalid();
   return { ...d, limits: (d["limits"] as unknown[] | undefined) ?? [] };
 }
 
@@ -109,9 +125,11 @@ export function markLimited(inputs: Inputs, name: string, entry: LimitInput): Pr
       model: entry.model ?? null,
       updatedAt: now.toISOString().replace(/\.\d{3}Z$/, "Z"),
     };
-    const path = statePath(ctx, name);
+    const file = await limitsFile(ctx, name);
+    const path = file.path;
+    if (file.login) await mkdirState(ctx, limitsDir(ctx), osDirs(inputs).state, limitsDir(ctx));
     return withFileLock(ctx, path, async () => {
-      const st = await readStateForWrite(ctx, name);
+      const st = await readStateForWrite(ctx, file);
       const limits = st.limits;
       const key = entryKey(e);
       const i = limits.findIndex((o) => entryKey(o) === key);
@@ -133,7 +151,8 @@ export function clearLimited(inputs: Inputs, name: string, window: string, model
   return guarded(async () => {
     const ctx = new Ctx(inputs);
     await ctx.gate(name);
-    const path = statePath(ctx, name);
+    const file = await limitsFile(ctx, name);
+    const path = file.path;
     try {
       await ctx.fs.lstat(path);
     } catch {
@@ -141,7 +160,7 @@ export function clearLimited(inputs: Inputs, name: string, window: string, model
     }
     const now = ctx.requireClock().now();
     return withFileLock(ctx, path, async () => {
-      const st = await readStateForWrite(ctx, name);
+      const st = await readStateForWrite(ctx, file);
       const key = JSON.stringify([window, model]);
       st.limits = dropPast(
         st.limits.filter((x) => entryKey(x) !== key),

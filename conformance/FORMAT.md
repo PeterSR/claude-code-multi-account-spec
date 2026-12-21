@@ -1,6 +1,6 @@
 # Conformance format
 
-[SPEC.md](../SPEC.md) (draft v0.3.0) is the authority. This file fixes the harness details SPEC.md
+[SPEC.md](../SPEC.md) (draft v0.4.0) is the authority. This file fixes the harness details SPEC.md
 leaves to the suite (case syntax, fake filesystem, runner protocol, exact result shapes) so that
 three libraries (Go, TypeScript, Python) can be held to byte-identical behaviour. Anything still
 ambiguous is listed in [SPEC-GAPS.md](SPEC-GAPS.md). If a case and this file disagree, the case is
@@ -512,7 +512,8 @@ folded, a trailing newline fails. Result `{"account": str, "sessionId": str}`.
 
 ### Part B
 
-**`select_accounts`** args `{names?}`. Result `{"accounts": [{"name", "configDir", "globalConfig"}]}` (SPEC.md B1). Without
+**`select_accounts`** args `{names?}`. Result `{"accounts": [{"name", "configDir", "globalConfig", "login"}]}` (SPEC.md B1; `login` as
+the `login` op). Without
 `names`: the account set of `locate_session`, `default` first, then by name. With `names`: the account
 gate for each in order, then its group's representative, duplicates dropped.
 
@@ -553,14 +554,20 @@ whose `apiKeyHelper` is a non-empty string). Each name at most once.
 `oauthAccount` from that account's global config. With `resolve: true`: runs `resolve` (its errors
 are the result) and reads its `globalConfig`; a null `globalConfig` gives `null` and no gate runs.
 Result `null` when there is no data or no `oauthAccount` object, else
-`{"email", "accountUuid", "orgName", "orgUuid", "organizationType", "billingType", "userRateLimitTier",
-"organizationRateLimitTier"}` from `oauthAccount` keys `emailAddress`, `accountUuid`, `organizationName`,
-`organizationUuid`, and the other four by the same name; a missing key, or a value that is not a string
+`{"emailAddress", "accountUuid", "organizationName", "organizationUuid", "organizationType", "billingType",
+"userRateLimitTier", "organizationRateLimitTier"}` from the `oauthAccount` keys of the same names; a missing key, or a value that is not a string
 (number, boolean, array, object, `null`), is `null`. An empty string is a string and is kept.
 
+**`login`** args `{name}` or `{"resolve": true}` (as `identity`). Result `{"accountUuid", "organizationUuid"}` from
+`oauthAccount`, or `null` unless both are strings that match `[A-Za-z0-9][A-Za-z0-9-]{0,63}` as a whole. The login key
+is `<accountUuid>.<organizationUuid>`.
+
+**`accounts_with_login`** args `{login}`. Result `{"accounts": [names]}`: the account set of `select_accounts` without
+`names`, those whose `login` has both ids equal. `INVALID_ENTRY` when the argument is not a known login.
+
 **`usage`** args `{name, source?}` or `{"resolve": true, source?}` (as `identity`). The sources and their order are
-SPEC.md B2. `source`, when given, makes the runner set the program's own usage source: a map from `accountUuid`
-(`""` for a login without one) to a report; a missing key is `null`. The published report is a file in the case's `fs`.
+SPEC.md B2. `source`, when given, makes the runner set the program's own usage source: a map from the login key
+(`""` without a login) to a report; a missing key is `null`. The published report is a file in the case's `fs`.
 `null` when no source answers. For a report the result is `{"source", "fetchedAt", "data": null, "windows", "stale"}`.
 
 Claude Code's cache has `"source": "claude-code"` and works as follows. It reads `cachedUsageUtilization` from
@@ -575,8 +582,8 @@ the global config. Result `null` when absent or not an object, else `{"source", 
 equal to the global config's `oauthAccount.accountUuid` (absent, or `oauthAccount` not an object, counts
 as undefined).
 
-**`publish_usage`** args `{accountUuid, report}`. Write op. Result `{"path": <the file>}`. The file holds
-`version`, `accountUuid`, `source`, `fetchedAt` (UTC, three fractional digits) and `windows`, mode `0600`. Errors
+**`publish_usage`** args `{login, report}`. Write op. Result `{"path": <the file>}`. The file holds
+`version` (2), `accountUuid`, `organizationUuid`, `source`, `fetchedAt` (UTC, three fractional digits) and `windows`, mode `0600`. Errors
 `INVALID_ENTRY` (SPEC.md B2).
 
 **`credentials`** args `{name}`. Account gate. Reads `<config home>/.credentials.json` (never a keychain).
@@ -660,11 +667,13 @@ only).
 **`mark_limited`** args `{name, entry}` with `entry = {"window", "model", "until", "reason",
 "updatedBy"}` (`model` may be null). Write op. Account gate, then entry validation (`INVALID_ENTRY`,
 path null): `window` a non-empty string, `model` null or a non-empty string, `until` an RFC 3339
-instant (section 4), `reason` and `updatedBy` strings if present. State file
-`<config home>/.claude-code-multi-account-state.json`. Under the lock (section 4) read the file: if `stat`
+instant (section 4), `reason` and `updatedBy` strings if present. The limits file is
+`<state>/limits/<login key>.json` when the account has a login (the directory is created as `move_session` creates
+`hops`, before the lock), else `<config home>/.claude-code-multi-account-state.json`; "state file" below and in the
+next operations means that file. Under the lock (section 4) read the file: if `stat`
 fails with ENOENT or ENOTDIR (also a link with a missing target) the state is
-`{"version":1,"limits":[]}`; any other failure to read, a non-file, invalid UTF-8, unparseable or too
-deeply nested JSON, a non-object, `version` that is not the number 1, or `limits` present but not an
+`{"version":1,"limits":[]}`, with the ids of the login if there is one; any other failure to read, a non-file, invalid UTF-8, unparseable or too
+deeply nested JSON, a non-object, `version` that is not the number 1, ids that are not the login's, or `limits` present but not an
 array: `STATE_FILE_INVALID` (path = the state file, lock released, nothing written). A missing
 `limits` is `[]`. The entry gets `updatedAt` = `now` and a null `model` if absent. Merge: key is
 `(window, model)` (a missing model is null; entries that are not objects or lack a string `window`
@@ -799,7 +808,7 @@ descending, then `account` bytewise, then `id` bytewise.
 `INVALID_SESSION_REF` (as `parse_session_ref`); the account gate for the ref's account, then for `to`; `SAME_ACCOUNT`
 (as `handover_session`, step 3); `SESSION_NOT_FOUND` when `locate_session` has no entry for the id whose `account` is the
 representative of the ref's account (the ref may name any member of an alias group). It never fails on liveness. The source
-is the first (newest) such entry. Result `{"sourceStatus", "targetStatus", "targetHolds", "accountsDiffer", "crossesOrg", "resume"}`:
+is the first (newest) such entry. Result `{"sourceStatus", "targetStatus", "targetHolds", "loginsDiffer", "crossesOrg", "resume"}`:
 
 - `sourceStatus`: the source entry's `status`.
 - `targetStatus`: B3 status of the session id in `to`: among the `live_sessions(to)` records (no account gate beyond the
@@ -812,12 +821,12 @@ is the first (newest) such entry. Result `{"sourceStatus", "targetStatus", "targ
   every pair is, and there is at least one pair, `prefix`; with no pair, `other`. A transcript that cannot be read is
   `IO_ERROR`. Nothing else of `handover_session` (liveness, `DESTINATION_BLOCKED`, the unpaired target transcript
   check of step 5a) is checked: `prefix` means a fast-forward would replace the copy, liveness aside.
-- `accountsDiffer`: `"unknown"` when the source `owner` is null or has a null `accountUuid`, or `identity(to)` is null or has
-  a null `accountUuid`; else `true` when the two differ and `false` when equal (string comparison).
+- `loginsDiffer`: `"unknown"` when the source `owner` is not a known login (`login` above) or `login(to)` is null; else
+  `true` when either id differs and `false` when both are equal.
 - `crossesOrg`: `orgs` is the source entry's `orgsSeen` plus its `owner.organizationUuid` when that is a string. `"unknown"` when
-  `identity(to).orgUuid` is null or `orgs` is empty; else `true` when any of `orgs` differs from it, else `false`.
+  `identity(to).organizationUuid` is null or `orgs` is empty; else `true` when any of `orgs` differs from it, else `false`.
 - `resume`: `{"cwd": <entry cwd or null>, "args": ["--resume", <id>]}` with `"--allow-account-switch"` appended unless
-  `accountsDiffer` is `false`.
+  `loginsDiffer` is `false`.
 
 **`move_session`** args `{ref, to, force?}`. Write op. The checks of `plan_move` in the same order, then (a clock is needed: the time is
 read here) `handover_session(id, <ref account>, to, {fastForward: true, force})` with all its errors (`SESSION_LIVE`,
@@ -833,7 +842,7 @@ spaces; Python `separators=(",", ":")`, `ensure_ascii=False`) followed by one `\
 `organizationUuid`. `version` is `1`, `via` is `"switch"`, `at` is `now` as `YYYY-MM-DDTHH:MM:SSZ`. `from.account` is the
 `account` of the source entry (the representative of the ref's alias group), `from.accountUuid` and
 `from.organizationUuid` the source `owner`'s (null when no owner or not a string); `to.account` is the representative of
-`to`'s group, `to.accountUuid` and `to.organizationUuid` are `identity(to).accountUuid` and `.orgUuid` (null when unknown);
+`to`'s group, `to.accountUuid` and `to.organizationUuid` are `identity(to).accountUuid` and `.organizationUuid` (null when unknown);
 both `sessionId` are the ref's id. Result `{"hop": <the record as written>, "copied", "skipped", "resume"}`: `copied` and
 `skipped` are the `handover_session` result, `resume` is the plan's. Cases check the hop file through `expectFs`
 (`content` for the exact bytes, `contentJson` for the value) and the directories' `mode`.

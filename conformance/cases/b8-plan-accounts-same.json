@@ -1,6 +1,6 @@
 {
   "id": "b8-plan-accounts-same",
-  "description": "same accountUuid on both sides: accountsDiffer false and no --allow-account-switch",
+  "description": "the same login on both sides: loginsDiffer false and no --allow-account-switch",
   "spec": [
     "B8"
   ],
@@ -22,7 +22,7 @@
     },
     "/home/p/.claude-b/.claude.json": {
       "type": "file",
-      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-1\", \"organizationUuid\": \"org-b\"}}"
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-1\", \"organizationUuid\": \"org-a\"}}"
     }
   },
   "op": {
@@ -37,8 +37,8 @@
       "sourceStatus": "none",
       "targetStatus": "none",
       "targetHolds": "none",
-      "accountsDiffer": false,
-      "crossesOrg": true,
+      "loginsDiffer": false,
+      "crossesOrg": false,
       "resume": {
         "cwd": "/home/p/proj",
         "args": [

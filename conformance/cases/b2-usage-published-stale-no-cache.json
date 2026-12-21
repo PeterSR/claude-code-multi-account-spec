@@ -20,11 +20,11 @@
     },
     "/home/p/.claude-work/.claude.json": {
       "type": "file",
-      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-1\"}}"
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-1\", \"organizationUuid\": \"org-1\"}}"
     },
-    "/home/p/.local/state/claude-code-multi-account/usage/acc-1.json": {
+    "/home/p/.local/state/claude-code-multi-account/usage/acc-1.org-1.json": {
       "type": "file",
-      "content": "{\"source\": \"usage-monitor\", \"fetchedAt\": \"2026-10-06T10:59:59Z\", \"windows\": {\"five_hour\": {\"utilization\": 42, \"resetsAt\": \"2026-10-06T14:00:00Z\"}, \"seven_day\": {\"utilization\": 7.5, \"resetsAt\": null}}, \"version\": 1, \"accountUuid\": \"acc-1\"}"
+      "content": "{\"source\": \"usage-monitor\", \"fetchedAt\": \"2026-10-06T10:59:59Z\", \"windows\": {\"five_hour\": {\"utilization\": 42, \"resetsAt\": \"2026-10-06T14:00:00Z\"}, \"seven_day\": {\"utilization\": 7.5, \"resetsAt\": null}}, \"version\": 2, \"accountUuid\": \"acc-1\", \"organizationUuid\": \"org-1\"}"
     }
   },
   "op": {

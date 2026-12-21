@@ -70,6 +70,7 @@ Use one of these or all of them. Each works without the others.
 | List accounts, or launch as a given one | `list`, `env` |
 | Tie a directory to an account | `claim`, or a `.claude-code-multi-account` file in it |
 | Show who is logged in, and how much usage is left | `identity`, `usage` |
+| Tell whether two accounts are the same login, or find the local name of one | `login`, `accountsWithLogin` |
 | Provide usage numbers, for your own program or for every tool on the machine | `usageSource`, `publishUsage` |
 | Look in all accounts, or some | `selectAccounts` |
 | Find a session, or a project's sessions, in every account | `locateSession`, `sessionsForAll` |
@@ -88,7 +89,10 @@ A few choices that matter when you build on it:
 - **Moving a conversation keeps the original**, and refuses to replace a copy that has gone its own
   way or is in use. `planMove` tells you when a move crosses organizations, so your tool can ask
   first.
-- **Usage limits are shared knowledge.** When one tool records a limit, the others can see it.
+- **Names say where, logins say who.** `work` is only your local name for a directory. To compare accounts,
+  or to say which one something belongs to, use the login: Claude Code's own account and organization ids.
+- **Usage limits are shared knowledge.** When one tool records a limit, the others can see it, and it
+  applies to every directory with the same login.
   An account nobody has recorded a limit for counts as available.
 
 ## Without a library

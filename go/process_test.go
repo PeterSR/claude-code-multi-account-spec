@@ -154,7 +154,7 @@ func TestInvalidUTF8MarkerAndSpec(t *testing.T) {
 	now := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
 	m := NewMemFS(PlatformLinux, false, now)
 	_ = m.Load(map[string]MemEntry{
-		"/home/p/.claude-work":         {Type: TypeDir},
+		"/home/p/.claude-work":                    {Type: TypeDir},
 		"/home/p/proj/.claude-code-multi-account": {Type: TypeFile, ContentBase64: "IyBjYWYphQp3b3JrCg=="}, // "# caf\xa9\nwork\n"
 	})
 	if _, err := ParseMarker(m, "/home/p/proj/.claude-code-multi-account"); err == nil || err.(*Error).Code != CodeMarkerInvalid {

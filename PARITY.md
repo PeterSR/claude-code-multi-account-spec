@@ -38,12 +38,15 @@ Names below record the current library APIs; the libraries must match this table
 | launch env delta | `env` | B1 | `Env(in, name, opts)` | `env(in, name, opts)` | `env(in, name, opts)` |
 | credential locations | `credential_locations` | B1 | `CredentialLocations(in, name)` | `credentialLocations(in, name)` | `credential_locations(in, name)` |
 | stored credentials (read only, no refresh token) | `credentials` | B2 | `Credentials(in, name)` | `credentials(in, name)` | `credentials(in, name)` |
-| identity by name (adds `accountUuid`; a value that is not a string is `null`) | `identity` | B2 | `Identity(in, name)` | `identity(in, name)` | `identity(in, name)` |
+| login of an account (`{accountUuid, organizationUuid}` or null) | `login` | B2 | `LoginOf(in, name)` returns `*Login` | `login(in, name)` | `login(in, name)` |
+| login of a resolution | `login` | B2 | `LoginFor(in, res)` | `loginFor(in, res)` | `login_for(in, res)` |
+| the accounts signed in to a login (case result `{accounts}`; the libraries return the names) | `accounts_with_login` | B2 | `AccountsWithLogin(in, login)` | `accountsWithLogin(in, login)` | `accounts_with_login(inp, login)` |
+| identity by name (Claude Code's own field names; a value that is not a string is `null`) | `identity` | B2 | `Identity(in, name)` | `identity(in, name)` | `identity(in, name)` |
 | identity of a resolution (`{resolve: true}`) | `identity` | B2 | `IdentityFor(in, res)` | `identityFor(in, res)` | `identity_for(in, res)` |
 | usage by name, from the best source (`source`, `windows`, `stale`) | `usage` | B2 | `Usage(in, name)` | `usage(in, name)` | `usage(in, name)` |
 | usage of a resolution | `usage` | B2 | `UsageFor(in, res)` | `usageFor(in, res)` | `usage_for(in, res)` |
-| a program's own usage provider (case arg `source`) | `usage` | B2 | `Inputs.UsageSource` `func(UsageLogin) (*UsageReport, error)` | `Inputs.usageSource` `({account, accountUuid}) => UsageReport or null`, may be async | `Inputs.usage_source` `(UsageLogin) -> UsageReport or None` |
-| publish usage for every tool on the machine (case result `{path}`; the libraries return the path) | `publish_usage` | B2 | `PublishUsage(in, accountUUID, report)` | `publishUsage(in, accountUuid, report)` | `publish_usage(inp, account_uuid, report)` |
+| a program's own usage provider (case arg `source`) | `usage` | B2 | `Inputs.UsageSource` `func(UsageLogin) (*UsageReport, error)` | `Inputs.usageSource` `({account, login}) => UsageReport or null`, may be async | `Inputs.usage_source` `(UsageLogin) -> UsageReport or None` |
+| publish usage for every tool on the machine (case result `{path}`; the libraries return the path) | `publish_usage` | B2 | `PublishUsage(in, login, report)` | `publishUsage(in, login, report)` | `publish_usage(inp, login, report)` |
 | live sessions | `live_sessions` | B3 | `LiveSessions(in, name)` | `liveSessions(in, name)` | `live_sessions(in, name)` |
 | session handover (`overwrite`, `force`, `fastForward`; result `copied` and `skipped`; error `SESSION_DIVERGED`) | `handover_session` | B4 | `HandoverSession(in, id, from, to, opts)` with `HandoverOptions{Overwrite, Force, FastForward}` | `handoverSession(in, id, from, to, opts)` with `{overwrite, force, fastForward}` | `handover_session(in, id, from, to, overwrite=False, force=False, fast_forward=False)` |
 | mark limited | `mark_limited` | B5 | `MarkLimited(in, name, entry)` | `markLimited(in, name, entry)` | `mark_limited(in, name, entry)` |
@@ -64,13 +67,13 @@ Names below record the current library APIs; the libraries must match this table
 | format a session reference (pure; case result `{ref}`) | `format_session_ref` | A6 | `FormatSessionRef(account, sessionID)` | `formatSessionRef(account, sessionId)` | `format_session_ref(account, session_id)` |
 | find a session in every account (case result `{entries}`; the libraries return the list) | `locate_session` | B4 | `LocateSession(in, id)` returns `[]SessionLocation` | `locateSession(in, id)` returns `SessionLocation[]` | `locate_session(in, id)` returns `list[SessionLocation]` |
 | sessions of a project in every account (case result `{sessions}`; the libraries return the list) | `sessions_for_all` | B4 | `SessionsForAll(in, cwd)` returns `[]AccountSession` | `sessionsForAll(in, cwd)` returns `AccountSession[]` | `sessions_for_all(in, cwd)` returns `list[AccountSession]` |
-| plan a hop of a session to another account (case result: the plan; read only) | `plan_move` | B8 | `PlanMove(in, ref, to)` returns `*MovePlan` (`AccountsDiffer` and `CrossesOrg` are `Tri`, marshalled as `true`, `false` or `"unknown"`) | `planMove(in, ref, to)` returns `MovePlan` | `plan_move(inp, ref, to)` returns `MovePlan` |
+| plan a hop of a session to another account (case result: the plan; read only) | `plan_move` | B8 | `PlanMove(in, ref, to)` returns `*MovePlan` (`LoginsDiffer` and `CrossesOrg` are `Tri`, marshalled as `true`, `false` or `"unknown"`) | `planMove(in, ref, to)` returns `MovePlan` | `plan_move(inp, ref, to)` returns `MovePlan` |
 | hop a session: handover with fast-forward, then write a hop record (case result `{hop, copied, skipped, resume}`) | `move_session` | B8 | `MoveSession(in, ref, to, MoveOptions{Force})` returns `*MoveResult` | `moveSession(in, ref, to, {force})` returns `MoveResult` | `move_session(inp, ref, to, force=False)` returns `MoveResult` |
 | hop records that start or end at a session, each with `file` (case result `{hops}`; the libraries return the list of records as written) | `hops_of` | B8 | `HopsOf(in, ref)` returns `[]map[string]any` | `hopsOf(in, ref)` returns `StoredHop[]` | `hops_of(inp, ref)` returns `list[dict]` |
 | ancestry of a session, oldest first (case result `{entries}`; the libraries return the list) | `ancestors` | B8 | `Ancestors(in, ref)` returns `[]Ancestor` | `ancestors(in, ref)` returns `Ancestor[]` | `ancestors(inp, ref)` returns `list[Ancestor]` |
 | limit entries from a status line payload (pure, never fails; case result `{entries}`, the libraries return the list) | `limit_from_status_line` | B5 | `LimitFromStatusLine(payload, now)` returns `[]LimitEntry` | `limitFromStatusLine(payload, now)` returns `LimitInput[]` | `limit_from_status_line(payload, now)` returns `list[LimitEntry]` |
 | limit entries from cached usage (pure; the result of `usage` or null) | `limit_from_usage` | B5 | `LimitFromUsage(usage, now)` returns `[]LimitEntry` | `limitFromUsage(usage, now)` returns `LimitInput[]` | `limit_from_usage(usage, now)` returns `list[LimitEntry]` |
-| all or some accounts to look in, each login once (case result `{accounts}`; the libraries return the list) | `select_accounts` | B1 | `SelectAccounts(in, names)` returns `[]AccountDir`; `nil` is all | `selectAccounts(in, names?)` returns `AccountDir[]` | `select_accounts(inp, names=None)` returns `list[AccountDir]` |
+| all or some accounts to look in, each directory once, with its login (case result `{accounts}`; the libraries return the list) | `select_accounts` | B1 | `SelectAccounts(in, names)` returns `[]AccountDir`; `nil` is all | `selectAccounts(in, names?)` returns `AccountDir[]` | `select_accounts(inp, names=None)` returns `list[AccountDir]` |
 | read the validated spec file | `spec_file` | A3 | `SpecFile(in, name)` | `specFile(in, name)` | `spec_file(in, name)` |
 | merge keys into the spec file | `update_spec_file` | A3 | `UpdateSpecFile(in, name, patch)` | `updateSpecFile(in, name, patch)` | `update_spec_file(in, name, patch)` |
 | claim a directory | `claim` | A3 | `Claim(in, name, dir)` | `claim(in, name, dir)` | `claim(in, name, dir)` |
@@ -101,6 +104,9 @@ Since spec v0.3: `identity` returns `accountUuid` and nulls every value that is 
 `parse_session_ref`, `format_session_ref`, `locate_session`, `sessions_for_all`, `limit_from_status_line` and
 `limit_from_usage` are new suite ops; `handover_session` takes `fastForward` and `SESSION_DIVERGED` is
 a new error; `INVALID_SESSION_REF` is a new error; `adopt` and `activate` take `exemptPids`; `plan_move`, `move_session`, `hops_of` and `ancestors` (B8) are new suite ops.
+Since spec v0.4: `login` and `accounts_with_login` are new suite ops; `publish_usage` takes `login`; `select_accounts`
+returns `login`; `identity` returns `emailAddress`, `organizationName` and `organizationUuid`; limits are kept per login;
+`plan_move` returns `loginsDiffer`.
 
 ## Rules
 

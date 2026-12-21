@@ -1,9 +1,10 @@
-"""B5: availability state in `.claude-code-multi-account-state.json`."""
+"""B5: limits, kept per login (`<state>/limits/`), or in the account when it has no login."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
@@ -15,33 +16,55 @@ from .fs import FILE, FsError
 from .inputs import Inputs
 from .ioerr import io_errors
 from .jsonio import MAX_DEPTH, parse_json
-from .models import LimitEntry, Limits
+from .login import account_login, login_key, login_of
+from .models import LimitEntry, Limits, Login
+from .osdirs import os_dirs
+from .statedir import mkdir_state
 from .timeutil import Instant, format_time, instant_of, parse_instant
 
 STATE_FILE = ".claude-code-multi-account-state.json"
+
+
+@dataclass(frozen=True)
+class _File:
+    """Where an account's limits are kept. `login` is None for the file in the account's directory."""
+
+    path: str
+    login: Login | None
+
+
+def _limits_file(ctx: Context, name: str) -> _File:
+    login = account_login(ctx, name)
+    if login is None:
+        return _File(ctx.P.join(ctx.config_home(name), STATE_FILE), None)
+    return _File(ctx.P.join(os_dirs(ctx.inp).state, "limits", login_key(login) + ".json"), login)
 
 
 class _Invalid(Exception):
     """The state file is present but not understood."""
 
 
-def _load_state(ctx: Context, path: str) -> dict[str, Any]:
+def _load_state(ctx: Context, file: _File) -> dict[str, Any]:
     """The state object (an empty one when the file or link target is missing).
 
-    Raises `_Invalid` for anything present that is not a version 1 JSON object.
+    Raises `_Invalid` for anything present that is not a version 1 JSON object of the login.
     """
+    path, login = file.path, file.login
     try:
         if ctx.fs.stat(path).type != FILE:
             raise _Invalid
         data = parse_json(ctx.fs.read_file(path), MAX_DEPTH)
     except FsError as e:
         if e.code in ("ENOENT", "ENOTDIR"):
-            return {"version": 1, "limits": []}
+            ids = {"accountUuid": login.account_uuid, "organizationUuid": login.organization_uuid} if login else {}
+            return {"version": 1, **ids, "limits": []}
         raise _Invalid from e
     except ValueError as e:
         raise _Invalid from e
     version = data.get("version") if isinstance(data, dict) else None
     if not isinstance(data, dict) or isinstance(version, bool) or version != 1:
+        raise _Invalid
+    if login is not None and login_of(data.get("accountUuid"), data.get("organizationUuid")) != login:
         raise _Invalid
     if "limits" in data and not isinstance(data["limits"], list):
         raise _Invalid
@@ -60,14 +83,15 @@ def _key(entry: object) -> tuple[str, Any] | None:
 
 
 def _modify(
-    ctx: Context, path: str, change: Callable[[list[Any]], list[Any]]
+    ctx: Context, file: _File, change: Callable[[list[Any]], list[Any]]
 ) -> Limits:
     """Read, change and write the state file with the lock held across all three."""
+    path = file.path
     now = instant_of(ctx.now())
     assert ctx.inp.clock is not None
     with lock_dir(ctx.fs, path + ".lock", ctx.inp.clock, ctx.inp.lock_wait):
         try:
-            state = _load_state(ctx, path)
+            state = _load_state(ctx, file)
         except _Invalid as e:
             raise MultiAccountError(E.STATE_FILE_INVALID, "state file is not understood", path) from e
         limits = change(list(state["limits"]))
@@ -99,7 +123,7 @@ def mark_limited(inp: Inputs, name: str, entry: LimitEntry) -> Limits:
     ctx = Context(inp)
     ctx.gate(name)
     _validate(entry)
-    path = ctx.P.join(ctx.config_home(name), STATE_FILE)
+    file = _limits_file(ctx, name)
     new: dict[str, Any] = {"window": entry.window, "model": entry.model, "until": entry.until}
     if entry.reason is not None:
         new["reason"] = entry.reason
@@ -119,7 +143,10 @@ def mark_limited(inp: Inputs, name: str, entry: LimitEntry) -> Limits:
         limits.append(new)
         return limits
 
-    return _modify(ctx, path, change)
+    if file.login is not None:
+        directory = ctx.P.dirname(file.path)
+        mkdir_state(ctx, directory, ctx.P.dirname(directory), directory)
+    return _modify(ctx, file, change)
 
 
 @io_errors
@@ -127,19 +154,19 @@ def clear_limited(inp: Inputs, name: str, window: str, model: str | None = None)
     """Remove the `(window, model)` entries and drop past ones. No state file means no write."""
     ctx = Context(inp)
     ctx.gate(name)
-    path = ctx.P.join(ctx.config_home(name), STATE_FILE)
+    file = _limits_file(ctx, name)
     try:
-        ctx.fs.lstat(path)
+        ctx.fs.lstat(file.path)
     except FsError:
         return Limits([])
-    return _modify(ctx, path, lambda ls: [e for e in ls if _key(e) != (window, model)])
+    return _modify(ctx, file, lambda ls: [e for e in ls if _key(e) != (window, model)])
 
 
 def is_available(ctx: Context, name: str, model: str | None) -> bool:
     """True when no entry applying to `model` has `until > now` (no gate). Unreadable state
     counts as empty."""
     try:
-        state = _load_state(ctx, ctx.P.join(ctx.config_home(name), STATE_FILE))
+        state = _load_state(ctx, _limits_file(ctx, name))
     except _Invalid:
         return True
     now = instant_of(ctx.now())
@@ -164,7 +191,7 @@ def available(inp: Inputs, name: str, model: str | None = None) -> bool:
 def _applying(ctx: Context, name: str, model: str | None) -> list[tuple[Instant, Any]]:
     """Readable entries that apply to `model` (null model, or equal), with their instants."""
     try:
-        state = _load_state(ctx, ctx.P.join(ctx.config_home(name), STATE_FILE))
+        state = _load_state(ctx, _limits_file(ctx, name))
     except _Invalid:
         return []
     out: list[tuple[Instant, Any]] = []
@@ -184,7 +211,7 @@ def limits(inp: Inputs, name: str) -> Limits:
     ctx = Context(inp)
     ctx.gate(name)
     try:
-        state = _load_state(ctx, ctx.P.join(ctx.config_home(name), STATE_FILE))
+        state = _load_state(ctx, _limits_file(ctx, name))
     except _Invalid:
         return Limits([])
     out: list[Any] = []

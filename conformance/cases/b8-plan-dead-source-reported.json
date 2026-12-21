@@ -41,7 +41,7 @@
       "sourceStatus": "dead",
       "targetStatus": "none",
       "targetHolds": "none",
-      "accountsDiffer": true,
+      "loginsDiffer": true,
       "crossesOrg": true,
       "resume": {
         "cwd": "/home/p/proj",

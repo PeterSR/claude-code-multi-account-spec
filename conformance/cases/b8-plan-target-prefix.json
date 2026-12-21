@@ -42,7 +42,7 @@
       "sourceStatus": "none",
       "targetStatus": "none",
       "targetHolds": "prefix",
-      "accountsDiffer": true,
+      "loginsDiffer": true,
       "crossesOrg": true,
       "resume": {
         "cwd": "/home/p/proj",

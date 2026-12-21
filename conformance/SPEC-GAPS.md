@@ -1,6 +1,6 @@
 # Open spec gaps
 
-Gaps from earlier suites are resolved and folded into [SPEC.md](../SPEC.md) (draft v0.3.0), which
+Gaps from earlier suites are resolved and folded into [SPEC.md](../SPEC.md) (draft v0.4.0), which
 is sufficient on its own. What is left:
 
 ## Owner calls
@@ -34,8 +34,8 @@ is sufficient on its own. What is left:
 ## Added in v0.2.2
 
 9. Not run on other platforms: the project folder rule and the cache and session fields were read from the
-   Linux 2.1.292 bundle and live Linux files. Claude Code can override the project folder through an
-   internal setting; the spec ignores it.
+   Linux 2.1.292 bundle and live Linux files. `CLAUDE_CODE_PROJECT_DIR_NAME` overrides the project
+   folder; `projectSlug` ignores it.
 10. `usage` reads the cache only. Claude Code's status line payload carries live `rate_limits`, which this
     spec does not read (the library sees no status line payload).
 11. `claim` compares a missing directory by normalised path only; two different spellings that become the
@@ -72,3 +72,12 @@ is sufficient on its own. What is left:
     directory other than `ENOENT` and `ENOTDIR`, is `IO_ERROR`. `version` must be the number 1 (`1.0` is accepted, `true` and
     `"1"` are not).
 21. `moveSession` needs a clock and reads it before copying, so a missing clock leaves nothing behind.
+
+## Added in v0.4.0
+
+- `limitFromUsage` reads fixed window keys (`seven_day_opus`, `seven_day_sonnet`). Claude Code 2.1.353 also caches a
+  `limits` list (`kind`, `percent`, `resets_at`, `scope.model`, `scope_key`) that names model limits without a window
+  key of their own, seen with `scope_key` `fable`. Such a limit is not recorded today. Reading that list would follow Claude Code
+  instead of a list of models kept here.
+- Whether Claude Code refuses a resume on the same account in another organization is not observed. `loginsDiffer` counts it
+  as another login, which only adds a flag that is harmless when it is not needed.

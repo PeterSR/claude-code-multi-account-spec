@@ -846,12 +846,34 @@ class Lib:
         def sv(k):
             v = o.get(k)
             return v if isinstance(v, str) else None
-        return {'email': sv('emailAddress'), 'accountUuid': sv('accountUuid'), 'orgName': sv('organizationName'),
-                'orgUuid': sv('organizationUuid'), 'organizationType': sv('organizationType'),
+        return {'emailAddress': sv('emailAddress'), 'accountUuid': sv('accountUuid'), 'organizationName': sv('organizationName'),
+                'organizationUuid': sv('organizationUuid'), 'organizationType': sv('organizationType'),
                 'billingType': sv('billingType'), 'userRateLimitTier': sv('userRateLimitTier'),
                 'organizationRateLimitTier': sv('organizationRateLimitTier')}
 
-    USAGE_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9-]{0,63}')
+    LOGIN_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9-]{0,63}')
+
+    def login_ids(self, o):
+        """(accountUuid, organizationUuid) when both are usable, else None."""
+        ids = (o.get('accountUuid'), o.get('organizationUuid')) if isinstance(o, dict) else ()
+        return ids if ids and all(isinstance(x, str) and self.LOGIN_ID.fullmatch(x) for x in ids) else None
+
+    def login_in(self, gc):
+        d = self.read_json(gc) if gc else None
+        return self.login_ids(d.get('oauthAccount')) if isinstance(d, dict) else None
+
+    @staticmethod
+    def login_doc(ids):
+        return None if ids is None else {'accountUuid': ids[0], 'organizationUuid': ids[1]}
+
+    def op_login(self, args):
+        return self.login_doc(self.login_in(self.gc_target(args)))
+
+    def op_accounts_with_login(self, args):
+        ids = self.login_ids(args['login'])
+        if ids is None:
+            raise Err('INVALID_ENTRY')
+        return {'accounts': [a['name'] for a in self.search_accounts() if self.login_in(self.global_config(a['name'])) == ids]}
 
     def report_usage(self, r):
         """A provider's report as the result of usage, or None when it is not one."""
@@ -868,8 +890,8 @@ class Lib:
         return {'source': r['source'], 'fetchedAt': at.strftime('%Y-%m-%dT%H:%M:%S.') + '%03dZ' % (at.microsecond // 1000), 'data': None,
                 'windows': self.usage_windows({'utilization': inner}), 'stale': not datetime.timedelta(0) <= age <= datetime.timedelta(hours=1)}
 
-    def usage_file(self, uuid):
-        return self.P.join(self.P.join(self.op_os_dirs({})['state'], 'usage'), uuid + '.json')
+    def usage_file(self, ids):
+        return self.P.join(self.P.join(self.op_os_dirs({})['state'], 'usage'), '.'.join(ids) + '.json')
 
     def op_usage(self, args):
         gc = self.gc_target(args)
@@ -877,17 +899,15 @@ class Lib:
             return None
         d = self.read_json(gc)
         d = d if isinstance(d, dict) else {}
-        oa = d.get('oauthAccount')
-        uuid = oa.get('accountUuid') if isinstance(oa, dict) else None
-        uuid = uuid if isinstance(uuid, str) else None
-        own = self.report_usage((args.get('source') or {}).get(uuid or ''))
+        ids = self.login_ids(d.get('oauthAccount'))
+        own = self.report_usage((args.get('source') or {}).get('.'.join(ids or ())))
         if own is not None:
             return own
         cache = self.cached_usage(d)
         pub = None
-        if uuid is not None and self.USAGE_ID.fullmatch(uuid):
-            f = self.read_json(self.usage_file(uuid))
-            if isinstance(f, dict) and f.get('version') == 1 and f['version'] is not True and f.get('accountUuid') == uuid:
+        if ids is not None:
+            f = self.read_json(self.usage_file(ids))
+            if isinstance(f, dict) and f.get('version') == 2 and self.login_ids(f) == ids:
                 pub = self.report_usage(f)
         if pub is None:
             return cache
@@ -896,9 +916,9 @@ class Lib:
         return cache if pub['stale'] or cache['fetchedAt'] > pub['fetchedAt'] else pub
 
     def op_publish_usage(self, args):
-        uuid, r = args['accountUuid'], args['report']
+        ids, r = self.login_ids(args['login']), args['report']
         at = self.entry_until({'until': r['fetchedAt']})
-        good = self.USAGE_ID.fullmatch(uuid) and r['source'] and at is not None
+        good = ids is not None and r['source'] and at is not None
         for w in r['windows'].values():
             if w['utilization'] is not None and w['utilization'] < 0:
                 good = False
@@ -906,11 +926,11 @@ class Lib:
                 good = False
         if not good:
             raise Err('INVALID_ENTRY')
-        path = self.usage_file(uuid)
+        path = self.usage_file(ids)
         directory = self.P.dirname(path)
         self.make_state_dir(directory, directory)
         u = self.report_usage(r)
-        self.write_file(path, json.dumps({'version': 1, 'accountUuid': uuid, 'source': r['source'], 'fetchedAt': u['fetchedAt'], 'windows': u['windows']}))
+        self.write_file(path, json.dumps({'version': 2, **self.login_doc(ids), 'source': r['source'], 'fetchedAt': u['fetchedAt'], 'windows': u['windows']}))
         return {'path': path}
 
     def cached_usage(self, d):
@@ -1090,19 +1110,23 @@ class Lib:
 
     # state file
     def state_path(self, name):
+        ids = self.login_in(self.global_config(name))
+        if ids is not None:
+            return self.P.join(self.P.join(self.op_os_dirs({})['state'], 'limits'), '.'.join(ids) + '.json')
         return self.P.join(self.cfg_home(name), '.claude-code-multi-account-state.json')
 
     def read_state(self, name):
         """For reads: anything not understood is an empty state."""
         d = self.read_json(self.state_path(name))
-        if not self.state_ok(d):
+        if not self.state_ok(d, name):
             return {'version': 1, 'limits': []}
         d.setdefault('limits', [])
         return d
 
-    @staticmethod
-    def state_ok(d):
+    def state_ok(self, d, name):
+        ids = self.login_in(self.global_config(name))
         return (isinstance(d, dict) and not isinstance(d.get('version'), bool) and d.get('version') == 1
+                and (ids is None or self.login_ids(d) == ids)
                 and ('limits' not in d or isinstance(d['limits'], list)) and json_depth(d) <= MAX_DEPTH)
 
     def read_state_for_write(self, name):
@@ -1111,7 +1135,7 @@ class Lib:
             n = self.fs.stat(sp)
         except FsErr as e:
             if e.code in ('ENOENT', 'ENOTDIR'):
-                return {'version': 1, 'limits': []}
+                return {'version': 1, **(self.login_doc(self.login_in(self.global_config(name))) or {}), 'limits': []}
             raise Err('STATE_FILE_INVALID', sp)
         try:
             if n.type != 'file' or n.unreadable:
@@ -1119,7 +1143,7 @@ class Lib:
             d = json.loads(n.content.decode('utf-8'))
         except (ValueError, RecursionError):
             raise Err('STATE_FILE_INVALID', sp)
-        if not self.state_ok(d):
+        if not self.state_ok(d, name):
             raise Err('STATE_FILE_INVALID', sp)
         d.setdefault('limits', [])
         return d
@@ -1166,6 +1190,9 @@ class Lib:
         e['updatedAt'] = iso(self.now)
         e.setdefault('model', None)
         sp = self.state_path(name)
+        if self.login_in(self.global_config(name)) is not None:
+            directory = self.P.dirname(sp)
+            self.make_state_dir(directory, directory)
         box = {}
 
         def fn():
@@ -1531,13 +1558,12 @@ class Lib:
         src = entries[0]
         holds = self.op_handover_session({'id': sid, 'from': account, 'to': to, '_inspect': True})
         ident = self.op_identity({'name': to})
-        fu = (src['owner'] or {}).get('accountUuid')
-        tu = (ident or {}).get('accountUuid')
+        fu, tu = self.login_ids(src['owner']), self.login_ids(ident)
         differ = 'unknown' if fu is None or tu is None else fu != tu
         orgs = list(src['orgsSeen'])
         if src['owner'] and src['owner'].get('organizationUuid') is not None:
             orgs.append(src['owner']['organizationUuid'])
-        to_org = (ident or {}).get('orgUuid')
+        to_org = (ident or {}).get('organizationUuid')
         if to_org is None or not orgs:
             crosses = 'unknown'
         else:
@@ -1545,7 +1571,7 @@ class Lib:
         args = ['--resume', sid] + ([] if differ is False else ['--allow-account-switch'])
         tsts = [x['status'] for x in self.sessions(to) if x['sessionId'] == sid]
         tstatus = 'live' if 'live' in tsts else 'unknown' if 'unknown' in tsts else 'dead' if 'dead' in tsts else 'none'
-        plan = {'sourceStatus': src['status'], 'targetStatus': tstatus, 'targetHolds': holds, 'accountsDiffer': differ, 'crossesOrg': crosses,
+        plan = {'sourceStatus': src['status'], 'targetStatus': tstatus, 'targetHolds': holds, 'loginsDiffer': differ, 'crossesOrg': crosses,
                 'resume': {'cwd': src['cwd'], 'args': args}}
         return account, sid, to, src, ident, plan
 
@@ -1576,7 +1602,7 @@ class Lib:
                'from': {'account': src['account'], 'sessionId': sid, 'accountUuid': o.get('accountUuid'),
                         'organizationUuid': o.get('organizationUuid')},
                'to': {'account': self.rep_name(to), 'sessionId': sid, 'accountUuid': (ident or {}).get('accountUuid'),
-                      'organizationUuid': (ident or {}).get('orgUuid')}}
+                      'organizationUuid': (ident or {}).get('organizationUuid')}}
         state = self.op_os_dirs({})['state']
         hops = self.P.join(state, 'hops')
         self.make_state_dir(hops, hops)
@@ -1743,7 +1769,7 @@ class Lib:
                 r = self.rep_name(n)
                 if r not in found:
                     found.append(r)
-        return {'accounts': [{'name': n, 'configDir': self.cfg_home(n), 'globalConfig': self.global_config(n)} for n in found]}
+        return {'accounts': [{'name': n, 'configDir': self.cfg_home(n), 'globalConfig': self.global_config(n), 'login': self.op_login({'name': n})} for n in found]}
 
     def op_limit_from_status_line(self, args):
         return {'entries': self.from_status_line(args['payload'])}

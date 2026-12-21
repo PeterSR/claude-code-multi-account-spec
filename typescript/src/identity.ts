@@ -41,10 +41,10 @@ function identityOf(inputs: Inputs, target: string | Pick<ResolveResult, "global
     const o = d?.["oauthAccount"];
     if (!isObject(o)) return null;
     return {
-      email: str(o["emailAddress"]),
+      emailAddress: str(o["emailAddress"]),
       accountUuid: str(o["accountUuid"]),
-      orgName: str(o["organizationName"]),
-      orgUuid: str(o["organizationUuid"]),
+      organizationName: str(o["organizationName"]),
+      organizationUuid: str(o["organizationUuid"]),
       organizationType: str(o["organizationType"]),
       billingType: str(o["billingType"]),
       userRateLimitTier: str(o["userRateLimitTier"]),

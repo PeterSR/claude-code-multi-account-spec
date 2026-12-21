@@ -134,14 +134,23 @@ class CredentialLocation:
 
 @dataclass(frozen=True)
 class Identity:
-    email: str | None
+    email_address: str | None
     account_uuid: str | None
-    org_name: str | None
-    org_uuid: str | None
+    organization_name: str | None
+    organization_uuid: str | None
     organization_type: str | None
     billing_type: str | None
     user_rate_limit_tier: str | None
     organization_rate_limit_tier: str | None
+
+
+@dataclass(frozen=True)
+class Login:
+    """Who is signed in, by Claude Code's own ids (B2). Both are needed: one account can belong to
+    several organizations, each with its own plan and limits."""
+
+    account_uuid: str
+    organization_uuid: str
 
 
 @dataclass(frozen=True)
@@ -153,6 +162,7 @@ class AccountDir:
     name: str
     config_dir: str
     global_config: str
+    login: Login | None  # who is signed in there; two accounts can have the same one
 
 
 @dataclass(frozen=True)
@@ -160,7 +170,7 @@ class UsageLogin:
     """Whose usage is wanted from an `Inputs.usage_source`. Either can be None when it is not known."""
 
     account: str | None
-    account_uuid: str | None
+    login: Login | None
 
 
 @dataclass(frozen=True)
@@ -265,12 +275,12 @@ class Resume:
 
 @dataclass(frozen=True)
 class MovePlan:
-    """B8: what a hop would do. `accounts_differ` and `crosses_org` are True, False or "unknown"."""
+    """B8: what a hop would do. `logins_differ` and `crosses_org` are True, False or "unknown"."""
 
     source_status: str  # "live" | "unknown" | "dead" | "none"
     target_status: str  # B3 status of the session id in the target account, same values
     target_holds: str  # "none" | "prefix" | "diverged" | "other"
-    accounts_differ: bool | str
+    logins_differ: bool | str
     crosses_org: bool | str
     resume: Resume
 

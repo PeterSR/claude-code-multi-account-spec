@@ -450,9 +450,16 @@ type AccountDir struct {
 	Name         string `json:"name"`
 	ConfigDir    string `json:"configDir"`
 	GlobalConfig string `json:"globalConfig"`
+	// Login is who is signed in there, nil when nobody is. Two accounts can have the same one.
+	Login *Login `json:"login"`
 }
 
-// SelectAccounts gives the accounts a tool should look in, each login once (B1). With nil names it is
+func (w *world) accountDir(a *acct) AccountDir {
+	gc := w.globalConfigPath(a.name)
+	return AccountDir{a.name, a.dir, gc, w.loginAt(gc)}
+}
+
+// SelectAccounts gives the accounts a tool should look in, each directory once (B1). With nil names it is
 // every ok account, default first, then by name. Otherwise it is the named ones in the order given.
 // A named account that does not exist is an error, never skipped. An alias is given under the name of
 // its group's representative. The list is never nil.
@@ -462,7 +469,7 @@ func SelectAccounts(in Inputs, names []string) (res []AccountDir, err error) {
 	out := []AccountDir{}
 	if names == nil {
 		for _, a := range w.primaries() {
-			out = append(out, AccountDir{a.name, a.dir, w.globalConfigPath(a.name)})
+			out = append(out, w.accountDir(a))
 		}
 		return out, nil
 	}
@@ -477,7 +484,7 @@ func SelectAccounts(in Inputs, names []string) (res []AccountDir, err error) {
 		}
 		if !seen[a.name] {
 			seen[a.name] = true
-			out = append(out, AccountDir{a.name, a.dir, w.globalConfigPath(a.name)})
+			out = append(out, w.accountDir(a))
 		}
 	}
 	return out, nil

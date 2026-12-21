@@ -158,7 +158,7 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		Payload            any                        `json:"payload"`
 		Names              []string                   `json:"names"`
 		Usage              *ma.UsageInfo              `json:"usage"`
-		AccountUUID        string                     `json:"accountUuid"`
+		Login              ma.Login                   `json:"login"`
 		Report             ma.UsageReport             `json:"report"`
 		Source             map[string]*ma.UsageReport `json:"source"`
 	}
@@ -169,10 +169,10 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 	}
 	if a.Source != nil {
 		in.UsageSource = func(l ma.UsageLogin) (*ma.UsageReport, error) {
-			if l.AccountUUID == nil {
+			if l.Login == nil {
 				return a.Source[""], nil
 			}
-			return a.Source[*l.AccountUUID], nil
+			return a.Source[l.Login.AccountUUID+"."+l.Login.OrganizationUUID], nil
 		}
 	}
 	model := ""
@@ -200,7 +200,7 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		return ma.Env(in, a.Name, ma.EnvOptions{ClearAuthOverrides: a.ClearAuthOverrides})
 	case "credential_locations":
 		return ma.CredentialLocations(in, a.Name)
-	case "identity", "usage":
+	case "identity", "usage", "login":
 		if a.Resolve {
 			r, err := ma.Resolve(in, opts)
 			if err != nil {
@@ -209,10 +209,16 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 			if op == "identity" {
 				return ma.IdentityFor(in, r)
 			}
+			if op == "login" {
+				return ma.LoginFor(in, r)
+			}
 			return ma.UsageFor(in, r)
 		}
 		if op == "identity" {
 			return ma.Identity(in, a.Name)
+		}
+		if op == "login" {
+			return ma.LoginOf(in, a.Name)
 		}
 		return ma.Usage(in, a.Name)
 	case "credentials":
@@ -263,8 +269,14 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 			return nil, err
 		}
 		return map[string]any{"accounts": accounts}, nil
+	case "accounts_with_login":
+		names, err := ma.AccountsWithLogin(in, a.Login)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"accounts": names}, nil
 	case "publish_usage":
-		path, err := ma.PublishUsage(in, a.AccountUUID, a.Report)
+		path, err := ma.PublishUsage(in, a.Login, a.Report)
 		if err != nil {
 			return nil, err
 		}

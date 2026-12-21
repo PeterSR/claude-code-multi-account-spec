@@ -28,10 +28,10 @@
   },
   "expect": {
     "result": {
-      "email": "a@b.c",
+      "emailAddress": "a@b.c",
       "accountUuid": null,
-      "orgName": null,
-      "orgUuid": "org-1",
+      "organizationName": null,
+      "organizationUuid": "org-1",
       "organizationType": null,
       "billingType": null,
       "userRateLimitTier": null,

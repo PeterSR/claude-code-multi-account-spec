@@ -40,7 +40,8 @@
         {
           "name": "work",
           "configDir": "/home/p/.claude-work",
-          "globalConfig": "/home/p/.claude-work/.config.json"
+          "globalConfig": "/home/p/.claude-work/.config.json",
+          "login": null
         }
       ]
     }

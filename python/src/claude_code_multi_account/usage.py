@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import math
-import re
 from typing import Any
 
 from . import errors as E
@@ -13,22 +12,22 @@ from .context import Context
 from .errors import MultiAccountError
 from .inputs import Inputs
 from .ioerr import io_errors
-from .models import Usage, UsageLogin, UsageReport
+from .login import config_login, login_key, login_of
+from .models import Login, Usage, UsageLogin, UsageReport
 from .osdirs import os_dirs
 from .statedir import mkdir_state
 from .timeutil import format_millis, parse_instant
 
 _MISSING = object()
 _HOUR_MS = 3_600_000
-_ACCOUNT_UUID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}")
 
 
 def _is_num(v: object) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
-def _report_path(ctx: Context, inp: Inputs, uuid: str) -> str:
-    return ctx.P.join(os_dirs(inp).state, "usage", f"{uuid}.json")
+def _report_path(ctx: Context, inp: Inputs, login: Login) -> str:
+    return ctx.P.join(os_dirs(inp).state, "usage", f"{login_key(login)}.json")
 
 
 def _stale_at(ctx: Context, ms: float) -> bool:
@@ -58,11 +57,13 @@ def _from_report(ctx: Context, source: object, fetched_at: object, windows: obje
     return Usage(source, format_millis(ms), None, _windows(windows, "resetsAt"), _stale_at(ctx, ms))
 
 
-def _published(ctx: Context, inp: Inputs, uuid: str | None) -> Usage | None:
-    if uuid is None or not _ACCOUNT_UUID.fullmatch(uuid):
+def _published(ctx: Context, inp: Inputs, login: Login | None) -> Usage | None:
+    if login is None:
         return None
-    d = ctx.read_json(_report_path(ctx, inp, uuid))
-    if not isinstance(d, dict) or not _is_num(d.get("version")) or d["version"] != 1 or d.get("accountUuid") != uuid:
+    d = ctx.read_json(_report_path(ctx, inp, login))
+    if not isinstance(d, dict) or not _is_num(d.get("version")) or d["version"] != 2:
+        return None
+    if login_of(d.get("accountUuid"), d.get("organizationUuid")) != login:
         return None
     return _from_report(ctx, d.get("source"), d.get("fetchedAt"), d.get("windows"))
 
@@ -83,15 +84,13 @@ def _cached(ctx: Context, config: dict[str, Any]) -> Usage | None:
 def usage_from(ctx: Context, inp: Inputs, config: Any, account: str | None) -> Usage | None:
     """The best usage there is: the program's source, a published report or Claude Code's cache."""
     config = config if isinstance(config, dict) else {}
-    oauth = config.get("oauthAccount")
-    uuid = oauth.get("accountUuid") if isinstance(oauth, dict) else None
-    uuid = uuid if isinstance(uuid, str) else None
+    login = config_login(config)
     if inp.usage_source is not None:
-        r = inp.usage_source(UsageLogin(account, uuid))
+        r = inp.usage_source(UsageLogin(account, login))
         own = None if r is None else _from_report(ctx, r.source, r.fetched_at, r.windows)
         if own is not None:
             return own
-    cache, pub = _cached(ctx, config), _published(ctx, inp, uuid)
+    cache, pub = _cached(ctx, config), _published(ctx, inp, login)
     if pub is None:
         return cache
     if cache is not None and not cache.stale and (pub.stale or (cache.fetched_at or "") > (pub.fetched_at or "")):
@@ -100,16 +99,15 @@ def usage_from(ctx: Context, inp: Inputs, config: Any, account: str | None) -> U
 
 
 @io_errors
-def publish_usage(inp: Inputs, account_uuid: str, report: UsageReport) -> str:
+def publish_usage(inp: Inputs, login: Login, report: UsageReport) -> str:
     """Publish a report for every tool on the machine (B2); returns its path.
 
-    Replaces `<state>/usage/<account_uuid>.json`. `usage` prefers it over Claude Code's cache while it
-    is the newer of the two. A report or `account_uuid` that is not valid is `INVALID_ENTRY`.
+    Replaces the file of that login in `<state>/usage/`. `usage` prefers it over Claude Code's cache while it
+    is the newer of the two. A report or `login` that is not valid is `INVALID_ENTRY`.
     """
     ms = _millis(report.fetched_at)
     ok = (
-        isinstance(account_uuid, str)
-        and _ACCOUNT_UUID.fullmatch(account_uuid) is not None
+        login_of(login.account_uuid, login.organization_uuid) is not None
         and isinstance(report.source, str)
         and report.source != ""
         and ms is not None
@@ -119,11 +117,14 @@ def publish_usage(inp: Inputs, account_uuid: str, report: UsageReport) -> str:
     if not ok or ms is None:
         raise MultiAccountError(E.INVALID_ENTRY, "invalid usage report")
     ctx = Context(inp)
-    path = _report_path(ctx, inp, account_uuid)
+    path = _report_path(ctx, inp, login)
     directory = ctx.P.dirname(path)
     mkdir_state(ctx, directory, ctx.P.dirname(directory), directory)
     windows = {k: {"utilization": w.get("utilization"), "resetsAt": w.get("resetsAt")} for k, w in report.windows.items()}
-    doc = {"version": 1, "accountUuid": account_uuid, "source": report.source, "fetchedAt": format_millis(ms), "windows": windows}
+    doc = {
+        "version": 2, "accountUuid": login.account_uuid, "organizationUuid": login.organization_uuid,
+        "source": report.source, "fetchedAt": format_millis(ms), "windows": windows,
+    }
     # no lock: the whole file is replaced, and the last writer wins
     data = (json.dumps(doc, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
     write_file_atomic(ctx.fs, ctx.P, path, data)

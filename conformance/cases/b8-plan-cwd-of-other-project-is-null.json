@@ -37,7 +37,7 @@
       "sourceStatus": "none",
       "targetStatus": "none",
       "targetHolds": "none",
-      "accountsDiffer": true,
+      "loginsDiffer": true,
       "crossesOrg": true,
       "resume": {
         "cwd": null,

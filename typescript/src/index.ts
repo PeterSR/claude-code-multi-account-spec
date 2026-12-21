@@ -9,6 +9,7 @@ export type { DumpEntry, FakeEntry, FakeFsOptions } from "./fake-fs.js";
 export { FsError } from "./fs.js";
 export type { FileType, Fs, FsHandle, FsStat, OpenFlag } from "./fs.js";
 export { credentials, identity, identityFor, usage, usageFor } from "./identity.js";
+export { accountsWithLogin, login, loginFor } from "./login.js";
 export { publishUsage } from "./usage.js";
 export { osDirs } from "./osdirs.js";
 export type { OsDirs } from "./osdirs.js";

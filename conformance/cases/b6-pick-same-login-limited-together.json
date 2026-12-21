@@ -1,0 +1,58 @@
+{
+  "id": "b6-pick-same-login-limited-together",
+  "description": "a member with the same login as a limited one is passed over",
+  "spec": [
+    "B6"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-abc/.claude-code-multi-account.json": {
+      "type": "file",
+      "content": "{\"version\": 1, \"pool\": \"team\"}"
+    },
+    "/home/p/.claude-work/.claude-code-multi-account.json": {
+      "type": "file",
+      "content": "{\"version\": 1, \"pool\": \"team\"}"
+    },
+    "/home/p/.claude-zed/.claude-code-multi-account.json": {
+      "type": "file",
+      "content": "{\"version\": 1, \"pool\": \"team\"}"
+    },
+    "/home/p/.claude-abc/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-1\", \"organizationUuid\": \"org-1\"}}"
+    },
+    "/home/p/.claude-work/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-1\", \"organizationUuid\": \"org-1\"}}"
+    },
+    "/home/p/.claude-zed/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-2\", \"organizationUuid\": \"org-1\"}}"
+    },
+    "/home/p/.local/state/claude-code-multi-account/limits/acc-1.org-1.json": {
+      "type": "file",
+      "content": "{\"version\": 1, \"accountUuid\": \"acc-1\", \"organizationUuid\": \"org-1\", \"limits\": [{\"window\": \"five_hour\", \"model\": null, \"until\": \"2026-10-06T14:00:00Z\", \"reason\": \"rate_limit\", \"updatedBy\": \"t\", \"updatedAt\": \"2026-10-06T12:00:00Z\"}]}"
+    }
+  },
+  "op": {
+    "name": "pick",
+    "args": {
+      "pool": "team"
+    }
+  },
+  "expect": {
+    "result": {
+      "account": "zed"
+    }
+  }
+}

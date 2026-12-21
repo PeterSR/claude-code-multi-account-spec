@@ -9,6 +9,7 @@ from .fs import FsError
 from .context import SPEC_FILE, Context
 from .inputs import Inputs
 from .ioerr import io_errors
+from .login import account_login
 from .models import Account, AccountDir, AccountList, Conflict, SpecError, SpecWarning
 
 
@@ -34,7 +35,7 @@ def list_accounts(inp: Inputs) -> AccountList:
 
 @io_errors
 def select_accounts(inp: Inputs, names: Sequence[str] | None = None) -> list[AccountDir]:
-    """The accounts a tool should look in, each login once (B1).
+    """The accounts a tool should look in, each directory once (B1).
 
     Without `names` it is every `ok` account, `default` first, then by name. Otherwise it is the named
     ones in the order given; one that does not exist is an error, never skipped. An alias is given
@@ -45,7 +46,7 @@ def select_accounts(inp: Inputs, names: Sequence[str] | None = None) -> list[Acc
         chosen = [e.name for e in ctx.primaries()]
     else:
         chosen = [(e.representative or e).name for e in map(ctx.gate, names)]
-    return [AccountDir(n, ctx.config_home(n), ctx.global_config_path(n)) for n in dict.fromkeys(chosen)]
+    return [AccountDir(n, ctx.config_home(n), ctx.global_config_path(n), account_login(ctx, n)) for n in dict.fromkeys(chosen)]
 
 
 def _conflicts(ctx: Context) -> list[Conflict]:

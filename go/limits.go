@@ -62,13 +62,23 @@ func parseInstant(s string) (time.Time, bool) {
 // it was written with.
 func ParseInstant(s string) (time.Time, bool) { return parseInstant(s) }
 
-func (w *world) statePath(name string) string {
-	return w.p.join(w.configHome(name), StateFileName)
+// limitsFile is where an account's limits are kept (B5): a file of its login, so that they follow the
+// login and not the directory, or one in the account's directory when it has none.
+type limitsFile struct {
+	path  string
+	login *Login
 }
 
-// stateDoc checks a decoded state document: an object, version 1, limits absent or an array, not
-// nested deeper than 100 levels.
-func stateDoc(v any, ok bool) (map[string]any, bool) {
+func (w *world) limitsFile(name string) limitsFile {
+	if l := w.loginAt(w.globalConfigPath(name)); l != nil {
+		return limitsFile{w.p.join(OSDirs(w.in).State, "limits", l.key()+".json"), l}
+	}
+	return limitsFile{w.p.join(w.configHome(name), StateFileName), nil}
+}
+
+// doc checks a decoded limits document: an object, version 1, the login's ids, limits absent or an
+// array, not nested deeper than 100 levels.
+func (f limitsFile) doc(v any, ok bool) (map[string]any, bool) {
 	if !ok || jsonDepth(v) > maxJSONDepth {
 		return nil, false
 	}
@@ -77,6 +87,9 @@ func stateDoc(v any, ok bool) (map[string]any, bool) {
 		return nil, false
 	}
 	if ver, ok := numberValue(d["version"]); !ok || ver != 1 {
+		return nil, false
+	}
+	if f.login != nil && (d["accountUuid"] != f.login.AccountUUID || d["organizationUuid"] != f.login.OrganizationUUID) {
 		return nil, false
 	}
 	if l, has := d["limits"]; has {
@@ -94,12 +107,13 @@ func limitsOf(d map[string]any) []any {
 
 // readState is for reads: anything not understood is an empty state.
 func (w *world) readState(name string) []any {
-	b, ok := w.readFile(w.statePath(name))
+	f := w.limitsFile(name)
+	b, ok := w.readFile(f.path)
 	if !ok {
 		return nil
 	}
 	v, ok := decodeJSON(b)
-	d, ok := stateDoc(v, ok)
+	d, ok := f.doc(v, ok)
 	if !ok {
 		return nil
 	}
@@ -108,13 +122,17 @@ func (w *world) readState(name string) []any {
 
 // readStateForWrite is for writes: a missing file (or a link to a missing target) is empty, a file
 // that is present but not understood is STATE_FILE_INVALID.
-func (w *world) readStateForWrite(name string) (map[string]any, error) {
-	sp := w.statePath(name)
+func (w *world) readStateForWrite(f limitsFile) (map[string]any, error) {
+	sp := f.path
 	invalid := newError(CodeStateFileInvalid, sp, "state file is not understood and will not be overwritten")
 	fi, err := w.fs.Stat(sp)
 	if err != nil {
 		if isErrno(err, ENOENT, ENOTDIR) {
-			return map[string]any{"version": 1, "limits": []any{}}, nil
+			d := map[string]any{"version": 1, "limits": []any{}}
+			if f.login != nil {
+				d["accountUuid"], d["organizationUuid"] = f.login.AccountUUID, f.login.OrganizationUUID
+			}
+			return d, nil
 		}
 		return nil, invalid
 	}
@@ -126,7 +144,7 @@ func (w *world) readStateForWrite(name string) (map[string]any, error) {
 		return nil, invalid
 	}
 	v, ok := decodeJSON(b)
-	d, ok := stateDoc(v, ok)
+	d, ok := f.doc(v, ok)
 	if !ok {
 		return nil, invalid
 	}
@@ -212,14 +230,14 @@ func (w *world) dropPast(limits []any) []any {
 }
 
 // lockedStateWrite runs fn under the state file lock; fn returns the document to write.
-func (w *world) lockedStateWrite(name string, fn func(doc map[string]any) ([]any, error)) ([]any, error) {
-	sp := w.statePath(name)
+func (w *world) lockedStateWrite(f limitsFile, fn func(doc map[string]any) ([]any, error)) ([]any, error) {
+	sp := f.path
 	lock := sp + ".lock"
 	if err := w.lock(lock); err != nil {
 		return nil, err
 	}
 	defer w.unlock(lock)
-	doc, err := w.readStateForWrite(name)
+	doc, err := w.readStateForWrite(f)
 	if err != nil {
 		return nil, err
 	}
@@ -253,7 +271,7 @@ type LimitEntry struct {
 // MarkLimited records a limit (B5) under the A3 lock: read, merge, write, holding the lock across
 // all three. An empty Window, an empty non-nil Model or a zero Until is INVALID_ENTRY (checked
 // after the account gate). Merging keeps the new entry for a key when its until is equal or later and drops
-// entries already past. Everything else in the file is preserved as read, and a state file that is
+// entries already past. Everything else in the file is preserved as read, and a limits file that is
 // present but not understood is never overwritten (STATE_FILE_INVALID). updatedAt is set to the
 // clock's now.
 func MarkLimited(in Inputs, name string, entry LimitEntry) (res *LimitsResult, err error) {
@@ -295,7 +313,14 @@ func markLimited(in Inputs, name string, entry map[string]any) (res *LimitsResul
 	}
 	ew, em, _ := entryKey(e)
 	nu, _ := parseInstant(e["until"].(string))
-	limits, err := w.lockedStateWrite(name, func(doc map[string]any) ([]any, error) {
+	f := w.limitsFile(name)
+	if f.login != nil {
+		dir := w.p.dirname(f.path)
+		if err := w.mkdirState(dir, w.p.dirname(dir), dir); err != nil {
+			return nil, err
+		}
+	}
+	limits, err := w.lockedStateWrite(f, func(doc map[string]any) ([]any, error) {
 		lim := limitsOf(doc)
 		merged := false
 		for i, o := range lim {
@@ -326,13 +351,14 @@ func ClearLimited(in Inputs, name, window string, model *string) (res *LimitsRes
 	if _, err := w.gate(name); err != nil {
 		return nil, err
 	}
-	if _, err := w.fs.Lstat(w.statePath(name)); err != nil {
+	f := w.limitsFile(name)
+	if _, err := w.fs.Lstat(f.path); err != nil {
 		return &LimitsResult{Limits: []any{}}, nil
 	}
 	if err := w.needClock(); err != nil {
 		return nil, err
 	}
-	limits, err := w.lockedStateWrite(name, func(doc map[string]any) ([]any, error) {
+	limits, err := w.lockedStateWrite(f, func(doc map[string]any) ([]any, error) {
 		kept := []any{}
 		for _, x := range limitsOf(doc) {
 			if xw, xm, ok := entryKey(x); ok && sameKey(xw, xm, window, model) {
@@ -388,7 +414,7 @@ type LimitsListResult struct {
 	Limits []LimitInfo `json:"limits"`
 }
 
-// Limits lists the entries of the account's state file in file order, past ones included (B5). Only
+// Limits lists the entries of the account's limits file in file order, past ones included (B5). Only
 // entries that are objects with a string window and a readable until are listed. A state file that
 // is missing or not understood has none. Nothing is written.
 func Limits(in Inputs, name string) (res *LimitsListResult, err error) {

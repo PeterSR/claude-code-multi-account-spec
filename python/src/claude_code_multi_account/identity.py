@@ -33,10 +33,10 @@ def _identity_of(data: Any) -> Identity | None:
         return v if isinstance(v, str) else None
 
     return Identity(
-        email=text("emailAddress"),
+        email_address=text("emailAddress"),
         account_uuid=text("accountUuid"),
-        org_name=text("organizationName"),
-        org_uuid=text("organizationUuid"),
+        organization_name=text("organizationName"),
+        organization_uuid=text("organizationUuid"),
         organization_type=text("organizationType"),
         billing_type=text("billingType"),
         user_rate_limit_tier=text("userRateLimitTier"),

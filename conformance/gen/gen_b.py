@@ -112,7 +112,7 @@ mk('b1-cred-invalid-name', 'invalid name', 'B1', op('credential_locations', name
 OA = {'emailAddress': 'a@b.c', 'organizationName': 'Acme', 'organizationUuid': 'org-1', 'organizationType': 'claude_max',
       'billingType': 'stripe_subscription', 'userRateLimitTier': 'default_claude_max_5x', 'organizationRateLimitTier': 'default_claude_max_5x',
       'accountUuid': 'acc-1'}
-IDENT = {'email': 'a@b.c', 'accountUuid': 'acc-1', 'orgName': 'Acme', 'orgUuid': 'org-1', 'organizationType': 'claude_max', 'billingType': 'stripe_subscription',
+IDENT = {'emailAddress': 'a@b.c', 'accountUuid': 'acc-1', 'organizationName': 'Acme', 'organizationUuid': 'org-1', 'organizationType': 'claude_max', 'billingType': 'stripe_subscription',
          'userRateLimitTier': 'default_claude_max_5x', 'organizationRateLimitTier': 'default_claude_max_5x'}
 GC = '/home/p/.claude-work/.claude.json'
 mk('b2-identity-basic', 'oauthAccount fields from the account global config', 'B2', op('identity', name='work'), ok(IDENT),
@@ -120,13 +120,13 @@ mk('b2-identity-basic', 'oauthAccount fields from the account global config', 'B
 mk('b2-identity-default-uses-home-json', 'default reads $HOME/.claude.json', ['B2', 'A1'], op('identity', name='default'), ok(IDENT),
    fs={'/home/p/.claude.json': F(jd({'oauthAccount': OA})), '/home/p/.claude/.claude.json': F(jd({'oauthAccount': {'emailAddress': 'wrong'}}))})
 mk('b2-identity-legacy-config-wins', 'legacy .config.json takes precedence', ['B2', 'A1'], op('identity', name='work'),
-   ok({**IDENT, 'email': 'legacy@b.c'}),
+   ok({**IDENT, 'emailAddress': 'legacy@b.c'}),
    fs={GC: F(jd({'oauthAccount': OA})), '/home/p/.claude-work/.config.json': F(jd({'oauthAccount': {**OA, 'emailAddress': 'legacy@b.c'}}))})
 mk('b2-identity-custom-oauth-file', 'with a custom oauth URL the suffixed file is read', ['B2', 'A1'], op('identity', name='work'), ok(IDENT),
    env={'CLAUDE_CODE_CUSTOM_OAUTH_URL': 'https://x.test'},
    fs={GC: F(jd({'oauthAccount': {'emailAddress': 'plain'}})), '/home/p/.claude-work/.claude-custom-oauth.json': F(jd({'oauthAccount': OA}))})
 mk('b2-identity-missing-keys-null', 'missing keys are null', 'B2', op('identity', name='work'),
-   ok({**{k: None for k in IDENT}, 'email': 'a@b.c'}), fs={GC: F(jd({'oauthAccount': {'emailAddress': 'a@b.c'}}))})
+   ok({**{k: None for k in IDENT}, 'emailAddress': 'a@b.c'}), fs={GC: F(jd({'oauthAccount': {'emailAddress': 'a@b.c'}}))})
 mk('b2-identity-no-oauth-account', 'no oauthAccount: null', 'B2', op('identity', name='work'), ok(None), fs={GC: F('{}')})
 mk('b2-identity-no-file', 'no global config: null', 'B2', op('identity', name='work'), ok(None), fs=acct(wl, 'work'))
 mk('b2-identity-bad-json', 'unparseable global config: null', 'B2', op('identity', name='work'), ok(None), fs={GC: F('{bad')})

@@ -37,7 +37,7 @@
       "sourceStatus": "none",
       "targetStatus": "none",
       "targetHolds": "none",
-      "accountsDiffer": "unknown",
+      "loginsDiffer": "unknown",
       "crossesOrg": false,
       "resume": {
         "cwd": "/home/p/proj",

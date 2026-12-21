@@ -54,8 +54,11 @@ import {
   reservedNames,
   resolve,
   usage,
+  accountsWithLogin,
+  login,
+  loginFor,
 } from "./index.js";
-import type { FakeEntry, Inputs, LimitInput, Platform, ProcessInfo, ProcessTable, ResolveOptions, Usage, UsageReport } from "./index.js";
+import type { FakeEntry, Inputs, LimitInput, Login, Platform, ProcessInfo, ProcessTable, ResolveOptions, Usage, UsageReport } from "./index.js";
 
 interface Case {
   platform: Platform;
@@ -113,10 +116,14 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
       return { locations: await credentialLocations(inputs, name) };
     case "identity":
       return a["resolve"] === true ? identityFor(inputs, await resolve(inputs, c.options ?? {})) : identity(inputs, name);
+    case "login":
+      return a["resolve"] === true ? loginFor(inputs, await resolve(inputs, c.options ?? {})) : login(inputs, name);
+    case "accounts_with_login":
+      return { accounts: await accountsWithLogin(inputs, a["login"] as Login) };
     case "usage":
       if (a["source"] !== undefined) {
         const reports = a["source"] as Record<string, UsageReport | null>;
-        inputs.usageSource = ({ accountUuid }) => reports[accountUuid ?? ""] ?? null;
+        inputs.usageSource = ({ login: l }) => reports[l ? `${l.accountUuid}.${l.organizationUuid}` : ""] ?? null;
       }
       return a["resolve"] === true ? usageFor(inputs, await resolve(inputs, c.options ?? {})) : usage(inputs, name);
     case "live_sessions":
@@ -146,7 +153,7 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
     case "select_accounts":
       return { accounts: await selectAccounts(inputs, a["names"] as string[] | undefined) };
     case "publish_usage":
-      return { path: await publishUsage(inputs, a["accountUuid"] as string, a["report"] as UsageReport) };
+      return { path: await publishUsage(inputs, a["login"] as Login, a["report"] as UsageReport) };
     case "limit_from_usage":
       return { entries: limitFromUsage(a["usage"] as Usage | null, new Date(c.now)) };
     case "limit_from_status_line":

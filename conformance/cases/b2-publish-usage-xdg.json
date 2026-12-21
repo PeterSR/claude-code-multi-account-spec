@@ -24,7 +24,10 @@
   "op": {
     "name": "publish_usage",
     "args": {
-      "accountUuid": "acc-1",
+      "login": {
+        "accountUuid": "acc-1",
+        "organizationUuid": "org-1"
+      },
       "report": {
         "source": "usage-monitor",
         "fetchedAt": "2026-10-06T11:50:00Z",
@@ -43,16 +46,17 @@
   },
   "expect": {
     "result": {
-      "path": "/xdg/st/claude-code-multi-account/usage/acc-1.json"
+      "path": "/xdg/st/claude-code-multi-account/usage/acc-1.org-1.json"
     }
   },
   "expectFs": {
-    "/xdg/st/claude-code-multi-account/usage/acc-1.json": {
+    "/xdg/st/claude-code-multi-account/usage/acc-1.org-1.json": {
       "type": "file",
       "mode": "0600",
       "contentJson": {
-        "version": 1,
+        "version": 2,
         "accountUuid": "acc-1",
+        "organizationUuid": "org-1",
         "source": "usage-monitor",
         "fetchedAt": "2026-10-06T11:50:00.000Z",
         "windows": {

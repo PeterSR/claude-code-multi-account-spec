@@ -139,10 +139,10 @@ mk('b2-identity-non-string-values-null', 'a value that is not a string is null i
        'emailAddress': 5, 'accountUuid': True, 'organizationName': ['x'], 'organizationUuid': {'a': 1}, 'organizationType': 1.5,
        'billingType': False, 'userRateLimitTier': 0, 'organizationRateLimitTier': None}}))})
 mk('b2-identity-non-string-account-uuid-null', 'a numeric accountUuid is null while strings next to it are kept', 'B2', op('identity', name='work'),
-   ok({**NONE_IDENT, 'email': 'a@b.c', 'orgUuid': 'org-1'}),
+   ok({**NONE_IDENT, 'emailAddress': 'a@b.c', 'organizationUuid': 'org-1'}),
    fs={GC: F(jd({'oauthAccount': {'emailAddress': 'a@b.c', 'accountUuid': 12345, 'organizationUuid': 'org-1'}}))})
 mk('b2-identity-empty-string-is-a-string', 'an empty string is a string and is kept', 'B2', op('identity', name='work'),
-   ok({**NONE_IDENT, 'email': '', 'accountUuid': ''}), fs={GC: F(jd({'oauthAccount': {'emailAddress': '', 'accountUuid': ''}}))})
+   ok({**NONE_IDENT, 'emailAddress': '', 'accountUuid': ''}), fs={GC: F(jd({'oauthAccount': {'emailAddress': '', 'accountUuid': ''}}))})
 mk('b2-identity-resolve-account-uuid', 'identity of a resolution carries accountUuid too', ['B2', 'A4 Result'], op('identity', resolve=True),
    ok(IDENT), env={'CLAUDE_CONFIG_DIR': '/home/p/.claude-work'}, fs={GC: F(jd({'oauthAccount': OA}))})
 
@@ -684,7 +684,7 @@ def resume_of(cwd=PCWD, allow=True, sid=SID):
 
 
 def plan_of(status='none', holds='none', differ=True, crosses=True, cwd=PCWD, allow=None, sid=SID, tstatus='none'):
-    return {'sourceStatus': status, 'targetStatus': tstatus, 'targetHolds': holds, 'accountsDiffer': differ, 'crossesOrg': crosses,
+    return {'sourceStatus': status, 'targetStatus': tstatus, 'targetHolds': holds, 'loginsDiffer': differ, 'crossesOrg': crosses,
             'resume': resume_of(cwd, differ is not False if allow is None else allow, sid)}
 
 
@@ -706,13 +706,17 @@ fp('b8-plan-target-equal-is-prefix', 'an identical target transcript is a prefix
 fp('b8-plan-diverged-reports-not-fails', 'divergence in the second slug is reported as diverged, never an error',
    {**tfile('a', trn(), slug='-aaa'), **tfile('a', trn(), slug='-bbb'), **tfile('b', trn(), slug='-aaa'), **tfile('b', 'zzz', slug='-bbb'), **TGT},
    plan_of(holds='diverged', cwd=None))
-fp('b8-plan-accounts-same', 'same accountUuid on both sides: accountsDiffer false and no --allow-account-switch',
-   {**tfile('a', trn(owner=('acc-1', 'org-a'))), **gcfg('b', 'acc-1', 'org-b')}, plan_of(differ=False, crosses=True))
-fp('b8-plan-accounts-unknown-no-identity', 'no identity for the target: accountsDiffer and crossesOrg are unknown, the switch flag is kept',
+fp('b8-plan-accounts-same', 'the same login on both sides: loginsDiffer false and no --allow-account-switch',
+   {**tfile('a', trn(owner=('acc-1', 'org-a'))), **gcfg('b', 'acc-1', 'org-a')}, plan_of(differ=False, crosses=False))
+fp('b8-plan-accounts-same-person-other-org', 'the same account in another organization is another login',
+   {**tfile('a', trn(owner=('acc-1', 'org-a'))), **gcfg('b', 'acc-1', 'org-b')}, plan_of(crosses=True))
+fp('b8-plan-accounts-unknown-owner-without-org', 'an owner record without organizationUuid: unknown',
+   {**tfile('a', trn(owner=('acc-b', None))), **TGT}, plan_of(differ='unknown', crosses='unknown'))
+fp('b8-plan-accounts-unknown-no-identity', 'no identity for the target: loginsDiffer and crossesOrg are unknown, the switch flag is kept',
    {**SRC, cfgdir('b'): DIRE()}, plan_of(differ='unknown', crosses='unknown'))
-fp('b8-plan-accounts-unknown-target-uuid-null', 'the target identity has no accountUuid: accountsDiffer unknown', {**SRC, **gcfg('b', None, 'org-b')},
+fp('b8-plan-accounts-unknown-target-uuid-null', 'the target identity has no accountUuid: loginsDiffer unknown', {**SRC, **gcfg('b', None, 'org-b')},
    plan_of(differ='unknown', crosses=True))
-fp('b8-plan-accounts-unknown-owner-missing', 'no session-owner in the transcript: accountsDiffer unknown, the orgs seen still count',
+fp('b8-plan-accounts-unknown-owner-missing', 'no session-owner in the transcript: loginsDiffer unknown, the orgs seen still count',
    {**tfile('a', trn(owner=None, orgs=['org-x'])), **TGT}, plan_of(differ='unknown', crosses=True))
 fp('b8-plan-accounts-unknown-owner-without-account-uuid', 'an owner record without accountUuid: unknown',
    {**tfile('a', trn(owner=(None, 'org-b'))), **TGT}, plan_of(differ='unknown', crosses=False))
@@ -724,9 +728,9 @@ fp('b8-plan-crosses-true-earlier-org', 'an earlier organization in orgsSeen diff
    {**tfile('a', trn(owner=('acc-a', 'org-b'), orgs=['org-old'])), **TGT}, plan_of(crosses=True))
 fp('b8-plan-crosses-true-owner-org-only', 'the owner organization alone differs from the target', {**SRC, **TGT}, plan_of(crosses=True))
 fp('b8-plan-crosses-unknown-target-org-null', 'the target has no organizationUuid: unknown', {**SRC, **gcfg('b', 'acc-b', None)},
-   plan_of(crosses='unknown'))
+   plan_of(differ='unknown', crosses='unknown'))
 fp('b8-plan-crosses-unknown-source-shows-no-org', 'the transcript names no organization at all: unknown', {**tfile('a', trn(owner=('acc-a', None))), **TGT},
-   plan_of(crosses='unknown'))
+   plan_of(differ='unknown', crosses='unknown'))
 fp('b8-plan-crosses-unknown-no-owner-no-orgs', 'no owner and no credential_org: unknown on both', {**tfile('a', trn(owner=None)), **TGT},
    plan_of(differ='unknown', crosses='unknown'))
 fp('b8-plan-live-source-reported', 'a live source session is reported, not refused',
@@ -1153,7 +1157,7 @@ anc('b8-ancestors-stops-after-1000-steps', 'a chain of 1002 sessions: 1000 paren
 def sel(id, desc, files, expect, names=None, **kw):
     a = {} if names is None else {'names': names}
     if isinstance(expect, list):
-        expect = ok({'accounts': [{'name': n, 'configDir': d, 'globalConfig': g} for n, d, g in expect]})
+        expect = ok({'accounts': [{'name': n, 'configDir': d, 'globalConfig': g, 'login': None} for n, d, g in expect]})
     mk(id, desc, 'B1', op('select_accounts', **a), expect, fs=files, **kw)
 
 
@@ -1215,14 +1219,21 @@ def urep(at='2026-10-06T11:50:00Z', source='usage-monitor', windows=UW1, **kw):
     return dict({'source': source, 'fetchedAt': at, 'windows': windows}, **kw)
 
 
-def ufile(uuid='acc-1', **kw):
-    return {UDIR + '/' + uuid + '.json': F(json.dumps(urep(**dict({'version': 1, 'accountUuid': uuid}, **kw))))}
+ORG = 'org-1'
 
 
-def uconf(cache_ms=None, uuid='acc-1'):
+def login(uuid='acc-1', org=ORG):
+    return {'accountUuid': uuid, 'organizationUuid': org}
+
+
+def ufile(uuid='acc-1', org=ORG, **kw):
+    return {UDIR + '/' + uuid + '.' + org + '.json': F(json.dumps(urep(**{'version': 2, **login(uuid, org), **kw})))}
+
+
+def uconf(cache_ms=None, uuid='acc-1', org=ORG):
     d = {}
     if uuid is not None:
-        d['oauthAccount'] = {'accountUuid': uuid}
+        d['oauthAccount'] = login(uuid, org)
     if cache_ms is not None:
         d['cachedUsageUtilization'] = {'fetchedAtMs': cache_ms, 'utilization': {'five_hour': {'utilization': 1, 'resets_at': None}}}
         if uuid is not None:
@@ -1261,40 +1272,43 @@ usrc('b2-usage-published-other-login', 'a report for another login is not read',
 usrc('b2-usage-published-uuid-in-file-differs', 'a file that names another login is ignored', {**uconf(), **ufile(accountUuid='acc-2')}, None)
 usrc('b2-usage-published-no-login', 'without a login there is no report to read', {**uconf(uuid=None), **ufile()}, None)
 usrc('b2-usage-published-uuid-not-a-file-name', 'an accountUuid that could leave the directory is never used as a file name',
-     {**uconf(uuid='../acc-1'), UDIR[:-6] + '/acc-1.json': list(ufile(accountUuid='../acc-1').values())[0]}, None)
-usrc('b2-usage-published-version-2', 'a version that is not understood is ignored', {**uconf(), **ufile(version=2)}, None)
-usrc('b2-usage-published-not-json', 'a report that does not parse is ignored', {**uconf(UMS - 20 * MIN), UDIR + '/acc-1.json': F('{')}, ucache(UMS - 20 * MIN))
+     {**uconf(uuid='../acc-1'), UDIR[:-6] + '/acc-1.org-1.json': list(ufile(accountUuid='../acc-1').values())[0]}, None)
+usrc('b2-usage-published-version-1', 'a report in the older form is ignored', {**uconf(), **ufile(version=1), UDIR + '/acc-1.json': F(json.dumps(urep(version=1, accountUuid='acc-1')))}, None)
+usrc('b2-usage-published-other-org', 'the same account in another organization is another login', {**uconf(), **ufile(org='org-2')}, None)
+usrc('b2-usage-published-org-in-file-differs', 'a file that names another organization is ignored', {**uconf(), **ufile(organizationUuid='org-2')}, None)
+usrc('b2-usage-published-no-org', 'an account without an organization is not a known login', {**uconf(org=None), **ufile()}, None)
+usrc('b2-usage-published-not-json', 'a report that does not parse is ignored', {**uconf(UMS - 20 * MIN), UDIR + '/acc-1.org-1.json': F('{')}, ucache(UMS - 20 * MIN))
 usrc('b2-usage-published-no-source', 'a report without a source is ignored', {**uconf(), **ufile(source='')}, None)
 usrc('b2-usage-published-bad-time', 'a report without a valid time is ignored', {**uconf(), **ufile(at='yesterday')}, None)
 usrc('b2-usage-published-odd-windows', 'values of the wrong type are null, windows that are not objects are left out',
      {**uconf(), **ufile(windows={'five_hour': {'utilization': '1', 'resetsAt': 5}, 'seven_day': 3})}, ures(windows={'five_hour': {'utilization': None, 'resetsAt': None}}))
-usrc('b2-usage-published-default', 'an xdg state directory is used', {**uconf(), '/xdg/st/claude-code-multi-account/usage/acc-1.json': list(ufile().values())[0]}, ures(), env={'XDG_STATE_HOME': '/xdg/st'})
+usrc('b2-usage-published-default', 'an xdg state directory is used', {**uconf(), '/xdg/st/claude-code-multi-account/usage/acc-1.org-1.json': list(ufile().values())[0]}, ures(), env={'XDG_STATE_HOME': '/xdg/st'})
 usrc('b2-usage-source-wins', 'the program\'s own source wins over a newer report and cache', {**uconf(UMS), **ufile(at=UNOW)},
-     ures('2026-10-06T11:30:00.000Z', source='mine'), source={'acc-1': urep('2026-10-06T11:30:00Z', source='mine')})
-usrc('b2-usage-source-does-not-know', 'a source that does not know falls through to the report', {**uconf(), **ufile()}, ures(), source={'acc-2': urep(source='mine')})
-usrc('b2-usage-source-invalid-report', 'an answer without a valid time counts as not knowing', {**uconf(), **ufile()}, ures(), source={'acc-1': urep('soon', source='mine')})
+     ures('2026-10-06T11:30:00.000Z', source='mine'), source={'acc-1.org-1': urep('2026-10-06T11:30:00Z', source='mine')})
+usrc('b2-usage-source-does-not-know', 'a source that does not know falls through to the report', {**uconf(), **ufile()}, ures(), source={'acc-1.org-2': urep(source='mine')})
+usrc('b2-usage-source-invalid-report', 'an answer without a valid time counts as not knowing', {**uconf(), **ufile()}, ures(), source={'acc-1.org-1': urep('soon', source='mine')})
 usrc('b2-usage-source-stale-still-wins', 'the program\'s own answer is returned even when stale', {**uconf(UMS), **ufile()},
-     ures('2026-10-06T09:00:00.000Z', source='mine', stale=True), source={'acc-1': urep('2026-10-06T09:00:00Z', source='mine')})
+     ures('2026-10-06T09:00:00.000Z', source='mine', stale=True), source={'acc-1.org-1': urep('2026-10-06T09:00:00Z', source='mine')})
 usrc('b2-usage-source-without-login', 'the source is asked even when nobody is logged in', {}, ures(source='mine'), source={'': urep(source='mine')})
 mk('b2-usage-published-resolve', 'a resolution uses the login of its global config', 'B2', op('usage', resolve=True), ok(ures()),
    fs={**uconf(), **ufile()}, env={'CLAUDE_CONFIG_DIR': cfgdir('work')}, now=UNOW)
 
 
-def pub(id, desc, report, expect='ok', uuid='acc-1', stored=None, fs=None, path=None, **kw):
-    p = path or UDIR + '/' + uuid + '.json'
+def pub(id, desc, report, expect='ok', uuid='acc-1', org=ORG, stored=None, fs=None, path=None, **kw):
+    p = path or UDIR + '/' + uuid + '.' + org + '.json'
     good = expect == 'ok'
-    mk(id, desc, 'B2', op('publish_usage', accountUuid=uuid, report=report), ok({'path': p}) if good else err('INVALID_ENTRY'), fs=fs or {},
+    mk(id, desc, 'B2', op('publish_usage', login=login(uuid, org), report=report), ok({'path': p}) if good else err('INVALID_ENTRY'), fs=fs or {},
        expectFs={p: {'type': 'file', 'mode': '0600', 'contentJson': stored}} if good else None, now=UNOW, **kw)
 
 
 def ust(at='2026-10-06T11:50:00.000Z', windows=UW1, uuid='acc-1'):
-    return {'version': 1, 'accountUuid': uuid, 'source': 'usage-monitor', 'fetchedAt': at, 'windows': windows}
+    return {'version': 2, **login(uuid), 'source': 'usage-monitor', 'fetchedAt': at, 'windows': windows}
 
 
 pub('b2-publish-usage-creates', 'the file and its directories are created', urep(), stored=ust())
 pub('b2-publish-usage-replaces', 'an existing report is replaced whole, also one that is not understood', urep(windows={}), stored=ust(windows={}), fs=ufile(version=9))
 pub('b2-publish-usage-time-normalised', 'fetchedAt is stored in UTC with three digits', urep('2026-10-06T13:50:00.5+02:00'), stored=ust('2026-10-06T11:50:00.500Z'))
-pub('b2-publish-usage-xdg', 'an xdg state directory whose parent exists', urep(), stored=ust(), path='/xdg/st/claude-code-multi-account/usage/acc-1.json',
+pub('b2-publish-usage-xdg', 'an xdg state directory whose parent exists', urep(), stored=ust(), path='/xdg/st/claude-code-multi-account/usage/acc-1.org-1.json',
     fs={'/xdg/st': DIRE()}, env={'XDG_STATE_HOME': '/xdg/st'})
 pub('b2-publish-usage-bad-uuid', 'an accountUuid that is not a plain name', urep(), 'bad', uuid='../x')
 pub('b2-publish-usage-empty-uuid', 'an empty accountUuid', urep(), 'bad', uuid='')
@@ -1302,3 +1316,98 @@ pub('b2-publish-usage-no-source', 'an empty source', urep(source=''), 'bad')
 pub('b2-publish-usage-bad-time', 'a time that is not RFC 3339', urep('2026-10-06'), 'bad')
 pub('b2-publish-usage-negative', 'a negative utilization', urep(windows={'five_hour': {'utilization': -1, 'resetsAt': None}}), 'bad')
 pub('b2-publish-usage-bad-reset', 'a reset that is not RFC 3339', urep(windows={'five_hour': {'utilization': 1, 'resetsAt': 'soon'}}), 'bad')
+pub('b2-publish-usage-bad-org', 'an organizationUuid that is not a plain name', urep(), 'bad', org='a.b')
+pub('b2-publish-usage-empty-org', 'an empty organizationUuid', urep(), 'bad', org='')
+
+
+# ================= v0.4: logins (B1, B2, B5)
+def lf(name, uuid='acc-1', org=ORG):
+    return gcfg(name, uuid, org)
+
+
+def lg(id, desc, files, expect, name='work', **kw):
+    mk(id, desc, 'B2', op('login', name=name), expect if isinstance(expect, dict) and 'error' in expect else ok(expect), fs={cfgdir('work'): DIRE(), **files}, **kw)
+
+
+lg('b2-login', 'both ids of oauthAccount', lf('work'), login())
+lg('b2-login-default', 'default reads the file outside its directory', lf('default', 'acc-9'), login('acc-9'), name='default')
+lg('b2-login-none', 'nobody is signed in', {}, None)
+lg('b2-login-no-org', 'an account without an organization is not a known login', lf('work', 'acc-1', None), None)
+lg('b2-login-no-account', 'an organization without an account is not a known login', lf('work', None), None)
+lg('b2-login-bad-id', 'an id that could not be a file name', lf('work', 'acc-1', '../org'), None)
+lg('b2-login-trailing-newline', 'the whole id must match', lf('work', 'acc-1\n'), None)
+lg('b2-login-id-64-chars', 'the longest id', lf('work', 'a' * 64), login('a' * 64))
+lg('b2-login-id-65-chars', 'an id that is too long', lf('work', 'a' * 65), None)
+lg('b2-login-not-string', 'an id that is not a string', lf('work', 5), None)
+lg('b2-login-missing-account', 'the account gate applies', {}, err('ACCOUNT_NOT_FOUND', cfgdir('gone')), name='gone')
+mk('b2-login-resolve', 'the login of a resolution comes from its global config', 'B2', op('login', resolve=True), ok(login()),
+   fs={**lf('work'), **lf('default', 'acc-9')}, env={'CLAUDE_CONFIG_DIR': cfgdir('work')})
+
+
+def awl(id, desc, files, expect, who=None, **kw):
+    mk(id, desc, 'B2', op('accounts_with_login', login=who or login()), ok({'accounts': expect}) if isinstance(expect, list) else expect, fs=files, **kw)
+
+
+awl('b2-accounts-with-login', 'the alias of a login', {**lf('work'), **lf('personal', 'acc-2')}, ['work'])
+awl('b2-accounts-with-login-several', 'directories with the same login, default first, then by name',
+    {**lf('work'), **lf('abc'), **lf('default'), **lf('personal', 'acc-2')}, ['default', 'abc', 'work'])
+awl('b2-accounts-with-login-other-org', 'the same account in another organization does not match', {**lf('work', org='org-2')}, [])
+awl('b2-accounts-with-login-case', 'ids are compared exactly', {**lf('work', 'ACC-1')}, [])
+awl('b2-accounts-with-login-alias-once', 'names of one directory count once, as the representative', {**lf('zed'), cfgdir('abc'): LNK(cfgdir('zed'))}, ['abc'])
+awl('b2-accounts-with-login-not-logged-in', 'accounts without a login never match', {cfgdir('work'): DIRE()}, [])
+awl('b2-accounts-with-login-bad', 'ids that are not usable', {**lf('work')}, err('INVALID_ENTRY', None), who=login('acc-1', ''))
+
+mk('b1-select-accounts-login', 'each account carries its login, and two directories with one login are both listed', 'B1', op('select_accounts'),
+   ok({'accounts': [{'name': n, 'configDir': cfgdir(n), 'globalConfig': gpath(n), 'login': l} for n, l in (('default', None), ('abc', login()), ('work', login()))]}),
+   fs={**lf('work'), **lf('abc')})
+
+LDIR = HOMEP + '/.local/state/claude-code-multi-account/limits'
+LFILE = LDIR + '/acc-1.org-1.json'
+OWN = cfgdir('work') + '/.claude-code-multi-account-state.json'
+LE = {'window': 'five_hour', 'model': None, 'until': '2026-10-06T14:00:00Z', 'reason': 'rate_limit', 'updatedBy': 't'}
+LS = {**LE, 'updatedAt': UNOW}
+
+
+def ldoc(*limits, **kw):
+    return {'version': 1, **login(), 'limits': list(limits), **kw}
+
+
+def lmark(id, desc, files, expect=None, expectFs=None, name='work', **kw):
+    mk(id, desc, 'B5', op('mark_limited', name=name, entry=LE), expect or ok({'limits': [LS]}), fs=files, expectFs=expectFs, now=UNOW, **kw)
+
+
+def lavail(id, desc, files, expect, name='work', **kw):
+    mk(id, desc, 'B5', op('available', name=name), ok({'available': expect}), fs=files, now=UNOW, **kw)
+
+
+lmark('b5-login-mark-creates', 'the limit goes in the file of the login, and nothing in the account', lf('work'),
+      expectFs={LFILE: {'type': 'file', 'mode': '0600', 'contentJson': ldoc(LS)}, LDIR: {'type': 'dir', 'mode': '0700'}, OWN: None, LFILE + '.lock': None})
+lmark('b5-login-mark-merges', 'entries and keys of others are kept', {**lf('work'), LFILE: F(jd(ldoc({**LE, 'window': 'seven_day', 'mine': 1}, extra=2)))},
+      ok({'limits': [{**LE, 'window': 'seven_day', 'mine': 1}, LS]}), {LFILE: {'contentJson': ldoc({**LE, 'window': 'seven_day', 'mine': 1}, LS, extra=2)}})
+lmark('b5-login-mark-other-ids-refused', 'a file that names another login is never overwritten', {**lf('work'), LFILE: F(jd(ldoc(accountUuid='acc-2')))},
+      err('STATE_FILE_INVALID', LFILE), {LFILE: {'contentJson': ldoc(accountUuid='acc-2')}, LFILE + '.lock': None})
+lmark('b5-login-mark-ids-missing-refused', 'a file without ids is not understood', {**lf('work'), LFILE: F(jd({'version': 1, 'limits': []}))},
+      err('STATE_FILE_INVALID', LFILE), {LFILE: {'contentJson': {'version': 1, 'limits': []}}})
+lmark('b5-login-mark-xdg', 'an xdg state directory', {**lf('work'), '/xdg/st': DIRE()}, env={'XDG_STATE_HOME': '/xdg/st'},
+      expectFs={'/xdg/st/claude-code-multi-account/limits/acc-1.org-1.json': {'contentJson': ldoc(LS)}})
+lmark('b5-login-mark-default', 'default has its login outside its directory', {HOMEP + '/.claude': DIRE(), **lf('default')}, name='default', expectFs={LFILE: {'contentJson': ldoc(LS)}})
+lmark('b5-login-mark-win32', 'the local application data directory on Windows',
+      {'C:\\Users\\p\\.claude-work\\.claude.json': F(jd({'oauthAccount': login()}))}, plat='win32',
+      expectFs={'C:\\Users\\p\\AppData\\Local\\claude-code-multi-account\\limits\\acc-1.org-1.json': {'contentJson': ldoc(LS)}})
+LIMITED = {LFILE: F(jd(ldoc(LS)))}
+lavail('b5-login-available-limited', 'a limit of the login', {**lf('work'), **LIMITED}, False)
+lavail('b5-login-available-shared', 'another directory with the same login is just as limited', {**lf('work'), **lf('abc'), **LIMITED}, False, name='abc')
+lavail('b5-login-available-other-login', 'after signing in to another login the limit does not apply', {**lf('work', 'acc-2'), **LIMITED}, True)
+lavail('b5-login-available-other-org', 'the same account in another organization has its own limits', {**lf('work', org='org-2'), **LIMITED}, True)
+lavail('b5-login-available-own-file-ignored', 'entries kept in the account do not apply once it has a login', {**lf('work'), OWN: F(jd({'version': 1, 'limits': [LS]}))}, True)
+lavail('b5-login-available-no-login-own-file', 'without a login the file in the account applies', {cfgdir('work'): DIRE(), OWN: F(jd({'version': 1, 'limits': [LS]}))}, False)
+lavail('b5-login-available-other-ids', 'a file that names another login is not understood', {**lf('work'), LFILE: F(jd(ldoc(LS, organizationUuid='org-2')))}, True)
+mk('b5-login-clear', 'clearing changes the file of the login', 'B5', op('clear_limited', name='work', window='five_hour', model=None), ok({'limits': []}),
+   fs={**lf('work'), **LIMITED}, expectFs={LFILE: {'contentJson': ldoc()}}, now=UNOW)
+mk('b5-login-clear-missing', 'clearing without a file writes nothing', 'B5', op('clear_limited', name='work', window='five_hour', model=None), ok({'limits': []}),
+   fs=lf('work'), expectFs={LDIR: None}, now=UNOW)
+mk('b5-login-limits', 'limits lists the entries of the login', 'B5', op('limits', name='work'), ok({'limits': [LS]}), fs={**lf('work'), **LIMITED}, now=UNOW)
+mk('b5-login-available-at', 'when the login is available again', 'B5', op('available_at', name='work'), ok({'availableAt': LE['until']}), fs={**lf('work'), **LIMITED}, now=UNOW)
+POOL = {cfgdir(n) + '/.claude-code-multi-account.json': F(jd({'version': 1, 'pool': 'team'})) for n in ('abc', 'work', 'zed')}
+mk('b6-pick-same-login-limited-together', 'a member with the same login as a limited one is passed over', 'B6', op('pick', pool='team'), ok({'account': 'zed'}),
+   fs={**POOL, **lf('abc'), **lf('work'), **lf('zed', 'acc-2'), **LIMITED}, now=UNOW)

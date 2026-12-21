@@ -1,0 +1,61 @@
+{
+  "id": "b1-select-accounts-login",
+  "description": "each account carries its login, and two directories with one login are both listed",
+  "spec": [
+    "B1"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-1\", \"organizationUuid\": \"org-1\"}}"
+    },
+    "/home/p/.claude-abc/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-1\", \"organizationUuid\": \"org-1\"}}"
+    }
+  },
+  "op": {
+    "name": "select_accounts",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "accounts": [
+        {
+          "name": "default",
+          "configDir": "/home/p/.claude",
+          "globalConfig": "/home/p/.claude.json",
+          "login": null
+        },
+        {
+          "name": "abc",
+          "configDir": "/home/p/.claude-abc",
+          "globalConfig": "/home/p/.claude-abc/.claude.json",
+          "login": {
+            "accountUuid": "acc-1",
+            "organizationUuid": "org-1"
+          }
+        },
+        {
+          "name": "work",
+          "configDir": "/home/p/.claude-work",
+          "globalConfig": "/home/p/.claude-work/.claude.json",
+          "login": {
+            "accountUuid": "acc-1",
+            "organizationUuid": "org-1"
+          }
+        }
+      ]
+    }
+  }
+}

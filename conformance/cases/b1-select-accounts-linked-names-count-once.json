@@ -33,12 +33,14 @@
         {
           "name": "default",
           "configDir": "/home/p/.claude",
-          "globalConfig": "/home/p/.claude.json"
+          "globalConfig": "/home/p/.claude.json",
+          "login": null
         },
         {
           "name": "abc",
           "configDir": "/home/p/.claude-abc",
-          "globalConfig": "/home/p/.claude-abc/.claude.json"
+          "globalConfig": "/home/p/.claude-abc/.claude.json",
+          "login": null
         }
       ]
     }

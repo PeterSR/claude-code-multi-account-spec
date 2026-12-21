@@ -1,6 +1,6 @@
 {
   "id": "b8-plan-accounts-unknown-target-uuid-null",
-  "description": "the target identity has no accountUuid: accountsDiffer unknown",
+  "description": "the target identity has no accountUuid: loginsDiffer unknown",
   "spec": [
     "B8"
   ],
@@ -37,7 +37,7 @@
       "sourceStatus": "none",
       "targetStatus": "none",
       "targetHolds": "none",
-      "accountsDiffer": "unknown",
+      "loginsDiffer": "unknown",
       "crossesOrg": true,
       "resume": {
         "cwd": "/home/p/proj",

@@ -1,0 +1,77 @@
+{
+  "id": "b5-login-mark-creates",
+  "description": "the limit goes in the file of the login, and nothing in the account",
+  "spec": [
+    "B5"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-1\", \"organizationUuid\": \"org-1\"}}"
+    }
+  },
+  "op": {
+    "name": "mark_limited",
+    "args": {
+      "name": "work",
+      "entry": {
+        "window": "five_hour",
+        "model": null,
+        "until": "2026-10-06T14:00:00Z",
+        "reason": "rate_limit",
+        "updatedBy": "t"
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "limits": [
+        {
+          "window": "five_hour",
+          "model": null,
+          "until": "2026-10-06T14:00:00Z",
+          "reason": "rate_limit",
+          "updatedBy": "t",
+          "updatedAt": "2026-10-06T12:00:00Z"
+        }
+      ]
+    }
+  },
+  "expectFs": {
+    "/home/p/.local/state/claude-code-multi-account/limits/acc-1.org-1.json": {
+      "type": "file",
+      "mode": "0600",
+      "contentJson": {
+        "version": 1,
+        "accountUuid": "acc-1",
+        "organizationUuid": "org-1",
+        "limits": [
+          {
+            "window": "five_hour",
+            "model": null,
+            "until": "2026-10-06T14:00:00Z",
+            "reason": "rate_limit",
+            "updatedBy": "t",
+            "updatedAt": "2026-10-06T12:00:00Z"
+          }
+        ]
+      }
+    },
+    "/home/p/.local/state/claude-code-multi-account/limits": {
+      "type": "dir",
+      "mode": "0700"
+    },
+    "/home/p/.claude-work/.claude-code-multi-account-state.json": null,
+    "/home/p/.local/state/claude-code-multi-account/limits/acc-1.org-1.json.lock": null
+  }
+}

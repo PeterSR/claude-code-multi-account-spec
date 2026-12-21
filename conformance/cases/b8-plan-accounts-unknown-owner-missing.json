@@ -1,6 +1,6 @@
 {
   "id": "b8-plan-accounts-unknown-owner-missing",
-  "description": "no session-owner in the transcript: accountsDiffer unknown, the orgs seen still count",
+  "description": "no session-owner in the transcript: loginsDiffer unknown, the orgs seen still count",
   "spec": [
     "B8"
   ],
@@ -37,7 +37,7 @@
       "sourceStatus": "none",
       "targetStatus": "none",
       "targetHolds": "none",
-      "accountsDiffer": "unknown",
+      "loginsDiffer": "unknown",
       "crossesOrg": true,
       "resume": {
         "cwd": "/home/p/proj",

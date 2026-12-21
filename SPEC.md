@@ -1,4 +1,4 @@
-# claude-code-multi-account-spec (draft v0.3.0)
+# claude-code-multi-account-spec (draft v0.4.0)
 
 A recommended way to **store** several Claude Code accounts on one machine and to **address** them,
 so that switchers, launchers, status lines and shell hooks written by different people agree on
@@ -35,7 +35,7 @@ prefix by choice; a collision is unlikely and accepted (A5).
 | Env var saying who set the selection | `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE` |
 | Directory marker file | `.claude-code-multi-account` |
 | Spec file inside an account | `.claude-code-multi-account.json` |
-| Volatile state inside an account (Part B) | `.claude-code-multi-account-state.json` |
+| Limits of an account without a login (Part B, B5) | `.claude-code-multi-account-state.json` inside the account |
 | Slot lock (Part B, B7) | `~/.claude-slot.lock` |
 | OS config and state directories (Part B, B1) | `<OS dir>/claude-code-multi-account` |
 
@@ -45,7 +45,18 @@ prefix by choice; a collision is unlikely and accepted (A5).
 
 ## A1. Model
 
-An **account** is one Claude Code config directory, and therefore one login. Claude Code computes
+An **account** is one Claude Code config directory. It has a **name**, which is only a local alias: the
+user chooses it, it says where the account is on this machine, and it means nothing on another one.
+The **login** is who is signed in there, identified by Claude Code's own ids. The two are kept apart
+because a directory can be signed in to another login later, two directories can hold the same login,
+and two machines can call one login different names. So, throughout this spec:
+
+- **Names locate.** Addressing, claims, pools, sessions and transcripts belong to a directory and go by
+  account name.
+- **Logins identify.** Usage and limits belong to a login, and "is this the same account as that one"
+  is a comparison of logins (B2), never of names or email addresses.
+
+Claude Code computes
 its **config home** as
 
 ```
@@ -643,7 +654,7 @@ function: it does not look for the account on disk and ignores reservation.
 
 `selectAccounts(names)` is for tools that read what accounts hold (transcripts, sessions, settings) and
 should look in all of them, or in the ones a user chose. It returns
-`[{name, configDir, globalConfig}]` with every login once.
+`[{name, configDir, globalConfig, login}]` with every directory once.
 
 - Without `names`: every account whose state is `ok`, one per alias group (its representative),
   `default` first, then by name bytewise. Accounts that cannot be reached are left out. A new account is
@@ -653,7 +664,8 @@ should look in all of them, or in the ones a user chose. It returns
   unreachable is an error: leaving it out silently would look like an account with nothing in it. An
   empty list gives an empty list.
 
-Spec files are not read. `configDir` is the account's config home, which for `default` may not exist.
+Two directories signed in to the same login are both listed, since each has its own sessions and history.
+Spec files are not read. `login` is B2's, `null` when there is none. `configDir` is the account's config home, which for `default` may not exist.
 `globalConfig` is the path of its global config file by A1's rule, whether or not the file exists: it is
 where Claude Code keeps the login and per-project trust, and for `default` it is outside `configDir`.
 
@@ -675,15 +687,33 @@ not absolute); otherwise it counts as unset and the fallback applies, as the XDG
 names are matched exactly. WSL is `linux`. macOS never reads the `XDG_*` variables, so every tool on
 one machine agrees on one directory. A writer creates a missing directory, and any missing parents
 inside `home`, with mode 0700. Only the names Part B reserves live at the top of these directories
-(`hops/` and `usage/` in `state`); a tool keeps its own files under
+(`hops/`, `limits/` and `usage/` in `state`); a tool keeps its own files under
 `tools/<tool name>/`.
 
-## B2. Identity and usage
+## B2. Logins, identity and usage
+
+A **login** is `{accountUuid, organizationUuid}`, from the `oauthAccount` object of the global config
+file. Both are needed: one person's Claude account can belong to several organizations, each with its
+own plan and limits. A login is known only when both are strings that match
+`^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`; otherwise it is `null`, as it is for an account that uses an API key.
+Two logins are the same when both ids are equal, compared exactly. `null` equals nothing, not even
+`null`. The **login key**, used in file names, is `<accountUuid>.<organizationUuid>`.
+
+- `login(name)` returns the login of an account, or `null`.
+- `accountsWithLogin(login)` turns ids back into names: the names of the `ok` accounts signed in to that
+  login, one per alias group (its representative), `default` first, then by name bytewise. No match is an
+  empty list. An argument that is not a known login is `INVALID_ENTRY`.
+
+A tool that stores or sends which account something belongs to SHOULD use the login, and turn it into a
+name when showing it. A tool that also sends the name does so for display only: a receiver shows its own
+name for the login when it has one, and the sender's name when it does not. Users type names; a name typed on
+a machine is looked up on that machine. The ids are not secret, but they identify a person, so a tool SHOULD NOT send
+them where the user would not expect it. A login says who is signed in, not who is billed when a variable or
+setting replaces the login (A1).
 
 `identity(name)` reads `oauthAccount` from the account's global config file (A1) and returns
-`{email, accountUuid, orgName, orgUuid, organizationType, billingType, userRateLimitTier,
-organizationRateLimitTier}` (from `emailAddress`, `accountUuid`, `organizationName`,
-`organizationUuid` and the other four by their own names; a missing key, or a value that is not a
+`{emailAddress, accountUuid, organizationName, organizationUuid, organizationType, billingType, userRateLimitTier,
+organizationRateLimitTier}`, under Claude Code's own field names (a missing key, or a value that is not a
 string, is `null`). It returns `null` when there is no file,
 it cannot be parsed, or there is no `oauthAccount` object. No credential is read, so a status line
 never triggers a keychain prompt on macOS.
@@ -700,28 +730,27 @@ provide them, by making a **usage report**: `{source, fetchedAt, windows}`, wher
 provider's own name (not empty) and `fetchedAt` is the RFC 3339 instant the numbers were true. There
 are three sources, asked in this order:
 
-1. **The program's own.** An optional function in the inputs, `usageSource({account, accountUuid})`,
+1. **The program's own.** An optional function in the inputs, `usageSource({account, login})`,
    that returns a report or `null`. It is for one program or project that has its own way to know.
    When it answers, that is the result, even if stale. When it fails, `usage` fails with its error.
-   `account` is the name asked for (`null` for a resolution without one) and `accountUuid` the login
-   from the global config (`null` when there is none).
-2. **A published report**, for every tool on the machine: `<state>/usage/<accountUuid>.json` (B1), an
-   object `{"version": 1, "accountUuid", "source", "fetchedAt", "windows"}`. It is keyed by login, not by
-   account name, so it stays right when a directory logs in as someone else and when two names mean
-   one account. It is read only when the login's `accountUuid` matches
-   `[A-Za-z0-9][A-Za-z0-9-]{0,63}`.
+   `account` is the name asked for (`null` for a resolution without one) and `login` its login
+   (`null` when there is none).
+2. **A published report**, for every tool on the machine: `<state>/usage/<login key>.json` (B1), an
+   object `{"version": 2, "accountUuid", "organizationUuid", "source", "fetchedAt", "windows"}`. It is keyed by login, not by
+   account name, so it stays right when a directory logs in as someone else and when two directories
+   hold one login. Without a login there is no published report.
 3. **Claude Code's cache**, `cachedUsageUtilization` in the global config, with `source`
    `claude-code`. This needs no provider.
 
 Between 2 and 3 the published report is used, unless the cache is fresh and the report is either stale
-or older than the cache. A report that is not an object, has another `version` or `accountUuid`, or lacks
+or older than the cache. A report that is not an object, has another `version`, `accountUuid` or `organizationUuid`, or lacks
 a non-empty `source` or a readable `fetchedAt` counts as absent, as does such an answer from 1. In
 `windows`, values that are not objects are left out and fields of the wrong type are `null`.
 `fetchedAt` in the result is UTC with exactly three fractional digits (finer digits dropped).
 
-`publishUsage(accountUuid, report)` writes source 2 and returns its path. It creates `<state>/usage/`
+`publishUsage(login, report)` writes source 2 and returns its path. It creates `<state>/usage/`
 (B1's rules) and replaces the whole file by a temporary sibling and a rename (A3 steps 3 and 4, no
-lock: the last writer wins). A bad `accountUuid`, an empty `source`, a `fetchedAt` or `resetsAt` that is not
+lock: the last writer wins). An argument that is not a known login, an empty `source`, a `fetchedAt` or `resetsAt` that is not
 RFC 3339, or a negative `utilization` is `INVALID_ENTRY` and nothing is written. A provider that also
 wants limits recorded calls `markLimited` (B5) itself, for example with `limitFromUsage`.
 
@@ -734,7 +763,7 @@ without one). It is also `stale` when its `accountUuid` differs from the global 
 the cache. Claude Code writes it at most once a minute and only when it fetches usage, so it can lag a
 live session.
 
-Both take **either a name or a resolution** (the result of `resolve()`), and then read that
+`login`, `identity` and `usage` take **either a name or a resolution** (the result of `resolve()`), and then read that
 resolution's `globalConfig`. A status line MUST pass the resolution, because for
 `CLAUDE_CONFIG_DIR=$HOME/.claude` Claude Code uses `~/.claude/.claude.json` and the name `default`
 would read `~/.claude.json`. A resolution with no `globalConfig` (a pool, a relative directory)
@@ -850,8 +879,9 @@ UTF-16 code unit of `cwd` outside `[a-zA-Z0-9]` becomes `-` (so an astral charac
 hyphens), and when the result is longer than 200 characters it is cut to 200 and followed by `-` and
 the base 36 text of `abs(h)`, where `h` is a signed 32-bit hash of the original `cwd`
 (`h = (h * 31 + codeUnit) mod 2^32` over its UTF-16 code units, starting at 0, read as signed). The
-string is used exactly as given: no normalisation. (Claude Code can override the folder through an
-internal setting; this spec does not.) `sessionsFor(name, cwd)` lists the session ids of that project
+string is used exactly as given: no normalisation. (With `CLAUDE_CONFIG_DIR` set, `CLAUDE_CODE_PROJECT_DIR_NAME` replaces the
+folder name for that session; `projectSlug` does not look at it, and operations that search every project folder
+find such a session anyway.) `sessionsFor(name, cwd)` lists the session ids of that project
 in an account, newest first: the regular files (by `lstat`) named `<id>.jsonl` directly in
 `projects/<projectSlug(cwd)>/` whose `<id>` fits the session id grammar, as
 `[{id, mtime}]` with `mtime` as RFC 3339 UTC with three fractional digits, ties broken by id
@@ -911,11 +941,23 @@ depends on the mode and model.
 
 ## B5. Availability state
 
-`.claude-code-multi-account-state.json` in the account dir:
+A limit belongs to the login, not to the directory: signing a directory in to another login must not
+carry the limit along, and a second directory with the same login is just as limited. The **limits file** of
+an account is therefore
+
+- `<state>/limits/<login key>.json` (B1, B2) when the account has a login. The top level also carries
+  `accountUuid` and `organizationUuid`; a file where either differs from the login is not understood.
+- `.claude-code-multi-account-state.json` in the account dir when it has none. Entries in it do not apply
+  once the account has a login.
+
+Every function here takes an account name and finds the file through it, so a caller never handles ids. The
+login is read once per call.
 
 ```json
 {
   "version": 1,
+  "accountUuid": "...",
+  "organizationUuid": "...",
   "limits": [
     { "window": "seven_day", "model": "opus", "until": "2026-10-09T14:00:00Z",
       "reason": "rate_limit", "updatedBy": "my-swapper", "updatedAt": "2026-10-06T20:01:00Z" }
@@ -936,8 +978,8 @@ depends on the mode and model.
 - Everything else is preserved verbatim: other top-level keys, entries written by other tools
   (with their own keys, or without `reason` or `updatedBy`), entries that are not objects, and
   entries whose `until` cannot be read are carried through untouched.
-- A state file that is present but not understood is **never overwritten**: unparseable, not a
-  UTF-8 JSON object, `version` other than `1`, `limits` present but not an array, nested deeper
+- A limits file that is present but not understood is **never overwritten**: unparseable, not a
+  UTF-8 JSON object, `version` other than `1`, ids other than the login's, `limits` present but not an array, nested deeper
   than 100 levels, not a regular file, or unreadable. Writes fail with `STATE_FILE_INVALID`. A file
   that is missing, or a link to a missing target, is empty. `clearLimited` on a missing file writes
   nothing and returns `{limits: []}`. A file without `limits` is an empty list.
@@ -959,7 +1001,7 @@ depends on the mode and model.
   `{availableAt}`.
 
 **Where entries come from.** `markLimited` does not care: a tool may learn of a limit from anything,
-or have a person type it in. The state file is the shared part, not the source. Two optional pure
+or have a person type it in. The limits file is the shared part, not the source. Two optional pure
 functions cover sources Claude Code has today. They never fail; input they do not understand gives no
 entries. Neither needs the other, and nothing else in this spec depends on either.
 
@@ -991,7 +1033,8 @@ available member after `current` in that order, wrapping; the candidates after `
 first, then the ones up to and including `current`, so when only `current` is available it is
 returned. A `current` that is not a member starts from the top. Both return `null` when no member is
 available. A bad pool name is `INVALID_NAME`, and an invalid spec file in any `ok` account (`default`
-first, then names), whether or not it names the pool, is `SPEC_FILE_INVALID`. Availability is B5's.
+first, then names), whether or not it names the pool, is `SPEC_FILE_INVALID`. Availability is B5's, so
+members with the same login are limited together.
 
 `poolMembers(pool)` returns the member names in the order `pick` uses (priority descending, then
 name bytewise), ignoring availability, with the same errors as `pick`. An alias group is listed once,
@@ -1096,14 +1139,15 @@ acts on a plan whose `crossesOrg` is not `false`. This spec does not store that 
   - `targetHolds`: `none` when `to` holds no location of the id; `prefix` when `fastForward` would
     replace it (liveness aside); `diverged` when it would fail with `SESSION_DIVERGED`; `other` when locations exist
     but no transcript in a source slug (B4 step 7 would refuse).
-  - `accountsDiffer`: `true` or `false` by comparing the source `owner.accountUuid` with
-    `identity(to).accountUuid` (B2), `"unknown"` when either is `null`.
+  - `loginsDiffer`: whether the source `owner` and `login(to)` (B2) are different logins: `true` or
+    `false`, or `"unknown"` when `login(to)` is `null` or `owner` is not a known login. The same person in another
+    organization is a different login.
   - `crossesOrg`: `true` when any organization in the source's `orgsSeen`, or `owner`, differs
-    from `identity(to).orgUuid`; `"unknown"` when the target's is `null` or the source shows none;
+    from `identity(to).organizationUuid`; `"unknown"` when the target's is `null` or the source shows none;
     otherwise `false`.
   - `resume`: `{cwd, args}`, the entry's `cwd` and `["--resume", <id>]`, followed by
-    `"--allow-account-switch"` unless `accountsDiffer` is `false` (so also when it is `"unknown"`:
-    Claude Code refuses without the flag, and the flag is harmless when the accounts are equal).
+    `"--allow-account-switch"` unless `loginsDiffer` is `false` (so also when it is `"unknown"`:
+    Claude Code refuses without the flag, and the flag is harmless when the logins are equal).
 - `moveSession(ref, to, {force})` performs the hop. It makes the same checks as `planMove`, then
   `handoverSession(id, from, to, {fastForward: true, force})` (so a live source is `SESSION_LIVE`
   and a diverged target is `SESSION_DIVERGED`), then writes a hop record. It returns
@@ -1235,7 +1279,16 @@ Verified on 2.1.353 (Linux x86-64, 2026-12-20 and 2026-12-21), from the bundle a
   reports `error: "rate_limit"` without a reset time (documented). Claude Code resumes a running
   session by itself when its usage limit resets.
 
+- The global config's `knownAccounts` maps `accountUuid` to `{emailAddress, organizations: {organizationUuid:
+  name}}`: Claude Code too treats one account as having several organizations. A tool can use it to describe a
+  login that is not the current one. The usage cache names only the `accountUuid`.
+- Claude Code's documentation recommends one config directory per account for several accounts, with
+  `CLAUDE_CONFIG_DIR=~/.claude-work` as its example.
+
 Known caveats, not relied on:
+
+- A Claude Console sign-in without an API key is stored outside the config directory (documented), so separate
+  directories do not keep two of those apart.
 
 - Some SDK and resume paths trim `CLAUDE_CONFIG_DIR`, so "never trimmed" is not universal.
   Canonical paths have nothing to trim.
@@ -1247,6 +1300,18 @@ Known caveats, not relied on:
   ever becomes a config-dir switch, this spec should follow it.
 
 # Changelog
+
+**v0.4.0 (draft)**
+
+- A1: accounts have names, which are local aliases; logins have ids. Names locate, logins identify.
+- B2: breaking: a login is `{accountUuid, organizationUuid}`. New `login` and `accountsWithLogin`. `usageSource` and
+  `publishUsage` take the login, and published reports are stored per login (`version` 2), so one person in
+  two organizations no longer has one report overwrite the other. `identity` uses Claude Code's own field
+  names: `emailAddress`, `organizationName` and `organizationUuid` instead of `email`, `orgName` and `orgUuid`.
+- B5: breaking: limits are stored per login in the OS state directory. They no longer follow a directory that
+  is signed in to another login, and directories with the same login share them.
+- B1: `selectAccounts` returns the `login`, and says that it lists directories.
+- B8: breaking: `loginsDiffer` replaces `accountsDiffer` and also compares the organization.
 
 **v0.3.0 (draft)**
 

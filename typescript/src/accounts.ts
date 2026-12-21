@@ -4,7 +4,8 @@ import { guarded, MultiAccountError } from "./errors.js";
 import type { Warning } from "./errors.js";
 import { identityKey } from "./fs.js";
 import { pathOps } from "./paths.js";
-import type { Account, ClaimConflict, Inputs, ListResult, Platform } from "./types.js";
+import { loginAt } from "./login.js";
+import type { Account, ClaimConflict, Inputs, ListResult, Platform, Login } from "./types.js";
 
 /**
  * Canonical config dir of an account: `join(home, ".claude-" + name)` in NFC with the platform's path
@@ -28,10 +29,12 @@ export interface AccountDir {
    * "not per project"; nothing is shared between accounts. It may not exist.
    */
   globalConfig: string;
+  /** Who is signed in there, or null. Two accounts can have the same login. */
+  login: Login | null;
 }
 
 /**
- * `selectAccounts(names)` (B1): the accounts a tool should look in, each login once. Without `names` it is every
+ * `selectAccounts(names)` (B1): the accounts a tool should look in, each directory once. Without `names` it is every
  * `ok` account, `default` first, then by name. Otherwise it is the named ones in the order given; one that does not
  * exist is an error, never skipped. An alias is given under the name of its group's representative.
  */
@@ -45,7 +48,10 @@ export function selectAccounts(inputs: Inputs, names?: readonly string[] | null)
     }
     entries = entries.filter((e, i) => entries.findIndex((x) => x.name === e.name) === i);
     const out: AccountDir[] = [];
-    for (const e of entries) out.push({ name: e.name, configDir: ctx.configHome(e.name), globalConfig: await ctx.globalConfigPath(e.name) });
+    for (const e of entries) {
+      const globalConfig = await ctx.globalConfigPath(e.name);
+      out.push({ name: e.name, configDir: ctx.configHome(e.name), globalConfig, login: await loginAt(ctx, globalConfig) });
+    }
     return out;
   });
 }

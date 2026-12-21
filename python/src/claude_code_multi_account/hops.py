@@ -13,6 +13,7 @@ from .errors import MultiAccountError
 from .fs import FsError
 from .handover import fast_forward_state, handover_session, survey
 from .identity import identity
+from .login import login_of
 from .inputs import Inputs
 from .ioerr import io_errors
 from .jsonio import parse_json
@@ -47,13 +48,13 @@ def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[MovePlan, Sessi
     sv = survey(ctx, r.session_id, src, dst)
     holds, _ = fast_forward_state(ctx, r.session_id, src, dst, sv.src_slugs, sv.existing)
     ident = identity(inp, to)
-    from_uuid = source.owner.account_uuid if source.owner is not None else None
-    to_uuid = ident.account_uuid if ident is not None else None
-    differ: bool | str = "unknown" if from_uuid is None or to_uuid is None else from_uuid != to_uuid
+    from_login = login_of(source.owner.account_uuid, source.owner.organization_uuid) if source.owner is not None else None
+    to_login = login_of(ident.account_uuid, ident.organization_uuid) if ident is not None else None
+    differ: bool | str = "unknown" if from_login is None or to_login is None else from_login != to_login
     orgs = list(source.orgs_seen)
     if source.owner is not None and source.owner.organization_uuid is not None:
         orgs.append(source.owner.organization_uuid)
-    to_org = ident.org_uuid if ident is not None else None
+    to_org = ident.organization_uuid if ident is not None else None
     crosses: bool | str = "unknown" if to_org is None or not orgs else any(o != to_org for o in orgs)
     args = ["--resume", r.session_id]
     if differ is not False:
@@ -118,7 +119,7 @@ def move_session(inp: Inputs, ref: str, to: str, force: bool = False) -> MoveRes
             "account": to_rep,
             "sessionId": session_id,
             "accountUuid": ident.account_uuid if ident is not None else None,
-            "organizationUuid": ident.org_uuid if ident is not None else None,
+            "organizationUuid": ident.organization_uuid if ident is not None else None,
         },
     }
     _write_hop(ctx, inp, hop, at)
