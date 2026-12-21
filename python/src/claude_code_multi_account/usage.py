@@ -8,11 +8,11 @@ from typing import Any
 
 from . import errors as E
 from .atomic import write_file_atomic
-from .context import Context
+from .context import Context, Entry
 from .errors import MultiAccountError
 from .inputs import Inputs
 from .ioerr import io_errors
-from .login import config_login, login_key, login_of
+from .loginid import config_login, login_key, login_of
 from .models import Login, Usage, UsageLogin, UsageReport
 from .osdirs import os_dirs
 from .statedir import mkdir_state
@@ -119,21 +119,45 @@ def _cached(ctx: Context, config: dict[str, Any]) -> Usage | None:
     return Usage("claude-code", fetched, cached, _windows(u, "resets_at"), stale, limits)
 
 
-def usage_from(ctx: Context, inp: Inputs, config: Any, account: str | None) -> Usage | None:
-    """The best usage there is: the program's source, a published report or Claude Code's cache."""
-    config = config if isinstance(config, dict) else {}
-    login = config_login(config)
-    if inp.usage_source is not None:
-        r = inp.usage_source(UsageLogin(account, login))
-        own = None if r is None else _from_report(ctx, r.source, r.fetched_at, r.windows, r.limits)
-        if own is not None:
-            return own
+def _from_source(ctx: Context, inp: Inputs, who: UsageLogin) -> Usage | None:
+    """What the program's own usage source says, if it says anything usable."""
+    if inp.usage_source is None:
+        return None
+    r = inp.usage_source(who)
+    return None if r is None else _from_report(ctx, r.source, r.fetched_at, r.windows, r.limits)
+
+
+def _recorded(ctx: Context, inp: Inputs, config: dict[str, Any], login: Login | None) -> Usage | None:
+    """The better one of the published report and Claude Code's cache."""
     cache, pub = _cached(ctx, config), _published(ctx, inp, login)
     if pub is None:
         return cache
     if cache is not None and not cache.stale and (pub.stale or (cache.fetched_at or "") > (pub.fetched_at or "")):
         return cache
     return pub
+
+
+def usage_from(ctx: Context, inp: Inputs, config: Any, account: str | None) -> Usage | None:
+    """The best usage there is: the program's source, a published report or Claude Code's cache."""
+    config = config if isinstance(config, dict) else {}
+    login = config_login(config)
+    return _from_source(ctx, inp, UsageLogin(account, login)) or _recorded(ctx, inp, config, login)
+
+
+def usage_of(ctx: Context, inp: Inputs, homes: list[Entry]) -> Usage | None:
+    """The usage of one account that is signed in at several homes: each has its own cache, and the freshest is used."""
+    configs = [ctx.read_json(ctx.global_config_path(e.name)) for e in homes]
+    login = config_login(configs[0])
+    if (own := _from_source(ctx, inp, UsageLogin(None, login))) is not None:
+        return own
+    best: Usage | None = None
+    for config in configs:
+        found = _recorded(ctx, inp, config if isinstance(config, dict) else {}, login)
+        if found is not None and (
+            best is None or (best.stale and not found.stale) or (best.stale == found.stale and (found.fetched_at or "") > (best.fetched_at or ""))
+        ):
+            best = found
+    return best
 
 
 @io_errors

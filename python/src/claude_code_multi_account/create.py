@@ -1,44 +1,42 @@
-"""A2: create an account directory."""
+"""A2: create a managed home with its first alias."""
 
 from __future__ import annotations
 
-from . import errors as E
 import json
 
+from . import errors as E
+from .aliases import check_new_name, new_home_dir, taken, write_alias
 from .atomic import lock_dir, write_file_atomic
 from .context import SPEC_FILE, Context
 from .errors import MultiAccountError
 from .fs import FsError
+from .handover import remove_all
 from .inputs import Inputs
 from .ioerr import io_errors
 from .models import Created
-from .paths import is_valid_name
 from .timeutil import format_time
 
 
 @io_errors
 def create(inp: Inputs, name: str) -> Created:
-    """Make `~/.claude-<name>` (mode 0700) with a minimal `.claude-code-multi-account.json`.
+    """Make a managed home (mode 0700) with a minimal `.claude-code-multi-account.json`, and `name` as its first
+    alias: a file on macOS, a link elsewhere.
 
     Fails with `INVALID_NAME`, `RESERVED_NAME` or `ACCOUNT_EXISTS`. Needs `inp.clock`.
     """
     ctx = Context(inp)
-    if not is_valid_name(name):
-        raise MultiAccountError(E.INVALID_NAME, f"invalid account name {name!r}")
-    if name in ctx.reserved:
-        raise MultiAccountError(E.RESERVED_NAME, f"{name!r} is reserved")
-    if inp.clock is None:
-        raise ValueError("create needs Inputs.clock")
-    path = ctx.entry_path(name)
-    try:
-        ctx.fs.lstat(path)
-    except FsError:
-        pass
-    else:
+    now = ctx.now()
+    check_new_name(ctx, name)
+    if (path := taken(ctx, name)) is not None:
         raise MultiAccountError(E.ACCOUNT_EXISTS, f"{path} exists", path)
-    spec = {"version": 1, "createdAt": format_time(inp.clock.now())}
-    ctx.fs.mkdir(path, 0o700)
-    target = ctx.P.join(path, SPEC_FILE)
-    with lock_dir(ctx.fs, target + ".lock", inp.clock, inp.lock_wait):
-        write_file_atomic(ctx.fs, ctx.P, target, json.dumps(spec, indent=2).encode("utf-8"))
-    return Created(name, ctx.canonical(name))
+    home_id, home = new_home_dir(ctx)
+    ctx.fs.mkdir(home, 0o700)
+    target = ctx.P.join(home, SPEC_FILE)
+    try:
+        with lock_dir(ctx.fs, target + ".lock", ctx.clock, inp.lock_wait):
+            write_file_atomic(ctx.fs, ctx.P, target, json.dumps({"version": 1, "createdAt": format_time(now)}, indent=2).encode("utf-8"))
+        write_alias(ctx, home_id, home, name)
+    except (FsError, MultiAccountError):
+        remove_all(ctx, home)  # made above, and nothing leads to it
+        raise
+    return Created(name, home_id, home)

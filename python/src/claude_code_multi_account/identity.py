@@ -12,15 +12,14 @@ from .ioerr import io_errors
 from .jsonio import parse_json
 from .models import Credentials, Identity, Resolution, Usage
 from .timeutil import format_millis
-from .usage import usage_from
+from .usage import usage_from, usage_of
 
 
 def _global_config_data(ctx: Context, target: str | Resolution) -> Any:
     """Parsed global config for a name (account gate applies) or a resolution (its `globalConfig`)."""
     if isinstance(target, Resolution):
         return ctx.read_json(target.global_config) if target.global_config is not None else None
-    ctx.gate(target)
-    return ctx.read_json(ctx.global_config_path(target))
+    return ctx.read_json(ctx.global_config_path(ctx.gate(target).name))
 
 
 def _identity_of(data: Any) -> Identity | None:
@@ -65,7 +64,10 @@ def usage(inp: Inputs, name: str) -> Usage | None:
     """How much of its limits the account `name` has used, from the best source there is (B2):
     `inp.usage_source`, a report published with `publish_usage`, or the usage Claude Code cached."""
     ctx = Context(inp)
-    return usage_from(ctx, inp, _global_config_data(ctx, name), name)
+    homes = ctx.lookup(name)
+    if len(homes) > 1:
+        return usage_of(ctx, inp, homes)
+    return usage_from(ctx, inp, ctx.read_json(ctx.global_config_path(homes[0].name)), homes[0].name)
 
 
 @io_errors
@@ -87,7 +89,7 @@ def credentials(inp: Inputs, name: str) -> Credentials | None:
     read.
     """
     ctx = Context(inp)
-    ctx.gate(name)
+    name = ctx.gate(name).name
     path = next((loc.file for loc in credential_locations(inp, name) if loc.file), None)
     if path is None:
         return None

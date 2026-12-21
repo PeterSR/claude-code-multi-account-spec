@@ -76,8 +76,8 @@ def ps_start(pid: int) -> str | None:
     text = out.stdout.strip()
     if out.returncode == 0 and text:
         return text
-    if out.returncode == 1 and not text and not out.stderr.strip():
-        return None  # ps found no such pid
+    if out.returncode == 1 and not text:
+        return None  # ps found no such pid; macOS also says so on stderr
     raise LookupFailed(f"ps exited {out.returncode}")
 
 

@@ -1,0 +1,225 @@
+"""A2 and A3: what a reference means, the list of homes, and the login a home is meant for."""
+
+from __future__ import annotations
+
+from . import errors as E
+from .authvars import settings_replace_login
+from .context import Context, Entry
+from .errors import MultiAccountError
+from .inputs import Inputs
+from .ioerr import io_errors
+from .fs import FsError
+from .loginid import config_login, object_login
+from .models import ConfirmedLogin, Home, Login, ResolvedReference, SpecWarning
+from .paths import is_valid_name
+from .references import account_ref, valid_home_id
+from .specfile import update_spec_file
+
+# What a home's recorded login says about the current one.
+FINE, UNCLEAR, OTHER = range(3)
+
+
+def _failure(code: str, path: str | None, message: str) -> MultiAccountError:
+    return MultiAccountError(code, message, path or None)
+
+
+def lookup(ctx: Context, ref: str, bind_path: str | None = None) -> list[Entry]:
+    """The homes a reference means: one for a name or a home id, and every home signed in to it for an
+    account. A home whose settings replace the login is not found by account."""
+    if is_valid_name(ref):
+        return [by_name(ctx, ref, bind_path)]
+    if valid_home_id(ref):
+        return [by_home(ctx, ref, bind_path)]
+    parsed = account_ref(ref)
+    if parsed is None:
+        raise MultiAccountError(E.INVALID_NAME, f"invalid account reference {ref!r}")
+    account, org = parsed
+    out: list[Entry] = []
+    login: Login | None = None
+    for e in all_homes(ctx):
+        found = config_login(ctx.read_json(ctx.global_config_path(e.name)))
+        if found is None or found.account_uuid != account or (org is not None and found.organization_uuid != org):
+            continue
+        if settings_replace_login(ctx, e.dir):
+            continue
+        if out and found != login:
+            raise _failure(
+                E.REFERENCE_AMBIGUOUS, bind_path, f"account {account} is signed in to several organizations here: add the organization"
+            )
+        login = found
+        out.append(e)
+    if not out:
+        raise _failure(E.ACCOUNT_NOT_FOUND, bind_path, f"nothing is signed in to account {ref} here")
+    return out
+
+
+def by_name(ctx: Context, name: str, bind_path: str | None = None) -> Entry:
+    e = ctx.entry(name)
+    path = ctx.entry_path(name)
+    if name == "default":
+        assert e is not None
+        return e
+    if e is None:
+        raise _failure(E.ACCOUNT_NOT_FOUND, bind_path or path, f"account {name!r} not found")
+    if e.state == "conflict":
+        raise _failure(E.ALIAS_CONFLICT, path, f"{name!r} is both an alias and another entry in the home directory")
+    if e.state != "ok":
+        raise _failure(E.ACCOUNT_UNAVAILABLE, path, f"account {name!r} is {e.state}")
+    return e
+
+
+def by_home(ctx: Context, home: str, bind_path: str | None = None) -> Entry:
+    """A managed home by id: through its names, else in the homes directory."""
+    for e in ctx.extras:
+        if e.name == home:
+            return e
+    for e in ctx.entries()[1:]:
+        if e.home != home:
+            continue
+        if e.state != "ok":
+            raise _failure(E.ACCOUNT_UNAVAILABLE, e.dir, f"home {home} is {e.state}")
+        return e.representative or e
+    directory = ctx.P.join(ctx.homes_dir, home)
+    state = ctx.dir_state(directory)
+    if state == "ok":
+        return ctx.extra(home, directory)
+    if state == "unreadable":
+        raise _failure(E.ACCOUNT_UNAVAILABLE, directory, f"home {home} is unreadable")
+    raise _failure(E.ACCOUNT_NOT_FOUND, bind_path or directory, f"home {home} not found")
+
+
+def all_homes(ctx: Context) -> list[Entry]:
+    """Every home once: those with a name first, default before the others, then the managed homes that
+    no name leads to."""
+    out = ctx.primaries()
+    known = {e.home for e in ctx.entries() if e.home}
+    try:
+        ids = ctx.fs.readdir(ctx.homes_dir)
+    except FsError:
+        ids = []
+    for hid in ids:
+        directory = ctx.P.join(ctx.homes_dir, hid)
+        if valid_home_id(hid) and hid not in known and ctx.dir_state(directory) == "ok":
+            out.append(ctx.extra(hid, directory))
+    return out
+
+
+def names_of_home(ctx: Context, home: str) -> list[str]:
+    """The names of a managed home, in the order of discovery."""
+    return [e.name for e in ctx.entries() if e.home == home and e.name != "default"]
+
+
+def name_for(ctx: Context, ref: str) -> str:
+    """A reference as a name, for an operation that does not need a named account to exist."""
+    if is_valid_name(ref):
+        e = ctx.entry(ref)
+        if e is not None and e.state == "conflict":
+            by_name(ctx, ref)  # says why
+        return ref
+    try:
+        return ctx.gate(ref).name
+    except MultiAccountError as e:
+        if e.code == E.ACCOUNT_NOT_FOUND and valid_home_id(ref):
+            return ref
+        raise
+
+
+def known(ctx: Context, ref: str) -> str:
+    """The name a reference stands for, or the reference itself when it leads to no single home."""
+    try:
+        return ctx.gate(ref).name
+    except MultiAccountError:
+        return ref
+
+
+def means(ctx: Context, ref: str, name: str) -> bool:
+    """Whether a reference leads to the account of that name."""
+    if ref == name:
+        return True
+    try:
+        return any(ctx.same_account(e.name, name) for e in ctx.lookup(ref))
+    except MultiAccountError:
+        return False
+
+
+# ----- the login a home is meant for
+
+def expected_login(ctx: Context, entry: Entry) -> Login | None:
+    sf = ctx.spec_file(entry)
+    return object_login(sf.data.get("login")) if sf.kind == "ok" and sf.data is not None else None
+
+
+def check_login(ctx: Context, entry: Entry, global_config: str) -> int:
+    """Compares the login a home is meant for with the one in `global_config`. Nothing recorded, signed out
+    and replaced by settings are all `FINE`: no other account is billed."""
+    want = expected_login(ctx, entry)
+    if want is None or settings_replace_login(ctx, entry.dir):
+        return FINE
+    data = ctx.read_json(global_config)
+    if not isinstance(data, dict):
+        try:
+            ctx.fs.stat(global_config)
+        except FsError as e:
+            if e.code in ("ENOENT", "ENOTDIR"):
+                return FINE
+        return UNCLEAR
+    have = config_login(data)
+    return OTHER if have is not None and have != want else FINE
+
+
+def is_other_login(ctx: Context, entry: Entry) -> bool:
+    return check_login(ctx, entry, ctx.global_config_path(entry.name)) == OTHER
+
+
+def login_warnings(result: int, path: str | None = None) -> list[SpecWarning]:
+    if result == OTHER:
+        return [SpecWarning(E.LOGIN_MISMATCH, path)]
+    if result == UNCLEAR:
+        return [SpecWarning(E.LOGIN_UNKNOWN, path)]
+    return []
+
+
+# ----- operations
+
+@io_errors
+def resolve_reference(inp: Inputs, ref: str) -> ResolvedReference:
+    """Find what a reference means (A2). An account can be signed in at several homes, and an account id alone is
+    `REFERENCE_AMBIGUOUS` when it is signed in to several organizations here."""
+    ctx = Context(inp)
+    found = ctx.lookup(ref)
+    return ResolvedReference([e.name for e in found], config_login(ctx.read_json(ctx.global_config_path(found[0].name))))
+
+
+@io_errors
+def homes(inp: Inputs) -> list[Home]:
+    """Every home once with all its names, also managed homes without one (A2). Default is first, then by
+    name, then by id."""
+    ctx = Context(inp)
+
+    def describe(e: Entry) -> Home:
+        kind = "managed" if e.home else "default" if e.name == "default" else "plain"
+        aliases = sorted(m.name for m in (e.group or [e]) if m.name != m.home)
+        login = expected = None
+        if e.state == "ok":
+            login = config_login(ctx.read_json(ctx.global_config_path(e.name)))
+            expected = expected_login(ctx, e)
+        return Home(e.home, kind, e.name, e.dir, aliases, login, expected, e.state)
+
+    named = [describe(e) for e in ctx.entries() if e.is_primary]
+    unnamed = [describe(e) for e in all_homes(ctx) if e.name == e.home and e.representative is e]
+    return named + unnamed
+
+
+@io_errors
+def confirm_login(inp: Inputs, ref: str) -> ConfirmedLogin:
+    """Record who is signed in at a home as the login it is meant for (A3), in its spec file. A claim or marker
+    then refuses the home when someone else is signed in (`LOGIN_MISMATCH`). `LOGIN_UNKNOWN` when nobody is
+    signed in or the global config cannot be read."""
+    ctx = Context(inp)
+    entry = ctx.gate(ref)
+    global_config = ctx.global_config_path(entry.name)
+    found = config_login(ctx.read_json(global_config))
+    if found is None:
+        raise MultiAccountError(E.LOGIN_UNKNOWN, f"nobody is signed in to {entry.name!r}", global_config)
+    update_spec_file(inp, entry.name, {"login": {"accountUuid": found.account_uuid, "organizationUuid": found.organization_uuid}})
+    return ConfirmedLogin(found)

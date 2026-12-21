@@ -100,12 +100,12 @@ def _scan(ctx: Context, root: str, rel: str, plan: _Plan) -> None:
         plan.skipped.append(rel)
 
 
-def _remove(ctx: Context, path: str) -> None:
+def remove_all(ctx: Context, path: str) -> None:
     """Remove a location; a link is unlinked and its target left alone."""
     kind = _lstat_type(ctx, path)
     if kind == DIR:
         for child in ctx.fs.readdir(path):
-            _remove(ctx, ctx.P.join(path, child))
+            remove_all(ctx, ctx.P.join(path, child))
         ctx.fs.rmdir(path)
     elif kind == JUNCTION:
         ctx.fs.rmdir(path)
@@ -223,8 +223,7 @@ def handover_session(
     if not _ID_RE.fullmatch(session_id):
         raise MultiAccountError(E.INVALID_SESSION_ID, f"invalid session id {session_id!r}")
     ctx = Context(inp)
-    ctx.gate(from_name)
-    ctx.gate(to_name)
+    from_name, to_name = ctx.gate(from_name).name, ctx.gate(to_name).name
     if ctx.same_account(from_name, to_name):
         raise MultiAccountError(E.SAME_ACCOUNT, f"{from_name!r} and {to_name!r} are the same account")
     src, dst = ctx.config_home(from_name), ctx.config_home(to_name)
@@ -274,10 +273,10 @@ def handover_session(
             _stage(ctx, dst, rel, plan, staged)
     except FsError:
         for _, tmp in staged:
-            _remove(ctx, tmp)
+            remove_all(ctx, tmp)
         raise
     for rel in existing:
-        _remove(ctx, _abs(ctx, dst, rel))
+        remove_all(ctx, _abs(ctx, dst, rel))
     for rel, tmp in staged:
         ctx.fs.rename(tmp, _abs(ctx, dst, rel))
     return HandoverResult(sorted(f[0] for f in plan.files), sorted(plan.skipped))

@@ -90,7 +90,8 @@ def test_user_name_from_user_database() -> None:
 
 
 def test_from_process_fills_everything(tmp_path: Path) -> None:
-    inp = from_process({"HOME": str(tmp_path)})
+    # the home is `$HOME` on POSIX and `%USERPROFILE%` on Windows (A2): give the one the platform reads
+    inp = from_process({"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)})
     assert inp.home == str(tmp_path)
     assert inp.clock is not None and inp.lock_wait > 0
     assert inp.caller_pid_domain == os_pid_domain(inp.platform)

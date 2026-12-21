@@ -61,7 +61,8 @@ class Inputs:
     `user_name` (B1) and `can_create_symlinks` (B7) stand for the OS user database and a symlink
     probe, which `from_process` fills. `lock_wait` bounds, in seconds, how long a write waits for
     a held lock before giving up with `LOCK_BUSY` (0 means fail at once). `usage_source` is this
-    program's own usage provider (B2), asked first by `usage`.
+    program's own usage provider (B2), asked first by `usage`. `home_id` gives the id of a new managed home
+    (A2); without it the id is random, and tests can set it.
     """
 
     env: Mapping[str, str]
@@ -78,6 +79,7 @@ class Inputs:
     case_insensitive: bool = False
     lock_wait: float = 0.0
     usage_source: Callable[[UsageLogin], UsageReport | None] | None = None
+    home_id: Callable[[], str] | None = None
 
 
 def platform_name() -> str:

@@ -64,15 +64,14 @@ def live_sessions(inp: Inputs, name: str) -> list[Session]:
     `dead`: no such pid or a different start marker; `unknown`: another pid domain, or a record
     without a start marker. Best effort: Claude Code does not register every process."""
     ctx = Context(inp)
-    ctx.gate(name)
-    return live_sessions_in(ctx, name)
+    return live_sessions_in(ctx, ctx.gate(name).name)
 
 
 @io_errors
 def session_of_pid(inp: Inputs, name: str, pid: int) -> str | None:
     """The `sessionId` in `<config home>/sessions/<pid>.json`, or None. No liveness check."""
     ctx = Context(inp)
-    ctx.gate(name)
+    name = ctx.gate(name).name
     if isinstance(pid, bool) or not isinstance(pid, int) or pid < 1:
         return None
     data = ctx.read_json(ctx.P.join(ctx.config_home(name), "sessions", f"{pid}.json"))

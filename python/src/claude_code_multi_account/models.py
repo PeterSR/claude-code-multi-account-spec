@@ -29,11 +29,12 @@ class SpecError:
 
 @dataclass(frozen=True)
 class Account:
-    """One entry of `list_accounts`."""
+    """One entry of `list_accounts`. `home` is the id of a managed home, else None."""
 
     name: str
+    home: str | None
     config_dir: str
-    state: str  # "ok" | "dangling" | "unreadable"
+    state: str  # "ok" | "dangling" | "unreadable" | "conflict"
     has_spec_file: bool
     has_global_config: bool
     alias_of: str | None
@@ -73,9 +74,10 @@ class EnvDelta:
 
 @dataclass(frozen=True)
 class Resolution:
-    """A4 result."""
+    """A4 result. `account` is a name, or the id of a managed home without one; `home` is the id of a managed home."""
 
     account: str | None
+    home: str | None
     pool: str | None
     config_dir: str | None
     canonical: bool
@@ -111,7 +113,10 @@ class Marker:
 
 @dataclass(frozen=True)
 class Created:
+    """A new managed home: its first alias, its id and its path."""
+
     name: str
+    home: str
     config_dir: str
 
 
@@ -160,6 +165,7 @@ class AccountDir:
     word for "not per project". The file may not exist."""
 
     name: str
+    home: str | None
     config_dir: str
     global_config: str
     login: Login | None  # who is signed in there; two accounts can have the same one
@@ -223,6 +229,45 @@ class Credentials:
 
 
 @dataclass(frozen=True)
+class ResolvedReference:
+    """What a reference means (A2): each home as a reference to it (its name, else its id), and who is signed in there."""
+
+    homes: list[str]
+    login: Login | None
+
+
+@dataclass(frozen=True)
+class Home:
+    """One Claude Code config directory (A1), as `homes` lists it.
+
+    `id` is a managed home's id, None for the others. `name` is a reference to it. `expected_login` is the one
+    recorded with `confirm_login`.
+    """
+
+    id: str | None
+    kind: str  # "managed" | "plain" | "default"
+    name: str
+    config_dir: str
+    aliases: list[str]
+    login: Login | None
+    expected_login: Login | None
+    state: str
+
+
+@dataclass(frozen=True)
+class AliasResult:
+    """The id of a home and its names afterwards."""
+
+    home: str
+    aliases: list[str]
+
+
+@dataclass(frozen=True)
+class ConfirmedLogin:
+    login: Login
+
+
+@dataclass(frozen=True)
 class Claims:
     directories: list[str]
 
@@ -254,6 +299,7 @@ class SessionLocation:
     """B4: one transcript of a session id (`locate_session`)."""
 
     account: str
+    home: str | None
     slug: str
     transcript_path: str
     mtime: str
@@ -268,6 +314,7 @@ class AccountSession:
     """B4: one entry of `sessions_for_all`."""
 
     account: str
+    home: str | None
     id: str
     mtime: str
 
@@ -314,8 +361,11 @@ class Ancestor:
 
 @dataclass(frozen=True)
 class OsDirs:
+    """`data` holds the managed homes (A2)."""
+
     config: str
     state: str
+    data: str
 
 
 @dataclass(frozen=True)
@@ -355,6 +405,7 @@ class HandoverResult:
 class SlotState:
     state: str  # "unmanaged" | "managed" | "broken" | "unsupported"
     name: str | None = None
+    home: str | None = None  # the id of the managed home in the slot
 
 
 def _camel(name: str) -> str:

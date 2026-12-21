@@ -12,14 +12,16 @@ from .context import Context
 from .errors import MultiAccountError
 from .fs import FsError
 from .handover import fast_forward_state, handover_session, survey
+from .homes import names_of_home
 from .identity import identity
-from .login import login_of
+from .loginid import login_of
 from .inputs import Inputs
 from .ioerr import io_errors
 from .jsonio import parse_json
 from .locate import locate_in
-from .models import Ancestor, MovePlan, MoveResult, Resume, SessionLocation
+from .models import Ancestor, MovePlan, MoveResult, Resume, SessionLocation, SessionRef
 from .osdirs import os_dirs
+from .references import valid_home_id
 from .sessions import live_sessions_in
 from .sessionref import SESSION_ID_RE, parse_session_ref
 from .timeutil import format_time
@@ -33,11 +35,44 @@ def _representative(ctx: Context, name: str) -> str:
     return e.representative.name if e is not None and e.representative is not None else name
 
 
-def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[MovePlan, SessionLocation, str, Any]:
-    """The checks shared by `plan_move` and `move_session`: (plan, source entry, representative of `to`, identity of `to`)."""
-    r = parse_session_ref(ref)
-    ctx.gate(r.account)
-    ctx.gate(to)
+def _home_of_session(ctx: Context, r: SessionRef) -> SessionRef:
+    """The account of a session reference as a name. An account that is signed in at several homes means the one
+    that holds the session."""
+    homes = ctx.lookup(r.account)
+    if len(homes) > 1:
+        holding = [e for e in homes if locate_in(ctx, r.session_id, only=e.name)]
+        if not holding:
+            raise MultiAccountError(E.SESSION_NOT_FOUND, f"no session {r.session_id!r} in {r.account!r}")
+        if len(holding) > 1:
+            names = ", ".join(e.name for e in holding)
+            raise MultiAccountError(E.REFERENCE_AMBIGUOUS, f"session {r.session_id!r} is in several homes of {r.account}: {names}")
+        homes = holding
+    return SessionRef(homes[0].name, r.session_id)
+
+
+def _record_name(ctx: Context, name: str) -> str:
+    """The name records of a managed home are compared by: its first one, since any of them may have been written.
+    Another account goes by the name as given."""
+    e = ctx.entry(name)
+    return _representative(ctx, name) if e is not None and e.home is not None and name != "default" else name
+
+
+def _record_ref(ctx: Context, r: SessionRef) -> SessionRef:
+    """`_home_of_session` for reading records, whose accounts may be gone: then it is the reference as given."""
+    try:
+        named = _home_of_session(ctx, r)
+    except MultiAccountError as e:
+        if e.code == E.REFERENCE_AMBIGUOUS:
+            raise
+        return r
+    return SessionRef(_record_name(ctx, named.account), r.session_id)
+
+
+def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[MovePlan, SessionRef, SessionLocation, str, Any]:
+    """The checks shared by `plan_move` and `move_session`: (plan, the reference with its account as a name, source
+    entry, representative of `to`, identity of `to`)."""
+    r = _home_of_session(ctx, parse_session_ref(ref))
+    to = ctx.gate(to).name
     if ctx.same_account(r.account, to):
         raise MultiAccountError(E.SAME_ACCOUNT, f"{r.account!r} and {to!r} are the same account")
     entries = locate_in(ctx, r.session_id, only=_representative(ctx, r.account))
@@ -62,7 +97,7 @@ def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[MovePlan, Sessi
     to_states = {x.status for x in live_sessions_in(ctx, to) if x.session_id == r.session_id}
     target_status = next((x for x in ("live", "unknown", "dead") if x in to_states), "none")
     plan = MovePlan(source.status, target_status, holds, differ, crosses, Resume(source.cwd, args))
-    return plan, source, _representative(ctx, to), ident
+    return plan, r, source, _representative(ctx, to), ident
 
 
 def _write_hop(ctx: Context, inp: Inputs, hop: dict[str, Any], at: str) -> None:
@@ -99,11 +134,10 @@ def move_session(inp: Inputs, ref: str, to: str, force: bool = False) -> MoveRes
     `fast_forward` and `force` (so `SESSION_LIVE` and `SESSION_DIVERGED` apply), then a hop record in
     `<state>/hops/`. Returns `{hop, copied, skipped, resume}`; `hop` is the record as written."""
     ctx = Context(inp)
-    plan, source, to_rep, ident = _plan(ctx, inp, ref, to)
-    parsed = parse_session_ref(ref)
+    plan, parsed, source, to_rep, ident = _plan(ctx, inp, ref, to)
     session_id = parsed.session_id
     at = format_time(ctx.now())  # before the copy: no clock must not leave a copy without a record
-    result = handover_session(inp, session_id, parsed.account, to, force=force, fast_forward=True)
+    result = handover_session(inp, session_id, parsed.account, to_rep, force=force, fast_forward=True)
     owner = source.owner
     hop: dict[str, Any] = {
         "version": 1,
@@ -122,6 +156,9 @@ def move_session(inp: Inputs, ref: str, to: str, force: bool = False) -> MoveRes
             "organizationUuid": ident.organization_uuid if ident is not None else None,
         },
     }
+    for end, home in ((hop["from"], source.home), (hop["to"], ctx.gate(to_rep).home)):
+        if home is not None:
+            end["home"] = home
     _write_hop(ctx, inp, hop, at)
     return MoveResult(hop, result.copied, result.skipped, plan.resume)
 
@@ -160,16 +197,23 @@ def _all_hops(ctx: Context, inp: Inputs) -> list[dict[str, Any]]:
     return out
 
 
+def _end_of(ctx: Context, hop: dict[str, Any], side: str) -> tuple[str, str]:
+    """The session of one side of a record. A recorded home finds the account under its present name, so that a
+    rename loses nothing."""
+    end = hop[side]
+    home = end.get("home")
+    if valid_home_id(home):
+        names = names_of_home(ctx, home)
+        return (names[0] if names else home), end["sessionId"]
+    return _record_name(ctx, end["account"]), end["sessionId"]
+
+
 @io_errors
 def hops_of(inp: Inputs, ref: str) -> list[dict[str, Any]]:
     """The hop records that start or end at `ref`, sorted by file name, each with `file` added (B8)."""
-    r = parse_session_ref(ref)
     ctx = Context(inp)
-    return [
-        h
-        for h in _all_hops(ctx, inp)
-        if any(h[k]["account"] == r.account and h[k]["sessionId"] == r.session_id for k in ("from", "to"))
-    ]
+    r = _record_ref(ctx, parse_session_ref(ref))
+    return [h for h in _all_hops(ctx, inp) if any(_end_of(ctx, h, k) == (r.account, r.session_id) for k in ("from", "to"))]
 
 
 @io_errors
@@ -178,14 +222,12 @@ def ancestors(inp: Inputs, ref: str) -> list[Ancestor]:
     hop record that ends at it and sorts before the hop the walk arrived through (`via: "switch"`; a
     round trip is walked back through both hops), else the first other session id in the first
     `derived-from` line of its account's newest transcript. The last entry is `ref`."""
-    r = parse_session_ref(ref)
     ctx = Context(inp)
+    r = _record_ref(ctx, parse_session_ref(ref))
     # per session, (hop file name, from) of every hop that ends at it, in file name order
     hops_into: dict[tuple[str, str], list[tuple[str, tuple[str, str]]]] = {}
     for h in _all_hops(ctx, inp):
-        hops_into.setdefault((h["to"]["account"], h["to"]["sessionId"]), []).append(
-            (h["file"], (h["from"]["account"], h["from"]["sessionId"]))
-        )
+        hops_into.setdefault(_end_of(ctx, h, "to"), []).append((h["file"], _end_of(ctx, h, "from")))
     cache: dict[tuple[str, str], list[tuple[SessionLocation, list[object] | None]]] = {}
 
     def lookup(key: tuple[str, str]) -> list[tuple[SessionLocation, list[object] | None]]:

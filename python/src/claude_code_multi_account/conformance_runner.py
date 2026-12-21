@@ -45,7 +45,9 @@ from . import (
     limit_from_status_line,
     limit_from_usage,
     Login,
-    accounts_with_login,
+    add_alias,
+    confirm_login,
+    homes,
     login,
     login_for,
     select_accounts,
@@ -73,15 +75,18 @@ from . import (
     pick_from,
     parse_marker,
     pick,
+    remove_alias,
+    rename_alias,
     reserved_names,
     resolve,
+    resolve_reference,
     slot,
     usage,
 )
 from .models import Usage, UsageReport, jsonable
 from .timeutil import parse_time
 
-WRITE_OPS = {"publish_usage", "move_session", "update_spec_file", "claim", "unclaim", "create", "handover_session", "mark_limited", "clear_limited", "adopt", "activate"}
+WRITE_OPS = {"add_alias", "rename_alias", "remove_alias", "confirm_login", "publish_usage", "move_session", "update_spec_file", "claim", "unclaim", "create", "handover_session", "mark_limited", "clear_limited", "adopt", "activate"}
 
 
 class _FakeProcessTable:
@@ -125,6 +130,7 @@ def _build(case: Mapping[str, Any]) -> tuple[Inputs, MemoryFs]:
         user_name=opts.get("userName"),
         can_create_symlinks=opts.get("canCreateSymlinks", True),
         case_insensitive=case["caseInsensitive"],
+        home_id=lambda: "h.0123456789ab",
     )
     return inp, fs
 
@@ -171,7 +177,12 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
         "credential_locations": lambda: {"locations": credential_locations(inp, args["name"])},
         "identity": lambda: identity_for(inp, resolve(inp, options)) if args.get("resolve") else identity(inp, args["name"]),
         "login": lambda: login_for(inp, resolve(inp, options)) if args.get("resolve") else login(inp, args["name"]),
-        "accounts_with_login": lambda: {"accounts": accounts_with_login(inp, _login(args["login"]))},
+        "resolve_reference": lambda: resolve_reference(inp, args["ref"]),
+        "homes": lambda: {"homes": homes(inp)},
+        "add_alias": lambda: add_alias(inp, args["ref"], args["alias"], bool(args.get("link"))),
+        "rename_alias": lambda: rename_alias(inp, args["alias"], args["to"]),
+        "remove_alias": lambda: remove_alias(inp, args["alias"], bool(args.get("link"))),
+        "confirm_login": lambda: confirm_login(inp, args["ref"]),
         "usage": lambda: usage_for(inp, resolve(inp, options)) if args.get("resolve") else usage(inp, args["name"]),
         "limits": lambda: limits(inp, args["name"]),
         "available_at": lambda: {"availableAt": available_at(inp, args["name"], args.get("model"))},

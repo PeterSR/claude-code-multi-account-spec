@@ -5,16 +5,17 @@ from __future__ import annotations
 from dataclasses import replace
 
 from . import errors as E
-from .context import Context
+from .context import SPEC_FILE, Context
 from .env import launch_env, overridden_by
 from .errors import MultiAccountError
 from .fs import FsError
+from .homes import OTHER, check_login, login_warnings, means
 from .inputs import Inputs, ResolveOptions
 from .ioerr import io_errors
 from .mapping import map_config_dir_in
 from .marker import parse_marker
 from .models import Resolution, SpecWarning
-from .paths import nfc
+from .paths import is_valid_name, nfc
 
 _EMPTY_CHECKED = ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_MULTI_ACCOUNT", "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE")
 
@@ -37,7 +38,7 @@ def resolve(inp: Inputs, options: ResolveOptions | None = None) -> Resolution:
     selected = env.get("CLAUDE_CODE_MULTI_ACCOUNT")
     config_dir = env.get("CLAUDE_CONFIG_DIR")
     if selected is not None:
-        ctx.check_name(selected)
+        ctx.check_reference(selected)
     if config_dir is not None:
         return _from_config_dir(ctx, config_dir, selected, warnings)
     if selected is not None:
@@ -52,9 +53,9 @@ def _global_config_for(ctx: Context, value: str) -> str | None:
 
 def _from_config_dir(ctx: Context, value: str, selected: str | None, warnings: list[SpecWarning]) -> Resolution:
     account, canonical, reason = map_config_dir_in(ctx, value)
-    if selected is not None and not (account is not None and ctx.same_account(selected, account)):
-        if selected != "default" and ctx.P.is_abs(value) and nfc(ctx.P.normalize(value)) == ctx.canonical(selected):
-            ctx.gate(selected)
+    if selected is not None and not (account is not None and means(ctx, selected, account)):
+        if selected != "default" and ctx.P.is_abs(value) and nfc(ctx.P.normalize(value)) == ctx.config_home(selected):
+            ctx.gate(selected)  # the variables agree, so the account is the problem
         raise MultiAccountError(E.ENV_CONFLICT, f"CLAUDE_CODE_MULTI_ACCOUNT={selected} disagrees with CLAUDE_CONFIG_DIR")
     warns = list(warnings)
     if not canonical:
@@ -66,25 +67,23 @@ def _from_config_dir(ctx: Context, value: str, selected: str | None, warnings: l
     global_config = _global_config_for(ctx, value)
     if account is None:
         return Resolution(
-            None, None, value, False, "foreign", "config-dir", None, exists, None, [], True, global_config, None,
+            None, None, None, value, False, "foreign", "config-dir", None, exists, None, [], True, global_config, None,
             overridden_by(ctx, value), [], warns,
         )
     base = _account_result(ctx, account, "config-dir", None, [], [])
-    return Resolution(
-        account, None, value, canonical, reason, "config-dir", None, exists, base.alias_of, [account], True,
-        global_config, base.launch_env, overridden_by(ctx, value), [], warns + base.warnings,
+    warns += base.warnings
+    if global_config is not None:  # the value has its own global config
+        warns += login_warnings(check_login(ctx, ctx.gate(account), global_config))
+    return replace(
+        base, config_dir=value, canonical=canonical, reason=reason, exists=exists, global_config=global_config,
+        overridden_by=overridden_by(ctx, value), warnings=warns,
     )
 
 
 def _from_selection(ctx: Context, name: str, warnings: list[SpecWarning]) -> Resolution:
     """Only `CLAUDE_CODE_MULTI_ACCOUNT` set: `claude` itself ignores it, so it may not be applied."""
     res = _account_result(ctx, name, "env", None, warnings, [])
-    default = ctx.entry("default")
-    entry = ctx.entry(name)
-    in_default_group = name == "default" or (
-        entry is not None and default is not None and bool(entry.group) and entry.group is default.group
-    )
-    if in_default_group:
+    if ctx.same_account(res.account or name, "default"):
         return res
     if ctx.env.get("CLAUDECODE") == "1":
         raise MultiAccountError(E.ENV_CONFLICT, f"CLAUDE_CODE_MULTI_ACCOUNT={name} was never applied to this claude")
@@ -93,7 +92,7 @@ def _from_selection(ctx: Context, name: str, warnings: list[SpecWarning]) -> Res
 
 def _account_result(
     ctx: Context,
-    name: str,
+    ref: str,
     source: str,
     matched: str | None,
     warnings: list[SpecWarning],
@@ -101,14 +100,22 @@ def _account_result(
     bind_path: str | None = None,
     candidates: list[str] | None = None,
 ) -> Resolution:
-    entry = ctx.gate(name, bind_path)
-    config = ctx.config_home(name)
+    entry = ctx.gate(ref, bind_path)
+    name, config = entry.name, entry.dir
     warns = list(warnings)
     if name != "default" and name in ctx.reserved:
         warns.append(SpecWarning(E.RESERVED_NAME))
+    global_config = ctx.global_config_path(name)
+    if source != "config-dir":  # which has its own global config
+        check = check_login(ctx, entry, global_config)
+        if check == OTHER and source in ("marker-file", "claim"):
+            raise MultiAccountError(
+                E.LOGIN_MISMATCH, f"another account is signed in to {name!r} than the one it is meant for", ctx.P.join(config, SPEC_FILE)
+            )
+        warns += login_warnings(check)
     return Resolution(
-        name, None, config, True, None, source, matched, True, entry.alias_of, candidates or [name], True,
-        ctx.global_config_path(name), launch_env(ctx, name), overridden_by(ctx, config), list(ignored), warns,
+        name, entry.home, None, config, True, None, source, matched, True, entry.alias_of, candidates or [name], True,
+        global_config, launch_env(ctx, name), overridden_by(ctx, config), list(ignored), warns,
     )
 
 
@@ -153,18 +160,11 @@ def _walk(ctx: Context, opts: ResolveOptions, warnings: list[SpecWarning]) -> Re
             warns.append(SpecWarning(E.MARKER_IGNORED_IN_REPO, marker_path))
         else:
             marker = parse_marker(ctx.fs, marker_path)
-            if marker.kind in ("account", "default", "list") and marker.name is not None:
-                ctx.gate(marker.candidates[0], marker_path)
-                for later in marker.candidates[1:]:
-                    entry = ctx.entry(later)
-                    if later != "default" and (entry is None or entry.state != "ok"):
-                        warns.append(SpecWarning(E.CANDIDATE_UNAVAILABLE, ctx.entry_path(later)))
-                return _account_result(
-                    ctx, marker.name, "marker-file", marker_path, warns, ignored, marker_path, marker.candidates
-                )
+            if marker.kind in ("account", "default", "list"):
+                return _bind(ctx, marker.candidates, marker_path, warns, ignored)
             if marker.kind == "pool":
                 return Resolution(
-                    None, marker.pool, None, False, None, "marker-file", marker_path, False, None, [], True, None,
+                    None, None, marker.pool, None, False, None, "marker-file", marker_path, False, None, [], True, None,
                     None, overridden_by(ctx, None), ignored, warns,
                 )
         if not claimants_loaded:
@@ -180,6 +180,19 @@ def _walk(ctx: Context, opts: ResolveOptions, warnings: list[SpecWarning]) -> Re
         if claimants:
             return _account_result(ctx, claimants[0], "claim", level, warns, ignored, level)
     return _account_result(ctx, "default", "default", None, warns, ignored)
+
+
+def _bind(ctx: Context, refs: list[str], marker_path: str, warnings: list[SpecWarning], ignored: list[str]) -> Resolution:
+    """Bind to the first reference of a marker. A later one that does not lead to a usable home is a warning."""
+    warns = list(warnings)
+    for later in refs[1:]:
+        try:
+            entry = ctx.gate(later)
+        except MultiAccountError:
+            warns.append(SpecWarning(E.CANDIDATE_UNAVAILABLE, ctx.entry_path(later) if is_valid_name(later) else None))
+        else:
+            warns += login_warnings(check_login(ctx, entry, ctx.global_config_path(entry.name)), entry.dir)
+    return _account_result(ctx, refs[0], "marker-file", marker_path, warns, ignored, marker_path, list(refs))
 
 
 def _claimants(ctx: Context, level: str) -> list[str]:

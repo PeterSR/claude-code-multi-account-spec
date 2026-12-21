@@ -10,14 +10,15 @@ from typing import Any
 
 from . import errors as E
 from .atomic import lock_dir, write_file_atomic
+from .authvars import settings_replace_login
 from .context import Context
-from .env import settings_replace_login
 from .errors import MultiAccountError
 from .fs import FILE, FsError
+from .homes import known
 from .inputs import Inputs
 from .ioerr import io_errors
 from .jsonio import MAX_DEPTH, parse_json
-from .login import config_login, login_key, login_of
+from .loginid import config_login, login_key, login_of
 from .models import LimitEntry, Limits, Login, Resolution
 from .osdirs import os_dirs
 from .statedir import mkdir_state
@@ -67,15 +68,22 @@ def _check_clear(file: _File) -> None:
         raise MultiAccountError(E.STATE_FILE_INVALID, "the global config cannot be read, so whose limit this is is not known", file.unclear)
 
 
+def _shared(ctx: Context, ref: str) -> str:
+    """A home whose limits are those of the reference: every home of an account has the same."""
+    return ctx.lookup(ref)[0].name
+
+
 def other_logins_first(ctx: Context, candidates: list[str], current: str) -> list[str]:
     """Moves the candidates that share `current`'s login behind the others, keeping the order (B6). A limit
     belongs to the login, so they are no way around one."""
-    if current != "default" and ctx.entry(current) is None:
+    try:
+        ctx.gate(current)
+    except MultiAccountError:
         return candidates
-    mine = _limits_file(ctx, current).login
+    mine = _limits_file(ctx, known(ctx, current)).login
     if mine is None:
         return candidates
-    return sorted(candidates, key=lambda n: _limits_file(ctx, n).login == mine)
+    return sorted(candidates, key=lambda c: _limits_file(ctx, known(ctx, c)).login == mine)
 
 
 class _Invalid(Exception):
@@ -159,8 +167,7 @@ def mark_limited(inp: Inputs, name: str, entry: LimitEntry) -> Limits:
     file is never overwritten (`STATE_FILE_INVALID`); a bad `entry` is `INVALID_ENTRY`.
     """
     ctx = Context(inp)
-    ctx.gate(name)
-    return _mark(ctx, _limits_file(ctx, name), entry)
+    return _mark(ctx, _limits_file(ctx, _shared(ctx, name)), entry)
 
 
 @io_errors
@@ -209,8 +216,7 @@ def _mark(ctx: Context, file: _File, entry: LimitEntry) -> Limits:
 def clear_limited(inp: Inputs, name: str, window: str, model: str | None = None) -> Limits:
     """Remove the `(window, model)` entries and drop past ones. No state file means no write."""
     ctx = Context(inp)
-    ctx.gate(name)
-    file = _limits_file(ctx, name)
+    file = _limits_file(ctx, _shared(ctx, name))
     _check_clear(file)
     try:
         ctx.fs.lstat(file.path)
@@ -241,8 +247,7 @@ def is_available(ctx: Context, name: str, model: str | None) -> bool:
 def available(inp: Inputs, name: str, model: str | None = None) -> bool:
     """Whether `name` is free of limits applying to `model` at the clock's now."""
     ctx = Context(inp)
-    ctx.gate(name)
-    return is_available(ctx, name, model)
+    return is_available(ctx, _shared(ctx, name), model)
 
 
 def _applying(ctx: Context, name: str, model: str | None) -> list[tuple[Instant, Any]]:
@@ -266,9 +271,8 @@ def _applying(ctx: Context, name: str, model: str | None) -> list[tuple[Instant,
 def limits(inp: Inputs, name: str) -> Limits:
     """The state file's limit entries in file order (past ones included); unreadable state is empty."""
     ctx = Context(inp)
-    ctx.gate(name)
     try:
-        state = _load_state(ctx, _limits_file(ctx, name))
+        state = _load_state(ctx, _limits_file(ctx, _shared(ctx, name)))
     except _Invalid:
         return Limits([])
     out: list[Any] = []
@@ -291,7 +295,7 @@ def limits(inp: Inputs, name: str) -> Limits:
 def available_at(inp: Inputs, name: str, model: str | None = None) -> str | None:
     """When `name` is next available for `model`: None if now, else the latest applying `until` in UTC."""
     ctx = Context(inp)
-    ctx.gate(name)
+    name = _shared(ctx, name)
     now = instant_of(ctx.now())
     later = [u for u, _ in _applying(ctx, name, model) if u > now]
     if not later:

@@ -8,6 +8,7 @@ from .fs import DIR, FILE, Fs, FsError
 from .ioerr import io_errors
 from .models import Marker
 from .paths import is_valid_name
+from .references import valid_reference
 
 MAX_MARKER_BYTES = 1024
 _TRIM = " \t\r\x0b\x0c"
@@ -16,7 +17,7 @@ _NONE = Marker("none")
 
 def _parse_list(line: str, path: str) -> Marker:
     parts = [p.strip(_TRIM) for p in line.split(",")]
-    if any(not (is_valid_name(p) or p == "default") for p in parts) or len(set(parts)) != len(parts):
+    if any(not valid_reference(p) for p in parts) or len(set(parts)) != len(parts):
         raise MultiAccountError(E.MARKER_INVALID, f"invalid marker list {line!r}", path)
     return Marker("list", parts[0], candidates=parts)
 
@@ -59,7 +60,7 @@ def parse_marker(fs: Fs, path: str) -> Marker:
             return Marker("default", "default", candidates=["default"])
         if line.startswith("@") and is_valid_name(line[1:]):
             return Marker("pool", pool=line[1:])
-        if is_valid_name(line):
+        if valid_reference(line):
             return Marker("account", line, candidates=[line])
         raise MultiAccountError(E.MARKER_INVALID, f"invalid marker target {line!r}", path)
     raise MultiAccountError(E.MARKER_INVALID, "marker has no target", path)

@@ -28,6 +28,10 @@ def _call(path: str, fn: Callable[[], _T]) -> _T:
 
 
 _MOUNT_POINT_TAG = getattr(stat_mod, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
+# Windows opens a file in text mode unless asked otherwise, which rewrites line ends and stops at Ctrl-Z. POSIX has no such flag.
+_BINARY = getattr(os, "O_BINARY", 0)
+_EXTENDED_PREFIX = "\\\\?\\"
+_EXTENDED_UNC = "\\\\?\\UNC\\"
 
 
 def _kind(st: os.stat_result, follow: bool) -> str:
@@ -61,7 +65,13 @@ class OsFs:
         return _to_stat(_call(path, lambda: os.stat(path)), path, True)
 
     def readlink(self, path: str) -> str:
-        return _call(path, lambda: os.readlink(path))
+        target = _call(path, lambda: os.readlink(path))
+        if sys.platform != "win32":
+            return target
+        # a junction stores the target as `\\?\C:\x`, which no one wrote and no path comparison expects
+        if target.startswith(_EXTENDED_UNC):
+            return "\\\\" + target[len(_EXTENDED_UNC):]
+        return target[len(_EXTENDED_PREFIX):] if target.startswith(_EXTENDED_PREFIX) else target
 
     def readdir(self, path: str) -> list[str]:
         return sorted(_call(path, lambda: os.listdir(path)))
@@ -75,7 +85,7 @@ class OsFs:
             raise FsError(_code(exc), path) from exc
 
     def read_file(self, path: str, cap: int | None = None, *, nofollow: bool = False) -> bytes:
-        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
+        flags = os.O_RDONLY | _BINARY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
         if nofollow:
             if hasattr(os, "O_NOFOLLOW"):
                 flags |= os.O_NOFOLLOW
@@ -106,7 +116,7 @@ class OsFs:
         _call(path, lambda: os.chmod(path, mode))
 
     def write_new(self, path: str, data: bytes, mode: int) -> None:
-        fd = _call(path, lambda: os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_CLOEXEC", 0), mode))
+        fd = _call(path, lambda: os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _BINARY | getattr(os, "O_CLOEXEC", 0), mode))
         try:
             view = memoryview(data)
             while view:

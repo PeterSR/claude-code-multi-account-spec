@@ -6,36 +6,15 @@ import hashlib
 import re
 from typing import Any
 
+from .authvars import AUTH_VARS, applies
 from .context import Context
+from .homes import name_for
 from .inputs import Inputs
 from .ioerr import io_errors
 from .models import CredentialLocation, EnvDelta, Keychain, LaunchEnv
 
 _ACCOUNT_RE = re.compile(r"[a-zA-Z0-9._-]+")
 _FALLBACK_USER = "claude-code-user"
-_PLAIN_AUTH_VARS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
-_USE_VARS = ("CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY")
-_AUTH_VARS = _PLAIN_AUTH_VARS + _USE_VARS + ("ANTHROPIC_PROFILE",)
-_TRUTHY = ("1", "true", "yes", "on")
-
-
-def _applies(key: str, value: object) -> bool:
-    """Non-empty string, and for the `CLAUDE_CODE_USE_*` variables also truthy."""
-    if not isinstance(value, str) or not value:
-        return False
-    return value.strip().lower() in _TRUTHY if key in _USE_VARS else True
-
-
-def settings_replace_login(ctx: Context, config_home: str) -> bool:
-    """Whether the account's own `settings.json` makes Claude Code use something else than the login. Unlike
-    a variable, that holds for every program that asks."""
-    settings = ctx.read_json(ctx.P.join(config_home, "settings.json"))
-    if not isinstance(settings, dict):
-        return False
-    env_block, helper = settings.get("env"), settings.get("apiKeyHelper")
-    if isinstance(helper, str) and helper:
-        return True
-    return isinstance(env_block, dict) and any(_applies(k, env_block.get(k)) for k in _AUTH_VARS)
 
 
 def launch_env(ctx: Context, name: str, clear_auth_overrides: bool = False) -> LaunchEnv:
@@ -45,9 +24,13 @@ def launch_env(ctx: Context, name: str, clear_auth_overrides: bool = False) -> L
     if name == "default":
         unset.add("CLAUDE_CONFIG_DIR")
     else:
-        set_["CLAUDE_CONFIG_DIR"] = ctx.canonical(name)
+        set_["CLAUDE_CONFIG_DIR"] = ctx.config_home(name)
+        if ctx.managed_home(set_["CLAUDE_CONFIG_DIR"]) is not None:
+            # the path already says which home, and an alias would be wrong after a rename
+            del set_["CLAUDE_CODE_MULTI_ACCOUNT"]
+            unset.add("CLAUDE_CODE_MULTI_ACCOUNT")
     if clear_auth_overrides:
-        unset.update(_AUTH_VARS)
+        unset.update(AUTH_VARS)
     return LaunchEnv(set_, sorted(unset))
 
 
@@ -59,8 +42,8 @@ def overridden_by(ctx: Context, config_home: str | None, cleared: bool = False) 
     if isinstance(settings, dict) and isinstance(settings.get("env"), dict):
         settings_env = settings["env"]
     out: list[str] = []
-    for key in _AUTH_VARS:
-        if (not cleared and _applies(key, ctx.env.get(key))) or _applies(key, settings_env.get(key)):
+    for key in AUTH_VARS:
+        if (not cleared and applies(key, ctx.env.get(key))) or applies(key, settings_env.get(key)):
             out.append(key)
     if "CLAUDE_SECURESTORAGE_CONFIG_DIR" in ctx.env:
         out.append("CLAUDE_SECURESTORAGE_CONFIG_DIR")
@@ -77,7 +60,7 @@ def overridden_by(ctx: Context, config_home: str | None, cleared: bool = False) 
 def env(inp: Inputs, name: str, clear_auth_overrides: bool = False) -> EnvDelta:
     """Delta to launch `name`: what to set, what to unset, and what still overrides the login."""
     ctx = Context(inp)
-    ctx.check_name(name)
+    name = name_for(ctx, name)
     delta = launch_env(ctx, name, clear_auth_overrides)
     return EnvDelta(delta.set, delta.unset, overridden_by(ctx, ctx.config_home(name), clear_auth_overrides))
 
@@ -98,7 +81,7 @@ def credential_manager_in_use(ctx: Context, global_config: str) -> bool:
 def credential_locations(inp: Inputs, name: str) -> list[CredentialLocation]:
     """Ordered places Claude Code looks for the login of `name` on `inp.platform`."""
     ctx = Context(inp)
-    ctx.check_name(name)
+    name = name_for(ctx, name)
     home = ctx.config_home(name)
     file_loc = CredentialLocation(file=ctx.P.join(home, ".credentials.json"))
     if inp.platform == "darwin":

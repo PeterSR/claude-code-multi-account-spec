@@ -29,7 +29,7 @@ def list_accounts(inp: Inputs) -> AccountList:
             if sf.kind == "invalid":
                 spec_error = SpecError(E.SPEC_FILE_INVALID, sf.path)
         warnings = [SpecWarning(E.RESERVED_NAME)] if e.name != "default" and e.name in ctx.reserved else []
-        accounts.append(Account(e.name, e.dir, e.state, has_spec, has_global, e.alias_of, spec_error, warnings))
+        accounts.append(Account(e.name, e.home, e.dir, e.state, has_spec, has_global, e.alias_of, spec_error, warnings))
     return AccountList(accounts, _conflicts(ctx), ctx.top_warnings())
 
 
@@ -37,16 +37,17 @@ def list_accounts(inp: Inputs) -> AccountList:
 def select_accounts(inp: Inputs, names: Sequence[str] | None = None) -> list[AccountDir]:
     """The accounts a tool should look in, each directory once (B1).
 
-    Without `names` it is every `ok` account, `default` first, then by name. Otherwise it is the named
-    ones in the order given; one that does not exist is an error, never skipped. An alias is given
-    under the name of its group's representative.
+    Without `names` it is every `ok` account, `default` first, then by name. Otherwise it is the references
+    given, in that order; an account means every home signed in to it, and one that does not exist is an
+    error, never skipped. An alias is given under the name of its group's representative.
     """
     ctx = Context(inp)
     if names is None:
-        chosen = [e.name for e in ctx.primaries()]
+        chosen = ctx.primaries()
     else:
-        chosen = [(e.representative or e).name for e in map(ctx.gate, names)]
-    return [AccountDir(n, ctx.config_home(n), ctx.global_config_path(n), account_login(ctx, n)) for n in dict.fromkeys(chosen)]
+        chosen = [e.representative or e for ref in names for e in ctx.lookup(ref)]
+    unique = {e.name: e for e in chosen}.values()
+    return [AccountDir(e.name, e.home, e.dir, ctx.global_config_path(e.name), account_login(ctx, e.name)) for e in unique]
 
 
 def _conflicts(ctx: Context) -> list[Conflict]:

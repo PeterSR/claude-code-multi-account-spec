@@ -125,7 +125,7 @@ def claim(inp: Inputs, name: str, directory: str) -> Claims:
     entry = ctx.gate(name)
     expanded = _expand(ctx, directory)
     for other in ctx.primaries():
-        if other is entry or (entry.group and other.group is entry.group):
+        if other is entry or other is entry.representative:
             continue
         sf = ctx.spec_file(other)
         if sf.kind == "invalid":

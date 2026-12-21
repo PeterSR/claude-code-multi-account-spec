@@ -7,6 +7,7 @@ from .context import Context
 from .errors import MultiAccountError
 from .inputs import Inputs
 from .ioerr import io_errors
+from .homes import is_other_login, known
 from .limits import is_available, other_logins_first
 from .paths import is_valid_name
 
@@ -28,7 +29,21 @@ def _members(ctx: Context, pool: str) -> list[str]:
 
 
 def _first_available(ctx: Context, names: list[str], model: str | None) -> str | None:
-    return next((n for n in names if is_available(ctx, n, model)), None)
+    """The first member that is free of limits and is not signed in to another login than it is meant for."""
+    return next((n for n in names if not is_other_login(ctx, ctx.gate(n)) and is_available(ctx, n, model)), None)
+
+
+def _usable(ctx: Context, ref: str) -> bool:
+    """Whether a reference leads to one home that can be used now: it exists, and the login it is meant for has
+    not been replaced by another."""
+    try:
+        return not is_other_login(ctx, ctx.gate(ref))
+    except MultiAccountError:
+        return False
+
+
+def _first_usable_available(ctx: Context, refs: list[str], model: str | None) -> str | None:
+    return next((r for r in refs if _usable(ctx, r) and is_available(ctx, known(ctx, r), model)), None)
 
 
 def _rotation(order: list[str], current: str) -> list[str]:
@@ -50,24 +65,33 @@ def pick(inp: Inputs, pool: str, model: str | None = None) -> str | None:
 def next_in_pool(inp: Inputs, pool: str, current: str, model: str | None = None) -> str | None:
     """The next available member after `current` in pick order, wrapping; None if none."""
     ctx = Context(inp)
-    return _first_available(ctx, other_logins_first(ctx, _rotation(_members(ctx, pool), current), current), model)
+    members = _members(ctx, pool)
+    try:
+        entry = ctx.gate(current)
+    except MultiAccountError:
+        pass
+    else:
+        if entry.representative is not None and current not in members and current != entry.name:
+            current = entry.representative.name
+    return _first_available(ctx, other_logins_first(ctx, _rotation(members, current), current), model)
 
 
-def _usable(ctx: Context, candidates: list[str]) -> list[str]:
-    """Validate every name (`INVALID_NAME`), then drop those that are not `default` or an ok account."""
-    for name in candidates:
-        ctx.check_name(name)
-    return [n for n in candidates if n == "default" or (ctx.entry(n) is not None and ctx.entry(n).state == "ok")]  # type: ignore[union-attr]
+def _check_all(ctx: Context, candidates: list[str]) -> None:
+    """Every candidate must be a reference (`INVALID_NAME`). One that leads to no usable home is skipped."""
+    for ref in candidates:
+        ctx.check_reference(ref)
 
 
 @io_errors
 def pick_from(inp: Inputs, candidates: list[str], model: str | None = None) -> str | None:
     """The first available account of an ordered list (normally `Resolution.candidates`).
 
-    Candidates that are not usable accounts are skipped, not errors; a bad name is `INVALID_NAME`.
+    Candidates that are not usable accounts are skipped, not errors, and so is a home where another account
+    is signed in than the one it is meant for; one that is not a reference is `INVALID_NAME`.
     """
     ctx = Context(inp)
-    return _first_available(ctx, _usable(ctx, list(candidates)), model)
+    _check_all(ctx, candidates)
+    return _first_usable_available(ctx, list(candidates), model)
 
 
 @io_errors
@@ -78,14 +102,17 @@ def next_from(inp: Inputs, candidates: list[str], current: str, model: str | Non
     tried last, and only once. Those with the login of `current` come after all others.
     """
     ctx = Context(inp)
-    usable = _usable(ctx, list(candidates))
-    pos = next((i for i, n in enumerate(usable) if ctx.same_account(n, current)), None)
+    _check_all(ctx, candidates)
+
+    def same(c: str) -> bool:
+        return c == current or ctx.same_account(known(ctx, c), known(ctx, current))
+
+    pos = next((i for i, c in enumerate(candidates) if same(c)), None)
     if pos is None:
-        order = usable
+        order = list(candidates)
     else:
-        rest = usable[pos + 1:] + usable[:pos]
-        order = [n for n in rest if not ctx.same_account(n, current)] + [usable[pos]]
-    return _first_available(ctx, other_logins_first(ctx, order, current), model)
+        order = [c for c in [*candidates[pos + 1:], *candidates[:pos]] if not same(c)] + [candidates[pos]]
+    return _first_usable_available(ctx, other_logins_first(ctx, order, current), model)
 
 
 @io_errors

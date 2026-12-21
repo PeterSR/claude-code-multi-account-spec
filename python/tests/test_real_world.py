@@ -31,7 +31,11 @@ from claude_code_multi_account import (
 from claude_code_multi_account.jsonio import parse_json
 from claude_code_multi_account.timeutil import parse_instant
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX tree")
+WIN = sys.platform == "win32"
+posix_only = pytest.mark.skipif(WIN, reason="needs POSIX links, modes or FIFOs")
+# The platform value is an input. A POSIX host is tested as `linux` here (macOS keeps aliases as files, which
+# test_homes.py covers on a real macOS), Windows as itself.
+PLATFORM = "win32" if WIN else "linux"
 NOW = datetime(2026, 10, 7, 12, 0, 0, tzinfo=timezone.utc)
 
 
@@ -45,7 +49,7 @@ class _Procs:
 
 def _inp(home: Path, procs: dict[int, ProcessInfo] | None = None, **kw: object) -> Inputs:
     return Inputs(
-        env={}, cwd=str(home), home=str(home), platform="linux", fs=OsFs(), clock=FixedClock(NOW),
+        env={}, cwd=str(home), home=str(home), platform=PLATFORM, fs=OsFs(), clock=FixedClock(NOW),
         processes=_Procs(procs or {}), caller_pid_domain="d", **kw,  # type: ignore[arg-type]
     )
 
@@ -96,6 +100,7 @@ def test_handover_rejects_traversal_ids(tmp_path: Path, bad: str) -> None:
     assert (tmp_path / ".claude-personal").is_dir()
 
 
+@posix_only
 def test_handover_skips_links_and_fifos_and_refuses_same_account(tmp_path: Path) -> None:
     for n in ("work", "personal"):
         (tmp_path / f".claude-{n}").mkdir()
@@ -124,12 +129,16 @@ def test_handover_unknown_session_blocks_unless_forced(tmp_path: Path) -> None:
     assert handover_session(_inp(tmp_path), "s2", "work", "personal", force=True).skipped == []
 
 
+@posix_only  # a file symlink needs a privilege on Windows, and Windows keeps the login in Credential Manager
 def test_adopt_then_activate_with_live_guard(tmp_path: Path) -> None:
     (tmp_path / ".claude").mkdir()
     (tmp_path / ".claude.json").write_text("{}")
     (tmp_path / ".claude-b").mkdir()
-    assert adopt(_inp(tmp_path), "a").state == "managed"
-    assert os.readlink(tmp_path / ".claude") == str(tmp_path / ".claude-a")
+    state = adopt(_inp(tmp_path), "a")
+    assert state.state == "managed" and state.home is not None
+    managed = str(tmp_path / ".local" / "share" / "claude-code-multi-account" / "homes" / state.home)
+    assert os.readlink(tmp_path / ".claude") == managed  # straight to the home, so a new name changes nothing here
+    assert os.readlink(tmp_path / ".claude-a") == managed
     assert (tmp_path / ".claude-a" / ".claude.json").is_file()
     assert _code(lambda: activate(_inp(tmp_path), "default")) == "INVALID_NAME"
     sessions = tmp_path / ".claude-a" / "sessions"
@@ -143,6 +152,7 @@ def test_adopt_then_activate_with_live_guard(tmp_path: Path) -> None:
     assert not [p for p in tmp_path.iterdir() if ".tmp." in p.name or p.name.endswith(".lock")]
 
 
+@posix_only  # a file symlink needs a privilege on Windows
 def test_adopt_refuses_to_clobber_inner_global_config(tmp_path: Path) -> None:
     (tmp_path / ".claude").mkdir()
     (tmp_path / ".claude" / ".claude.json").write_text('{"inner": 1}')
@@ -151,6 +161,7 @@ def test_adopt_refuses_to_clobber_inner_global_config(tmp_path: Path) -> None:
     assert (tmp_path / ".claude" / ".claude.json").read_text() == '{"inner": 1}'
 
 
+@posix_only  # Windows has no modes to take away
 def test_io_error_for_unreadable_file(tmp_path: Path) -> None:
     if os.geteuid() == 0:
         pytest.skip("root reads everything")
@@ -206,6 +217,7 @@ def test_project_slug_utf16_and_hash() -> None:
     assert slug.endswith("-" + out)
 
 
+@posix_only  # a directory symlink needs a privilege on Windows
 def test_handover_into_linked_destination_parent_is_blocked(tmp_path: Path) -> None:
     for n in ("work", "personal"):
         (tmp_path / f".claude-{n}").mkdir()

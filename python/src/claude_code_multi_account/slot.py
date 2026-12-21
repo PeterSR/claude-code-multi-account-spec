@@ -7,15 +7,18 @@ import secrets
 from collections.abc import Callable, Iterable
 
 from . import errors as E
+from .aliases import check_new_name, new_home_dir, real_dir, remove_link, taken, write_alias, drop_link
 from .atomic import lock_dir
 from .context import Context
 from .env import credential_manager_in_use
 from .errors import MultiAccountError
 from .fs import DIR, FILE, JUNCTION, SYMLINK, FsError
+from .homes import names_of_home
 from .inputs import Inputs
 from .ioerr import io_errors
 from .models import SlotState
 from .paths import is_valid_name
+from .references import valid_reference
 from .sessions import blocks, live_sessions_in
 
 _MISSING = ("ENOENT", "ENOTDIR")
@@ -29,10 +32,6 @@ def _unsupported(ctx: Context) -> bool:
         j = ctx.P.join(ctx.home, ".claude.json")
         return credential_manager_in_use(ctx, j) or not inp.can_create_symlinks
     return False
-
-
-def _resolve_target(ctx: Context, target: str) -> str:
-    return ctx.P.normalize(target) if ctx.P.is_abs(target) else ctx.P.join(ctx.home, target)
 
 
 def _lstat_type(ctx: Context, path: str) -> str | None:
@@ -58,16 +57,22 @@ def slot_in(ctx: Context) -> SlotState:
     if st.type not in (SYMLINK, JUNCTION):
         return SlotState("broken")
     try:
-        target = _resolve_target(ctx, fs.readlink(link))
+        target = ctx.link_target(fs.readlink(link))
         prefix = P.join(ctx.home, ".claude-")
         name = target[len(prefix):] if target.startswith(prefix) else ""
-        if not is_valid_name(name) or name == "default" or P.join(ctx.home, ".claude-" + name) != target:
+        if (home_id := ctx.managed_home(target)) is not None:
+            # straight to a managed home, so that a new name for it changes nothing here
+            names = names_of_home(ctx, home_id)
+            name = names[0] if names else home_id
+            if not names and ctx.dir_state(target) == "ok":
+                ctx.extra(home_id, target)
+        elif not is_valid_name(name) or name == "default" or P.join(ctx.home, ".claude-" + name) != target:
             return SlotState("broken")
         if fs.stat(target).type != DIR:
             return SlotState("broken")
         if fs.lstat(json_link).type != SYMLINK:
             return SlotState("broken")
-        json_target = _resolve_target(ctx, fs.readlink(json_link))
+        json_target = ctx.link_target(fs.readlink(json_link))
         if json_target != P.join(target, ".claude.json"):
             return SlotState("broken")
         try:
@@ -80,7 +85,8 @@ def slot_in(ctx: Context) -> SlotState:
             return SlotState("broken")
     except FsError:
         return SlotState("broken")
-    return SlotState("managed", name)
+    entry = ctx.entry(name)
+    return SlotState("managed", name, entry.home if entry is not None else None)
 
 
 @io_errors
@@ -89,9 +95,10 @@ def slot(inp: Inputs) -> SlotState:
     return slot_in(Context(inp))
 
 
-def _check_named(ctx: Context, name: str) -> None:
-    if not is_valid_name(name) or name == "default":
-        raise MultiAccountError(E.INVALID_NAME, f"invalid account name {name!r}")
+def _check_slot_name(name: str) -> None:
+    """A reference other than `default` (B7)."""
+    if not valid_reference(name) or name == "default":
+        raise MultiAccountError(E.INVALID_NAME, f"a named account is required, got {name!r}")
 
 
 def _refuse_if_unsupported(state: SlotState) -> None:
@@ -116,18 +123,17 @@ def _probe_links(ctx: Context) -> None:
 
 
 def _drop_link(ctx: Context, path: str) -> None:
+    """Best effort: this is clean up after a failure."""
     try:
-        if _lstat_type(ctx, path) == JUNCTION:
-            ctx.fs.rmdir(path)
-        else:
-            ctx.fs.unlink(path)
+        remove_link(ctx, path)
     except FsError:
         pass
 
 
 @io_errors
 def adopt(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[int] = ()) -> SlotState:
-    """Turn an unmanaged slot into a managed one by moving `~/.claude` to `~/.claude-<name>`.
+    """Turn an unmanaged slot into a managed one by moving `~/.claude` to a new managed home that gets `name` as its
+    first alias, and linking both slot links to it.
 
     Refuses on an existing account, on two competing `.claude.json` files and on a live (or,
     without `force`, unknown) session of `default`; rolls back every step if a later one fails.
@@ -139,14 +145,12 @@ def adopt(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[int
     P, fs = ctx.P, ctx.fs
     state = slot_in(ctx)
     _refuse_if_unsupported(state)
-    _check_named(ctx, name)
-    if name in ctx.reserved:
-        raise MultiAccountError(E.RESERVED_NAME, f"{name!r} is reserved")
+    _check_slot_name(name)
+    check_new_name(ctx, name)
     if state.state != "unmanaged":
         raise MultiAccountError(E.SLOT_STATE, f"slot is {state.state}, expected unmanaged")
-    account = ctx.entry_path(name)
-    if _lstat_type(ctx, account) is not None:
-        raise MultiAccountError(E.ACCOUNT_EXISTS, f"{account} exists", account)
+    if (existing := taken(ctx, name)) is not None:
+        raise MultiAccountError(E.ACCOUNT_EXISTS, f"{existing} exists", existing)
     link = P.join(ctx.home, ".claude")
     json_link = P.join(ctx.home, ".claude.json")
     inner = P.join(link, ".claude.json")
@@ -165,6 +169,7 @@ def adopt(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[int
         if any(blocks(s.status, force) for s in live_sessions_in(ctx, "default") if s.pid not in exempt):
             raise MultiAccountError(E.SESSION_LIVE, "default has a live or unknown session")
         _probe_links(ctx)
+        home_id, account = new_home_dir(ctx)
         undo: list[Callable[[], None]] = []
         try:
             if _lstat_type(ctx, link) is not None:
@@ -177,6 +182,8 @@ def adopt(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[int
             if outer_type is not None:
                 fs.rename(json_link, new_inner)
                 undo.append(lambda: fs.rename(new_inner, json_link))
+            write_alias(ctx, home_id, account, name)
+            undo.append(lambda: drop_link(ctx, name))
             fs.symlink(account, link, "dir")
             undo.append(lambda: _drop_link(ctx, link))
             fs.symlink(new_inner, json_link, "file")
@@ -187,12 +194,12 @@ def adopt(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[int
                 except FsError:
                     pass
             raise
-    return slot_in(ctx)
+    return slot_in(Context(inp))
 
 
 @io_errors
 def activate(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[int] = ()) -> SlotState:
-    """Re-point a managed slot at `name` (a named account). Refuses with `SESSION_LIVE` while the
+    """Re-point a managed slot at an account, straight at the directory of a managed home. Refuses with `SESSION_LIVE` while the
     current slot account has a live (or, without `force`, unknown) session, except records whose pid
     is in `exempt_pids`. The two links are replaced one after the other; on Windows `~/.claude` is
     removed and created again."""
@@ -201,11 +208,11 @@ def activate(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[
     P, fs = ctx.P, ctx.fs
     state = slot_in(ctx)
     _refuse_if_unsupported(state)
-    _check_named(ctx, name)
-    ctx.gate(name)
+    _check_slot_name(name)
+    target = ctx.gate(name)
     if state.state != "managed" or state.name is None:
         raise MultiAccountError(E.SLOT_STATE, f"slot is {state.state}, expected managed")
-    account = ctx.entry_path(name)
+    account = real_dir(ctx, target)
     creds = P.join(account, ".credentials.json")
     target_json = P.join(account, ".claude.json")
     if _lstat_type(ctx, creds) in (SYMLINK, JUNCTION):
@@ -233,7 +240,7 @@ def activate(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[
             tmp = _temp(link)
             fs.symlink(account, tmp, "dir")
             _rename_or_clean(ctx, tmp, link)
-    return slot_in(ctx)
+    return slot_in(Context(inp))
 
 
 def _rename_or_clean(ctx: Context, tmp: str, final: str) -> None:

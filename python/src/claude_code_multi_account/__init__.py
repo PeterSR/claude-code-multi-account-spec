@@ -1,11 +1,13 @@
 """Python library for the claude-code-multi-account spec (Part A and building blocks B1 to B7)."""
 
+from .aliases import add_alias, remove_alias, rename_alias
 from .create import create
 from .discover import list_accounts, select_accounts
 from .env import credential_locations, env
 from .errors import MultiAccountError
 from .fs import Fs, FsError, Stat
 from .handover import handover_session
+from .homes import confirm_login, homes, resolve_reference
 from .hops import ancestors, move_session, plan_move, hops_of
 from .identity import credentials, identity, identity_for, usage, usage_for
 from .locate import locate_session
@@ -21,7 +23,7 @@ from .inputs import (
     ResolveOptions,
     from_process,
 )
-from .login import accounts_with_login, login, login_for
+from .login import login, login_for
 from .usage import publish_usage
 from .limits import available, available_at, clear_limited, limits, mark_limited, mark_limited_for
 from .mapping import map_config_dir
@@ -34,6 +36,7 @@ from .models import (
     UsageLogin,
     UsageReport,
     AccountList,
+    AliasResult,
     Ancestor,
     MovePlan,
     MoveResult,
@@ -41,7 +44,9 @@ from .models import (
     AccountSession,
     ConfigDirMapping,
     Conflict,
+    ConfirmedLogin,
     HandoverResult,
+    Home,
     Created,
     CredentialLocation,
     Credentials,
@@ -54,6 +59,7 @@ from .models import (
     Marker,
     OsDirs,
     Resolution,
+    ResolvedReference,
     Session,
     SessionLocation,
     SessionOwner,
@@ -67,6 +73,7 @@ from .naming import canonical_path
 from .osdirs import os_dirs
 from .osfs import OsFs
 from .pools import next_from, next_in_pool, pick, pick_from, pool_members
+from .references import valid_home_id, valid_reference
 from .reserved import reserved_names
 from .resolve import resolve
 from .sessions import live_sessions, session_of_pid
@@ -76,7 +83,9 @@ from .timeutil import Clock, FixedClock, SystemClock
 __all__ = [
     "Ancestor", "MovePlan", "MoveResult", "Resume", "ancestors", "move_session", "plan_move", "hops_of",
     "AccountSession", "SessionLocation", "SessionOwner", "SessionRef", "format_session_ref", "limit_from_status_line",
-    "Login", "accounts_with_login", "login", "login_for",
+    "Login", "login", "login_for",
+    "Home", "ResolvedReference", "AliasResult", "ConfirmedLogin", "resolve_reference", "homes", "add_alias",
+    "rename_alias", "remove_alias", "confirm_login", "valid_reference", "valid_home_id",
     "UsageLogin", "UsageReport", "publish_usage", "AccountDir", "select_accounts", "limit_from_usage",
     "locate_session", "parse_session_ref", "sessions_for_all",
     "available_at", "claim", "identity_for", "limits", "pool_members", "project_slug", "session_of_pid",

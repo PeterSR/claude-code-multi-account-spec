@@ -7,13 +7,13 @@ from .models import OsDirs
 from .nfc import nfc
 from .paths import PathOps
 
-_NAME = "claude-code-multi-account"
+OS_DIRS_NAME = "claude-code-multi-account"
 
 
 def os_dirs(inp: Inputs) -> OsDirs:
-    """`{config, state}` for `inp.platform` (B1, "OS directories").
+    """`{config, state, data}` for `inp.platform` (B1, "OS directories"); `data` holds the managed homes (A2).
 
-    A variable (`XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `APPDATA`, `LOCALAPPDATA`) is used only when it
+    A variable (`XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_DATA_HOME`, `APPDATA`, `LOCALAPPDATA`) is used only when it
     is set, non-empty and absolute for the platform; otherwise the fallback under `inp.home` applies.
     macOS ignores the variables. Joined with the platform's path join and normalised to NFC. Pure.
     """
@@ -22,11 +22,15 @@ def os_dirs(inp: Inputs) -> OsDirs:
     def pick(variable: str, *fallback: str) -> str:
         v = inp.env.get(variable)
         base = v if v and p.is_abs(v) else p.join(inp.home, *fallback)
-        return nfc(p.join(base, _NAME))
+        return nfc(p.join(base, OS_DIRS_NAME))
 
     if inp.platform == "darwin":
-        d = nfc(p.join(inp.home, "Library", "Application Support", _NAME))
-        return OsDirs(d, d)
+        d = nfc(p.join(inp.home, "Library", "Application Support", OS_DIRS_NAME))
+        # no space in this one: hooks and other commands get paths inside a home
+        return OsDirs(d, d, nfc(p.join(inp.home, ".local", "share", OS_DIRS_NAME)))
     if inp.platform == "win32":
-        return OsDirs(pick("APPDATA", "AppData", "Roaming"), pick("LOCALAPPDATA", "AppData", "Local"))
-    return OsDirs(pick("XDG_CONFIG_HOME", ".config"), pick("XDG_STATE_HOME", ".local", "state"))
+        local = pick("LOCALAPPDATA", "AppData", "Local")
+        return OsDirs(pick("APPDATA", "AppData", "Roaming"), local, local)
+    return OsDirs(
+        pick("XDG_CONFIG_HOME", ".config"), pick("XDG_STATE_HOME", ".local", "state"), pick("XDG_DATA_HOME", ".local", "share")
+    )

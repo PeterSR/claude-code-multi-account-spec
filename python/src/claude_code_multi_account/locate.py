@@ -63,7 +63,8 @@ def locate_in(ctx: Context, session_id: str, only: str | None = None) -> list[tu
     transcript (B8). `only` restricts the search to the account of that (representative) name."""
     P, fs = ctx.P, ctx.fs
     rows: list[tuple[int, str, str, tuple[SessionLocation, list[object] | None]]] = []
-    for acct in ctx.primaries():
+    searched = ctx.primaries() + (ctx.extras if only is not None else [])
+    for acct in searched:
         name = acct.name
         if only is not None and name != only:
             continue
@@ -93,7 +94,7 @@ def locate_in(ctx: Context, session_id: str, only: str | None = None) -> list[tu
         status = next((x for x in ("live", "unknown", "dead") if x in states), "none")
         for slug, path, ms in hits:
             cwd, owner, orgs, derived = _scan(ctx, path, slug)
-            loc = SessionLocation(name, slug, path, format_millis(ms) or "", cwd, status, owner, orgs)
+            loc = SessionLocation(name, acct.home, slug, path, format_millis(ms) or "", cwd, status, owner, orgs)
             rows.append((ms, name, slug, (loc, derived)))
     rows.sort(key=lambda t: (-t[0], t[1], t[2]))
     return [r[3] for r in rows]

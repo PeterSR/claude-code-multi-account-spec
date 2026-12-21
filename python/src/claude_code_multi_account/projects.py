@@ -77,7 +77,7 @@ def sessions_in(ctx: Context, name: str, cwd: str) -> list[tuple[int, str]]:
 def sessions_for(inp: Inputs, name: str, cwd: str) -> list[ProjectSession]:
     """Sessions stored for the project of `cwd`, newest first (then id ascending)."""
     ctx = Context(inp)
-    ctx.gate(name)
+    name = ctx.gate(name).name
     return [ProjectSession(sid, format_millis(ms) or "") for ms, sid in sessions_in(ctx, name, cwd)]
 
 
@@ -89,8 +89,8 @@ def sessions_for_all(inp: Inputs, cwd: str) -> list[AccountSession]:
     listed twice.
     """
     ctx = Context(inp)
-    rows: list[tuple[int, str, str]] = []
+    rows: list[tuple[int, str, str | None, str]] = []
     for acct in ctx.primaries():
-        rows += [(ms, acct.name, sid) for ms, sid in sessions_in(ctx, acct.name, cwd)]
-    rows.sort(key=lambda t: (-t[0], t[1], t[2]))
-    return [AccountSession(name, sid, format_millis(ms) or "") for ms, name, sid in rows]
+        rows += [(ms, acct.name, acct.home, sid) for ms, sid in sessions_in(ctx, acct.name, cwd)]
+    rows.sort(key=lambda t: (-t[0], t[1], t[3]))
+    return [AccountSession(name, home, sid, format_millis(ms) or "") for ms, name, home, sid in rows]

@@ -15,7 +15,7 @@ _Mapped = tuple[str | None, bool, str | None]
 
 
 def map_config_dir_in(ctx: Context, value: str) -> _Mapped:
-    """The mapping table. Rows 1 to 3 range over ok named accounts, 4 and 5 add `default`."""
+    """The mapping table. Rows 1 to 4 range over ok named accounts, 5 and 6 add `default`."""
     entries = ctx.entries()
     named = [e for e in entries if e.name != "default" and e.state == "ok"]
     for e in named:
@@ -24,6 +24,10 @@ def map_config_dir_in(ctx: Context, value: str) -> _Mapped:
     if not ctx.P.is_abs(value):
         return None, False, "foreign"
     norm = nfc(ctx.P.normalize(value))
+    for e in named:  # `~/.claude-<alias>` of a managed home: a path that is not the home's own
+        alias = ctx.canonical(e.name)
+        if e.home is not None and (norm == alias or (ctx.case_insensitive and fold(norm) == fold(alias))):
+            return e.name, False, "alias-path"
     for e in named:
         if norm == e.dir:
             return e.name, False, "not-normalized"
@@ -36,13 +40,18 @@ def map_config_dir_in(ctx: Context, value: str) -> _Mapped:
     try:
         target = ctx.fs.realpath(value)
     except FsError:
-        return None, False, "foreign"
-    for e in named + [entries[0]]:
-        try:
-            if ctx.fs.realpath(e.dir) == target:
-                return e.name, False, "resolved-target"
-        except FsError:
-            continue
+        target = None
+    if target is not None:
+        for e in [*named, entries[0]]:
+            try:
+                if ctx.fs.realpath(e.dir) == target:
+                    return e.name, False, "resolved-target"
+            except FsError:
+                continue
+    home = ctx.managed_home(norm)
+    if home is not None and ctx.dir_state(norm) == "ok":  # a managed home that no name leads to
+        ctx.extra(home, norm)
+        return home, value == norm, None if value == norm else "not-normalized"
     return None, False, "foreign"
 
 

@@ -12,20 +12,29 @@ from .errors import MultiAccountError
 from .fs import DIR, FILE, Fs, FsError
 from .inputs import Inputs
 from .jsonio import MAX_DEPTH, depth, parse_json
+from .loginid import object_login
 from .models import SpecWarning
+from .osdirs import OS_DIRS_NAME, os_dirs
 from .paths import PathOps, fold, is_valid_name, nfc
+from .references import valid_home_id, valid_reference
 from .reserved import reserved_names
+from .timeutil import Clock
+
+HOMES_DIR = "homes"
+ALIASES_DIR = "aliases"
 
 SPEC_FILE = ".claude-code-multi-account.json"
 
 
 @dataclass
 class Entry:
-    """A discovered account (internal)."""
+    """A discovered account (internal). A managed home without a name has its id as `name`."""
 
     name: str
     dir: str
     state: str
+    home: str | None = None  # the id of a managed home
+    file: bool = False  # the alias is a file (macOS)
     ident: tuple[int, int] | None = None
     alias_of: str | None = None
     group: list[Entry] = field(default_factory=list)
@@ -58,6 +67,7 @@ class Context:
         self.reserved: tuple[str, ...] = tuple(inp.reserved) if inp.reserved is not None else reserved_names()
         self.case_insensitive = inp.case_insensitive
         self._entries: list[Entry] | None = None
+        self.extras: list[Entry] = []  # managed homes without a name
         self._top_warnings: list[SpecWarning] = []
         self._specs: dict[str, SpecFile] = {}
 
@@ -67,14 +77,66 @@ class Context:
         return nfc(self.P.join(self.home, ".claude-" + name))
 
     def config_home(self, name: str) -> str:
-        return self.P.join(self.home, ".claude") if name == "default" else self.canonical(name)
+        """`$HOME/.claude` for default, the real path of a managed home, else `~/.claude-<name>`."""
+        if name == "default":
+            return self.P.join(self.home, ".claude")
+        e = self.entry(name)
+        if e is not None:
+            return e.dir
+        return self.P.join(self.homes_dir, name) if valid_home_id(name) else self.canonical(name)
 
     def entry_path(self, name: str) -> str:
         return self.P.join(self.home, ".claude-" + name)
 
-    def check_name(self, name: str, allow_default: bool = True) -> None:
-        if not is_valid_name(name) and not (allow_default and name == "default"):
-            raise MultiAccountError(E.INVALID_NAME, f"invalid account name {name!r}")
+    def check_reference(self, ref: str) -> None:
+        if not valid_reference(ref):
+            raise MultiAccountError(E.INVALID_NAME, f"invalid account reference {ref!r}")
+
+    # ----- managed homes (A2)
+
+    @property
+    def data_dir(self) -> str:
+        return os_dirs(self.inp).data
+
+    @property
+    def homes_dir(self) -> str:
+        return self.P.join(self.data_dir, HOMES_DIR)
+
+    @property
+    def uses_alias_files(self) -> bool:
+        """macOS keeps an alias as a file: a link in the home directory would be another login there."""
+        return self.inp.platform == "darwin"
+
+    def alias_file(self, name: str) -> str:
+        return self.P.join(self.data_dir, ALIASES_DIR, name)
+
+    def managed_home(self, path: str) -> str | None:
+        """The id when `path` is absolute and ends in `claude-code-multi-account/homes/<id>`. No file is read."""
+        root, comps = self.P.split(path)
+        ok = root is not None and len(comps) >= 3 and comps[-3] == OS_DIRS_NAME and comps[-2] == HOMES_DIR
+        return comps[-1] if ok and valid_home_id(comps[-1]) else None
+
+    def dir_state(self, directory: str) -> str:
+        try:
+            if self.fs.stat(directory).type == DIR:
+                return "ok"
+        except FsError as e:
+            if e.code == "EACCES":
+                return "unreadable"
+        return "dangling"
+
+    def extra(self, home: str, directory: str) -> Entry:
+        """The entry of the managed home at `directory` when no name leads to it. It goes by its id."""
+        found = self.entry(home)
+        if found is not None:
+            return found
+        e = Entry(home, directory, "ok", home)
+        e.group, e.representative = [e], e
+        default = self.entries()[0]
+        if default.home == home:  # the slot holds it
+            e.group, e.representative = [*default.group, e], default.representative
+        self.extras.append(e)
+        return e
 
     def env_set(self, key: str) -> bool:
         return bool(self.env.get(key))
@@ -91,13 +153,21 @@ class Context:
         except FsError:
             return False
 
+    def read_regular(self, path: str) -> bytes | None:
+        """The bytes of a regular file (links followed), None for anything else or a read error."""
+        try:
+            if self.fs.stat(path).type == FILE:
+                return self.fs.read_file(path)
+        except FsError:
+            pass
+        return None
+
     def read_json(self, path: str) -> Any:
         """Parsed JSON, or None for a missing file, non-file, read error or parse failure."""
+        data = self.read_regular(path)
         try:
-            if self.fs.stat(path).type != FILE:
-                return None
-            return parse_json(self.fs.read_file(path))
-        except (FsError, ValueError):
+            return None if data is None else parse_json(data)
+        except ValueError:
             return None
 
     def global_config_in(self, config_home: str, default_home: str | None = None) -> str:
@@ -107,10 +177,18 @@ class Context:
             return legacy
         return self.P.join(default_home or config_home, ".claude" + self.oauth_suffix + ".json")
 
-    def now(self) -> datetime:
+    @property
+    def clock(self) -> Clock:
         if self.inp.clock is None:
             raise ValueError("this operation needs Inputs.clock")
-        return self.inp.clock.now()
+        return self.inp.clock
+
+    def now(self) -> datetime:
+        return self.clock.now()
+
+    def link_target(self, target: str) -> str:
+        """The target a link stores: absolute as it is, relative against `$HOME`."""
+        return self.P.normalize(target) if self.P.is_abs(target) else self.P.join(self.home, target)
 
     def global_config_path(self, name: str) -> str:
         """A1: legacy `.config.json` wins, else `.claude<suffix>.json` (in `home` for default)."""
@@ -131,13 +209,87 @@ class Context:
         for n in sorted(names):
             if not n.startswith(".claude-") or not is_valid_name(n[len(".claude-"):]):
                 continue
-            name = n[len(".claude-"):]
-            path = self.P.join(self.home, n)
-            state = self._classify(path)
-            if state == "not-dir":
-                self._top_warnings.append(SpecWarning(E.NOT_A_DIRECTORY, path))
-            elif state is not None:
-                out.append(Entry(name, self.canonical(name), state))
+            found = self._discover(n[len(".claude-"):], self.P.join(self.home, n))
+            if found is not None:
+                out.append(found)
+        self._merge_alias_files(out)
+        self._group(out)
+        self._entries = out
+        return out
+
+    def _discover(self, name: str, path: str) -> Entry | None:
+        """The entry `~/.claude-<name>` makes, None for what is not an account."""
+        try:
+            lst = self.fs.lstat(path)
+        except FsError:
+            return Entry(name, self.canonical(name), "unreadable")
+        home, directory = None, self.canonical(name)
+        if lst.is_link:
+            target = self._absolute_target(path)
+            if target is not None and (hid := self.managed_home(target)) is not None:
+                home, directory = hid, target
+        try:
+            st = self.fs.stat(path)
+        except FsError as e:
+            if not lst.is_link:
+                return None
+            return Entry(name, directory, "unreadable" if e.code == "EACCES" else "dangling", home)
+        if st.type != DIR:
+            self._top_warnings.append(SpecWarning(E.NOT_A_DIRECTORY, path))
+            return None
+        return Entry(name, directory, "ok", home)
+
+    def _absolute_target(self, link: str) -> str | None:
+        """The normalised target of a link when it is absolute."""
+        try:
+            target = self.fs.readlink(link)
+        except FsError:
+            return None
+        return self.P.normalize(target) if self.P.is_abs(target) else None
+
+    def _alias_files(self) -> list[Entry]:
+        """The aliases kept as files (macOS), each with the state of the home it names."""
+        if not self.uses_alias_files:
+            return []
+        try:
+            names = self.fs.readdir(self.P.join(self.data_dir, ALIASES_DIR))
+        except FsError:
+            return []
+        out: list[Entry] = []
+        for n in names:
+            path = self.alias_file(n)
+            try:
+                is_file = self.fs.lstat(path).type == FILE
+            except FsError:
+                continue
+            if not is_valid_name(n) or n == "default" or not is_file:
+                continue
+            e = Entry(n, self.canonical(n), "unreadable", file=True)
+            data = self.read_regular(path)
+            text = data.strip().decode("utf-8", "replace") if data is not None else ""
+            if valid_home_id(text):
+                e.home, e.dir = text, self.P.join(self.homes_dir, text)
+                e.state = self.dir_state(e.dir)
+            out.append(e)
+        return out
+
+    def _merge_alias_files(self, out: list[Entry]) -> None:
+        """Add the aliases kept as files to the entries of the home directory. One name for two different
+        directories is a conflict, whichever way it came about."""
+        files = self._alias_files()
+        for f in files:
+            same = [e for e in out if e.name == f.name]
+            for e in same:
+                e.file = True
+                if e.home is None or e.home != f.home:
+                    e.home, e.dir, e.state = None, self.canonical(e.name), "conflict"
+            if not same:
+                out.append(f)
+        if files:
+            out[1:] = sorted(out[1:], key=lambda e: e.name)
+
+    def _group(self, out: list[Entry]) -> None:
+        """Alias groups: the `ok` entries that are one directory. The representative is the first named member."""
         groups: dict[tuple[int, int], list[Entry]] = {}
         for e in out:
             if e.state != "ok":
@@ -145,64 +297,50 @@ class Context:
             try:
                 st = self.fs.stat(e.dir)
             except FsError:
-                continue
+                continue  # an identity that cannot be determined never forms an alias
             e.ident = (st.dev, st.ino)
             groups.setdefault(e.ident, []).append(e)
         for g in groups.values():
             named = [m for m in g if m.name != "default"]
             rep = named[0] if named else g[0]
+            # one link to a managed home makes the group managed, whatever the others go through
+            managed = next((m for m in g if m.home), None)
             for m in g:
-                m.group = g
-                m.representative = rep
+                m.group, m.representative = g, rep
                 m.alias_of = None if m is rep else rep.name
-        self._entries = out
-        return out
-
-    def _classify(self, path: str) -> str | None:
-        try:
-            lst = self.fs.lstat(path)
-        except FsError:
-            return "unreadable"
-        if lst.type == DIR:
-            return "ok"
-        if lst.is_link:
-            try:
-                st = self.fs.stat(path)
-            except FsError as e:
-                return "unreadable" if e.code == "EACCES" else "dangling"
-            return "ok" if st.type == DIR else "not-dir"
-        return "not-dir"
+                if managed is not None:
+                    m.home = managed.home
+                    if m.name != "default":
+                        m.dir = managed.dir
 
     def top_warnings(self) -> list[SpecWarning]:
         self.entries()
         return list(self._top_warnings)
 
     def entry(self, name: str) -> Entry | None:
-        for e in self.entries():
-            if e.name == name:
-                return e
-        return None
+        return next((e for e in (*self.entries(), *self.extras) if e.name == name), None)
 
-    def gate(self, name: str, bind_path: str | None = None) -> Entry:
-        """Account gate: grammar, then discovered, then available. `default` always passes."""
-        self.check_name(name)
-        entry = self.entry(name)
-        path = self.entry_path(name)
-        if name == "default":
-            assert entry is not None
-            return entry
-        if entry is None:
-            raise MultiAccountError(E.ACCOUNT_NOT_FOUND, f"no account {name!r}", bind_path or path)
-        if entry.state != "ok":
-            raise MultiAccountError(E.ACCOUNT_UNAVAILABLE, f"account {name!r} is {entry.state}", path)
-        return entry
+    def lookup(self, ref: str, bind_path: str | None = None) -> list[Entry]:
+        """The homes a reference means (A2): one for a name or a home id, every home signed in for an account."""
+        from .homes import lookup  # homes.py reads logins and settings, which need a context
+
+        return lookup(self, ref, bind_path)
+
+    def gate(self, ref: str, bind_path: str | None = None) -> Entry:
+        """Account gate: the one `ok` home a reference means. Callers go on with `.name` of the result,
+        not with the reference."""
+        found = self.lookup(ref, bind_path)
+        if len(found) > 1:
+            names = ", ".join(e.name for e in found)
+            raise MultiAccountError(E.REFERENCE_AMBIGUOUS, f"account {ref} is signed in at several homes: {names}", bind_path)
+        return found[0]
 
     def same_account(self, a: str, b: str) -> bool:
-        """The same name, or both `ok` members of one alias group."""
+        """The same name, or members of one alias group."""
         if a == b:
             return True
         ea, eb = self.entry(a), self.entry(b)
-        return ea is not None and eb is not None and ea.state == "ok" and bool(ea.group) and ea.group is eb.group
+        return ea is not None and eb is not None and bool(ea.group) and bool(eb.group) and ea.representative is eb.representative
 
     def primaries(self) -> list[Entry]:
         return [e for e in self.entries() if e.state == "ok" and e.is_primary]
@@ -236,6 +374,8 @@ class Context:
             return False
         version = data.get("version")
         if isinstance(version, bool) or not isinstance(version, (int, float)) or version != 1:
+            return False
+        if "login" in data and object_login(data["login"]) is None:
             return False
         if "directories" in data:
             dirs = data["directories"]

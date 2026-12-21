@@ -31,6 +31,19 @@ if plan.crosses_org is False:
 print(multi_account.ancestors(inp, "personal:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10"))
 ```
 
+Accounts are homes with names. `create` makes a managed home under the OS data directory and gives it a first
+alias (a link, a junction on Windows, a small file on macOS); `add_alias`, `rename_alias` and `remove_alias` change
+its names without moving anything, and `homes` lists every home once with all of them. Wherever an account is
+taken, any reference works: a name, a home id (`h.7f3a9c2e41b0`), or the ids of a login, which
+`resolve_reference` turns into the homes signed in to it. `confirm_login` records which login a home is meant for.
+
+```python
+made = multi_account.create(inp, "work")  # made.home is the id, made.config_dir the path to launch with
+multi_account.add_alias(inp, "work", "caterflow")
+multi_account.rename_alias(inp, "work", "bigco")
+print(multi_account.resolve_reference(inp, made.home).homes)  # ["bigco"]
+```
+
 Every operation takes an `Inputs` value (environment, working directory, home, platform,
 filesystem, clock, process table), so it can run against `MemoryFs` in tests. `from_process()`
 fills it from the running process. The full list of operations is in the spec and in
