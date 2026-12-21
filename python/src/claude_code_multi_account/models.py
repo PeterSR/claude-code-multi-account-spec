@@ -147,7 +147,8 @@ class Identity:
 @dataclass(frozen=True)
 class AccountDir:
     """B1: one account to look in: its name, its config home and its global config file (A1), which
-    for `default` is outside the config home. The file may not exist."""
+    for `default` is outside the config home. Every account has its own; "global" is Claude Code's
+    word for "not per project". The file may not exist."""
 
     name: str
     config_dir: str

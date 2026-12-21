@@ -61,7 +61,9 @@ Most of what Claude Code keeps follows the config home: `.credentials.json`, `se
 `projects/`, `sessions/`, `file-history/`, `session-env/`, `tasks/`, `plans/`, plugins, skills. The
 exceptions a conforming tool MUST know about:
 
-- **Global config file.** For `default` it is `$HOME/.claude.json`, outside the config home. For
+- **Global config file.** Claude Code's name for the `.claude.json` that holds the login and per-project
+  trust. "Global" means not per project: every account has its own, and none is shared between
+  accounts. It is not `settings.json`. For `default` it is `$HOME/.claude.json`, outside the config home. For
   any other account it is `<config home>/.claude.json`. The name is `.claude<suffix>.json`, where
   the suffix is `-custom-oauth` when `CLAUDE_CODE_CUSTOM_OAUTH_URL` is set, else empty. A legacy
   `<config home>/.config.json`, if present, takes precedence over it. Claude Code tests the legacy

@@ -23,7 +23,10 @@ export interface AccountDir {
   name: string;
   /** Its config home. */
   configDir: string;
-  /** Its global config file (A1), for `default` outside the config home. It may not exist. */
+  /**
+   * Its own global config file (A1), for `default` outside the config home. "Global" is Claude Code's word for
+   * "not per project"; nothing is shared between accounts. It may not exist.
+   */
   globalConfig: string;
 }
 

@@ -444,7 +444,8 @@ func MapConfigDir(in Inputs, value string) (res *MapResult, err error) {
 }
 
 // AccountDir is one account to look in: its name, its config home and its global config file (A1),
-// which for the default account is outside the config home. The file may not exist.
+// which for the default account is outside the config home. Every account has its own global config;
+// the name is Claude Code's and means "not per project". The file may not exist.
 type AccountDir struct {
 	Name         string `json:"name"`
 	ConfigDir    string `json:"configDir"`
