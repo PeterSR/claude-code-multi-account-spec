@@ -62,7 +62,8 @@
         "work",
         "personal"
       ],
-      "globalConfig": "/home/p/.claude-work/.claude.json"
+      "globalConfig": "/home/p/.claude-work/.claude.json",
+      "home": null
     }
   }
 }

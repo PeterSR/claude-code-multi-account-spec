@@ -41,7 +41,8 @@
       "warnings": [],
       "applied": true,
       "candidates": [],
-      "globalConfig": null
+      "globalConfig": null,
+      "home": null
     }
   }
 }

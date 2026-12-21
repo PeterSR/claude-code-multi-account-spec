@@ -35,7 +35,8 @@
           "name": "default",
           "configDir": "/home/p/.claude",
           "globalConfig": "/home/p/.claude.json",
-          "login": null
+          "login": null,
+          "home": null
         },
         {
           "name": "abc",
@@ -44,7 +45,8 @@
           "login": {
             "accountUuid": "acc-1",
             "organizationUuid": "org-1"
-          }
+          },
+          "home": null
         },
         {
           "name": "work",
@@ -53,7 +55,8 @@
           "login": {
             "accountUuid": "acc-1",
             "organizationUuid": "org-1"
-          }
+          },
+          "home": null
         }
       ]
     }

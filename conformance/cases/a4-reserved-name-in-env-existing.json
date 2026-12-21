@@ -56,7 +56,8 @@
       "candidates": [
         "swap-backup"
       ],
-      "globalConfig": "/home/p/.claude-swap-backup/.claude.json"
+      "globalConfig": "/home/p/.claude-swap-backup/.claude.json",
+      "home": null
     }
   }
 }

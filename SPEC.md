@@ -30,7 +30,8 @@ prefix by choice; a collision is unlikely and accepted (A5).
 
 | Kind | Name |
 |---|---|
-| Account directory | `~/.claude-<name>` |
+| Account directory, or a link to one | `~/.claude-<name>` |
+| Managed homes (A2) | `<OS data dir>/claude-code-multi-account/homes/h.<id>` |
 | Env var selecting an account | `CLAUDE_CODE_MULTI_ACCOUNT` |
 | Env var saying who set the selection | `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE` |
 | Directory marker file | `.claude-code-multi-account` |
@@ -45,14 +46,19 @@ prefix by choice; a collision is unlikely and accepted (A5).
 
 ## A1. Model
 
-An **account** is one Claude Code config directory. It has a **name**, which is only a local alias: the
-user chooses it, it says where the account is on this machine, and it means nothing on another one.
-The **login** is who is signed in there, identified by Claude Code's own ids. The two are kept apart
-because a directory can be signed in to another login later, two directories can hold the same login,
-and two machines can call one login different names. So, throughout this spec:
+| Term | What it is | Changes |
+|---|---|---|
+| **Login** | Who is signed in: `{accountUuid, organizationUuid}`, Claude Code's own ids | Never |
+| **Home** | One Claude Code config directory: sessions, settings and credentials | Its path is fixed. Who is signed in there can change. |
+| **Name** or **alias** | A local label for a home | Any time, for a managed home (A2) |
 
-- **Names locate.** Addressing, claims, pools, sessions and transcripts belong to a directory and go by
-  account name.
+Several homes can hold one login, and a home has one login at a time or none. A name means nothing on another
+machine. A **managed** home lives at a fixed place under a meaningless id and can have several names. A **plain** home
+is any other `~/.claude-<name>`, whose name is its directory. `default` is `~/.claude`. Where this spec says **account**, it
+means a home as reached by one of its names. So, throughout this spec:
+
+- **Names locate.** Addressing, claims, pools, sessions and transcripts belong to a home. Any reference (A2) to that home
+  finds them.
 - **Logins identify.** Usage and limits belong to a login, and "is the same person signed in to both"
   is a comparison of logins (B2), never of names or email addresses. Where this spec says "the same account"
   it means the same directory (A2), and "the same login" when it means this.
@@ -65,8 +71,8 @@ its **config home** as
 ```
 
 taking the variable verbatim: no `~` expansion, no trimming, no trailing separator removal, no
-realpath. Using account X means running `claude` with `CLAUDE_CONFIG_DIR` set to X's directory, or
-unset for `default` (A2). `claude` reads only `CLAUDE_CONFIG_DIR`. It never reads
+realpath. Using account X means running `claude` with `CLAUDE_CONFIG_DIR` set to X's config dir (A2), or
+unset for `default`. `claude` reads only `CLAUDE_CONFIG_DIR`. It never reads
 `CLAUDE_CODE_MULTI_ACCOUNT`, which exists for tools.
 
 Most of what Claude Code keeps follows the config home: `.credentials.json`, `settings.json`,
@@ -113,12 +119,46 @@ Conforming tools MUST NOT copy or rewrite credentials between accounts in order 
 | Account | Config dir | Global config file |
 |---|---|---|
 | `default` | `$HOME/.claude` | `$HOME/.claude.json` (Claude Code's asymmetry, not ours) |
-| `<name>` | `$HOME/.claude-<name>` | `$HOME/.claude-<name>/.claude.json` |
+| `<name>`, plain | `$HOME/.claude-<name>` | `$HOME/.claude-<name>/.claude.json` |
+| `<name>`, an alias of a managed home | `<homes>/h.<id>` | `<homes>/h.<id>/.claude.json` |
+
+### Managed homes
+
+A managed home is a directory `h.<id>`, with 12 lower-case hex digits, in the directory `claude-code-multi-account/homes` of
+the OS data directory (B1). The id is random and has no meaning. It is not made from the login's ids, which are unknown
+before sign-in, can change, and can be shared by two homes. On Linux:
+
+```
+~/.local/share/claude-code-multi-account/homes/h.7f3a9c2e41b0/
+~/.claude-work        -> ~/.local/share/claude-code-multi-account/homes/h.7f3a9c2e41b0
+~/.claude-caterflow   -> ~/.local/share/claude-code-multi-account/homes/h.7f3a9c2e41b0
+```
+
+An **alias** of it is
+
+- on every system, a link `$HOME/.claude-<alias>` (a junction on Windows) whose target is absolute and, normalised, ends in
+  `claude-code-multi-account/homes/h.<id>`. One link is read and no other file, so resolving a name does not depend on
+  `XDG_DATA_HOME`. A link to such a link belongs to the same alias group (below), and the group is managed when any member
+  links straight to the home;
+- on macOS also a regular file `claude-code-multi-account/aliases/<alias>` in the OS data directory that holds the home id,
+  with ASCII space around it ignored. A file that holds anything else is listed as `unreadable`.
+
+macOS has the file because a link is a trap there: the keychain item is named by the text of `CLAUDE_CONFIG_DIR` (below), so
+`claude` started through `~/.claude-work` has another login than one started by the home's own path, while both share one
+global config that says who is signed in. A tool SHOULD make the link on macOS only when the user asks for it. It costs one
+more sign-in for each link, and both logins must be of the same account.
+
+On macOS a file and an entry `$HOME/.claude-<alias>` can name two different directories. That name has `state: "conflict"`,
+and using it is `ALIAS_CONFLICT`. A file and a link to the same home are one alias.
+
+**A managed home is launched by its own path**, never through an alias, so that renaming one changes nothing for a login or for
+a running `claude`. Its config dir and canonical path are that path. A managed home without any alias is not listed as an
+account, claims nothing and is in no pool, but its id is a reference to it and `homes()` lists it.
 
 ### Names
 
-- **Name to path is a pure function.** No registry, no lookup. Any tool can address account `work`
-  as `$HOME/.claude-work` with zero configuration.
+- **Name to path needs no registry.** Any tool can address account `work` as `$HOME/.claude-work` with zero
+  configuration. When that is a link to a managed home, one `readlink` gives the path to launch with.
 - **Grammar:** `^[a-z0-9][a-z0-9_-]{0,31}$`, matched as a whole string (no trailing newline
   allowance). Lowercase only, so names behave the same on case-insensitive filesystems. A pool name
   has the same grammar.
@@ -133,9 +173,38 @@ Conforming tools MUST NOT copy or rewrite credentials between accounts in order 
   and Windows) is ASCII-only: `A-Z` map to `a-z`, every other character compares exactly. Names are
   ASCII, so only the home part of a path can differ in non-ASCII case, which is not folded.
 
+### References
+
+Every operation that takes an account takes a reference, in one of these forms:
+
+| Form | Example | Means |
+|---|---|---|
+| Name | `work`, `default` | The home behind it |
+| Home id | `h.7f3a9c2e41b0` | That managed home |
+| Account and organization | `<uuid>.<uuid>` | Every home signed in to that login |
+| Account | `<uuid>` | The same, when all of them are in one organization |
+
+- A UUID here is exactly 8-4-4-4-12 hex digits and is compared exactly. A login whose ids look different has no such form.
+  No string fits two forms. One that fits none is `INVALID_NAME`.
+- The last two forms look at every home, also those without a name, but not at one whose own `settings.json` replaces the login
+  (A1). They compare with the login in its global config (B2).
+- Nothing found is `ACCOUNT_NOT_FOUND`: the path is the entry for a name, the home's directory for an id, and none for an account.
+  An account id signed in to several organizations is `REFERENCE_AMBIGUOUS`.
+
+An operation that needs one home fails with `REFERENCE_AMBIGUOUS` when an account has several. Nothing is picked silently. These
+do not need one: `limits`, `available`, `availableAt`, `markLimited` and `clearLimited`, whose data belongs to the login;
+`usage`, which uses the published report or the freshest cache among the homes; `selectAccounts`, which gives all of them; and a
+session reference (A6), which means the home that holds the session.
+
+`resolveReference(ref)` returns `{homes, login}`: for each home its name (the representative for an account or an id, the id
+when it has no name), in the order of `homes()`, and the login of the first.
+
+What a tool stores should survive a rename: the home id, or the name of a plain home, with the alias beside it for people. The full
+account is right for something that should work on other machines too.
+
 ### Canonical path
 
-The canonical config dir of account `<name>` is exactly
+The canonical config dir of a plain account `<name>` is exactly
 
 ```
 path.join(home, ".claude-" + name).normalize("NFC")
@@ -147,8 +216,9 @@ input to the library (A4). When the caller does not supply it, it defaults to No
 `os.homedir()` rules: `$HOME` if set and non-empty, else the password database on POSIX;
 `%USERPROFILE%` on Windows. Drive-letter case is kept as given. `\\?\` prefixes are never produced.
 A relative path is never absolute and never matches an account. `canonical_path` is a pure
-function: it never touches the filesystem and does not apply reservation. `canonical_path("default")`
-is `$HOME/.claude`.
+function: it takes a name, never touches the filesystem and does not apply reservation. `canonical_path("default")`
+is `$HOME/.claude`. For a managed home the canonical config dir is the normalised target of its link, or
+`<homes>/h.<id>`.
 
 **Unicode version.** NFC is Unicode 16.0, the version the Go and TypeScript runtimes use. A runtime
 with an older table (for example Python before 3.14) normalises characters added in 16.0
@@ -160,7 +230,7 @@ older runtimes and cannot detect the difference. That is a known limit of the su
 Symlinks are never resolved. On macOS Claude Code names the keychain item
 `Claude Code<oauth suffix>-credentials-<first 8 hex of sha256(config home)>` when
 `CLAUDE_CONFIG_DIR` is set, so `~/.claude-work/` and `~/.claude-work` are two different logins.
-A link path keeps its login when the data behind it moves.
+The path of a plain home that is a link keeps its login when the data behind it moves.
 
 **`default` is launched with `CLAUDE_CONFIG_DIR` unset, never set to `$HOME/.claude`.** Only the
 unset form uses the unsuffixed keychain item `Claude Code<oauth suffix>-credentials`, and only the
@@ -184,6 +254,8 @@ Per entry, after `lstat` and `stat`:
 | Regular file, or link to a non-directory | Not an account; warning `NOT_A_DIRECTORY` |
 | Unreadable (`EACCES`) | Listed with `state: "unreadable"`; addressing it is `ACCOUNT_UNAVAILABLE` |
 
+Aliases kept as files (macOS) are added to the entries, with the state of the home they name.
+
 An existing directory needs no marker inside it: an empty `~/.claude-work` is an account, ready
 for `claude` to log in. This adopts existing directories with no migration. `default` always
 exists and is always listed with `state: "ok"`, even when `~/.claude` is missing.
@@ -192,9 +264,10 @@ exists and is always listed with `state: "ok"`, even when `~/.claude` is missing
 accounts sorted bytewise by name. Each account is
 
 ```
-{ name, configDir, state, hasSpecFile, hasGlobalConfig, aliasOf, specError, warnings }
+{ name, home, configDir, state, hasSpecFile, hasGlobalConfig, aliasOf, specError, warnings }
 ```
 
+- `home`: the id of a managed home, else null. `state` can also be `conflict` (above).
 - `hasSpecFile`: `.claude-code-multi-account.json` is a regular file (after following links).
 - `hasGlobalConfig`: the effective global config file (A1) exists as a regular file. Both `has*`
   are false when `state` is not `ok`.
@@ -205,19 +278,51 @@ accounts sorted bytewise by name. Each account is
 - Top-level `warnings` holds `NOT_A_DIRECTORY` entries `{code, path}`.
 - `conflicts`: claim conflicts (A4 step 2). Each is `{path, accounts}`, sorted by `path`.
 
+`homes()` returns every home once, as `{id, kind, name, configDir, aliases, login, expectedLogin, state}`: `kind` is
+`managed`, `plain` or `default`; `name` a reference to it; `aliases` all its names, sorted bytewise, with `default` among them when
+the slot (B7) holds it; `login` as in B2; `expectedLogin` the recorded one (A3). The order is that of `list()`, then managed homes
+without a name by id.
+
 ### Create
 
-`create(name)` makes `$HOME/.claude-<name>` with mode 0700 and writes a minimal
-`.claude-code-multi-account.json` containing exactly `{"version": 1, "createdAt": "<now>"}` (A3). It fails with
+`create(name)` makes a managed home with mode 0700, writes a minimal
+`.claude-code-multi-account.json` containing exactly `{"version": 1, "createdAt": "<now>"}` (A3), and then makes `name` its
+first alias: a file on macOS, a link elsewhere. It returns `{name, home, configDir}`. It fails with
 `INVALID_NAME`, `RESERVED_NAME` or `ACCOUNT_EXISTS`, in that order. Any existing entry at the path
 blocks it, including a dangling link, and on a case-insensitive filesystem a differently cased
-entry. Logging in is left to `claude` itself.
+entry. On macOS an alias file blocks it too. Logging in is left to `claude` itself.
+
+### Aliases
+
+| Operation | Effect |
+|---|---|
+| `addAlias(ref, alias, {link})` | Another name for the home |
+| `renameAlias(alias, to)` | Makes the new name, then removes the old, so an interruption leaves both and never none |
+| `removeAlias(alias, {link})` | Removes the name, never the home |
+
+- All return `{home, aliases}`, the id and its names afterwards. They run under the lock `aliases.lock` beside the homes
+  directory (A3 lock rules).
+- For a home that is not managed they fail with `HOME_NOT_MANAGED`: its name is its directory. `renameAlias` and `removeAlias` take
+  the alias itself, never `default`.
+- A new name is checked as in `create`: `INVALID_NAME`, `RESERVED_NAME`, `ACCOUNT_EXISTS`.
+- Removing the last name of a home that exists is `LAST_ALIAS`. A name whose home is gone can be removed.
+- An alias that `~/.claude` goes through (B7) cannot be renamed or removed: `SLOT_STATE`. Activate the account again first, which
+  links it straight to the home.
+- Only links and alias files are removed. A real directory is never touched.
+- `link` matters on macOS only. `addAlias` with it also makes the link, for a new alias or for one the home has. `removeAlias`
+  with it removes only the link. A link moves along when its alias is renamed, which is a new login for whoever uses it.
+- The caller makes sure that nothing runs with the old link as `CLAUDE_CONFIG_DIR`: Claude Code would create a directory there on
+  its next write. Tools that launch by the home's path are not affected.
+
+A plain home becomes managed when its directory is moved to `<homes>/h.<id>` and an alias takes its place, with every
+Claude Code process of the user stopped. That is a tool's job, since it also has to rewrite paths in settings. On Linux the
+directory and a prepared link can be swapped in one `renameat2(RENAME_EXCHANGE)`. On macOS the path changes, so the user signs in
+again.
 
 ### Relocation
 
 An account dir MAY be a symlink (a directory junction on Windows) to wherever the data actually
-lives. Tools address it by the link path and never the target. The filesystem is the only
-indirection the spec allows. A junction is a reparse point with tag `IO_REPARSE_TAG_MOUNT_POINT`;
+lives. Tools address it by the link path and never the target, except for a managed home (above). A junction is a reparse point with tag `IO_REPARSE_TAG_MOUNT_POINT`;
 other reparse points (such as OneDrive placeholders) are not junctions.
 
 - **Link the directory, never files inside it.** Claude Code opens `.credentials.json` with
@@ -247,7 +352,8 @@ An account MAY contain `.claude-code-multi-account.json`, which Claude Code igno
   "createdAt": "2026-09-25T05:30:00Z",
   "directories": ["~/dev/personal"],
   "pool": "team",
-  "priority": 0
+  "priority": 0,
+  "login": { "accountUuid": "...", "organizationUuid": "..." }
 }
 ```
 
@@ -259,20 +365,25 @@ An account MAY contain `.claude-code-multi-account.json`, which Claude Code igno
 - `pool` and `priority` are Part B (B6). `priority`, if present, MUST be a number whose value is an
   integer between -(2^53-1) and 2^53-1 inclusive (`2.0` is fine, `1.5`, `1e400` and strings are
   not).
-- Account identity (email, org, plan) is never stored here; it is read live from Claude Code's
+- `login`, if present, MUST be a login (B2). It is who the home is meant for. Without it a claim or marker would start billing
+  someone else when the home is signed in to another account. `resolve()` compares it (A4). `confirmLogin(ref)` records the
+  current login there and returns `{login}`. It is `LOGIN_UNKNOWN` (path: the global config) when nobody is signed in or that
+  cannot be read. A tool SHOULD call it when an account is first used with a login, or when the user confirms a new one.
+- Other account identity (email, org, plan) is never stored here; it is read live from Claude Code's
   own files.
 - Unknown keys are preserved on write, so Part B and other tools can extend the file.
 - The file is read as strict UTF-8 JSON, nested at most 100 levels deep (the top-level object is
   level 1). A spec file that is absent has no claims. A spec file that is present and is not a
   regular file (after following links; a directory, a dangling link, an unreadable file, a link
   loop), is not valid UTF-8 JSON, is not an object, has `version` other than `1`, has an invalid
-  `directories` entry or an invalid `priority`, or is nested too deeply is **invalid**. Addressing
+  `directories` entry, an invalid `priority` or an invalid `login`, or is nested too deeply is **invalid**. Addressing
   that would need to consult it fails with `SPEC_FILE_INVALID` naming the file; `list()` reports
   the account with the error. An invalid spec file is never silently skipped, because skipping it
   can silently change which account a directory resolves to.
 - Spec files are read lazily: A4 step 2 loads every account's spec file the first time the walk
   needs claims, in order `default` then names, over `ok` accounts, and the first invalid file
-  fails. Env, config-dir and marker bindings never read them. B6 reads all of them.
+  fails. Env, config-dir and marker bindings read only that of the account they bind, for its `login`, and an invalid one
+  counts as none there. B6 reads all of them.
 - Writes follow the file safety rules (below).
 
 ### Reading and editing the spec file
@@ -359,12 +470,12 @@ binding on `cd` without being stuck on its own earlier export.
 `CLAUDE_CONFIG_DIR` is what `claude` actually obeys, so it is the source of truth. Checks run in
 this order.
 
-1. A `CLAUDE_CODE_MULTI_ACCOUNT` that is set and fails the grammar is `INVALID_NAME`, even when
+1. A `CLAUDE_CODE_MULTI_ACCOUNT` that is set and is not a reference (A2) is `INVALID_NAME`, even when
    `CLAUDE_CONFIG_DIR` is set.
 2. Map `CLAUDE_CONFIG_DIR`, if set, to an account (table below).
 3. If both are set: they agree when the mapped account is the same account as the named one (the
-   same name, or two members of one alias group). If they do not agree, then when the named account
-   is not `default` and `CLAUDE_CONFIG_DIR`, normalised as in row 2 of the table, equals that
+   same name, two members of one alias group, or one of the homes of an account). If they do not agree, then when the named account
+   is not `default` and `CLAUDE_CONFIG_DIR`, normalised as in row 3 of the table, equals that
    name's canonical path, the answer is the account gate result for that name (`ACCOUNT_NOT_FOUND`
    or `ACCOUNT_UNAVAILABLE`), because the variables agree and the account is the problem. Otherwise
    it is `ENV_CONFLICT` (a mapping to `null` never agrees). When they agree the result is the
@@ -382,17 +493,19 @@ this order.
    not `resolve()`: inside a `claude` started from the user's shell (for example from its Bash tool)
    a stale `CLAUDE_CODE_MULTI_ACCOUNT` would otherwise give `ENV_CONFLICT`.
 
-Mapping a `CLAUDE_CONFIG_DIR` value `v`, first match wins. Rows 1 to 3 range over discovered named
-accounts with state `ok`; rows 4 and 5 add `default`, and row 5 tries named accounts in name order
+Mapping a `CLAUDE_CONFIG_DIR` value `v`, first match wins. Rows 1 to 4 range over discovered named
+accounts with state `ok`; rows 5 and 6 add `default`, and row 6 tries named accounts in name order
 before `default`. A relative `v` matches no row and is `foreign`.
 
 | Condition | `account` | `canonical` | `reason` |
 |---|---|---|---|
 | `v` equals the canonical path of a discovered account (compared as given: on macOS Claude Code hashes the NFC form, but on Linux the NFD spelling really is another directory, so the raw value is what is compared) | that name | `true` | `null` |
+| `v` normalised as below, on a case-insensitive filesystem also only case-insensitively, equals `$HOME/.claude-<alias>` of a managed home | that name | `false` | `alias-path` |
 | `v` lexically normalised (absolute, separators collapsed, no trailing separator, NFC) equals one | that name | `false` | `not-normalized` |
 | Same, but only case-insensitively (ASCII fold), on a case-insensitive filesystem | that name | `false` | `case-mismatch` |
 | `v` normalised equals `$HOME/.claude` (the directory need not exist) | `default` | `false` | `default-via-config-dir` |
 | `realpath(v)` equals `realpath` of an account's config home | that name | `false` | `resolved-target` |
+| `v` normalised is the path of a managed home that is a directory, but has no name | its id | `true` when `v` is exactly that, else `false` | `null` or `not-normalized` |
 | Otherwise | `null` | `false` | `foreign` |
 
 Every non-canonical result carries the warning `NON_CANONICAL_CONFIG_DIR`: on macOS it is a
@@ -429,10 +542,10 @@ each line is trimmed of ASCII space, tab, CR, VT and FF, and blank lines and lin
 `#` are skipped. The first remaining line is the target and later lines are ignored. The target is
 one of:
 
-- a valid account name, or `default` (to override a claim or marker further up);
+- a reference (A2): a name, `default` (to override a claim or marker further up), a home id or an account;
 - `@<pool>` (below);
 - an **ordered list** `name, name, ...`: two or more entries separated by commas, optional spaces
-  around the commas (ASCII space or tab), each entry a valid name or `default`, no duplicates, no `@pool`. The entries
+  around the commas (ASCII space or tab), each entry a reference, no duplicates, no `@pool`. The entries
   are in order of preference. This is how a project says "use `work` first, then `personal`",
   which pools (B6) cannot express because priority belongs to the account, not to the project.
 
@@ -444,7 +557,8 @@ one `ACCOUNT_UNAVAILABLE`. Only the first entry must exist. A later entry that i
 dangling or unreadable does not fail resolution (an unmounted drive behind the second account must
 not break the first): `candidates` still lists it as written, and the warning
 `CANDIDATE_UNAVAILABLE` (path: that entry's account path) is added per such entry. Syntax errors in
-any entry stay `MARKER_INVALID`. Claims are always a single account. Choosing among
+any entry stay `MARKER_INVALID`. A reference to several homes is `REFERENCE_AMBIGUOUS` (path: the marker) in the first entry
+and `CANDIDATE_UNAVAILABLE` in a later one. Claims are always a single account. Choosing among
 candidates is the caller's job (B6 `pick_from`, `next_from`).
 
 **Markers in git working trees.** A cloned repository can contain a `.claude-code-multi-account` and so pick
@@ -468,6 +582,19 @@ A binding to a missing account is `ACCOUNT_NOT_FOUND` naming the binding's path 
 or the claimed directory), never a fallback: silently running as the wrong account is the failure
 this spec exists to prevent.
 
+**The login it is meant for.** When a marker or a claim bound a home whose spec file records a `login` (A3), it is compared with
+the current one:
+
+| Current login | Result |
+|---|---|
+| Nothing recorded, equal, signed out, or replaced by the home's settings | Fine |
+| The global config is there but cannot be read | Warning `LOGIN_UNKNOWN` |
+| Different | Error `LOGIN_MISMATCH` (path: the spec file) |
+
+A later entry of a marker list gets a warning instead (path: its config dir), and `pick`, `next`, `pickFrom` and `nextFrom` (B6) skip
+such a home. For env, config-dir and default it is a warning too: the user chose that home, and starting it is how one
+signs in again. A tool SHOULD ask before it launches one, or refuse when it cannot ask.
+
 ### Step 3: default
 
 Nothing matched: `account: "default"`, `source: "default"`. When `default` is in an alias group
@@ -478,6 +605,7 @@ with a named account (the slot, B7) it carries `aliasOf: <that account>`.
 ```json
 {
   "account": "personal",
+  "home": null,
   "pool": null,
   "configDir": "/home/user/.claude-personal",
   "canonical": true,
@@ -499,6 +627,8 @@ with a named account (the slot, B7) it carries `aliasOf: <that account>`.
 }
 ```
 
+- `account` is a name, or the id of a managed home without one, whatever form the reference had. `home` is the id of a managed
+  home, else `null`.
 - `configDir` is the account's canonical path; for `default` it is `$HOME/.claude` and is
   informational only. **Launch with `launchEnv`, never with `CLAUDE_CONFIG_DIR=$configDir`.**
   For `source: "config-dir"`, `configDir` is the variable's value as given.
@@ -509,7 +639,7 @@ with a named account (the slot, B7) it carries `aliasOf: <that account>`.
   the value is relative, missing or not a directory; it is `true` otherwise.
 - `candidates` is the ordered list of accounts the binding allows: the entries of a marker list;
   `[account]` for a single-name binding, a claim, env, config-dir and default; `[]` for a pool or a
-  foreign directory. `account` is always the first entry.
+  foreign directory. The entries are references as written, and `account` is the name the first one means.
 - `applied` is `false` only for the `ENV_NOT_APPLIED` result above.
 - `globalConfig` is the effective global config path (A1) for the config home that `claude` will
   use: the account's for every source except `config-dir`, where it is derived from the value as
@@ -537,11 +667,17 @@ Errors carry `code`, a human `message` and, where relevant, `path`. A warning is
 
 | Code | Kind | `path` | When |
 |---|---|---|---|
-| `INVALID_NAME` | error | none | A name fails the grammar, or `default` where only a named account is allowed (B7) |
+| `INVALID_NAME` | error | none | Not a reference, or not a name where only a name will do, or `default` where only a named account is allowed (B7) |
 | `RESERVED_NAME` | error on create, warning on discovery and resolve | none | A2 |
 | `ACCOUNT_NOT_FOUND` | error | `$HOME/.claude-<name>` for env and gates; the marker file for a marker binding; the claimed directory for a claim | Env or binding names an undiscovered account |
 | `ACCOUNT_UNAVAILABLE` | error | the account entry | Account entry is dangling or unreadable |
 | `ACCOUNT_EXISTS` | error | the entry | `create` or `adopt` on an existing entry |
+| `REFERENCE_AMBIGUOUS` | error | the marker for a marker binding, else none | An account means several homes or organizations (A2) |
+| `ALIAS_CONFLICT` | error | `$HOME/.claude-<name>` | macOS: an alias file and another directory have the name (A2) |
+| `HOME_NOT_MANAGED` | error | none | An alias operation on another home (A2) |
+| `LAST_ALIAS` | error | none | `removeAlias` (A2) |
+| `LOGIN_MISMATCH` | error for a marker or claim, else warning | the spec file | Step 2 |
+| `LOGIN_UNKNOWN` | error from `confirmLogin`, else warning | the global config | A3, step 2 |
 | `ENV_CONFLICT` | error | none | Step 1.3 and 1.5 |
 | `MARKER_INVALID` | error | the marker | Marker parsing |
 | `CLAIM_CONFLICT` | error | the walked directory | Step 2.2 |
@@ -574,7 +710,10 @@ Errors carry `code`, a human `message` and, where relevant, `path`. A warning is
 - **A config file listing arbitrary folder paths.** Every tool must find and parse the file before
   it can do anything, a name means nothing without it, and the file needs a home. The natural home,
   `~/.claude`, is the very directory being abstracted over, so any other location makes the scheme
-  feel like a tool rather than part of Claude Code. Symlinks give the same flexibility with no file.
+  feel like a tool rather than part of Claude Code. Symlinks give the same flexibility with no file. Managed homes (A2) use
+  them that way: the links are the registry. Only macOS needs small files instead.
+- **The directory named by the login's ids.** They are unknown before sign-in, change when someone else signs in, and two homes can
+  have the same ones.
 - **A base-directory setting** that moves all accounts at once. Every tool must see the same
   setting, and it cannot place one account differently from the rest.
 - **Swapping credentials in place in one `~/.claude`** (what cswap and CCSwitcher do). Only one
@@ -586,8 +725,8 @@ Errors carry `code`, a human `message` and, where relevant, `path`. A warning is
   more.
 - **No folder of its own at all**, as before v0.3.0. Records about one account still live in it,
   but a hop (B8) involves two accounts and belongs in neither, so Part B uses the OS's per-user
-  config and state directories (B1). Nothing in Part A reads them, so resolution never depends on
-  `XDG_*` variables, and the B7 slot lock stays next to `~/.claude`, which it protects.
+  config and state directories (B1). In Part A only creating and listing homes, and a reference by home id or account, read the
+  data directory, so resolving a name never depends on `XDG_*` variables, and the B7 slot lock stays next to `~/.claude`, which it protects.
 - **Env vars outside the `CLAUDE_CODE_` prefix**, as before v0.3.0 (`CLAUDE_MULTI_ACCOUNT`). Other
   tools also say "multi account", so the full product name is the clearer namespace. Claude Code
   could in principle adopt the same variable; the suffix makes that unlikely.
@@ -595,8 +734,7 @@ Errors carry `code`, a human `message` and, where relevant, `path`. A warning is
 ## A6. Session references
 
 A session reference names one Claude Code session in one account: `<account>:<session-id>`, for
-example `personal:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10`. `<account>` matches the name grammar of A2
-(`default` included) and `<session-id>` matches B4's session id grammar,
+example `personal:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10`. `<account>` is a reference of A2 and `<session-id>` matches B4's session id grammar,
 `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`. Neither grammar allows `:`, so a reference splits at its first
 `:` without ambiguity, and a Windows path such as `C:\x` is never a reference (`C` is not a valid
 name and `\` is not valid in an id).
@@ -606,8 +744,9 @@ name and `\` is not valid in an id).
 - `formatSessionRef(account, sessionId)` returns the string, with the same checks.
 - Both are pure: they never touch the filesystem and do not apply reservation.
 
-A reference names an account by name. Within an alias group (A2, B7) `default:<id>` and
-`<slot account>:<id>` name the same file, so a tool that stores a reference SHOULD store the group
+When `<account>` is an account with several homes, it means the one that holds `<id>.jsonl`: none is `SESSION_NOT_FOUND`, several are
+`REFERENCE_AMBIGUOUS`. Within an alias group (A2, B7) `default:<id>` and
+`<slot account>:<id>` name the same file, so a tool that stores a session reference SHOULD use the home id, or else the group
 representative's name, and the account and organization uuids it knows (B8 does). A reference is
 never used as a file name, because `:` is not allowed in Windows file names.
 
@@ -617,16 +756,18 @@ never used as a file name, because `:` is not allowed in Windows file names.
 
 Helpers so tool builders do not each reimplement the fiddly parts. None is required for
 conformance, and none imposes a workflow. The libraries do no network I/O. Every Part B operation
-that takes an account name applies the **account gate**: `INVALID_NAME` for a bad name, then
-`ACCOUNT_NOT_FOUND` and `ACCOUNT_UNAVAILABLE` for a name that is not an `ok` account (`default` is
-always present).
+that takes an account takes a reference (A2) and applies the **account gate**: `INVALID_NAME` for what is not one, then
+`ACCOUNT_NOT_FOUND`, `ACCOUNT_UNAVAILABLE`, `ALIAS_CONFLICT` or `REFERENCE_AMBIGUOUS` when it does not lead to an `ok`
+account (`default` is always present). Below, `name` in a signature means such a reference.
 
 ## B1. Env and paths
 
 `env(name)` returns the delta to launch as an account:
 
-- named account: set `CLAUDE_CONFIG_DIR` to the canonical path and `CLAUDE_CODE_MULTI_ACCOUNT` to the
+- plain account: set `CLAUDE_CONFIG_DIR` to the canonical path and `CLAUDE_CODE_MULTI_ACCOUNT` to the
   name;
+- managed home: set `CLAUDE_CONFIG_DIR` to its path and unset `CLAUDE_CODE_MULTI_ACCOUNT`. The path says which home it is, and
+  an alias in the variable would be wrong after a rename;
 - `default`: unset `CLAUDE_CONFIG_DIR`, set `CLAUDE_CODE_MULTI_ACCOUNT=default`;
 - always: unset `CLAUDE_SECURESTORAGE_CONFIG_DIR` and `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE`; a shell hook
   then sets `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE=hook` itself.
@@ -638,8 +779,8 @@ It does not touch the login-replacing variables unless called with `clearAuthOve
 also unsets `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
 `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` and
 `ANTHROPIC_PROFILE`. It reports what remains as A4's `overriddenBy` does; a key set in the
-account's `settings.json` stays reported because an env delta cannot clear it. `env` is a pure
-function: it does not look for the account on disk and ignores reservation.
+account's `settings.json` stays reported because an env delta cannot clear it. `env` looks up where a name leads, but does not
+require a name or home id to exist and ignores reservation.
 
 `credentialLocations(name, platform)` returns the ordered list of places Claude Code looks:
 
@@ -655,13 +796,13 @@ function: it does not look for the account on disk and ignores reservation.
 
 `selectAccounts(names)` is for tools that read what accounts hold (transcripts, sessions, settings) and
 should look in all of them, or in the ones a user chose. It returns
-`[{name, configDir, globalConfig, login}]` with every directory once.
+`[{name, home, configDir, globalConfig, login}]` with every directory once.
 
 - Without `names`: every account whose state is `ok`, one per alias group (its representative),
   `default` first, then by name bytewise. Accounts that cannot be reached are left out. A new account is
   included the next time it is called.
 - With `names`: each name passes the account gate in the order given, is replaced by its group's
-  representative, and is listed once, at its first place. A chosen account that is missing or
+  representative, and is listed once, at its first place. An account gives all its homes. A chosen account that is missing or
   unreachable is an error: leaving it out silently would look like an account with nothing in it. An
   empty list gives an empty list.
 
@@ -672,14 +813,14 @@ where Claude Code keeps the login and per-project trust, and for `default` it is
 
 ### OS directories
 
-`osDirs(env, home, platform)` returns `{config, state}`, the directories where Part B keeps records
-that span accounts. It is a pure function: it never touches the filesystem.
+`osDirs(env, home, platform)` returns `{config, state, data}`: the directories where Part B keeps records
+that span accounts, and the one with the managed homes (A2). It is a pure function: it never touches the filesystem.
 
-| Platform | `config` | `state` |
-|---|---|---|
-| `linux` | `$XDG_CONFIG_HOME`, else `<home>/.config` | `$XDG_STATE_HOME`, else `<home>/.local/state` |
-| `darwin` | `<home>/Library/Application Support` | the same as `config` |
-| `win32` | `%APPDATA%`, else `<home>\AppData\Roaming` | `%LOCALAPPDATA%`, else `<home>\AppData\Local` |
+| Platform | `config` | `state` | `data` |
+|---|---|---|---|
+| `linux` | `$XDG_CONFIG_HOME`, else `<home>/.config` | `$XDG_STATE_HOME`, else `<home>/.local/state` | `$XDG_DATA_HOME`, else `<home>/.local/share` |
+| `darwin` | `<home>/Library/Application Support` | the same as `config` | `<home>/.local/share`, since commands in settings get paths inside a home and many break on a space |
+| `win32` | `%APPDATA%`, else `<home>\AppData\Roaming` | `%LOCALAPPDATA%`, else `<home>\AppData\Local` | the same as `state` |
 
 each joined with `claude-code-multi-account` using the canonical path's `path.join` for the
 platform (A2) and normalised to NFC. A variable is used only when it is set, non-empty and absolute
@@ -688,7 +829,7 @@ not absolute); otherwise it counts as unset and the fallback applies, as the XDG
 names are matched exactly. WSL is `linux`. macOS never reads the `XDG_*` variables, so every tool on
 one machine agrees on one directory. A writer creates a missing directory, and any missing parents
 inside `home`, with mode 0700. Only the names Part B reserves live at the top of these directories
-(`hops/`, `limits/` and `usage/` in `state`); a tool keeps its own files under
+(`hops/`, `limits/` and `usage/` in `state`, `homes/`, `aliases/` and `aliases.lock` in `data`); a tool keeps its own files under
 `tools/<tool name>/`.
 
 ## B2. Logins, identity and usage
@@ -701,13 +842,11 @@ Two logins are the same when both ids are equal, compared exactly. `null` equals
 `null`. The **login key**, used in file names, is `<accountUuid>.<organizationUuid>`.
 
 - `login(name)` returns the login of an account, or `null`.
-- `accountsWithLogin(login)` turns ids back into names: the names of the `ok` accounts signed in to that
-  login, one per alias group (its representative), `default` first, then by name bytewise. No match is an
-  empty list. An argument that is not a known login is `INVALID_ENTRY`.
+- `resolveReference` (A2) turns ids back into names.
 
 A tool that stores or sends which account something belongs to SHOULD use the login, and turn it into a
 name when showing it. A tool that also sends the name does so for display only: a receiver shows its own
-name for the login when it has one (the first that `accountsWithLogin` gives), and the sender's name when it does not. Users type names; a name typed on
+name for the login when it has one (the first that `resolveReference` gives), and the sender's name when it does not. Users type names; a name typed on
 a machine is looked up on that machine. The ids are not secret, but they identify a person, so a tool SHOULD NOT send
 them where the user would not expect it. A login says who is signed in, not who is billed when a variable or
 setting replaces the login (A1).
@@ -919,7 +1058,7 @@ In each, every slug under `projects/` that passes the linked-parent rule (step 4
 `<id>.jsonl` as a regular file (by `lstat`) gives one entry:
 
 ```
-{account, slug, transcriptPath, mtime, cwd, status, owner, orgsSeen}
+{account, home, slug, transcriptPath, mtime, cwd, status, owner, orgsSeen}
 ```
 
 - `transcriptPath` is the full path through the account's config home; `mtime` is formatted as in
@@ -942,7 +1081,7 @@ In each, every slug under `projects/` that passes the linked-parent rule (step 4
 Entries are sorted by `mtime` newest first, then account name, then slug, bytewise. No match is an
 empty list, not an error. In both operations `default` is listed under the name of its group's
 representative. `sessionsForAll(cwd)` returns `sessionsFor(name, cwd)` for the same set of
-accounts, each entry `{account, id, mtime}`, sorted by `mtime` newest first, then account name,
+accounts, each entry `{account, home, id, mtime}`, sorted by `mtime` newest first, then account name,
 then id, bytewise.
 
 Claude Code handles the account change itself: on resume it appends a `credential_org` record for
@@ -1081,23 +1220,23 @@ resolution:
   the slot holds `work`, is `work`), candidates that are the same account as `current` are skipped
   until last, and a `current` that matches no candidate starts from the top.
 
-Every candidate name is validated first, so an invalid name is `INVALID_NAME` even after an available
+Candidates are references, given back as they were given. Each is validated first, so an invalid one is `INVALID_NAME` even after an available
 one. A candidate that is undiscovered, dangling or unreadable is not an error but is never
 available: it is skipped. An empty list gives `null`. Pools are kept as they are.
 
 ## B7. Active slot (platform-gated)
 
 For users who want plain `claude` (and anything else that assumes `~/.claude`) to follow a switch.
-The slot is `~/.claude` as a link to an account dir plus `~/.claude.json` as a link to that
-account's `.claude.json`. Switching re-points the links; no credential is touched, so A1 holds.
+The slot is `~/.claude` as a link to an account's config dir plus `~/.claude.json` as a link to the
+`.claude.json` in it. For a managed home both go straight to the home, so no alias matters to the slot. Switching re-points the links; no credential is touched, so A1 holds.
 This works only where the login lives in a file inside the config dir, hence the gate.
 
-`slot()` returns `{state, name}` and reports one of:
+`slot()` returns `{state, name, home}`, with the id of a managed home (else `null`), and reports one of:
 
 | State | Meaning |
 |---|---|
 | `unmanaged` | `~/.claude` is a real directory, or does not exist |
-| `managed` (with `name`) | `~/.claude` links to `~/.claude-<name>` (a name that is not `default`; the account dir may itself be a link) and `~/.claude.json` is a link whose target is exactly `~/.claude-<name>/.claude.json` (that target may not exist yet) |
+| `managed` (with `name`) | `~/.claude` links to a managed home, or to `~/.claude-<name>` (a name that is not `default`; the account dir may itself be a link), and `~/.claude.json` is a link whose target is exactly `.claude.json` in that same path (that target may not exist yet). `name` is the first alias of the home, or its id when it has none |
 | `broken` | Anything else: `~/.claude` a file or a link to somewhere else, a missing or dangling account dir, a missing `~/.claude.json` link or one pointing elsewhere, a `.claude.json` in the account that is itself a link or not a file (a chain), or `.credentials.json` in the account being a link |
 | `unsupported` | The login would not follow the link: `platform` is `darwin` (keychain), or Windows with Credential Manager in use (A1), or Windows where the process cannot create file symlinks |
 
@@ -1107,7 +1246,7 @@ has not been run on a real Windows host. Relative link targets are resolved agai
 has all of Part A and can run accounts side by side. `canCreateSymlinks` is an input of the
 library; the process wrapper sets it by creating and removing a file symlink in `$HOME`.
 
-`adopt` and `activate` take a **named account only**: `default` (or any invalid name) is
+`adopt` takes a new name, and `activate` a reference to a home other than `default`: anything else is
 `INVALID_NAME`. Both return the recomputed `slot()`. Both run under `~/.claude-slot.lock` (A3 lock
 rules) and refuse with `SESSION_LIVE` while B3 reports a live session, or an unknown one unless
 `force` is set, in the account whose directory they are about to move or leave. Both take
@@ -1120,8 +1259,8 @@ process's environment). Because B3 is best
 effort, this narrows the window; it does not close it.
 
 - `adopt(name, {force, exemptPids})` turns an `unmanaged` slot into a managed one: moves `~/.claude` to
-  `~/.claude-<name>` and `~/.claude.json` into it, then creates both links. If `~/.claude` does not
-  exist it creates the account directory (mode 0700) instead. Checks in order: `SLOT_UNSUPPORTED`,
+  a new managed home and `~/.claude.json` into it, then makes `name` its alias and creates both links. If `~/.claude` does not
+  exist it creates the home (mode 0700) instead. A homes directory on another filesystem is `IO_ERROR`. Checks in order: `SLOT_UNSUPPORTED`,
   `INVALID_NAME`, `RESERVED_NAME`, `SLOT_STATE` (the slot is not `unmanaged`), `ACCOUNT_EXISTS`,
   `SLOT_CONFLICT` (both `~/.claude.json` and `~/.claude/.claude.json` exist, and one would replace
   the other), `SLOT_TARGET_INVALID` (a `~/.claude.json` or `~/.claude/.claude.json` that is not a
@@ -1144,7 +1283,8 @@ effort, this narrows the window; it does not close it.
   group and `default` carries `aliasOf: "<name>"`. Launching the slot account directly with
   `CLAUDE_CONFIG_DIR` uses the same `.credentials.json` and `.claude.json`, so there is still one
   login. Because claims, pools and mapping use the representative, a binding to the slot account
-  by name stays stable when the slot moves.
+  by name stays stable when the slot moves. 0.3 tools report a slot that goes straight to a managed home as `broken` and refuse
+  to switch it.
 - The paths Claude Code hard-codes to `~/.claude` (A1) live in whichever account is in the slot,
   so device keys and consent state change with each switch.
 
@@ -1192,7 +1332,7 @@ acts on a plan whose `crossesOrg` is not `false`. This spec does not store that 
    "to": {"account": "personal", "sessionId": "<id>", "accountUuid": null, "organizationUuid": "..."}}
   ```
   `from` carries the source `owner`, `to` carries `identity(to)`, with `null` for what is unknown;
-  account names are group representatives. `at` is `now` in UTC with whole seconds. The file is
+  account names are group representatives. For a managed home `from` or `to` also has `home`, its id, as the last key. `at` is `now` in UTC with whole seconds. The file is
   compact JSON with keys in the order shown (and `account`, `sessionId`, `accountUuid`,
   `organizationUuid` inside `from` and `to`), followed by one `\n`, mode 0600. `planMove` and
   `moveSession` accept any name of an alias group in `ref` and in `to`. The clock is read before the copy.
@@ -1204,8 +1344,9 @@ acts on a plan whose `crossesOrg` is not `false`. This spec does not store that 
   ref's account and session id, sorted by file name, each with its `file` name added. A file that
   is not strict UTF-8 JSON, not an object, of another `version`, or without string `account` and
   `sessionId` in both `from` and `to` is skipped (it may be half written). A missing directory is
-  an empty list; another listing or read failure is `IO_ERROR`. Account names are compared as given,
-  so a reference should use the group representative (A6).
+  an empty list; another listing or read failure is `IO_ERROR`. A side with `home` is that home whatever it is called now. One
+  without it goes by its name: for a managed home every present alias matches, for another account the name as given, so a
+  reference should use the group representative (A6). An account of `ref` that is gone is compared as given.
 - `ancestors(ref)` walks back from a session, oldest first. At each step the parent of
   `account:id` is the `from` of the last hop (by file name) whose `to` is `account:id` and whose
   file name sorts before the hop through which the walk reached `account:id` (any hop for `ref`
@@ -1333,8 +1474,16 @@ Known caveats, not relied on:
 
 **v0.4.0 (draft)**
 
-- A1: accounts have names, which are local aliases; logins have ids. Names locate, logins identify.
-- B2: breaking: a login is `{accountUuid, organizationUuid}`. New `login` and `accountsWithLogin`. `usageSource` and
+- A1, A2: managed homes, which have a fixed place, a meaningless id and any number of aliases. New `homes`, `addAlias`,
+  `renameAlias`, `removeAlias`. Plain homes work as before. On macOS an alias is a file, and a link only when asked for.
+- A2: references. Every operation takes a name, a home id, or the ids of an account. New `resolveReference`.
+- A2, B7: breaking: `create` and `adopt` make managed homes. `~/.claude` links straight to a managed home.
+- A3, A4: a home can record the `login` it is meant for (`confirmLogin`). A marker or claim then does not start one where someone
+  else is signed in.
+- A4, B1: `CLAUDE_CODE_MULTI_ACCOUNT` is unset for a managed home. Results have `home`. `osDirs` returns `data`.
+
+- A1: names locate, logins identify.
+- B2: breaking: a login is `{accountUuid, organizationUuid}`. New `login`. `usageSource` and
   `publishUsage` take the login, and published reports are stored per login (`version` 2), so one person in
   two organizations no longer has one report overwrite the other. `identity` uses Claude Code's own field
   names: `emailAddress`, `organizationName` and `organizationUuid` instead of `email`, `orgName` and `orgUuid`.

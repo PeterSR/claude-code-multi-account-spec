@@ -1,0 +1,50 @@
+{
+  "id": "a2-alias-add-darwin-link-twice",
+  "description": "the link is there already",
+  "spec": [
+    "A2 Aliases"
+  ],
+  "platform": "darwin",
+  "caseInsensitive": true,
+  "home": "/Users/p",
+  "cwd": "/Users/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/Users/p": {
+      "type": "dir"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/aliases/work": {
+      "type": "file",
+      "content": "h.aaaaaaaaaaaa\n"
+    },
+    "/Users/p/.claude-work": {
+      "type": "symlink",
+      "target": "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    }
+  },
+  "op": {
+    "name": "add_alias",
+    "args": {
+      "ref": "work",
+      "alias": "work",
+      "link": true
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "ACCOUNT_EXISTS",
+      "path": "/Users/p/.claude-work"
+    }
+  },
+  "expectFs": {
+    "/Users/p/.claude-work": {
+      "type": "symlink",
+      "target": "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    }
+  }
+}

@@ -74,7 +74,8 @@
   "expect": {
     "result": {
       "state": "managed",
-      "name": "personal"
+      "name": "personal",
+      "home": null
     }
   },
   "expectFs": {

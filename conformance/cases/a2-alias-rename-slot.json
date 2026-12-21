@@ -1,0 +1,56 @@
+{
+  "id": "a2-alias-rename-slot",
+  "description": "the slot goes straight to the home and does not notice",
+  "spec": [
+    "A2 Aliases"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.claude": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.claude.json": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json"
+    }
+  },
+  "op": {
+    "name": "rename_alias",
+    "args": {
+      "alias": "work",
+      "to": "job"
+    }
+  },
+  "expect": {
+    "result": {
+      "home": "h.aaaaaaaaaaaa",
+      "aliases": [
+        "job"
+      ]
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.claude-work": null
+  }
+}

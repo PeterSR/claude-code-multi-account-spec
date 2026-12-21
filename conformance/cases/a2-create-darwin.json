@@ -25,21 +25,28 @@
   "expect": {
     "result": {
       "name": "work",
-      "configDir": "/Users/p/.claude-work"
+      "configDir": "/Users/p/.local/share/claude-code-multi-account/homes/h.0123456789ab",
+      "home": "h.0123456789ab"
     }
   },
   "expectFs": {
-    "/Users/p/.claude-work": {
+    "/Users/p/.local/share/claude-code-multi-account/homes/h.0123456789ab": {
       "type": "dir",
       "mode": "0700"
     },
-    "/Users/p/.claude-work/.claude-code-multi-account.json": {
+    "/Users/p/.local/share/claude-code-multi-account/homes/h.0123456789ab/.claude-code-multi-account.json": {
       "type": "file",
       "mode": "0600",
       "contentJson": {
         "version": 1,
         "createdAt": "2026-10-06T12:00:00Z"
       }
-    }
+    },
+    "/Users/p/.local/share/claude-code-multi-account/aliases/work": {
+      "type": "file",
+      "content": "h.0123456789ab\n",
+      "mode": "0600"
+    },
+    "/Users/p/.claude-work": null
   }
 }

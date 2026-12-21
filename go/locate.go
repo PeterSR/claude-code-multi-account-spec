@@ -20,6 +20,8 @@ type SessionOwner struct {
 type SessionLocation struct {
 	// Account is the alias group's representative.
 	Account string `json:"account"`
+	// Home is the id of a managed home, nil for another.
+	Home *string `json:"home"`
 	// Slug is the project folder name.
 	Slug           string `json:"slug"`
 	TranscriptPath string `json:"transcriptPath"`
@@ -122,7 +124,11 @@ func (w *world) locateIn(id, only string) ([]located, error) {
 		l  located
 	}
 	var rows []row
-	for _, a := range w.primaries() {
+	search := w.primaries()
+	if only != "" {
+		search = append(search, w.extras...)
+	}
+	for _, a := range search {
 		if only != "" && a.name != only {
 			continue
 		}
@@ -171,7 +177,7 @@ func (w *world) locateIn(id, only string) ([]located, error) {
 				return nil, err
 			}
 			rows = append(rows, row{h.fi.Mtime.UnixMilli(), located{SessionLocation{
-				Account: a.name, Slug: h.slug, TranscriptPath: h.path, Mtime: formatMtime(h.fi.Mtime),
+				Account: a.name, Home: optStr(a.home), Slug: h.slug, TranscriptPath: h.path, Mtime: formatMtime(h.fi.Mtime),
 				Cwd: cwd, Status: status, Owner: owner, OrgsSeen: orgs,
 			}, derived, hasDerived}})
 		}

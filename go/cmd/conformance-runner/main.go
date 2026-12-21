@@ -64,7 +64,7 @@ func (f fakeProcs) Lookup(pid int) (ma.ProcessInfo, ma.LookupState) {
 	return ma.ProcessInfo{Start: e.ProcStart, StartFt: e.ProcStartFt}, ma.ProcFound
 }
 
-var writeOps = map[string]bool{"publish_usage": true, "move_session": true, "create": true, "handover_session": true, "mark_limited": true, "clear_limited": true, "adopt": true, "activate": true, "update_spec_file": true, "claim": true, "unclaim": true}
+var writeOps = map[string]bool{"publish_usage": true, "move_session": true, "create": true, "add_alias": true, "rename_alias": true, "remove_alias": true, "confirm_login": true, "handover_session": true, "mark_limited": true, "clear_limited": true, "adopt": true, "activate": true, "update_spec_file": true, "claim": true, "unclaim": true}
 
 func main() {
 	var c testCase
@@ -100,6 +100,7 @@ func main() {
 		FS: fsys, Clock: ma.FixedClock(c.Now), Processes: fakeProcs{domain, c.Processes},
 		Reserved: reserved, UserName: c.Options.UserName,
 		NoFileSymlinks: c.Options.CanCreateSymlinks != nil && !*c.Options.CanCreateSymlinks,
+		HomeID:         func() string { return "h.0123456789ab" },
 		TempSuffix:     func() string { return "1234.abcdef012345" },
 	}
 	opts := ma.ResolveOptions{TrustRepoMarkers: c.Options.TrustRepoMarkers, IgnoreHookEnv: c.Options.IgnoreHookEnv, CeilingDirs: c.Options.CeilingDirs}
@@ -153,6 +154,8 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		FastForward        bool                       `json:"fastForward"`
 		ExemptPids         []int                      `json:"exemptPids"`
 		Ref                string                     `json:"ref"`
+		Alias              string                     `json:"alias"`
+		Link               bool                       `json:"link"`
 		Account            string                     `json:"account"`
 		SessionID          string                     `json:"sessionId"`
 		Payload            any                        `json:"payload"`
@@ -269,12 +272,22 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 			return nil, err
 		}
 		return map[string]any{"accounts": accounts}, nil
-	case "accounts_with_login":
-		names, err := ma.AccountsWithLogin(in, a.Login)
+	case "resolve_reference":
+		return ma.ResolveReference(in, a.Ref)
+	case "homes":
+		homes, err := ma.Homes(in)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"accounts": names}, nil
+		return map[string]any{"homes": homes}, nil
+	case "add_alias":
+		return ma.AddAlias(in, a.Ref, a.Alias, ma.AliasOptions{Link: a.Link})
+	case "rename_alias":
+		return ma.RenameAlias(in, a.Alias, a.To)
+	case "remove_alias":
+		return ma.RemoveAlias(in, a.Alias, ma.AliasOptions{Link: a.Link})
+	case "confirm_login":
+		return ma.ConfirmLogin(in, a.Ref)
 	case "publish_usage":
 		path, err := ma.PublishUsage(in, a.Login, a.Report)
 		if err != nil {

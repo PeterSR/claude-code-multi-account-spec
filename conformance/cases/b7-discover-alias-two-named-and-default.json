@@ -51,7 +51,8 @@
           "hasGlobalConfig": true,
           "aliasOf": "abc",
           "specError": null,
-          "warnings": []
+          "warnings": [],
+          "home": null
         },
         {
           "name": "abc",
@@ -61,7 +62,8 @@
           "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
-          "warnings": []
+          "warnings": [],
+          "home": null
         },
         {
           "name": "work",
@@ -71,7 +73,8 @@
           "hasGlobalConfig": true,
           "aliasOf": "abc",
           "specError": null,
-          "warnings": []
+          "warnings": [],
+          "home": null
         }
       ],
       "conflicts": [],

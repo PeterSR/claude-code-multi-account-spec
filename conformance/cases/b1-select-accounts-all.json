@@ -33,19 +33,22 @@
           "name": "default",
           "configDir": "/home/p/.claude",
           "globalConfig": "/home/p/.claude.json",
-          "login": null
+          "login": null,
+          "home": null
         },
         {
           "name": "personal",
           "configDir": "/home/p/.claude-personal",
           "globalConfig": "/home/p/.claude-personal/.claude.json",
-          "login": null
+          "login": null,
+          "home": null
         },
         {
           "name": "work",
           "configDir": "/home/p/.claude-work",
           "globalConfig": "/home/p/.claude-work/.claude.json",
-          "login": null
+          "login": null,
+          "home": null
         }
       ]
     }

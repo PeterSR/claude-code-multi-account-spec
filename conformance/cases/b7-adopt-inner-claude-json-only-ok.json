@@ -29,12 +29,17 @@
   "expect": {
     "result": {
       "state": "managed",
-      "name": "work"
+      "name": "work",
+      "home": "h.0123456789ab"
     }
   },
   "expectFs": {
-    "/home/p/.claude-work/.claude.json": {
+    "/home/p/.local/share/claude-code-multi-account/homes/h.0123456789ab/.claude.json": {
       "content": "{\"inner\":1}"
+    },
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.0123456789ab"
     }
   }
 }

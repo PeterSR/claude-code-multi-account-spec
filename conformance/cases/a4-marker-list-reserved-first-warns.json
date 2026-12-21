@@ -61,7 +61,8 @@
         "profiles",
         "work"
       ],
-      "globalConfig": "/home/p/.claude-profiles/.claude.json"
+      "globalConfig": "/home/p/.claude-profiles/.claude.json",
+      "home": null
     }
   }
 }

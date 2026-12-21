@@ -60,21 +60,3 @@ func LoginFor(in Inputs, r *Resolution) (login *Login, err error) {
 	}
 	return newWorld(in).loginAt(*r.GlobalConfig), nil
 }
-
-// AccountsWithLogin turns a login back into names: the accounts signed in to it, default first, then by
-// name (B2). Several directories can hold one login. The list is never nil. A login without two usable
-// ids is INVALID_ENTRY.
-func AccountsWithLogin(in Inputs, login Login) (names []string, err error) {
-	defer func() { err = ioErr(err) }()
-	if !login.valid() {
-		return nil, newError(CodeInvalidEntry, "", "invalid login")
-	}
-	w := newWorld(in)
-	names = []string{}
-	for _, a := range w.primaries() {
-		if l := w.loginAt(w.globalConfigPath(a.name)); l != nil && *l == login {
-			names = append(names, a.name)
-		}
-	}
-	return names, nil
-}

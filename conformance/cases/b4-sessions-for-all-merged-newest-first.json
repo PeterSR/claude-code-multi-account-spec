@@ -43,17 +43,20 @@
         {
           "account": "b",
           "id": "two",
-          "mtime": "2026-10-03T10:00:00.250Z"
+          "mtime": "2026-10-03T10:00:00.250Z",
+          "home": null
         },
         {
           "account": "default",
           "id": "three",
-          "mtime": "2026-10-02T10:00:00.000Z"
+          "mtime": "2026-10-02T10:00:00.000Z",
+          "home": null
         },
         {
           "account": "a",
           "id": "one",
-          "mtime": "2026-10-01T10:00:00.000Z"
+          "mtime": "2026-10-01T10:00:00.000Z",
+          "home": null
         }
       ]
     }

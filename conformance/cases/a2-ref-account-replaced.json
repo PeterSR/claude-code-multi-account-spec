@@ -1,0 +1,42 @@
+{
+  "id": "a2-ref-account-replaced",
+  "description": "settings replace the login of the only home",
+  "spec": [
+    "A2 References"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-personal": {
+      "type": "dir"
+    },
+    "/home/p/.claude-personal/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"22222222-2222-4222-8222-222222222222\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude-personal/settings.json": {
+      "type": "file",
+      "content": "{\"apiKeyHelper\": \"x\"}"
+    }
+  },
+  "op": {
+    "name": "resolve_reference",
+    "args": {
+      "ref": "22222222-2222-4222-8222-222222222222"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "ACCOUNT_NOT_FOUND",
+      "path": null
+    }
+  }
+}

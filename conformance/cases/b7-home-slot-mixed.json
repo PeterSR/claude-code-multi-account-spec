@@ -1,0 +1,45 @@
+{
+  "id": "b7-home-slot-mixed",
+  "description": "the two links must go the same way",
+  "spec": [
+    "B7"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.claude": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.claude.json": {
+      "type": "symlink",
+      "target": "/home/p/.claude-work/.claude.json"
+    }
+  },
+  "op": {
+    "name": "slot",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "state": "broken",
+      "name": null,
+      "home": null
+    }
+  }
+}

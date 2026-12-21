@@ -23,7 +23,8 @@
   "expect": {
     "result": {
       "state": "unmanaged",
-      "name": null
+      "name": null,
+      "home": null
     }
   }
 }

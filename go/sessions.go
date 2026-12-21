@@ -145,9 +145,11 @@ func blockedBy(sessions []Session, force bool, id *string) error {
 func LiveSessions(in Inputs, name string) (res *LiveSessionsResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	if _, err := w.gate(name); err != nil {
+	a, err := w.gate(name)
+	if err != nil {
 		return nil, err
 	}
+	name = a.name
 	return &LiveSessionsResult{Sessions: w.sessions(name)}, nil
 }
 
@@ -162,9 +164,11 @@ type SessionOfPidResult struct {
 func SessionOfPid(in Inputs, name string, pid int) (res *SessionOfPidResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	if _, err := w.gate(name); err != nil {
+	a, err := w.gate(name)
+	if err != nil {
 		return nil, err
 	}
+	name = a.name
 	out := &SessionOfPidResult{}
 	if pid < 1 {
 		return out, nil
@@ -266,9 +270,11 @@ func formatMtime(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:0
 func SessionsFor(in Inputs, name, cwd string) (res *SessionsForResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	if _, err := w.gate(name); err != nil {
+	a, err := w.gate(name)
+	if err != nil {
 		return nil, err
 	}
+	name = a.name
 	out := &SessionsForResult{Sessions: []ProjectSession{}}
 	for _, e := range w.projectSessions(name, cwd) {
 		out.Sessions = append(out.Sessions, ProjectSession{ID: e.id, Mtime: formatMtime(e.t)})
@@ -279,8 +285,10 @@ func SessionsFor(in Inputs, name, cwd string) (res *SessionsForResult, err error
 // AccountSession is one entry of SessionsForAll.
 type AccountSession struct {
 	Account string `json:"account"`
-	ID      string `json:"id"`
-	Mtime   string `json:"mtime"`
+	// Home is the id of a managed home, nil for another.
+	Home  *string `json:"home"`
+	ID    string  `json:"id"`
+	Mtime string  `json:"mtime"`
 }
 
 // SessionsForAll is SessionsFor for every ok account, one per alias group (named after its
@@ -292,12 +300,13 @@ func SessionsForAll(in Inputs, cwd string) (res []AccountSession, err error) {
 	type row struct {
 		ms        int64
 		account   string
+		home      *string
 		id, mtime string
 	}
 	var rows []row
 	for _, a := range w.primaries() {
 		for _, e := range w.projectSessions(a.name, cwd) {
-			rows = append(rows, row{e.t.UnixMilli(), a.name, e.id, formatMtime(e.t)})
+			rows = append(rows, row{e.t.UnixMilli(), a.name, optStr(a.home), e.id, formatMtime(e.t)})
 		}
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
@@ -312,7 +321,7 @@ func SessionsForAll(in Inputs, cwd string) (res []AccountSession, err error) {
 	})
 	out := make([]AccountSession, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, AccountSession{r.account, r.id, r.mtime})
+		out = append(out, AccountSession{r.account, r.home, r.id, r.mtime})
 	}
 	return out, nil
 }

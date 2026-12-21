@@ -87,7 +87,7 @@ func parseMarker(fsys FS, path string) (Marker, error) {
 			for i, x := range parts {
 				x = strings.Trim(x, markerTrim)
 				parts[i] = x
-				if x != DefaultName && !ValidName(x) {
+				if !ValidReference(x) {
 					return none, newError(CodeMarkerInvalid, path, "invalid marker list entry %q", x)
 				}
 			}
@@ -103,7 +103,7 @@ func parseMarker(fsys FS, path string) (Marker, error) {
 			return Marker{Kind: MarkerDefault, Name: strp(DefaultName), Candidates: []string{DefaultName}}, nil
 		case line[0] == '@' && ValidName(line[1:]):
 			return Marker{Kind: MarkerPool, Pool: strp(line[1:]), Candidates: []string{}}, nil
-		case ValidName(line):
+		case ValidReference(line):
 			return Marker{Kind: MarkerAccount, Name: strp(line), Candidates: []string{line}}, nil
 		}
 		return none, newError(CodeMarkerInvalid, path, "invalid marker target %q", line)

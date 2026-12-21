@@ -48,7 +48,8 @@
           "cwd": null,
           "status": "dead",
           "owner": null,
-          "orgsSeen": []
+          "orgsSeen": [],
+          "home": null
         }
       ]
     }

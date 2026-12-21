@@ -63,7 +63,8 @@
       "candidates": [
         "extra"
       ],
-      "globalConfig": "/home/p/.claude-extra/.claude.json"
+      "globalConfig": "/home/p/.claude-extra/.claude.json",
+      "home": null
     }
   }
 }

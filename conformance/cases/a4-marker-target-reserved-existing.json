@@ -58,7 +58,8 @@
       "candidates": [
         "account"
       ],
-      "globalConfig": "/home/p/.claude-account/.claude.json"
+      "globalConfig": "/home/p/.claude-account/.claude.json",
+      "home": null
     }
   }
 }

@@ -19,7 +19,8 @@
   "expect": {
     "result": {
       "config": "/home/p/.config/claude-code-multi-account",
-      "state": "/home/p/.local/state/claude-code-multi-account"
+      "state": "/home/p/.local/state/claude-code-multi-account",
+      "data": "/home/p/.local/share/claude-code-multi-account"
     }
   }
 }

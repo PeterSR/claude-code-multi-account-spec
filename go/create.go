@@ -4,11 +4,14 @@ import "encoding/json"
 
 // CreateResult is the result of Create.
 type CreateResult struct {
-	Name      string `json:"name"`
+	Name string `json:"name"`
+	// Home is the id of the new managed home.
+	Home      string `json:"home"`
 	ConfigDir string `json:"configDir"`
 }
 
-// Create makes $HOME/.claude-<name> (mode 0700) and writes a minimal .claude-code-multi-account.json (A2).
+// Create makes a managed home (mode 0700) with a minimal .claude-code-multi-account.json, and name as its first
+// alias (A2).
 // It fails with INVALID_NAME, RESERVED_NAME or ACCOUNT_EXISTS. Logging in is left to claude.
 func Create(in Inputs, name string) (res *CreateResult, err error) {
 	defer func() { err = ioErr(err) }()
@@ -16,15 +19,15 @@ func Create(in Inputs, name string) (res *CreateResult, err error) {
 	if err := w.needClock(); err != nil {
 		return nil, err
 	}
-	if err := w.checkName(name); err != nil {
+	if err := w.checkNewName(name); err != nil {
 		return nil, err
 	}
-	if w.isReserved(name) {
-		return nil, newError(CodeReservedName, "", "account name %q is reserved", name)
-	}
-	p := w.entryPath(name)
-	if _, err := w.fs.Lstat(p); err == nil {
+	if p := w.taken(name); p != "" {
 		return nil, newError(CodeAccountExists, p, "account %q exists", name)
+	}
+	id, p, err := w.newHomeDir()
+	if err != nil {
+		return nil, err
 	}
 	if err := w.fs.Mkdir(p, 0o700); err != nil {
 		return nil, err
@@ -33,5 +36,9 @@ func Create(in Inputs, name string) (res *CreateResult, err error) {
 	if err := w.atomicWrite(w.p.join(p, SpecFileName), doc); err != nil {
 		return nil, err
 	}
-	return &CreateResult{Name: name, ConfigDir: w.canon(name)}, nil
+	if err := w.writeAlias(id, p, name); err != nil {
+		_ = w.removeAll(p) // made above, and nothing leads to it
+		return nil, err
+	}
+	return &CreateResult{Name: name, Home: id, ConfigDir: p}, nil
 }

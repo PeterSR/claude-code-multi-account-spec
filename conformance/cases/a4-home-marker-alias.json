@@ -1,0 +1,69 @@
+{
+  "id": "a4-home-marker-alias",
+  "description": "a marker with an alias",
+  "spec": [
+    "A4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p/proj",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/proj": {
+      "type": "dir"
+    },
+    "/home/p/proj/.claude-code-multi-account": {
+      "type": "file",
+      "content": "work\n"
+    }
+  },
+  "op": {
+    "name": "resolve",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "account": "work",
+      "pool": null,
+      "configDir": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa",
+      "canonical": true,
+      "reason": null,
+      "source": "marker-file",
+      "matchedPath": "/home/p/proj/.claude-code-multi-account",
+      "exists": true,
+      "aliasOf": null,
+      "launchEnv": {
+        "set": {
+          "CLAUDE_CONFIG_DIR": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+        },
+        "unset": [
+          "CLAUDE_CODE_MULTI_ACCOUNT",
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+        ]
+      },
+      "overriddenBy": [],
+      "ignoredMarkers": [],
+      "warnings": [],
+      "applied": true,
+      "candidates": [
+        "work"
+      ],
+      "globalConfig": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json",
+      "home": "h.aaaaaaaaaaaa"
+    }
+  }
+}

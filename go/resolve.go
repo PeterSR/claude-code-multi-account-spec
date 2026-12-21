@@ -1,5 +1,7 @@
 package multiaccount
 
+import "slices"
+
 // Sources of a resolution.
 const (
 	SourceEnv        = "env"
@@ -22,7 +24,9 @@ const (
 
 // Resolution is the result of Resolve (A4 Result). Nullable fields are pointers.
 type Resolution struct {
-	Account        *string    `json:"account"`
+	Account *string `json:"account"`
+	// Home is the id of a managed home, nil for another.
+	Home           *string    `json:"home"`
 	Pool           *string    `json:"pool"`
 	ConfigDir      *string    `json:"configDir"`
 	Canonical      bool       `json:"canonical"`
@@ -63,13 +67,13 @@ func Resolve(in Inputs, opts ResolveOptions) (res *Resolution, err error) {
 	w.env = env
 	m, hasM := env[EnvMultiAccount]
 	v, hasV := env[EnvConfigDir]
-	if hasM && !ValidName(m) {
+	if hasM && !ValidReference(m) {
 		return nil, newError(CodeInvalidName, "", "invalid %s %q", EnvMultiAccount, m)
 	}
 	if hasV {
 		mp := w.mapConfigDir(v)
-		if hasM && !(mp.account != "" && w.sameAccount(mp.account, m)) {
-			if m != DefaultName && w.p.isAbs(v) && nfc(w.p.normalize(v)) == w.canon(m) {
+		if hasM && !(mp.account != "" && w.means(m, mp.account)) {
+			if m != DefaultName && w.p.isAbs(v) && nfc(w.p.normalize(v)) == w.configHome(m) {
 				if _, err := w.gate(m); err != nil {
 					return nil, err
 				}
@@ -83,7 +87,7 @@ func Resolve(in Inputs, opts ResolveOptions) (res *Resolution, err error) {
 		if err != nil {
 			return nil, err
 		}
-		if !w.sameAccount(m, DefaultName) {
+		if !w.sameAccount(*r.Account, DefaultName) {
 			if env["CLAUDECODE"] == "1" {
 				return nil, newError(CodeEnvConflict, "", "%s=%q was not applied: claude ignores it and %s is unset", EnvMultiAccount, m, EnvConfigDir)
 			}
@@ -121,7 +125,26 @@ func (w *world) resolveConfigDir(v string, mp mapping, warnings []Warning) (*Res
 	r.ConfigDir, r.Canonical, r.Reason, r.Exists, r.GlobalConfig = strp(v), mp.canonical, optStr(mp.reason), exists, gc
 	r.Warnings = nonNil(append(warnings, r.Warnings...))
 	r.OverriddenBy = w.overriddenBy(v, false)
+	if a := w.account(mp.account); gc != nil {
+		r.Warnings = append(r.Warnings, loginWarnings(w.checkLogin(a, *gc), "")...)
+	}
 	return r, nil
+}
+
+// means reports whether a reference leads to the account of that name.
+func (w *world) means(ref, name string) bool {
+	homes, err := w.lookup(ref, "")
+	return ref == name || err == nil && slices.ContainsFunc(homes, func(a *acct) bool { return w.sameAccount(a.name, name) })
+}
+
+func loginWarnings(result int, path string) []Warning {
+	switch result {
+	case loginOther:
+		return []Warning{warn(WarnLoginMismatch, path)}
+	case loginUnclear:
+		return []Warning{warn(WarnLoginUnknown, path)}
+	}
+	return nil
 }
 
 func nonNil[T any](s []T) []T {
@@ -139,7 +162,8 @@ func (w *world) resolveAccount(name, source, matched string, warnings []Warning,
 	if err != nil {
 		return nil, err
 	}
-	cfg := w.configHome(name)
+	name = a.name
+	cfg := a.dir
 	ws := append([]Warning{}, warnings...)
 	if name != DefaultName && w.isReserved(name) {
 		ws = append(ws, warn(WarnReservedName, ""))
@@ -147,9 +171,17 @@ func (w *world) resolveAccount(name, source, matched string, warnings []Warning,
 	if candidates == nil {
 		candidates = []string{name}
 	}
+	if source != SourceConfigDir { // which has its own global config
+		gc := w.globalConfigPath(name)
+		check := w.checkLogin(a, gc)
+		if check == loginOther && (source == SourceMarkerFile || source == SourceClaim) {
+			return nil, newError(CodeLoginMismatch, w.p.join(a.dir, SpecFileName), "another account is signed in to %q than the one it is meant for", name)
+		}
+		ws = append(ws, loginWarnings(check, "")...)
+	}
 	le := w.launchEnv(name, false)
 	return &Resolution{
-		Account: strp(name), ConfigDir: strp(cfg), Canonical: true, Source: source,
+		Account: strp(name), Home: optStr(a.home), ConfigDir: strp(cfg), Canonical: true, Source: source,
 		MatchedPath: optStr(matched), Exists: true, AliasOf: optStr(a.aliasOf()),
 		Candidates: candidates, Applied: true, GlobalConfig: strp(w.globalConfigPath(name)), LaunchEnv: &le,
 		OverriddenBy: w.overriddenBy(cfg, false), IgnoredMarkers: nonNil(ignored), Warnings: ws,
@@ -164,20 +196,24 @@ func (w *world) bind(names []string, source, matched string, warnings []Warning,
 	}
 	ws := append([]Warning{}, warnings...)
 	for _, n := range names[1:] {
-		if !w.usable(n) {
-			ws = append(ws, warn(WarnCandidateUnavailable, w.entryPath(n)))
+		if a, err := w.gate(n); err == nil {
+			ws = append(ws, loginWarnings(w.checkLogin(a, w.globalConfigPath(a.name)), a.dir)...)
+		} else {
+			path := ""
+			if ValidName(n) {
+				path = w.entryPath(n)
+			}
+			ws = append(ws, warn(WarnCandidateUnavailable, path))
 		}
 	}
 	return w.resolveAccount(names[0], source, matched, ws, ignored, bindPath, append([]string{}, names...))
 }
 
-// usable reports whether name is default or a discovered ok account.
-func (w *world) usable(name string) bool {
-	if name == DefaultName {
-		return true
-	}
-	a := w.account(name)
-	return a != nil && a.state == StateOK
+// usable reports whether a reference leads to one home that can be used now: it exists, and the login it is
+// meant for has not been replaced by another.
+func (w *world) usable(ref string) bool {
+	a, err := w.gate(ref)
+	return err == nil && !w.isOtherLogin(a)
 }
 
 // walk is A4 step 2 and step 3.

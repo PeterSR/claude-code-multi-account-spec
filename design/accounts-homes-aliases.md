@@ -1,7 +1,6 @@
 # Design: accounts, homes and aliases
 
-Status: proposal for v0.4.0, before it is published. Audited once and revised; nothing is implemented. SPEC.md
-stays the authority until it is changed to match.
+Status: implemented for v0.4.0. SPEC.md is the authority; this file says why it is as it is.
 
 ## Why
 
@@ -61,14 +60,16 @@ On Linux:
 |---|---|---|
 | Linux | A link `~/.claude-<alias>` | `$XDG_DATA_HOME` or `~/.local/share` |
 | macOS | A file `aliases/<alias>` beside `homes/`, holding the home id on one line | `~/.local/share` |
-| Windows | The same file | `%LOCALAPPDATA%` |
+| Windows | A junction `~/.claude-<alias>`, which needs no extra rights | `%LOCALAPPDATA%` |
 
 On macOS a link in the home directory is a trap. The keychain item is named by the text of `CLAUDE_CONFIG_DIR`, so
 starting a home by a link, as the documentation's example and every 0.3 tool do, is a second login beside the first, with
 one global config describing both. Without the link there is only one path to start a managed home by. The path is fixed,
-so by the same rule a rename keeps the login. Windows needs no links this way either, which can require extra rights.
+so by the same rule a rename keeps the login. On Windows the login is a file in the directory, as on Linux, so links are safe.
 
-The cost is that tools without this spec do not see managed homes on macOS and Windows. Plain homes stay visible to them.
+The cost is that tools without this spec do not see managed homes on macOS. Whoever wants the link there can ask for it
+(`addAlias` with `link`). It costs one more sign-in, with the same account, for each link that is used. That number does not
+grow with use: a link that is renamed needs a new sign-in, and nothing else does.
 Every operation, reference form and library call is the same on all three. Only the storage of an alias differs. A plain home
 `~/.claude-<name>` with the name of an alias is `ALIAS_CONFLICT` when the name is used, and `create` and `addAlias` refuse to
 make one.
@@ -179,8 +180,9 @@ language has, and rewriting settings is a tool's job. The spec describes the res
 3. Create a link at `<homes>/h.<id>` that points to that same path, then swap it with the directory in one
    `renameat2(RENAME_EXCHANGE)`. The old name is never missing, and a crash leaves either the old state or the new one.
    Without support for the swap, refuse.
-   On macOS and Windows there is no link to swap in: the directory is renamed, and the alias file written first. On macOS the
-   user signs in once more, because the path changes. Until this has run there it needs an explicit flag.
+   macOS and Windows have no such swap: the directory is renamed and then gets its alias. Stopping in between leaves a home
+   without a name, which is listed by its id and can be given its name back. On macOS the user signs in once more, because the
+   path changes.
 4. Rewrite absolute paths to the old name in `settings.json` and `plugins/*.json`, after a backup, as `ccma setup` does. A path
    that was missed still works through the alias. Before an alias is removed, `ccma` lists what still mentions it.
 
@@ -229,7 +231,7 @@ default, and the spec says so there.
 
 ## macOS and Windows
 
-The libraries compile for both, and so does `ccma`, on amd64 and arm64. None of it has run there. What is missing:
+The libraries compile for both, and so does `ccma`, on amd64 and arm64. What was missing when this was designed:
 
 | Missing | Needed for |
 |---|---|
@@ -237,8 +239,8 @@ The libraries compile for both, and so does `ccma`, on amd64 and arm64. None of 
 | The keychain formula and pid markers, run on a real macOS | Trusting the login and live session results |
 | Junctions, file replacement and locks, run on a real Windows | The same |
 
-GitHub's hosted macOS and Windows machines can run the library tests, the CLI tests and a test of the keychain naming with a
-made-up item. They cannot sign in to Claude, so one sign-in, rename and restart on a real Mac remains a check by hand.
+`ccma` now lists processes on both. GitHub's hosted macOS and Windows machines run the tests of the libraries and of `ccma`.
+They cannot sign in to Claude, so one sign-in, rename and restart on a real Mac remains a check by hand.
 
 ## Order of work
 

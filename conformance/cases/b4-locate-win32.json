@@ -38,7 +38,8 @@
           "cwd": "C:\\src\\r",
           "status": "none",
           "owner": null,
-          "orgsSeen": []
+          "orgsSeen": [],
+          "home": null
         }
       ]
     }

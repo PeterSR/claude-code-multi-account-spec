@@ -59,7 +59,8 @@
       "candidates": [
         "work"
       ],
-      "globalConfig": "/data/wlink/.claude.json"
+      "globalConfig": "/data/wlink/.claude.json",
+      "home": null
     }
   }
 }

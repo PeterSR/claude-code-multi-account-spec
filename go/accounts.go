@@ -17,7 +17,10 @@ func CanonicalPath(in Inputs, name string) (string, error) {
 		return "", newError(CodeInvalidName, "", "invalid account name %q", name)
 	}
 	w := &world{in: in, p: flavorFor(in.Platform)}
-	return w.configHome(name), nil
+	if name == DefaultName {
+		return w.p.join(in.Home, ".claude"), nil
+	}
+	return w.canon(name), nil
 }
 
 // SpecError reports an invalid .claude-code-multi-account.json.
@@ -28,7 +31,9 @@ type SpecError struct {
 
 // Account is one entry of List.
 type Account struct {
-	Name            string     `json:"name"`
+	Name string `json:"name"`
+	// Home is the id of a managed home, nil for another.
+	Home            *string    `json:"home"`
 	ConfigDir       string     `json:"configDir"`
 	State           string     `json:"state"`
 	HasSpecFile     bool       `json:"hasSpecFile"`
@@ -63,6 +68,8 @@ func optStr(s string) *string {
 // acct is a discovered account.
 type acct struct {
 	name, dir, state string
+	home             string // id of a managed home
+	file             bool   // the alias is a file (macOS)
 	ident            FileInfo
 	hasIdent         bool
 	group            []*acct // alias group (ok accounts with one identity), nil without identity
@@ -103,6 +110,14 @@ func (w *world) listAccounts() []*acct {
 			w.accts = append(w.accts, &acct{name: nm, dir: w.canon(nm), state: StateUnreadable})
 			continue
 		}
+		home, dir := "", w.canon(nm)
+		if l.Type.IsLink() {
+			if t, err := w.fs.Readlink(path); err == nil && w.p.isAbs(t) {
+				if id, ok := w.managedHome(w.p.normalize(t)); ok {
+					home, dir = id, w.p.normalize(t)
+				}
+			}
+		}
 		s, err := w.fs.Stat(path)
 		if err != nil {
 			if l.Type.IsLink() {
@@ -110,7 +125,7 @@ func (w *world) listAccounts() []*acct {
 				if ErrnoOf(err) == EACCES {
 					st = StateUnreadable
 				}
-				w.accts = append(w.accts, &acct{name: nm, dir: w.canon(nm), state: st})
+				w.accts = append(w.accts, &acct{name: nm, home: home, dir: dir, state: st})
 			}
 			continue
 		}
@@ -118,8 +133,9 @@ func (w *world) listAccounts() []*acct {
 			w.warns = append(w.warns, warn(WarnNotADirectory, path))
 			continue
 		}
-		w.accts = append(w.accts, &acct{name: nm, dir: w.canon(nm), state: StateOK})
+		w.accts = append(w.accts, &acct{name: nm, home: home, dir: dir, state: StateOK})
 	}
+	w.mergeAliasFiles()
 	var groups [][]*acct
 	index := map[[2]uint64]int{}
 	for _, a := range w.accts {
@@ -148,8 +164,21 @@ func (w *world) listAccounts() []*acct {
 				break
 			}
 		}
+		managed := g[0]
 		for _, m := range g {
 			m.group, m.rep = g, rep
+			if managed.home == "" {
+				managed = m
+			}
+		}
+		// one link to a managed home makes the group managed, whatever the others go through
+		for _, m := range g {
+			if managed.home != "" {
+				m.home = managed.home
+				if m.name != DefaultName {
+					m.dir = managed.dir
+				}
+			}
 		}
 	}
 	return w.accts
@@ -157,6 +186,11 @@ func (w *world) listAccounts() []*acct {
 
 func (w *world) account(name string) *acct {
 	for _, a := range w.listAccounts() {
+		if a.name == name {
+			return a
+		}
+	}
+	for _, a := range w.extras {
 		if a.name == name {
 			return a
 		}
@@ -249,7 +283,7 @@ func (w *world) readSpec(a *acct) *specResult {
 }
 
 // validSpecDoc applies the A3 validity rules to a decoded document: an object nested at most 100
-// levels, version 1, priority an integer within +-(2^53-1), directories an array of valid claims.
+// levels, version 1, login (when present) two usable ids, priority an integer within +-(2^53-1), directories an array of valid claims.
 func (w *world) validSpecDoc(v any) (map[string]any, bool) {
 	if jsonDepth(v) > maxJSONDepth {
 		return nil, false
@@ -265,6 +299,9 @@ func (w *world) validSpecDoc(v any) (map[string]any, bool) {
 		if _, ok := specPriority(pr); !ok {
 			return nil, false
 		}
+	}
+	if _, has := data["login"]; has && specLogin(data) == nil {
+		return nil, false
 	}
 	if ds, has := data["directories"]; has {
 		list, ok := ds.([]any)
@@ -309,7 +346,7 @@ func List(in Inputs) (res *ListResult, err error) {
 	accts := w.listAccounts()
 	res = &ListResult{Accounts: []Account{}, Conflicts: []Conflict{}, Warnings: append([]Warning{}, w.warns...)}
 	for _, a := range accts {
-		acc := Account{Name: a.name, ConfigDir: a.dir, State: a.state, AliasOf: optStr(a.aliasOf()), Warnings: []Warning{}}
+		acc := Account{Name: a.name, Home: optStr(a.home), ConfigDir: a.dir, State: a.state, AliasOf: optStr(a.aliasOf()), Warnings: []Warning{}}
 		if a.state == StateOK {
 			acc.HasSpecFile = w.isRegular(w.p.join(a.dir, SpecFileName))
 			acc.HasGlobalConfig = w.isRegular(w.globalConfigPath(a.name))
@@ -375,6 +412,7 @@ type MapResult struct {
 // Reasons a CLAUDE_CONFIG_DIR value is not canonical.
 const (
 	ReasonNotNormalized       = "not-normalized"
+	ReasonAliasPath           = "alias-path"
 	ReasonCaseMismatch        = "case-mismatch"
 	ReasonDefaultViaConfigDir = "default-via-config-dir"
 	ReasonResolvedTarget      = "resolved-target"
@@ -398,6 +436,14 @@ func (w *world) mapConfigDir(v string) mapping {
 	for _, a := range named {
 		if v == a.dir {
 			return mapping{a.name, true, ""}
+		}
+	}
+	for _, a := range named {
+		if a.home == "" || !w.p.isAbs(v) {
+			continue
+		}
+		if n, c := nfc(w.p.normalize(v)), w.canon(a.name); n == c || w.in.CaseInsensitive && fold(n) == fold(c) {
+			return mapping{a.name, false, ReasonAliasPath}
 		}
 	}
 	if w.p.isAbs(v) {
@@ -428,6 +474,13 @@ func (w *world) mapConfigDir(v string) mapping {
 				}
 			}
 		}
+		if id, ok := w.managedHome(n); ok && w.dirState(n) == StateOK {
+			w.extra(id, n)
+			if v == n {
+				return mapping{id, true, ""}
+			}
+			return mapping{id, false, ReasonNotNormalized}
+		}
 	}
 	return mapping{"", false, ReasonForeign}
 }
@@ -447,21 +500,24 @@ func MapConfigDir(in Inputs, value string) (res *MapResult, err error) {
 // which for the default account is outside the config home. Every account has its own global config;
 // the name is Claude Code's and means "not per project". The file may not exist.
 type AccountDir struct {
-	Name         string `json:"name"`
-	ConfigDir    string `json:"configDir"`
-	GlobalConfig string `json:"globalConfig"`
+	Name string `json:"name"`
+	// Home is the id of a managed home, nil for another.
+	Home         *string `json:"home"`
+	ConfigDir    string  `json:"configDir"`
+	GlobalConfig string  `json:"globalConfig"`
 	// Login is who is signed in there, nil when nobody is. Two accounts can have the same one.
 	Login *Login `json:"login"`
 }
 
 func (w *world) accountDir(a *acct) AccountDir {
 	gc := w.globalConfigPath(a.name)
-	return AccountDir{a.name, a.dir, gc, w.loginAt(gc)}
+	return AccountDir{a.name, optStr(a.home), a.dir, gc, w.loginAt(gc)}
 }
 
 // SelectAccounts gives the accounts a tool should look in, each directory once (B1). With nil names it is
 // every ok account, default first, then by name. Otherwise it is the named ones in the order given.
-// A named account that does not exist is an error, never skipped. An alias is given under the name of
+// Any reference does, and an account means every home signed in to it. One that does not exist is an error,
+// never skipped. An alias is given under the name of
 // its group's representative. The list is never nil.
 func SelectAccounts(in Inputs, names []string) (res []AccountDir, err error) {
 	defer func() { err = ioErr(err) }()
@@ -475,16 +531,18 @@ func SelectAccounts(in Inputs, names []string) (res []AccountDir, err error) {
 	}
 	seen := map[string]bool{}
 	for _, n := range names {
-		a, err := w.gate(n)
+		homes, err := w.lookup(n, "")
 		if err != nil {
 			return nil, err
 		}
-		if a.rep != nil {
-			a = a.rep
-		}
-		if !seen[a.name] {
-			seen[a.name] = true
-			out = append(out, w.accountDir(a))
+		for _, a := range homes {
+			if a.rep != nil {
+				a = a.rep
+			}
+			if !seen[a.name] {
+				seen[a.name] = true
+				out = append(out, w.accountDir(a))
+			}
 		}
 	}
 	return out, nil

@@ -45,7 +45,12 @@ func (w *world) launchEnv(name string, clear bool) LaunchEnv {
 	if name == DefaultName {
 		unset[EnvConfigDir] = true
 	} else {
-		set[EnvConfigDir] = w.canon(name)
+		set[EnvConfigDir] = w.configHome(name)
+		if _, ok := w.managedHome(set[EnvConfigDir]); ok {
+			// the path already says which home, and an alias would be wrong after a rename
+			delete(set, EnvMultiAccount)
+			unset[EnvMultiAccount] = true
+		}
 	}
 	if clear {
 		for _, k := range authClearable {
@@ -127,12 +132,13 @@ func (w *world) overriddenBy(cfg string, clear bool) []string {
 	return out
 }
 
-// Env returns the launch delta for an account (B1). It is pure apart from reading the account's
-// settings.json for what still overrides the login, and does not gate on the account existing.
+// Env returns the launch delta for an account (B1). It reads where the account is and
+// its settings.json, for what still overrides the login, and does not gate on a named account existing.
 func Env(in Inputs, name string, opts EnvOptions) (res *EnvResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	if err := w.checkName(name); err != nil {
+	name, err = w.nameFor(name)
+	if err != nil {
 		return nil, err
 	}
 	return &EnvResult{LaunchEnv: w.launchEnv(name, opts.ClearAuthOverrides), OverriddenBy: w.overriddenBy(w.configHome(name), opts.ClearAuthOverrides)}, nil

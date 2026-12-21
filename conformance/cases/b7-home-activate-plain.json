@@ -1,0 +1,58 @@
+{
+  "id": "b7-home-activate-plain",
+  "description": "from a managed home to a plain one",
+  "spec": [
+    "B7"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.claude": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.claude.json": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json"
+    },
+    "/home/p/.claude-abc": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "activate",
+    "args": {
+      "name": "abc"
+    }
+  },
+  "expect": {
+    "result": {
+      "state": "managed",
+      "name": "abc",
+      "home": null
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude": {
+      "target": "/home/p/.claude-abc"
+    },
+    "/home/p/.claude.json": {
+      "target": "/home/p/.claude-abc/.claude.json"
+    }
+  }
+}

@@ -38,7 +38,8 @@
             "code": "SPEC_FILE_INVALID",
             "path": "/home/p/.claude/.claude-code-multi-account.json"
           },
-          "warnings": []
+          "warnings": [],
+          "home": null
         }
       ],
       "conflicts": [],

@@ -39,7 +39,8 @@
           "hasGlobalConfig": false,
           "aliasOf": null,
           "specError": null,
-          "warnings": []
+          "warnings": [],
+          "home": null
         },
         {
           "name": "loop",
@@ -49,7 +50,8 @@
           "hasGlobalConfig": false,
           "aliasOf": null,
           "specError": null,
-          "warnings": []
+          "warnings": [],
+          "home": null
         },
         {
           "name": "loop2",
@@ -59,7 +61,8 @@
           "hasGlobalConfig": false,
           "aliasOf": null,
           "specError": null,
-          "warnings": []
+          "warnings": [],
+          "home": null
         }
       ],
       "conflicts": [],

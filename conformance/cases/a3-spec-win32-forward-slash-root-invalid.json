@@ -35,7 +35,8 @@
           "hasGlobalConfig": false,
           "aliasOf": null,
           "specError": null,
-          "warnings": []
+          "warnings": [],
+          "home": null
         },
         {
           "name": "work",
@@ -48,7 +49,8 @@
             "code": "SPEC_FILE_INVALID",
             "path": "C:\\Users\\p\\.claude-work\\.claude-code-multi-account.json"
           },
-          "warnings": []
+          "warnings": [],
+          "home": null
         }
       ],
       "conflicts": [],

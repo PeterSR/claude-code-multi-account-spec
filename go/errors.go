@@ -32,6 +32,12 @@ const (
 	CodeInvalidSessionRef  = "INVALID_SESSION_REF"
 	CodeLockBusy           = "LOCK_BUSY"
 	CodeIOError            = "IO_ERROR"
+	CodeAliasConflict      = "ALIAS_CONFLICT"
+	CodeLastAlias          = "LAST_ALIAS"
+	CodeReferenceAmbiguous = "REFERENCE_AMBIGUOUS"
+	CodeHomeNotManaged     = "HOME_NOT_MANAGED"
+	CodeLoginMismatch      = "LOGIN_MISMATCH"
+	CodeLoginUnknown       = "LOGIN_UNKNOWN"
 
 	WarnEmptyEnv              = "EMPTY_ENV"
 	WarnEnvNotApplied         = "ENV_NOT_APPLIED"
@@ -40,6 +46,8 @@ const (
 	WarnMarkerIgnoredInRepo   = "MARKER_IGNORED_IN_REPO"
 	WarnReservedName          = "RESERVED_NAME"
 	WarnCandidateUnavailable  = "CANDIDATE_UNAVAILABLE"
+	WarnLoginMismatch         = CodeLoginMismatch
+	WarnLoginUnknown          = CodeLoginUnknown
 )
 
 // Error is the one error type of the library. Path is empty when not relevant.
@@ -78,7 +86,9 @@ var warningMessages = map[string]string{
 	WarnNotADirectory:         "entry is not a directory and is not an account",
 	WarnMarkerIgnoredInRepo:   "marker file inside a git working tree ignored",
 	WarnReservedName:          "account name is reserved",
-	WarnCandidateUnavailable:  "a later marker list entry is not an usable account",
+	WarnCandidateUnavailable:  "a later marker list entry is not a usable account",
+	WarnLoginMismatch:         "another account is signed in than the one this home is meant for",
+	WarnLoginUnknown:          "who is signed in cannot be checked: the global config cannot be read",
 }
 
 func warn(code, path string) Warning {

@@ -1,0 +1,32 @@
+{
+  "id": "a2-alias-add-default",
+  "description": "nor has default another",
+  "spec": [
+    "A2 Aliases"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "add_alias",
+    "args": {
+      "ref": "default",
+      "alias": "job"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "HOME_NOT_MANAGED",
+      "path": null
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "id": "a2-alias-rename-default",
+  "description": "default keeps its name",
+  "spec": [
+    "A2 Aliases"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.claude": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    }
+  },
+  "op": {
+    "name": "rename_alias",
+    "args": {
+      "alias": "default",
+      "to": "job"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "HOME_NOT_MANAGED",
+      "path": null
+    }
+  }
+}

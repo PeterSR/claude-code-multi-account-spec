@@ -1,0 +1,48 @@
+{
+  "id": "a2-alias-rename-darwin",
+  "description": "only the file on macOS",
+  "spec": [
+    "A2 Aliases"
+  ],
+  "platform": "darwin",
+  "caseInsensitive": true,
+  "home": "/Users/p",
+  "cwd": "/Users/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/Users/p": {
+      "type": "dir"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/aliases/work": {
+      "type": "file",
+      "content": "h.aaaaaaaaaaaa\n"
+    }
+  },
+  "op": {
+    "name": "rename_alias",
+    "args": {
+      "alias": "work",
+      "to": "job"
+    }
+  },
+  "expect": {
+    "result": {
+      "home": "h.aaaaaaaaaaaa",
+      "aliases": [
+        "job"
+      ]
+    }
+  },
+  "expectFs": {
+    "/Users/p/.local/share/claude-code-multi-account/aliases/job": {
+      "content": "h.aaaaaaaaaaaa\n"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/aliases/work": null,
+    "/Users/p/.claude-job": null
+  }
+}

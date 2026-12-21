@@ -32,21 +32,26 @@
   "expect": {
     "result": {
       "state": "managed",
-      "name": "work"
+      "name": "work",
+      "home": "h.0123456789ab"
     }
   },
   "expectFs": {
-    "/home/p/.claude-work/.credentials.json": {
+    "/home/p/.local/share/claude-code-multi-account/homes/h.0123456789ab/.credentials.json": {
       "content": "cred"
     },
     "/home/p/.claude": {
       "type": "symlink",
-      "target": "/home/p/.claude-work"
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.0123456789ab"
     },
     "/home/p/.claude.json": {
       "type": "symlink",
-      "target": "/home/p/.claude-work/.claude.json"
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.0123456789ab/.claude.json"
     },
-    "/home/p/.claude-slot.lock": null
+    "/home/p/.claude-slot.lock": null,
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.0123456789ab"
+    }
   }
 }

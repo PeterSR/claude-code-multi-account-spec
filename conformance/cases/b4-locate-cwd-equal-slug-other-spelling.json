@@ -38,7 +38,8 @@
           "cwd": "/home/p.proj",
           "status": "none",
           "owner": null,
-          "orgsSeen": []
+          "orgsSeen": [],
+          "home": null
         }
       ]
     }

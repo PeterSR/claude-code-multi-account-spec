@@ -36,28 +36,33 @@
   "expect": {
     "result": {
       "state": "managed",
-      "name": "work"
+      "name": "work",
+      "home": "h.0123456789ab"
     }
   },
   "expectFs": {
-    "/home/p/.claude-work": {
+    "/home/p/.local/share/claude-code-multi-account/homes/h.0123456789ab": {
       "type": "dir"
     },
-    "/home/p/.claude-work/.credentials.json": {
+    "/home/p/.local/share/claude-code-multi-account/homes/h.0123456789ab/.credentials.json": {
       "type": "file",
       "content": "cred"
     },
-    "/home/p/.claude-work/.claude.json": {
+    "/home/p/.local/share/claude-code-multi-account/homes/h.0123456789ab/.claude.json": {
       "type": "file",
       "content": "{\"a\":1}"
     },
     "/home/p/.claude": {
       "type": "symlink",
-      "target": "/home/p/.claude-work"
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.0123456789ab"
     },
     "/home/p/.claude.json": {
       "type": "symlink",
-      "target": "/home/p/.claude-work/.claude.json"
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.0123456789ab/.claude.json"
+    },
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.0123456789ab"
     }
   }
 }

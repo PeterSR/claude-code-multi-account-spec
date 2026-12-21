@@ -200,7 +200,7 @@ func TestOSFSEndToEnd(t *testing.T) {
 	}
 	in.Env = map[string]string{"CLAUDE_CODE_MULTI_ACCOUNT": "work"}
 	r, err := Resolve(in, ResolveOptions{})
-	if err != nil || *r.Account != "work" || *r.ConfigDir != filepath.Join(home, ".claude-work") {
+	if err != nil || *r.Account != "work" || r.Home == nil || *r.ConfigDir != filepath.Join(home, ".local", "share", osDirsName, "homes", *r.Home) {
 		t.Fatalf("Resolve = %+v, %v", r, err)
 	}
 }

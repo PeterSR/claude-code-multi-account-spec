@@ -45,7 +45,8 @@
             "org-b",
             "org-a",
             "org-c"
-          ]
+          ],
+          "home": null
         }
       ]
     }

@@ -1,0 +1,94 @@
+{
+  "id": "b1-home-select-refs",
+  "description": "an account means all its homes",
+  "spec": [
+    "B1"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.claude-abc": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude-personal": {
+      "type": "dir"
+    },
+    "/home/p/.claude-personal/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"22222222-2222-4222-8222-222222222222\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude-zed": {
+      "type": "dir"
+    },
+    "/home/p/.claude-zed/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "select_accounts",
+    "args": {
+      "names": [
+        "11111111-1111-4111-8111-111111111111.aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "h.bbbbbbbbbbbb",
+        "work"
+      ]
+    }
+  },
+  "expect": {
+    "result": {
+      "accounts": [
+        {
+          "name": "abc",
+          "home": "h.aaaaaaaaaaaa",
+          "configDir": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa",
+          "globalConfig": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json",
+          "login": {
+            "accountUuid": "11111111-1111-4111-8111-111111111111",
+            "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+          }
+        },
+        {
+          "name": "zed",
+          "home": null,
+          "configDir": "/home/p/.claude-zed",
+          "globalConfig": "/home/p/.claude-zed/.claude.json",
+          "login": {
+            "accountUuid": "11111111-1111-4111-8111-111111111111",
+            "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+          }
+        },
+        {
+          "name": "h.bbbbbbbbbbbb",
+          "home": "h.bbbbbbbbbbbb",
+          "configDir": "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb",
+          "globalConfig": "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb/.claude.json",
+          "login": null
+        }
+      ]
+    }
+  }
+}

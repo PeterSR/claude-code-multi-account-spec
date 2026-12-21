@@ -17,6 +17,8 @@ const (
 type SlotInfo struct {
 	State string  `json:"state"`
 	Name  *string `json:"name"`
+	// Home is the id of the managed home in the slot, nil for another.
+	Home *string `json:"home"`
 }
 
 // SlotOptions are the options of Adopt and Activate.
@@ -79,8 +81,16 @@ func (w *world) slot() SlotInfo {
 		return broken
 	}
 	t := w.linkTarget(tg)
-	name, ok := strings.CutPrefix(t, w.p.join(w.in.Home, ".claude-"))
-	if !ok || !ValidName(name) || name == DefaultName || w.p.join(w.in.Home, ".claude-"+name) != t {
+	name, _ := strings.CutPrefix(t, w.p.join(w.in.Home, ".claude-"))
+	if id, ok := w.managedHome(t); ok {
+		// straight to a managed home, so that a new name for it changes nothing here
+		name = id
+		if names := w.namesOfHome(id); len(names) > 0 {
+			name = names[0]
+		} else if w.dirState(t) == StateOK {
+			w.extra(id, t)
+		}
+	} else if !ValidName(name) || name == DefaultName || w.p.join(w.in.Home, ".claude-"+name) != t {
 		return broken
 	}
 	if ti, err := w.fs.Stat(t); err != nil || ti.Type != TypeDir {
@@ -109,7 +119,11 @@ func (w *world) slot() SlotInfo {
 	if ci, err := w.fs.Lstat(w.p.join(t, ".credentials.json")); err == nil && ci.Type.IsLink() {
 		return broken
 	}
-	return SlotInfo{State: SlotManaged, Name: strp(name)}
+	info := SlotInfo{State: SlotManaged, Name: strp(name)}
+	if a := w.account(name); a != nil {
+		info.Home = optStr(a.home)
+	}
+	return info
 }
 
 // Slot reports the state of the active slot, ~/.claude and ~/.claude.json as links (B7).
@@ -143,8 +157,8 @@ func (w *world) probeSymlinks() error {
 	return w.fs.Unlink(p)
 }
 
-// Adopt turns an unmanaged slot into a managed one: it moves ~/.claude to ~/.claude-<name> (or
-// creates that directory when ~/.claude does not exist) and ~/.claude.json into it, then creates
+// Adopt turns an unmanaged slot into a managed one: it moves ~/.claude to a new managed home
+// (or creates one when ~/.claude does not exist) and ~/.claude.json into it, then creates the alias name and
 // both links (B7). It runs under ~/.claude-slot.lock, refuses while default has a live (or
 // unknown, unless forced) session, verifies that links can be created before moving anything and
 // rolls every step back if a later one fails. No credential is rewritten. It returns the
@@ -159,15 +173,14 @@ func Adopt(in Inputs, name string, opts SlotOptions) (res *SlotInfo, err error) 
 	if err := w.checkSlotName(name); err != nil {
 		return nil, err
 	}
-	if w.isReserved(name) {
-		return nil, newError(CodeReservedName, "", "account name %q is reserved", name)
+	if err := w.checkNewName(name); err != nil {
+		return nil, err
 	}
 	if s.State != SlotUnmanaged {
 		return nil, newError(CodeSlotState, "", "slot is %s, want %s", s.State, SlotUnmanaged)
 	}
-	a := w.entryPath(name)
-	if _, err := w.fs.Lstat(a); err == nil {
-		return nil, newError(CodeAccountExists, a, "account %q exists", name)
+	if p := w.taken(name); p != "" {
+		return nil, newError(CodeAccountExists, p, "account %q exists", name)
 	}
 	l, j := w.slotPaths()
 	li, err := w.lstatOrNil(l)
@@ -213,6 +226,10 @@ func Adopt(in Inputs, name string, opts SlotOptions) (res *SlotInfo, err error) 
 	if err := w.probeSymlinks(); err != nil {
 		return nil, err
 	}
+	id, a, err := w.newHomeDir()
+	if err != nil {
+		return nil, err
+	}
 	aj := w.p.join(a, ".claude.json")
 	var undo []func()
 	rollback := func() {
@@ -238,6 +255,10 @@ func Adopt(in Inputs, name string, opts SlotOptions) (res *SlotInfo, err error) 
 		}
 		undo = append(undo, func() { _ = w.fs.Rename(aj, j) })
 	}
+	if err := w.writeAlias(id, a, name); err != nil {
+		return fail(err)
+	}
+	undo = append(undo, func() { _ = w.dropLink(name) })
 	if err := w.fs.Symlink(a, l, LinkDir); err != nil {
 		return fail(err)
 	}
@@ -245,7 +266,7 @@ func Adopt(in Inputs, name string, opts SlotOptions) (res *SlotInfo, err error) 
 	if err := w.fs.Symlink(aj, j, LinkFile); err != nil {
 		return fail(err)
 	}
-	r := w.slot()
+	r := newWorld(in).slot()
 	return &r, nil
 }
 
@@ -257,7 +278,7 @@ func (w *world) removeLink(path string) error {
 	return w.fs.Unlink(path)
 }
 
-// Activate re-points a managed slot at account name (B7). Under ~/.claude-slot.lock it refuses
+// Activate re-points a managed slot at an account (B7), straight at the directory of a managed home. Under ~/.claude-slot.lock it refuses
 // while the current slot account has a live (or unknown, unless forced) session, then replaces
 // ~/.claude.json first and ~/.claude second. Where renames can replace a link each link is created
 // under a temp name and renamed over the old one. On Windows a junction cannot be replaced by a
@@ -273,13 +294,14 @@ func Activate(in Inputs, name string, opts SlotOptions) (res *SlotInfo, err erro
 	if err := w.checkSlotName(name); err != nil {
 		return nil, err
 	}
-	if _, err := w.gate(name); err != nil {
+	target, err := w.gate(name)
+	if err != nil {
 		return nil, err
 	}
 	if s.State != SlotManaged {
 		return nil, newError(CodeSlotState, "", "slot is %s, want %s", s.State, SlotManaged)
 	}
-	a := w.configHome(name)
+	a := w.realDir(target)
 	cred := w.p.join(a, ".credentials.json")
 	if ci, err := w.lstatOrNil(cred); err != nil {
 		return nil, err
@@ -307,7 +329,7 @@ func Activate(in Inputs, name string, opts SlotOptions) (res *SlotInfo, err erro
 	if err := w.replaceLink(a, l, LinkDir, w.p.win); err != nil {
 		return nil, err
 	}
-	r := w.slot()
+	r := newWorld(in).slot()
 	return &r, nil
 }
 

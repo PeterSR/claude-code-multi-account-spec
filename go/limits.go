@@ -75,6 +75,15 @@ func (w *world) limitsFile(name string) limitsFile {
 	return w.limitsFileAt(w.configHome(name), w.globalConfigPath(name))
 }
 
+// sharedLimits is a home whose limits file is that of the reference. Every home of an account has the same.
+func (w *world) sharedLimits(ref string) (string, error) {
+	homes, err := w.lookup(ref, "")
+	if err != nil {
+		return "", err
+	}
+	return homes[0].name, nil
+}
+
 func (w *world) limitsFileAt(configDir, globalConfig string) limitsFile {
 	own := limitsFile{path: w.p.join(configDir, StateFileName)}
 	if w.settingsReplaceLogin(configDir) {
@@ -299,7 +308,8 @@ type LimitEntry struct {
 func MarkLimited(in Inputs, name string, entry LimitEntry) (res *LimitsResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	if _, err := w.gate(name); err != nil {
+	name, err = w.sharedLimits(name)
+	if err != nil {
 		return nil, err
 	}
 	return w.markLimited(w.limitsFile(name), entry.document())
@@ -388,7 +398,8 @@ func (w *world) markLimited(f limitsFile, entry map[string]any) (*LimitsResult, 
 func ClearLimited(in Inputs, name, window string, model *string) (res *LimitsResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	if _, err := w.gate(name); err != nil {
+	name, err = w.sharedLimits(name)
+	if err != nil {
 		return nil, err
 	}
 	f := w.limitsFile(name)
@@ -436,7 +447,8 @@ func (w *world) isAvailable(name string, now time.Time, model string) bool {
 func Available(in Inputs, name string, now time.Time, model string) (res *AvailableResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	if _, err := w.gate(name); err != nil {
+	name, err = w.sharedLimits(name)
+	if err != nil {
 		return nil, err
 	}
 	return &AvailableResult{Available: w.isAvailable(name, now, model)}, nil
@@ -463,7 +475,8 @@ type LimitsListResult struct {
 func Limits(in Inputs, name string) (res *LimitsListResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	if _, err := w.gate(name); err != nil {
+	name, err = w.sharedLimits(name)
+	if err != nil {
 		return nil, err
 	}
 	out := []LimitInfo{}
@@ -497,7 +510,8 @@ type AvailableAtResult struct {
 func AvailableAt(in Inputs, name string, now time.Time, model string) (res *AvailableAtResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	if _, err := w.gate(name); err != nil {
+	name, err = w.sharedLimits(name)
+	if err != nil {
 		return nil, err
 	}
 	var latest time.Time

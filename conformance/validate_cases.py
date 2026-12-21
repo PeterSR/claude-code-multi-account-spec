@@ -25,7 +25,8 @@ OPS = {
     'env': {'name', 'clearAuthOverrides'},
     'credential_locations': {'name'},
     'identity': {'name', 'resolve'},
-    'usage': {'name', 'resolve', 'source'}, 'publish_usage': {'login', 'report'}, 'login': {'name', 'resolve'}, 'accounts_with_login': {'login'},
+    'usage': {'name', 'resolve', 'source'}, 'publish_usage': {'login', 'report'}, 'login': {'name', 'resolve'}, 'resolve_reference': {'ref'}, 'homes': set(),
+    'add_alias': {'ref', 'alias', 'link'}, 'rename_alias': {'alias', 'to'}, 'remove_alias': {'alias', 'link'}, 'confirm_login': {'ref'},
     'limits': {'name'}, 'available_at': {'name', 'model'}, 'spec_file': {'name'}, 'update_spec_file': {'name', 'patch'},
     'claim': {'name', 'dir'}, 'unclaim': {'name', 'dir'}, 'pool_members': {'pool'}, 'session_of_pid': {'name', 'pid'},
     'project_slug': {'cwd'}, 'sessions_for': {'name', 'cwd'}, 'os_dirs': set(),
@@ -59,16 +60,17 @@ OP_REQUIRED = {
     'parse_session_ref': {'ref'}, 'format_session_ref': {'account', 'sessionId'}, 'locate_session': {'id'}, 'sessions_for_all': {'cwd'},
     'plan_move': {'ref', 'to'}, 'move_session': {'ref', 'to'}, 'hops_of': {'ref'}, 'ancestors': {'ref'},
     'limit_from_status_line': {'payload'},
-    'limit_from_usage': {'usage'}, 'select_accounts': set(), 'publish_usage': {'login', 'report'}, 'accounts_with_login': {'login'},
+    'limit_from_usage': {'usage'}, 'select_accounts': set(), 'publish_usage': {'login', 'report'}, 'resolve_reference': {'ref'},
+    'add_alias': {'ref', 'alias'}, 'rename_alias': {'alias', 'to'}, 'remove_alias': {'alias'}, 'confirm_login': {'ref'},
 }
-WRITE_OPS = {'create', 'publish_usage', 'move_session', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim'}
+WRITE_OPS = {'add_alias', 'rename_alias', 'remove_alias', 'confirm_login', 'create', 'publish_usage', 'move_session', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim'}
 OPTIONS_KEYS = {'trustRepoMarkers', 'ignoreHookEnv', 'ceilingDirs', 'canCreateSymlinks', 'userName'}
-ERROR_CODES = {'DESTINATION_BLOCKED', 'INVALID_SESSION_ID', 'SAME_ACCOUNT', 'SLOT_CONFLICT', 'SLOT_TARGET_INVALID', 'STATE_FILE_INVALID', 'INVALID_ENTRY', 'IO_ERROR',
+ERROR_CODES = {'ALIAS_CONFLICT', 'LAST_ALIAS', 'REFERENCE_AMBIGUOUS', 'HOME_NOT_MANAGED', 'LOGIN_MISMATCH', 'LOGIN_UNKNOWN', 'DESTINATION_BLOCKED', 'INVALID_SESSION_ID', 'SAME_ACCOUNT', 'SLOT_CONFLICT', 'SLOT_TARGET_INVALID', 'STATE_FILE_INVALID', 'INVALID_ENTRY', 'IO_ERROR',
     'INVALID_NAME', 'RESERVED_NAME', 'ACCOUNT_NOT_FOUND', 'ACCOUNT_UNAVAILABLE', 'ACCOUNT_EXISTS', 'ENV_CONFLICT',
     'MARKER_INVALID', 'CLAIM_CONFLICT', 'SPEC_FILE_INVALID', 'SESSION_LIVE', 'SESSION_EXISTS', 'SLOT_UNSUPPORTED',
     'SESSION_NOT_FOUND', 'SLOT_STATE', 'LOCK_BUSY', 'SESSION_DIVERGED', 'INVALID_SESSION_REF',
 }
-WARNING_CODES = {'CANDIDATE_UNAVAILABLE', 'ENV_NOT_APPLIED', 'EMPTY_ENV', 'NON_CANONICAL_CONFIG_DIR', 'NOT_A_DIRECTORY', 'MARKER_IGNORED_IN_REPO', 'RESERVED_NAME'}
+WARNING_CODES = {'LOGIN_MISMATCH', 'LOGIN_UNKNOWN', 'CANDIDATE_UNAVAILABLE', 'ENV_NOT_APPLIED', 'EMPTY_ENV', 'NON_CANONICAL_CONFIG_DIR', 'NOT_A_DIRECTORY', 'MARKER_IGNORED_IN_REPO', 'RESERVED_NAME'}
 ENTRY_TYPES = {'dir', 'file', 'symlink', 'junction', 'fifo', 'device'}
 ENTRY_FIELDS = {'type', 'content', 'contentBase64', 'mode', 'target', 'inode', 'dev', 'unreadable', 'mtime'}
 EXPECTFS_FIELDS = {'type', 'mode', 'content', 'target', 'contentJson'}

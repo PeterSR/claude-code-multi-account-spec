@@ -1,0 +1,38 @@
+{
+  "id": "b1-home-env-id",
+  "description": "by id, also when it is not there",
+  "spec": [
+    "B1"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "env",
+    "args": {
+      "name": "h.aaaaaaaaaaaa"
+    }
+  },
+  "expect": {
+    "result": {
+      "set": {
+        "CLAUDE_CONFIG_DIR": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+      },
+      "unset": [
+        "CLAUDE_CODE_MULTI_ACCOUNT",
+        "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+        "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+      ],
+      "overriddenBy": []
+    }
+  }
+}

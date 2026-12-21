@@ -57,7 +57,7 @@ func (w *world) members(pool string) ([]string, error) {
 
 func (w *world) firstAvailable(cands []string, now time.Time, model string) *PickResult {
 	for _, n := range cands {
-		if w.isAvailable(n, now, model) {
+		if !w.isOtherLogin(w.account(n)) && w.isAvailable(n, now, model) {
 			return &PickResult{Account: strp(n)}
 		}
 	}
@@ -67,16 +67,16 @@ func (w *world) firstAvailable(cands []string, now time.Time, model string) *Pic
 // otherLoginsFirst moves the candidates that share current's login behind the others, keeping the order. A
 // limit belongs to the login, so they are no way around one.
 func (w *world) otherLoginsFirst(cands []string, current string) []string {
-	if !w.usable(current) {
+	if _, err := w.gate(current); err != nil {
 		return cands
 	}
-	login := w.limitsFile(current).login
+	login := w.limitsFile(w.known(current)).login
 	if login == nil {
 		return cands
 	}
 	var others, same []string
 	for _, c := range cands {
-		if l := w.limitsFile(c).login; l != nil && *l == *login {
+		if l := w.limitsFile(w.known(c)).login; l != nil && *l == *login {
 			same = append(same, c)
 		} else {
 			others = append(others, c)
@@ -116,6 +116,9 @@ func Next(in Inputs, pool, current string, now time.Time, model string) (res *Pi
 	if err != nil {
 		return nil, err
 	}
+	if a, err := w.gate(current); err == nil && a.rep != nil && !slices.Contains(m, current) && current != a.name {
+		current = a.rep.name
+	}
 	return w.nextOf(m, current, now, model), nil
 }
 
@@ -132,7 +135,7 @@ func (w *world) checkNames(candidates []string) error {
 
 func (w *world) firstUsableAvailable(cands []string, now time.Time, model string) *PickResult {
 	for _, n := range cands {
-		if w.usable(n) && w.isAvailable(n, now, model) {
+		if w.usable(n) && w.isAvailable(w.known(n), now, model) {
 			return &PickResult{Account: strp(n)}
 		}
 	}
@@ -141,7 +144,7 @@ func (w *world) firstUsableAvailable(cands []string, now time.Time, model string
 
 // PickFrom returns the first available candidate of an ordered list, normally the Candidates of a
 // resolution (B6). Names are validated (INVALID_NAME); candidates that are not usable accounts are
-// skipped. An empty list gives nil.
+// skipped, and so is a home where another account is signed in than the one it is meant for. An empty list gives nil.
 func PickFrom(in Inputs, candidates []string, now time.Time, model string) (res *PickResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
@@ -163,9 +166,10 @@ func NextFrom(in Inputs, candidates []string, current string, now time.Time, mod
 	if err := w.checkNames(candidates); err != nil {
 		return nil, err
 	}
+	same := func(c string) bool { return c == current || w.sameAccount(w.known(c), w.known(current)) }
 	pos := -1
 	for i, c := range candidates {
-		if w.sameAccount(c, current) {
+		if same(c) {
 			pos = i
 			break
 		}
@@ -175,7 +179,7 @@ func NextFrom(in Inputs, candidates []string, current string, now time.Time, mod
 	}
 	var order []string
 	for _, c := range append(append([]string{}, candidates[pos+1:]...), candidates[:pos]...) {
-		if !w.sameAccount(c, current) {
+		if !same(c) {
 			order = append(order, c)
 		}
 	}

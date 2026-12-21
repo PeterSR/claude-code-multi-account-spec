@@ -41,7 +41,8 @@
           "hasGlobalConfig": false,
           "aliasOf": null,
           "specError": null,
-          "warnings": []
+          "warnings": [],
+          "home": null
         },
         {
           "name": "a",
@@ -51,7 +52,8 @@
           "hasGlobalConfig": false,
           "aliasOf": null,
           "specError": null,
-          "warnings": []
+          "warnings": [],
+          "home": null
         },
         {
           "name": "b",
@@ -61,7 +63,8 @@
           "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
-          "warnings": []
+          "warnings": [],
+          "home": null
         }
       ],
       "conflicts": [],

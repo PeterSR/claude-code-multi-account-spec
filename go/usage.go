@@ -179,11 +179,46 @@ func (w *world) usageAt(gc string, name *string) (*UsageInfo, error) {
 			return info, nil
 		}
 	}
+	return w.recordedUsage(d, login), nil
+}
+
+// recordedUsage is the better one of the published report and Claude Code's cache.
+func (w *world) recordedUsage(d map[string]any, login *Login) *UsageInfo {
 	cache, pub := w.cachedUsage(d), w.publishedUsage(login)
 	if pub == nil || cache != nil && !cache.Stale && (pub.Stale || *cache.FetchedAt > *pub.FetchedAt) {
-		return cache, nil
+		return cache
 	}
-	return pub, nil
+	return pub
+}
+
+// usageOf is the usage of one account that is signed in at several homes: each has its own cache, and the
+// freshest is used.
+func (w *world) usageOf(homes []*acct) (*UsageInfo, error) {
+	login := w.loginAt(w.globalConfigPath(homes[0].name))
+	if w.in.UsageSource != nil {
+		r, err := w.in.UsageSource(UsageLogin{Login: login})
+		if err != nil {
+			return nil, err
+		}
+		if info := w.reportInfo(r); info != nil {
+			return info, nil
+		}
+	}
+	at := func(u *UsageInfo) string {
+		if u.FetchedAt == nil {
+			return ""
+		}
+		return *u.FetchedAt
+	}
+	var best *UsageInfo
+	for _, a := range homes {
+		d, _ := w.readJSONObject(w.globalConfigPath(a.name))
+		u := w.recordedUsage(d, login)
+		if u != nil && (best == nil || best.Stale && !u.Stale || best.Stale == u.Stale && at(u) > at(best)) {
+			best = u
+		}
+	}
+	return best, nil
 }
 
 // PublishUsage publishes a report for every tool on the machine (B2): it replaces

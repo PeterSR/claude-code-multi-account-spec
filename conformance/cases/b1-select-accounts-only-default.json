@@ -27,7 +27,8 @@
           "name": "default",
           "configDir": "/home/p/.claude",
           "globalConfig": "/home/p/.claude.json",
-          "login": null
+          "login": null,
+          "home": null
         }
       ]
     }

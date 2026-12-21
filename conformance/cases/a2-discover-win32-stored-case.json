@@ -37,7 +37,8 @@
           "hasGlobalConfig": false,
           "aliasOf": null,
           "specError": null,
-          "warnings": []
+          "warnings": [],
+          "home": null
         },
         {
           "name": "work",
@@ -47,7 +48,8 @@
           "hasGlobalConfig": false,
           "aliasOf": null,
           "specError": null,
-          "warnings": []
+          "warnings": [],
+          "home": null
         }
       ],
       "conflicts": [],

@@ -56,7 +56,8 @@
       "candidates": [
         "default"
       ],
-      "globalConfig": "/home/p/.claude/.claude.json"
+      "globalConfig": "/home/p/.claude/.claude.json",
+      "home": null
     }
   }
 }

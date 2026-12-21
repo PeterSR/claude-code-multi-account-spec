@@ -22,7 +22,8 @@
   "expect": {
     "result": {
       "config": "/xdg/other/claude-code-multi-account",
-      "state": "/xdg/st/claude-code-multi-account"
+      "state": "/xdg/st/claude-code-multi-account",
+      "data": "/home/p/.local/share/claude-code-multi-account"
     }
   }
 }

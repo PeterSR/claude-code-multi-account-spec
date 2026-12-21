@@ -22,6 +22,8 @@ Names below record the current library APIs; the libraries must match this table
 | process table seam (B3) | `ProcessTable` interface | `ProcessTable` interface | `ProcessTable` protocol |
 | clock seam | `Clock` interface | `Clock` interface | `Clock` protocol |
 | real-process convenience wrapper (never used by the core). Must fill `callerPidDomain` and the process table with Claude Code's `pidDomain` and `procStart`/`procStartFt` formulas (SPEC B3), `canCreateSymlinks` by probing, and `userName` from the OS user database | `FromProcess()` | `fromProcess()` | `from_process()` |
+| id of a new managed home (tests set it; else random) | `Inputs.HomeID` | `Inputs.homeId` | `Inputs.home_id` |
+| the forms of a reference (pure) | `ValidReference(s)` | `validReference(s)` | `valid_reference(s)` |
 | reserved names (reads `spec/reserved.json`, embedded at build) | `ReservedNames()` | `reservedNames()` | `reserved_names()` |
 | conformance runner | `cmd/conformance-runner` | `src/conformance-runner.ts` (built to `dist/`) | `conformance_runner.py` |
 
@@ -31,6 +33,12 @@ Names below record the current library APIs; the libraries must match this table
 |---|---|---|---|---|---|
 | canonical path | `canonical_path` | A2 | `CanonicalPath(in, name)` | `canonicalPath(home, name, platform)` | `canonical_path(home, name, platform)` |
 | list accounts | `discover` | A2 | `List(in)` | `list(in)` | `list_accounts(in)` |
+| what a reference means (`homes`, `login`) | `resolve_reference` | A2 | `ResolveReference(in, ref)` | `resolveReference(in, ref)` | `resolve_reference(inp, ref)` |
+| every home once (case result `{homes}`; the libraries return the list) | `homes` | A2 | `Homes(in)` returns `[]Home` | `homes(in)` returns `Home[]` | `homes(inp)` returns `list[Home]` |
+| add an alias (`link` matters on macOS) | `add_alias` | A2 | `AddAlias(in, ref, alias, AliasOptions{Link})` | `addAlias(in, ref, alias, {link})` | `add_alias(inp, ref, alias, link=False)` |
+| rename an alias | `rename_alias` | A2 | `RenameAlias(in, alias, to)` | `renameAlias(in, alias, to)` | `rename_alias(inp, alias, to)` |
+| remove an alias | `remove_alias` | A2 | `RemoveAlias(in, alias, AliasOptions{Link})` | `removeAlias(in, alias, {link})` | `remove_alias(inp, alias, link=False)` |
+| record the current login as the one a home is meant for | `confirm_login` | A3 | `ConfirmLogin(in, ref)` | `confirmLogin(in, ref)` | `confirm_login(inp, ref)` |
 | resolve | `resolve` | A4 | `Resolve(in, opts)` | `resolve(in, opts)` | `resolve(in, opts)` |
 | map a config dir value | `map_config_dir` | A4 step 1 | `MapConfigDir(in, v)` | `mapConfigDir(in, v)` | `map_config_dir(in, v)` |
 | parse a marker file | `parse_marker` | A4 marker parsing | `ParseMarker(fs, path)` | `parseMarker(fs, path)` | `parse_marker(fs, path)` |
@@ -40,7 +48,6 @@ Names below record the current library APIs; the libraries must match this table
 | stored credentials (read only, no refresh token) | `credentials` | B2 | `Credentials(in, name)` | `credentials(in, name)` | `credentials(in, name)` |
 | login of an account (`{accountUuid, organizationUuid}` or null) | `login` | B2 | `LoginOf(in, name)` returns `*Login` | `login(in, name)` | `login(in, name)` |
 | login of a resolution | `login` | B2 | `LoginFor(in, res)` | `loginFor(in, res)` | `login_for(in, res)` |
-| the accounts signed in to a login (case result `{accounts}`; the libraries return the names) | `accounts_with_login` | B2 | `AccountsWithLogin(in, login)` | `accountsWithLogin(in, login)` | `accounts_with_login(inp, login)` |
 | identity by name (Claude Code's own field names; a value that is not a string is `null`) | `identity` | B2 | `Identity(in, name)` | `identity(in, name)` | `identity(in, name)` |
 | identity of a resolution (`{resolve: true}`) | `identity` | B2 | `IdentityFor(in, res)` | `identityFor(in, res)` | `identity_for(in, res)` |
 | usage by name, from the best source (`source`, `windows`, `limits`, `stale`) | `usage` | B2 | `Usage(in, name)` | `usage(in, name)` | `usage(in, name)` |
@@ -61,7 +68,7 @@ Names below record the current library APIs; the libraries must match this table
 | when an account is next available | `available_at` | B5 | `AvailableAt(in, name, now, model)` | `availableAt(in, name, now, {model})` | `available_at(in, name, now, model=None)` |
 | pool members in pick order | `pool_members` | B6 | `PoolMembers(in, pool)` | `poolMembers(in, pool)` | `pool_members(in, pool)` |
 | session id of a pid | `session_of_pid` | B3 | `SessionOfPid(in, name, pid)` | `sessionOfPid(in, name, pid)` | `session_of_pid(in, name, pid)` |
-| OS config and state dirs (pure; result `{config, state}`) | `os_dirs` | B1 | `OSDirs(in)` returns `OSDirsResult{Config, State}` | `osDirs({env, home, platform})` returns `OsDirs` | `os_dirs(inp)` returns `OsDirs(config, state)` |
+| OS config and state dirs (pure; result `{config, state, data}`) | `os_dirs` | B1 | `OSDirs(in)` returns `OSDirsResult{Config, State, Data}` | `osDirs({env, home, platform})` returns `OsDirs` | `os_dirs(inp)` returns `OsDirs(config, state, data)` |
 | project folder name of a cwd (pure) | `project_slug` | B4 | `ProjectSlug(cwd)` | `projectSlug(cwd)` | `project_slug(cwd)` |
 | sessions of a project, newest first | `sessions_for` | B4 | `SessionsFor(in, name, cwd)` | `sessionsFor(in, name, cwd)` | `sessions_for(in, name, cwd)` |
 | parse a session reference `<account>:<id>` (pure; result `{account, sessionId}`; error `INVALID_SESSION_REF`) | `parse_session_ref` | A6 | `ParseSessionRef(s)` returns `SessionRef{Account, SessionID}` | `parseSessionRef(s)` returns `SessionRef` | `parse_session_ref(s)` returns `SessionRef(account, session_id)` |
@@ -105,7 +112,9 @@ Since spec v0.3: `identity` returns `accountUuid` and nulls every value that is 
 `parse_session_ref`, `format_session_ref`, `locate_session`, `sessions_for_all`, `limit_from_status_line` and
 `limit_from_usage` are new suite ops; `handover_session` takes `fastForward` and `SESSION_DIVERGED` is
 a new error; `INVALID_SESSION_REF` is a new error; `adopt` and `activate` take `exemptPids`; `plan_move`, `move_session`, `hops_of` and `ancestors` (B8) are new suite ops.
-Since spec v0.4: `login` and `accounts_with_login` are new suite ops; `publish_usage` takes `login`; `select_accounts`
+Since spec v0.4: every `name` argument is a reference; `home` is in the results of `resolve`, `discover`, `select_accounts`, `slot`,
+`adopt`, `activate`, `create`, `locate_session` and `sessions_for_all`, and in hop records of managed homes;
+`resolve_reference`, `homes`, `add_alias`, `rename_alias`, `remove_alias`, `confirm_login` and `login` are new suite ops; `publish_usage` takes `login`; `select_accounts`
 returns `login`; `identity` returns `emailAddress`, `organizationName` and `organizationUuid`; limits are kept per login;
 `plan_move` returns `loginsDiffer`; `usage` returns `limits`; `mark_limited` takes `resolve`.
 

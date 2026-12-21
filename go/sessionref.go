@@ -9,14 +9,14 @@ type SessionRef struct {
 }
 
 func checkSessionRef(account, sessionID string) error {
-	if !ValidName(account) || !sessionIDPattern.MatchString(sessionID) {
+	if !ValidReference(account) || !sessionIDPattern.MatchString(sessionID) {
 		return newError(CodeInvalidSessionRef, "", "invalid session reference")
 	}
 	return nil
 }
 
 // ParseSessionRef splits "<account>:<session-id>" at its first colon (A6). A string without a colon,
-// or whose parts fail the account name grammar (default included, reservation not applied) or the
+// or whose parts are not an account reference (reservation not applied) or fail the
 // session id grammar, is INVALID_SESSION_REF. Nothing is trimmed or case folded. It is pure.
 func ParseSessionRef(s string) (SessionRef, error) {
 	account, id, ok := strings.Cut(s, ":")

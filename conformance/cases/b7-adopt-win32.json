@@ -36,25 +36,30 @@
   "expect": {
     "result": {
       "state": "managed",
-      "name": "work"
+      "name": "work",
+      "home": "h.0123456789ab"
     }
   },
   "expectFs": {
     "C:\\Users\\p\\.claude": {
       "type": "junction",
-      "target": "C:\\Users\\p\\.claude-work"
+      "target": "C:\\Users\\p\\AppData\\Local\\claude-code-multi-account\\homes\\h.0123456789ab"
     },
     "C:\\Users\\p\\.claude.json": {
       "type": "symlink",
-      "target": "C:\\Users\\p\\.claude-work\\.claude.json"
+      "target": "C:\\Users\\p\\AppData\\Local\\claude-code-multi-account\\homes\\h.0123456789ab\\.claude.json"
     },
-    "C:\\Users\\p\\.claude-work\\.credentials.json": {
+    "C:\\Users\\p\\AppData\\Local\\claude-code-multi-account\\homes\\h.0123456789ab\\.credentials.json": {
       "type": "file",
       "content": "cred"
     },
-    "C:\\Users\\p\\.claude-work\\.claude.json": {
+    "C:\\Users\\p\\AppData\\Local\\claude-code-multi-account\\homes\\h.0123456789ab\\.claude.json": {
       "type": "file",
       "content": "{\"a\":1}"
+    },
+    "C:\\Users\\p\\.claude-work": {
+      "type": "junction",
+      "target": "C:\\Users\\p\\AppData\\Local\\claude-code-multi-account\\homes\\h.0123456789ab"
     }
   }
 }

@@ -41,7 +41,8 @@
             "accountUuid": null,
             "organizationUuid": null
           },
-          "orgsSeen": []
+          "orgsSeen": [],
+          "home": null
         }
       ]
     }

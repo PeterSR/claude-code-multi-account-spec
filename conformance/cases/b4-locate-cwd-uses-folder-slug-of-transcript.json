@@ -38,7 +38,8 @@
           "cwd": "/home/p/other",
           "status": "none",
           "owner": null,
-          "orgsSeen": []
+          "orgsSeen": [],
+          "home": null
         }
       ]
     }

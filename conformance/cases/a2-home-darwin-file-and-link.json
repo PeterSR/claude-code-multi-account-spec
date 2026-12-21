@@ -1,0 +1,65 @@
+{
+  "id": "a2-home-darwin-file-and-link",
+  "description": "a file and a link to the same home are one alias",
+  "spec": [
+    "A1",
+    "A2 Discovery"
+  ],
+  "platform": "darwin",
+  "caseInsensitive": true,
+  "home": "/Users/p",
+  "cwd": "/Users/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/Users/p": {
+      "type": "dir"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/aliases/work": {
+      "type": "file",
+      "content": "h.aaaaaaaaaaaa\n"
+    },
+    "/Users/p/.claude-work": {
+      "type": "symlink",
+      "target": "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    }
+  },
+  "op": {
+    "name": "discover",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "accounts": [
+        {
+          "name": "default",
+          "home": null,
+          "configDir": "/Users/p/.claude",
+          "state": "ok",
+          "hasSpecFile": false,
+          "hasGlobalConfig": false,
+          "aliasOf": null,
+          "specError": null,
+          "warnings": []
+        },
+        {
+          "name": "work",
+          "home": "h.aaaaaaaaaaaa",
+          "configDir": "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa",
+          "state": "ok",
+          "hasSpecFile": false,
+          "hasGlobalConfig": false,
+          "aliasOf": null,
+          "specError": null,
+          "warnings": []
+        }
+      ],
+      "conflicts": [],
+      "warnings": []
+    }
+  }
+}

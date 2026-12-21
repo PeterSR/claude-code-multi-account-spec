@@ -1,0 +1,48 @@
+{
+  "id": "a2-homes-other-entries",
+  "description": "other things in the homes directory",
+  "spec": [
+    "A2 Homes"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/x": {
+      "type": "dir"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "file",
+      "content": ""
+    }
+  },
+  "op": {
+    "name": "homes",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "homes": [
+        {
+          "id": null,
+          "kind": "default",
+          "name": "default",
+          "configDir": "/home/p/.claude",
+          "aliases": [
+            "default"
+          ],
+          "login": null,
+          "expectedLogin": null,
+          "state": "ok"
+        }
+      ]
+    }
+  }
+}

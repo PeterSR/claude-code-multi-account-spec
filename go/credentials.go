@@ -66,7 +66,8 @@ func (w *world) credmanInUse(globalConfig string) bool {
 func CredentialLocations(in Inputs, name string) (res *CredentialLocationsResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	if err := w.checkName(name); err != nil {
+	name, err = w.nameFor(name)
+	if err != nil {
 		return nil, err
 	}
 	ch := w.configHome(name)

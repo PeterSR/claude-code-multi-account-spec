@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -16,6 +17,8 @@ const (
 	StateOK         = "ok"
 	StateDangling   = "dangling"
 	StateUnreadable = "unreadable"
+	// StateConflict is a name that means two different directories (macOS, A2).
+	StateConflict = "conflict"
 )
 
 // DefaultName is the account that lives at $HOME/.claude.
@@ -36,6 +39,7 @@ type world struct {
 
 	listed bool
 	accts  []*acct
+	extras []*acct // managed homes without a name
 	warns  []Warning
 	specs  map[string]*specResult
 }
@@ -71,10 +75,16 @@ func (w *world) canon(name string) string { return nfc(w.p.join(w.in.Home, ".cla
 // entryPath is the (non NFC) path of an account entry under home, used in error paths.
 func (w *world) entryPath(name string) string { return w.p.join(w.in.Home, ".claude-"+name) }
 
-// configHome of an account: $HOME/.claude for default, else the canonical path.
+// configHome of an account: $HOME/.claude for default, the real path of a managed home, else ~/.claude-<name>.
 func (w *world) configHome(name string) string {
 	if name == DefaultName {
 		return w.p.join(w.in.Home, ".claude")
+	}
+	if a := w.account(name); a != nil {
+		return a.dir
+	}
+	if ValidHomeID(name) {
+		return w.p.join(w.homesDir(), name)
 	}
 	return w.canon(name)
 }
@@ -220,41 +230,32 @@ func (w *world) globalConfigPath(name string) string {
 	return w.p.join(ch, base)
 }
 
-// gate validates an account name for ops that read or write inside the account.
-func (w *world) gate(name string) (*acct, error) { return w.gateAt(name, "") }
+// gate finds the one home a reference means, for ops that read or write inside it. Callers go on with the name
+// of the result, not with the reference.
+func (w *world) gate(ref string) (*acct, error) { return w.gateAt(ref, "") }
 
 // gateAt is gate with the path reported in ACCOUNT_NOT_FOUND (a marker file or claimed directory).
-func (w *world) gateAt(name, bindPath string) (*acct, error) {
-	if !ValidName(name) {
-		return nil, newError(CodeInvalidName, "", "invalid account name %q", name)
+func (w *world) gateAt(ref, bindPath string) (*acct, error) {
+	homes, err := w.lookup(ref, bindPath)
+	if err != nil {
+		return nil, err
 	}
-	if name == DefaultName {
-		return w.account(DefaultName), nil
+	if len(homes) > 1 {
+		return nil, newError(CodeReferenceAmbiguous, bindPath, "account %s is signed in at several homes: %s", ref, strings.Join(namesOf(homes), ", "))
 	}
-	p := w.entryPath(name)
-	a := w.account(name)
-	if a == nil {
-		if bindPath != "" {
-			p = bindPath
-		}
-		return nil, newError(CodeAccountNotFound, p, "account %q not found", name)
-	}
-	if a.state != StateOK {
-		return nil, newError(CodeAccountUnavailable, w.entryPath(name), "account %q is %s", name, a.state)
-	}
-	return a, nil
+	return homes[0], nil
 }
 
 func (w *world) checkName(name string) error {
-	if !ValidName(name) {
-		return newError(CodeInvalidName, "", "invalid account name %q", name)
+	if !ValidReference(name) {
+		return newError(CodeInvalidName, "", "invalid account reference %q", name)
 	}
 	return nil
 }
 
-// checkSlotName accepts a valid name other than default (B7).
+// checkSlotName accepts a valid reference other than default (B7).
 func (w *world) checkSlotName(name string) error {
-	if !ValidName(name) || name == DefaultName {
+	if !ValidReference(name) || name == DefaultName {
 		return newError(CodeInvalidName, "", "a named account is required, got %q", name)
 	}
 	return nil

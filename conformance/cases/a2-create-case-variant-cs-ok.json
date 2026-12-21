@@ -28,16 +28,21 @@
   "expect": {
     "result": {
       "name": "work",
-      "configDir": "/home/p/.claude-work"
+      "configDir": "/home/p/.local/share/claude-code-multi-account/homes/h.0123456789ab",
+      "home": "h.0123456789ab"
     }
   },
   "expectFs": {
-    "/home/p/.claude-work": {
+    "/home/p/.local/share/claude-code-multi-account/homes/h.0123456789ab": {
       "type": "dir",
       "mode": "0700"
     },
     "/home/p/.claude-Work": {
       "type": "dir"
+    },
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.0123456789ab"
     }
   }
 }

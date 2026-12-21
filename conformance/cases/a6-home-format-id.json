@@ -1,0 +1,31 @@
+{
+  "id": "a6-home-format-id",
+  "description": "and back",
+  "spec": [
+    "A6"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "format_session_ref",
+    "args": {
+      "account": "h.aaaaaaaaaaaa",
+      "sessionId": "4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10"
+    }
+  },
+  "expect": {
+    "result": {
+      "ref": "h.aaaaaaaaaaaa:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10"
+    }
+  }
+}

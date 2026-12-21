@@ -28,11 +28,12 @@
   "expect": {
     "result": {
       "name": "personal",
-      "configDir": "/home/p/.claude-personal"
+      "configDir": "/home/p/.local/share/claude-code-multi-account/homes/h.0123456789ab",
+      "home": "h.0123456789ab"
     }
   },
   "expectFs": {
-    "/home/p/.claude-personal/.claude-code-multi-account.json": {
+    "/home/p/.local/share/claude-code-multi-account/homes/h.0123456789ab/.claude-code-multi-account.json": {
       "type": "file",
       "contentJson": {
         "version": 1,
@@ -41,6 +42,10 @@
     },
     "/home/p/.claude-work": {
       "type": "dir"
+    },
+    "/home/p/.claude-personal": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.0123456789ab"
     }
   }
 }

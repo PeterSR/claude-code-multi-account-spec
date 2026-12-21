@@ -43,7 +43,8 @@
           "hasGlobalConfig": false,
           "aliasOf": null,
           "specError": null,
-          "warnings": []
+          "warnings": [],
+          "home": null
         },
         {
           "name": "account",
@@ -55,7 +56,8 @@
           "specError": null,
           "warnings": [
             "RESERVED_NAME"
-          ]
+          ],
+          "home": null
         },
         {
           "name": "profiles",
@@ -67,7 +69,8 @@
           "specError": null,
           "warnings": [
             "RESERVED_NAME"
-          ]
+          ],
+          "home": null
         },
         {
           "name": "swap-backup",
@@ -79,7 +82,8 @@
           "specError": null,
           "warnings": [
             "RESERVED_NAME"
-          ]
+          ],
+          "home": null
         },
         {
           "name": "work",
@@ -89,7 +93,8 @@
           "hasGlobalConfig": false,
           "aliasOf": null,
           "specError": null,
-          "warnings": []
+          "warnings": [],
+          "home": null
         }
       ],
       "conflicts": [],

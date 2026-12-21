@@ -55,6 +55,8 @@ type HopEnd struct {
 	SessionID        string  `json:"sessionId"`
 	AccountUUID      *string `json:"accountUuid"`
 	OrganizationUUID *string `json:"organizationUuid"`
+	// Home is the id of a managed home, left out for another.
+	Home *string `json:"home,omitempty"`
 }
 
 // HopRecord is a hop record as written (B8). The field order is the key order of the file.
@@ -114,12 +116,15 @@ func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := w.gate(r.Account); err != nil {
+	r, err = w.homeOfSession(r)
+	if err != nil {
 		return nil, err
 	}
-	if _, err := w.gate(to); err != nil {
+	target, err := w.gate(to)
+	if err != nil {
 		return nil, err
 	}
+	to = target.name
 	if w.sameAccount(r.Account, to) {
 		return nil, newError(CodeSameAccount, "", "%q and %q are the same account", r.Account, to)
 	}
@@ -173,6 +178,56 @@ func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 		toRep:  w.representative(to),
 		ident:  ident,
 	}, nil
+}
+
+// homeOfSession turns the account of a session reference into a name. An account that is signed in at several
+// homes means the one that holds the session.
+func (w *world) homeOfSession(r SessionRef) (SessionRef, error) {
+	homes, err := w.lookup(r.Account, "")
+	if err != nil {
+		return r, err
+	}
+	if len(homes) > 1 {
+		var holding []*acct
+		for _, a := range homes {
+			entries, err := w.locateIn(r.SessionID, a.name)
+			if err != nil {
+				return r, err
+			}
+			if len(entries) > 0 {
+				holding = append(holding, a)
+			}
+		}
+		switch len(holding) {
+		case 0:
+			return r, newError(CodeSessionNotFound, "", "session %q not found in %q", r.SessionID, r.Account)
+		case 1:
+			homes = holding
+		default:
+			return r, newError(CodeReferenceAmbiguous, "", "session %q is in several homes of %s: %s", r.SessionID, r.Account, strings.Join(namesOf(holding), ", "))
+		}
+	}
+	return SessionRef{Account: homes[0].name, SessionID: r.SessionID}, nil
+}
+
+// recordRef is homeOfSession for reading records, whose accounts may be gone: then it is the reference as given.
+func (w *world) recordRef(r SessionRef) (SessionRef, error) {
+	named, err := w.homeOfSession(r)
+	if e, ok := err.(*Error); ok && (e.Code == CodeReferenceAmbiguous || e.Code == CodeIOError) || err != nil && !ok {
+		return r, err
+	} else if err != nil {
+		return r, nil
+	}
+	return SessionRef{Account: w.recordName(named.Account), SessionID: r.SessionID}, nil
+}
+
+// recordName is the name records of a managed home are compared by: its first one, since any of them may have
+// been written. Another account goes by the name as given.
+func (w *world) recordName(name string) string {
+	if a := w.account(name); a != nil && a.home != "" && a.name != DefaultName {
+		return w.representative(name)
+	}
+	return name
 }
 
 func boolTri(b bool) Tri {
@@ -262,7 +317,7 @@ func MoveSession(in Inputs, ref, to string, opts MoveOptions) (res *MoveResult, 
 	if err := w.needClock(); err != nil {
 		return nil, err
 	}
-	h, err := HandoverSession(in, p.ref.SessionID, p.ref.Account, to, HandoverOptions{FastForward: true, Force: opts.Force})
+	h, err := HandoverSession(in, p.ref.SessionID, p.ref.Account, p.toRep, HandoverOptions{FastForward: true, Force: opts.Force})
 	if err != nil {
 		return nil, err
 	}
@@ -275,8 +330,8 @@ func MoveSession(in Inputs, ref, to string, opts MoveOptions) (res *MoveResult, 
 	}
 	hop := HopRecord{
 		Version: 1, Via: "switch", At: w.now.UTC().Format("2006-01-02T15:04:05Z"),
-		From: HopEnd{Account: p.source.Account, SessionID: p.ref.SessionID, AccountUUID: fromUUID, OrganizationUUID: fromOrg},
-		To:   HopEnd{Account: p.toRep, SessionID: p.ref.SessionID, AccountUUID: toUUID, OrganizationUUID: toOrg},
+		From: HopEnd{Account: p.source.Account, SessionID: p.ref.SessionID, AccountUUID: fromUUID, OrganizationUUID: fromOrg, Home: p.source.Home},
+		To:   HopEnd{Account: p.toRep, SessionID: p.ref.SessionID, AccountUUID: toUUID, OrganizationUUID: toOrg, Home: optStr(w.account(p.toRep).home)},
 	}
 	if err := w.writeHop(hop); err != nil {
 		return nil, err
@@ -343,9 +398,18 @@ func (w *world) allHops() ([]map[string]any, error) {
 	return out, nil
 }
 
-func hopEndOf(rec map[string]any, side string) (account, sessionID string) {
+// hopEndOf gives the session of one side of a record. A recorded home finds the account under its present name, so
+// that a rename loses nothing.
+func (w *world) hopEndOf(rec map[string]any, side string) (account, sessionID string) {
 	m := rec[side].(map[string]any)
-	return m["account"].(string), m["sessionId"].(string)
+	account, sessionID = m["account"].(string), m["sessionId"].(string)
+	if id, ok := m["home"].(string); ok && ValidHomeID(id) {
+		if names := w.namesOfHome(id); len(names) > 0 {
+			return names[0], sessionID
+		}
+		return id, sessionID
+	}
+	return w.recordName(account), sessionID
 }
 
 // HopsOf returns the hop records that start or end at ref, sorted by file name, each with "file"
@@ -356,14 +420,18 @@ func HopsOf(in Inputs, ref string) (res []map[string]any, err error) {
 	if err != nil {
 		return nil, err
 	}
-	all, err := newWorld(in).allHops()
+	w := newWorld(in)
+	if r, err = w.recordRef(r); err != nil {
+		return nil, err
+	}
+	all, err := w.allHops()
 	if err != nil {
 		return nil, err
 	}
 	out := []map[string]any{}
 	for _, h := range all {
 		for _, side := range []string{"from", "to"} {
-			if a, s := hopEndOf(h, side); a == r.Account && s == r.SessionID {
+			if a, s := w.hopEndOf(h, side); a == r.Account && s == r.SessionID {
 				out = append(out, h)
 				break
 			}
@@ -385,6 +453,9 @@ func Ancestors(in Inputs, ref string) (res []Ancestor, err error) {
 		return nil, err
 	}
 	w := newWorld(in)
+	if r, err = w.recordRef(r); err != nil {
+		return nil, err
+	}
 	hops, err := w.allHops()
 	if err != nil {
 		return nil, err
@@ -398,8 +469,8 @@ func Ancestors(in Inputs, ref string) (res []Ancestor, err error) {
 	}
 	hopsInto := map[key][]hopFrom{}
 	for _, h := range hops {
-		ta, ts := hopEndOf(h, "to")
-		fa, fs := hopEndOf(h, "from")
+		ta, ts := w.hopEndOf(h, "to")
+		fa, fs := w.hopEndOf(h, "from")
 		hopsInto[key{ta, ts}] = append(hopsInto[key{ta, ts}], hopFrom{h["file"].(string), key{fa, fs}})
 	}
 	cache := map[key][]located{}

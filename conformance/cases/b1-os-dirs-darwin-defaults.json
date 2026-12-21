@@ -19,7 +19,8 @@
   "expect": {
     "result": {
       "config": "/Users/p/Library/Application Support/claude-code-multi-account",
-      "state": "/Users/p/Library/Application Support/claude-code-multi-account"
+      "state": "/Users/p/Library/Application Support/claude-code-multi-account",
+      "data": "/Users/p/.local/share/claude-code-multi-account"
     }
   }
 }

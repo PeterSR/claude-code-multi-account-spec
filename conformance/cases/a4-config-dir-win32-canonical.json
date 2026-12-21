@@ -53,7 +53,8 @@
       "candidates": [
         "work"
       ],
-      "globalConfig": "C:\\Users\\p\\.claude-work\\.claude.json"
+      "globalConfig": "C:\\Users\\p\\.claude-work\\.claude.json",
+      "home": null
     }
   }
 }

@@ -27,7 +27,8 @@
   "expect": {
     "result": {
       "state": "broken",
-      "name": null
+      "name": null,
+      "home": null
     }
   }
 }

@@ -38,7 +38,8 @@
   "expect": {
     "result": {
       "state": "managed",
-      "name": "profiles"
+      "name": "profiles",
+      "home": null
     }
   }
 }

@@ -40,10 +40,15 @@
   "expect": {
     "result": {
       "state": "managed",
-      "name": "work"
+      "name": "work",
+      "home": "h.0123456789ab"
     }
   },
   "expectFs": {
-    "/home/p/.claude-slot.lock": null
+    "/home/p/.claude-slot.lock": null,
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.0123456789ab"
+    }
   }
 }

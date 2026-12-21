@@ -103,6 +103,8 @@ type Inputs struct {
 	// TempSuffix returns the "<pid>.<12 hex>" part of temp file names. Nil means the process id
 	// and random bytes. Tests can set it to make writes deterministic.
 	TempSuffix func() string
+	// HomeID returns the id of a new managed home. Nil means random. Tests can set it.
+	HomeID func() string
 }
 
 // ResolveOptions are the A4 options.

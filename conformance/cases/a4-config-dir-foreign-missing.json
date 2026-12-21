@@ -42,7 +42,8 @@
       ],
       "applied": true,
       "candidates": [],
-      "globalConfig": "/opt/new/.claude.json"
+      "globalConfig": "/opt/new/.claude.json",
+      "home": null
     }
   }
 }

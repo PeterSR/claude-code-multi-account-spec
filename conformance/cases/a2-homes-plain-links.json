@@ -1,0 +1,65 @@
+{
+  "id": "a2-homes-plain-links",
+  "description": "a plain home with two names",
+  "spec": [
+    "A2 Homes"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/srv/w": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/srv/w"
+    },
+    "/home/p/.claude-abc": {
+      "type": "symlink",
+      "target": "/srv/w"
+    }
+  },
+  "op": {
+    "name": "homes",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "homes": [
+        {
+          "id": null,
+          "kind": "default",
+          "name": "default",
+          "configDir": "/home/p/.claude",
+          "aliases": [
+            "default"
+          ],
+          "login": null,
+          "expectedLogin": null,
+          "state": "ok"
+        },
+        {
+          "id": null,
+          "kind": "plain",
+          "name": "abc",
+          "configDir": "/home/p/.claude-abc",
+          "aliases": [
+            "abc",
+            "work"
+          ],
+          "login": null,
+          "expectedLogin": null,
+          "state": "ok"
+        }
+      ]
+    }
+  }
+}

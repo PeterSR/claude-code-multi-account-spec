@@ -327,12 +327,15 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 	if !sessionIDPattern.MatchString(id) {
 		return nil, newError(CodeInvalidSessionID, "", "invalid session id %q", id)
 	}
-	if _, err := w.gate(from); err != nil {
+	source, err := w.gate(from)
+	if err != nil {
 		return nil, err
 	}
-	if _, err := w.gate(to); err != nil {
+	target, err := w.gate(to)
+	if err != nil {
 		return nil, err
 	}
+	from, to = source.name, target.name
 	if w.sameAccount(from, to) {
 		return nil, newError(CodeSameAccount, "", "%q and %q are the same account", from, to)
 	}

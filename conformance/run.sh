@@ -152,7 +152,7 @@ def fs_form(fs):
     return out
 
 
-WRITE_OPS = {'create', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim'}
+WRITE_OPS = {'create', 'move_session', 'publish_usage', 'add_alias', 'rename_alias', 'remove_alias', 'confirm_login', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim'}
 
 
 def check(case, out):

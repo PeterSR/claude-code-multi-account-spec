@@ -1,0 +1,44 @@
+{
+  "id": "b6-home-next-from",
+  "description": "current is matched by home",
+  "spec": [
+    "B6"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-12-20T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "next_from",
+    "args": {
+      "candidates": [
+        "work",
+        "h.bbbbbbbbbbbb"
+      ],
+      "current": "h.aaaaaaaaaaaa"
+    }
+  },
+  "expect": {
+    "result": {
+      "account": "h.bbbbbbbbbbbb"
+    }
+  }
+}

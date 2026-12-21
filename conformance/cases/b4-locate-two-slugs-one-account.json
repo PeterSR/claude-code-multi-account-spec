@@ -43,7 +43,8 @@
           "cwd": "/home/p/other",
           "status": "none",
           "owner": null,
-          "orgsSeen": []
+          "orgsSeen": [],
+          "home": null
         },
         {
           "account": "a",
@@ -53,7 +54,8 @@
           "cwd": "/home/p/proj",
           "status": "none",
           "owner": null,
-          "orgsSeen": []
+          "orgsSeen": [],
+          "home": null
         }
       ]
     }

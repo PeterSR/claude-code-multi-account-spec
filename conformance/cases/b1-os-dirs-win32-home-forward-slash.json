@@ -19,7 +19,8 @@
   "expect": {
     "result": {
       "config": "C:\\Users\\p\\AppData\\Roaming\\claude-code-multi-account",
-      "state": "C:\\Users\\p\\AppData\\Local\\claude-code-multi-account"
+      "state": "C:\\Users\\p\\AppData\\Local\\claude-code-multi-account",
+      "data": "C:\\Users\\p\\AppData\\Local\\claude-code-multi-account"
     }
   }
 }

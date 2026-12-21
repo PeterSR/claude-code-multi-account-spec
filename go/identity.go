@@ -27,10 +27,11 @@ func strField(m map[string]any, k string) *string {
 
 // globalConfigOf gates name and returns its effective global config file.
 func (w *world) globalConfigOf(name string) (string, error) {
-	if _, err := w.gate(name); err != nil {
+	a, err := w.gate(name)
+	if err != nil {
 		return "", err
 	}
-	return w.globalConfigPath(name), nil
+	return w.globalConfigPath(a.name), nil
 }
 
 func (w *world) identityAt(gc string) *IdentityInfo {
@@ -150,14 +151,17 @@ func formatMillis(ms float64) string {
 func Usage(in Inputs, name string) (info *UsageInfo, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	gc, err := w.globalConfigOf(name)
+	homes, err := w.lookup(name, "")
 	if err != nil {
 		return nil, err
 	}
 	if err := w.needClock(); err != nil {
 		return nil, err
 	}
-	return w.usageAt(gc, &name)
+	if len(homes) == 1 {
+		return w.usageAt(w.globalConfigPath(homes[0].name), &homes[0].name)
+	}
+	return w.usageOf(homes)
 }
 
 // UsageFor is Usage for a resolution (see [IdentityFor]).
@@ -194,13 +198,14 @@ type StoredCredentials struct {
 func Credentials(in Inputs, name string) (res *StoredCredentials, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	if _, err := w.gate(name); err != nil {
+	a, err := w.gate(name)
+	if err != nil {
 		return nil, err
 	}
 	if err := w.needClock(); err != nil {
 		return nil, err
 	}
-	p := w.p.join(w.configHome(name), ".credentials.json")
+	p := w.p.join(w.configHome(a.name), ".credentials.json")
 	if l, err := w.fs.Lstat(p); err != nil || l.Type.IsLink() {
 		return nil, nil
 	}

@@ -11,8 +11,7 @@ Layout:
 - `conformance/cases/*.json` one case per file, prefix = spec section (`a2-`, `a3-`, `a4-`, `b1-` ...).
 - `conformance/run.sh` runs every case against every available runner and compares.
 - `conformance/validate_cases.py` checks that every case file is well formed.
-- `conformance/gen/` holds the tables the case files are generated from, and `reference_runner.py`,
-  a single-file runner used only to cross-check the cases. It is not one of the three libraries.
+- `conformance/gen/` holds the tables the case files are generated from.
 - `spec/reserved.json` is read by runners from `$CONFORMANCE_REPO_ROOT/spec/reserved.json` (run.sh sets it
   to the absolute repo root; when unset use the working directory) unless the case carries its own
   `reserved` list.
@@ -38,7 +37,7 @@ failure. Output:
 ```
 
 plus `"fs": {...}` (a full dump, section 3.6) for every write op, on success AND on error. Write ops
-are `create`, `handover_session`, `move_session`, `mark_limited`, `clear_limited`, `adopt`, `activate`,
+are `create`, `add_alias`, `rename_alias`, `remove_alias`, `confirm_login`, `publish_usage`, `handover_session`, `move_session`, `mark_limited`, `clear_limited`, `adopt`, `activate`,
 `update_spec_file`, `claim`, `unclaim`. Read ops
 MUST NOT change the fs and need not dump it.
 
@@ -245,14 +244,16 @@ given value, key order irrelevant). Paths not listed are not checked, except for
 
 ## 4. Fixed behaviours shared by every op
 
-- **Account gate** (ops that take an account `name` and read or write inside it): validate grammar
-  (`INVALID_NAME`), then `default` is always present; otherwise the account must be discovered
+- **References** (SPEC.md A2): `name`, `from`, `to`, `current`, `candidates`, `names` and `ref` take every form. Below, `name`
+  is what the reference leads to. The id of a home made by `create` or `adopt` is always `h.0123456789ab`.
+- **Account gate** (ops that take an account and read or write inside it): validate the form
+  (`INVALID_NAME`), then for a name `default` is always present; otherwise the account must be discovered
   (`ACCOUNT_NOT_FOUND`, path = `join(home, ".claude-"+name)`), and not dangling or unreadable
-  (`ACCOUNT_UNAVAILABLE`, same path). Pure ops (`canonical_path`, `env`, `credential_locations`, `os_dirs`, `project_slug`, `parse_session_ref`,
+  (`ACCOUNT_UNAVAILABLE`, same path). `env` and `credential_locations` gate only an account form. Pure ops (`canonical_path`, `os_dirs`, `project_slug`, `parse_session_ref`,
   `format_session_ref`, `limit_from_status_line`, `limit_from_usage`) do not gate; `locate_session` and
   `sessions_for_all` search every `ok` account instead of taking one. `hops_of` and `ancestors` do not gate either: they read
   records, and the accounts they name may be gone.
-- **Config home** of an account: `default` is `join(home, ".claude")`, a named account is its
+- **Config home** of an account: `default` is `join(home, ".claude")`, a managed home its own path, another account its
   canonical path. All reads inside an account go through that path (links followed by the FS).
 - **Global config file** of an account (A1): if `<config home>/.config.json` exists (`stat` ok and a
   file) it is that. Otherwise `.claude<suffix>.json` where suffix is `-custom-oauth` when
@@ -313,7 +314,7 @@ grammar and is not `default`. Reserved names are allowed (pure function). Never 
 Account:
 
 ```
-{"name", "configDir", "state": "ok"|"dangling"|"unreadable", "hasSpecFile": bool,
+{"name", "home": string|null, "configDir", "state": "ok"|"dangling"|"unreadable"|"conflict", "hasSpecFile": bool,
  "hasGlobalConfig": bool, "aliasOf": string|null,
  "specError": null | {"code": "SPEC_FILE_INVALID", "path": "<spec file path>"},
  "warnings": [Warning...]}
@@ -562,8 +563,9 @@ Result `null` when there is no data or no `oauthAccount` object, else
 `oauthAccount`, or `null` unless both are strings that match `[A-Za-z0-9][A-Za-z0-9-]{0,63}` as a whole. The login key
 is `<accountUuid>.<organizationUuid>`.
 
-**`accounts_with_login`** args `{login}`. Result `{"accounts": [names]}`: the account set of `select_accounts` without
-`names`, those whose `login` has both ids equal. `INVALID_ENTRY` when the argument is not a known login.
+**`resolve_reference`** args `{ref}`, **`homes`** args `{}` (result `{"homes": [...]}`), **`add_alias`** args `{ref, alias, link?}`,
+**`rename_alias`** args `{alias, to}`, **`remove_alias`** args `{alias, link?}` and **`confirm_login`** args `{ref}` are the operations of
+SPEC.md A2 and A3 with their results as written there.
 
 **`usage`** args `{name, source?}` or `{"resolve": true, source?}` (as `identity`). The sources and their order are
 SPEC.md B2. `source`, when given, makes the runner set the program's own usage source: a map from the login key
@@ -956,6 +958,7 @@ Spec codes (SPEC.md A4 table): `INVALID_NAME`, `RESERVED_NAME`, `ACCOUNT_NOT_FOU
 `ACCOUNT_UNAVAILABLE`, `ACCOUNT_EXISTS`, `ENV_CONFLICT`, `MARKER_INVALID`, `CLAIM_CONFLICT`,
 `SPEC_FILE_INVALID`, `INVALID_SESSION_ID`, `SAME_ACCOUNT`, `SESSION_NOT_FOUND`, `SESSION_LIVE`,
 `SESSION_EXISTS`, `STATE_FILE_INVALID`, `INVALID_ENTRY`, `SLOT_UNSUPPORTED`, `SLOT_STATE`,
-`SLOT_CONFLICT`, `SLOT_TARGET_INVALID`, `DESTINATION_BLOCKED`, `SESSION_DIVERGED`, `INVALID_SESSION_REF`, `LOCK_BUSY`, `IO_ERROR`. Warning codes: `EMPTY_ENV`,
+`SLOT_CONFLICT`, `SLOT_TARGET_INVALID`, `DESTINATION_BLOCKED`, `SESSION_DIVERGED`, `INVALID_SESSION_REF`, `REFERENCE_AMBIGUOUS`, `ALIAS_CONFLICT`,
+`HOME_NOT_MANAGED`, `LAST_ALIAS`, `LOGIN_MISMATCH`, `LOGIN_UNKNOWN`, `LOCK_BUSY`, `IO_ERROR`. Warning codes: `LOGIN_MISMATCH`, `LOGIN_UNKNOWN`, `EMPTY_ENV`,
 `ENV_NOT_APPLIED`, `NON_CANONICAL_CONFIG_DIR`, `NOT_A_DIRECTORY`, `MARKER_IGNORED_IN_REPO`,
 `CANDIDATE_UNAVAILABLE`, `RESERVED_NAME`.

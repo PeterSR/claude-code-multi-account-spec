@@ -1,0 +1,49 @@
+{
+  "id": "b1-home-keychain",
+  "description": "the keychain item is that of the path of the home",
+  "spec": [
+    "B1"
+  ],
+  "platform": "darwin",
+  "caseInsensitive": true,
+  "home": "/Users/p",
+  "cwd": "/Users/p",
+  "env": {
+    "USER": "p"
+  },
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/Users/p": {
+      "type": "dir"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/aliases/work": {
+      "type": "file",
+      "content": "h.aaaaaaaaaaaa\n"
+    }
+  },
+  "op": {
+    "name": "credential_locations",
+    "args": {
+      "name": "work"
+    }
+  },
+  "expect": {
+    "result": {
+      "locations": [
+        {
+          "keychain": {
+            "service": "Claude Code-credentials-9cf491a9",
+            "account": "p"
+          }
+        },
+        {
+          "file": "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.credentials.json"
+        }
+      ]
+    }
+  }
+}
