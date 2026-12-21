@@ -4,6 +4,7 @@ import { guarded, MultiAccountError } from "./errors.js";
 import { fsCode } from "./fs.js";
 import { fastForwardState, handoverSession, surveyHandover } from "./handover.js";
 import type { TargetHolds } from "./handover.js";
+import { readSessions } from "./sessions.js";
 import { identity } from "./identity.js";
 import { locateIn } from "./locate.js";
 import type { LocatedSession, SessionLocation } from "./locate.js";
@@ -20,6 +21,7 @@ export interface Resume {
 /** Result of {@link flowPlan} (B8). `accountsDiffer` and `crossesOrg` are `true`, `false` or `"unknown"`. */
 export interface FlowPlan {
   sourceStatus: "live" | "unknown" | "dead" | "none";
+  targetStatus: "live" | "unknown" | "dead" | "none";
   targetHolds: TargetHolds;
   accountsDiffer: boolean | "unknown";
   crossesOrg: boolean | "unknown";
@@ -95,6 +97,8 @@ async function planFlow(ctx: Ctx, inputs: Inputs, ref: string, to: string): Prom
   const source = first.loc;
   const sv = await surveyHandover(ctx, sessionId, account, to);
   const { holds } = await fastForwardState(ctx, sessionId, sv);
+  const toStates = new Set((await readSessions(ctx, to)).filter((x) => x.sessionId === sessionId).map((x) => x.status));
+  const targetStatus = (["live", "unknown", "dead"] as const).find((x) => toStates.has(x)) ?? "none";
   const ident = await identity(inputs, to);
   const fromUuid = source.owner?.accountUuid ?? null;
   const toUuid = ident?.accountUuid ?? null;
@@ -106,7 +110,7 @@ async function planFlow(ctx: Ctx, inputs: Inputs, ref: string, to: string): Prom
   const args = ["--resume", sessionId];
   if (accountsDiffer !== false) args.push("--allow-account-switch");
   return {
-    plan: { sourceStatus: source.status, targetHolds: holds, accountsDiffer, crossesOrg, resume: { cwd: source.cwd, args } },
+    plan: { sourceStatus: source.status, targetStatus, targetHolds: holds, accountsDiffer, crossesOrg, resume: { cwd: source.cwd, args } },
     account,
     sessionId,
     source,
@@ -248,7 +252,7 @@ export function hopsOf(inputs: Inputs, ref: string): Promise<StoredHop[]> {
 
 /**
  * `ancestors(ref)`: walks back from a session, oldest first (B8). The parent of a session is the `from` of the last
- * hop record (by file name) that ends at it, with `via: "switch"`; else the first other session id in the first
+ * hop record (by file name) that ends at it and sorts before the hop the walk arrived through, with `via: "switch"`; else the first other session id in the first
  * `derived-from` line of its account's newest transcript, with that entry's `via`. The walk stops at a session
  * without a parent, at a parent already visited, after 1000 steps, or at a parent whose transcript is not found.
  * The last entry is `ref`.
@@ -258,10 +262,14 @@ export function ancestors(inputs: Inputs, ref: string): Promise<Ancestor[]> {
     const r = parseSessionRef(ref);
     const ctx = new Ctx(inputs);
     const id = (a: string, s: string): string => JSON.stringify([a, s]);
-    const parentOf = new Map<string, { account: string; sessionId: string }>();
+    // per session, the from of every hop that ends at it with the hop's file name, in file name order
+    const hopsInto = new Map<string, { file: string; from: { account: string; sessionId: string } }[]>();
     for (const h of await allHops(ctx, inputs)) {
       const t = end(h, "to");
-      parentOf.set(id(t.account, t.sessionId), end(h, "from"));
+      const k = id(t.account, t.sessionId);
+      const list = hopsInto.get(k) ?? [];
+      list.push({ file: h.file, from: end(h, "from") });
+      hopsInto.set(k, list);
     }
     const cache = new Map<string, LocatedSession[]>();
     const lookup = async (account: string, sessionId: string): Promise<LocatedSession[]> => {
@@ -282,29 +290,43 @@ export function ancestors(inputs: Inputs, ref: string): Promise<Ancestor[]> {
       }
       return null;
     };
+    // a step is bounded by the hop it arrived through ("" for the start and for derived-from steps)
     let cur = { account: r.account, sessionId: r.sessionId };
+    let bound = "";
     const chain = [cur];
     const vias: (string | null)[] = [null];
-    const seen = new Set([id(cur.account, cur.sessionId)]);
+    const seen = new Set([JSON.stringify([cur.account, cur.sessionId, bound])]);
     for (let step = 0; step < MAX_STEPS; step++) {
       let parent: { account: string; sessionId: string };
       let via: string | null;
-      const hop = parentOf.get(id(cur.account, cur.sessionId));
+      let pbound = "";
+      const list = hopsInto.get(id(cur.account, cur.sessionId)) ?? [];
+      let hop: (typeof list)[number] | undefined;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const cand = list[i] as (typeof list)[number];
+        if (bound === "" || cand.file < bound) {
+          hop = cand;
+          break;
+        }
+      }
       if (hop !== undefined) {
-        parent = hop;
+        parent = hop.from;
         via = "switch";
+        pbound = hop.file;
       } else {
         const d = await derivedParent(cur.account, cur.sessionId);
         if (d === null) break;
         parent = { account: cur.account, sessionId: d.sessionId };
         via = d.via;
       }
-      if (seen.has(id(parent.account, parent.sessionId))) break;
-      seen.add(id(parent.account, parent.sessionId));
+      const key = JSON.stringify([parent.account, parent.sessionId, pbound]);
+      if (seen.has(key)) break;
+      seen.add(key);
       vias[vias.length - 1] = via;
       chain.push(parent);
       vias.push(null);
       cur = parent;
+      bound = pbound;
       if ((await lookup(cur.account, cur.sessionId)).length === 0) break;
     }
     const out: Ancestor[] = [];

@@ -18,6 +18,7 @@ from .jsonio import parse_json
 from .locate import locate_in
 from .models import Ancestor, FlowPlan, FlowResult, Resume, SessionLocation
 from .osdirs import os_dirs
+from .sessions import live_sessions_in
 from .sessionref import SESSION_ID_RE, parse_session_ref
 from .timeutil import format_time
 
@@ -56,7 +57,9 @@ def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[FlowPlan, Sessi
     args = ["--resume", r.session_id]
     if differ is not False:
         args.append("--allow-account-switch")
-    plan = FlowPlan(source.status, holds, differ, crosses, Resume(source.cwd, args))
+    to_states = {x.status for x in live_sessions_in(ctx, to) if x.session_id == r.session_id}
+    target_status = next((x for x in ("live", "unknown", "dead") if x in to_states), "none")
+    plan = FlowPlan(source.status, target_status, holds, differ, crosses, Resume(source.cwd, args))
     return plan, source, _representative(ctx, to), ident
 
 
@@ -193,13 +196,17 @@ def hops_of(inp: Inputs, ref: str) -> list[dict[str, Any]]:
 @io_errors
 def ancestors(inp: Inputs, ref: str) -> list[Ancestor]:
     """Walk back from `ref`, oldest first (B8). The parent of a session is the `from` of the last
-    hop record that ends at it (`via: "switch"`), else the first other session id in the first
+    hop record that ends at it and sorts before the hop the walk arrived through (`via: "switch"`; a
+    round trip is walked back through both hops), else the first other session id in the first
     `derived-from` line of its account's newest transcript. The last entry is `ref`."""
     r = parse_session_ref(ref)
     ctx = Context(inp)
-    parent_of: dict[tuple[str, str], tuple[str, str]] = {}
-    for h in _all_hops(ctx, inp):  # sorted by file name: a later record overrides
-        parent_of[(h["to"]["account"], h["to"]["sessionId"])] = (h["from"]["account"], h["from"]["sessionId"])
+    # per session, (hop file name, from) of every hop that ends at it, in file name order
+    hops_into: dict[tuple[str, str], list[tuple[str, tuple[str, str]]]] = {}
+    for h in _all_hops(ctx, inp):
+        hops_into.setdefault((h["to"]["account"], h["to"]["sessionId"]), []).append(
+            (h["file"], (h["from"]["account"], h["from"]["sessionId"]))
+        )
     cache: dict[tuple[str, str], list[tuple[SessionLocation, list[object] | None]]] = {}
 
     def lookup(key: tuple[str, str]) -> list[tuple[SessionLocation, list[object] | None]]:
@@ -217,26 +224,28 @@ def ancestors(inp: Inputs, ref: str) -> list[Ancestor]:
                 return sid, via if isinstance(via, str) else None
         return None
 
+    # a step is bounded by the hop it arrived through ("" for the start and for derived-from steps)
     cur = (r.account, r.session_id)
+    bound = ""
     chain: list[tuple[str, str]] = [cur]
     vias: list[str | None] = [None]  # vias[i]: how chain[i] continued from chain[i + 1]
-    seen = {cur}
+    seen = {(cur, bound)}
     for _ in range(MAX_STEPS):
-        link = parent_of.get(cur)
-        if link is not None:
-            parent, via = link, "switch"
+        hop = next(((f, frm) for f, frm in reversed(hops_into.get(cur, [])) if bound == "" or f < bound), None)
+        if hop is not None:
+            parent, via, pbound = hop[1], "switch", hop[0]
         else:
             d = derived_parent(cur)
             if d is None:
                 break
-            parent, via = (cur[0], d[0]), d[1]
-        if parent in seen:
+            parent, via, pbound = (cur[0], d[0]), d[1], ""
+        if (parent, pbound) in seen:
             break
-        seen.add(parent)
+        seen.add((parent, pbound))
         vias[-1] = via
         chain.append(parent)
         vias.append(None)
-        cur = parent
+        cur, bound = parent, pbound
         if not lookup(cur):
             break
     out = [Ancestor(a, s, v, True) for (a, s), v in zip(chain, vias)]

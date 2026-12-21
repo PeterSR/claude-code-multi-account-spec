@@ -1,0 +1,56 @@
+{
+  "id": "b4-ff-unpaired-target-transcript-source-link",
+  "description": "a link at the source transcript is no transcript: the target one is unpaired",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-x/sess-1.jsonl": {
+      "type": "symlink",
+      "target": "/data/s.jsonl"
+    },
+    "/data/s.jsonl": {
+      "type": "file",
+      "content": "s"
+    },
+    "/home/p/.claude-a/tasks/sess-1/t.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude-b/projects/-home-p-x/sess-1.jsonl": {
+      "type": "file",
+      "content": "s"
+    }
+  },
+  "op": {
+    "name": "handover_session",
+    "args": {
+      "id": "sess-1",
+      "from": "a",
+      "to": "b",
+      "fastForward": true
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "SESSION_EXISTS",
+      "path": null
+    }
+  }
+}

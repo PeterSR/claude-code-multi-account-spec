@@ -14,7 +14,9 @@ export interface HandoverOptions {
    * For moving a session back to an account that still holds an older copy: when every destination transcript
    * that has a source counterpart is a byte prefix of it (equal counts), every destination location of the id
    * is replaced as with `overwrite`; otherwise `SESSION_DIVERGED`. Ignored with `overwrite`; with no pair of
-   * transcripts the plain `SESSION_EXISTS` rule applies.
+   * transcripts the plain `SESSION_EXISTS` rule applies. Right after the source liveness check it also refuses
+   * `SESSION_LIVE` for a session with this id in the target that B3 reports live (or unknown without `force`),
+   * and `SESSION_EXISTS` for a target transcript under a project folder where the source has none.
    */
   fastForward?: boolean;
 }
@@ -45,6 +47,8 @@ export interface HandoverSurvey {
   skippedParents: Set<string>;
   /** Plain-dir slugs of the source. */
   sourceSlugs: Set<string>;
+  /** Plain-dir slugs of the destination. */
+  destSlugs: Set<string>;
   srcLocs: { rel: string; type: string }[];
   dstLocs: { rel: string; type: string }[];
 }
@@ -122,7 +126,7 @@ export async function surveyHandover(ctx: Ctx, id: string, from: string, to: str
 
   const srcLocs = await locations(src, rels(srcSlugs, !sf.projectsBad, srcFlat));
   const dstLocs = await locations(dst, rels(destSlugs, !st.projectsBad, dstFlat));
-  return { src, dst, at, parentKind, skippedParents, sourceSlugs: sf.plain, srcLocs, dstLocs };
+  return { src, dst, at, parentKind, skippedParents, sourceSlugs: sf.plain, destSlugs: st.plain, srcLocs, dstLocs };
 }
 
 export type TargetHolds = "none" | "prefix" | "diverged" | "other";
@@ -163,6 +167,18 @@ async function handover(inputs: Inputs, id: string, from: string, to: string, op
     throw new MultiAccountError("SESSION_NOT_FOUND", `session ${id} not found in ${from}`);
   }
   refuseIfBlocked(await readSessions(ctx, from), opts.force === true, id);
+  if (opts.fastForward === true && opts.overwrite !== true) {
+    // the target's copy is about to be replaced: refuse while it is in use, and refuse a transcript under a slug
+    // where the source has none (it would be deleted without being compared)
+    refuseIfBlocked(await readSessions(ctx, to), opts.force === true, id);
+    const isFile = (p: string): Promise<boolean> => fs.lstat(p).then((x) => x.type === "file", () => false);
+    for (const slug of [...sv.destSlugs].sort(byteCompare)) {
+      const rel = `projects/${slug}/${id}.jsonl`;
+      if ((await isFile(at(dst, rel))) && !(await isFile(at(src, rel)))) {
+        throw new MultiAccountError("SESSION_EXISTS", `${to} holds ${rel} and ${from} has no such transcript`);
+      }
+    }
+  }
   for (const { rel } of srcLocs) {
     const parts = rel.split("/");
     const needed = parts[0] === "projects" ? ["projects", `projects/${parts[1]}`] : [parts[0] as string];

@@ -1,6 +1,6 @@
 {
   "id": "b8-ancestors-cycle-hops",
-  "description": "two hops that point at each other: the walk stops when a session repeats",
+  "description": "a to b then b to a, asked from b: a:x is reached through the first hop and the later hop back into it is not before it, so the walk stops",
   "spec": [
     "B8"
   ],

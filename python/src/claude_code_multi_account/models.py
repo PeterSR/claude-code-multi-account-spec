@@ -233,6 +233,7 @@ class FlowPlan:
     """B8: what a hop would do. `accounts_differ` and `crosses_org` are True, False or "unknown"."""
 
     source_status: str  # "live" | "unknown" | "dead" | "none"
+    target_status: str  # B3 status of the session id in the target account, same values
     target_holds: str  # "none" | "prefix" | "diverged" | "other"
     accounts_differ: bool | str
     crosses_org: bool | str

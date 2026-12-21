@@ -1483,7 +1483,9 @@ class Lib:
         else:
             crosses = any(o != to_org for o in orgs)
         args = ['--resume', sid] + ([] if differ is False else ['--allow-account-switch'])
-        plan = {'sourceStatus': src['status'], 'targetHolds': holds, 'accountsDiffer': differ, 'crossesOrg': crosses,
+        tsts = [x['status'] for x in self.sessions(to) if x['sessionId'] == sid]
+        tstatus = 'live' if 'live' in tsts else 'unknown' if 'unknown' in tsts else 'dead' if 'dead' in tsts else 'none'
+        plan = {'sourceStatus': src['status'], 'targetStatus': tstatus, 'targetHolds': holds, 'accountsDiffer': differ, 'crossesOrg': crosses,
                 'resume': {'cwd': src['cwd'], 'args': args}}
         return account, sid, to, src, ident, plan
 
@@ -1587,9 +1589,10 @@ class Lib:
 
     def op_ancestors(self, args):
         account, sid = self.hop_ref(args['ref'])
-        parent_of = {}
+        hops_into = {}
         for h in self.all_hops():
-            parent_of[(h['to']['account'], h['to']['sessionId'])] = (h['from']['account'], h['from']['sessionId'])
+            hops_into.setdefault((h['to']['account'], h['to']['sessionId']), []).append(
+                (h['file'], (h['from']['account'], h['from']['sessionId'])))
 
         def entries(key):
             if SESSION_ID_RE.fullmatch(key[1]) is None:
@@ -1607,22 +1610,24 @@ class Lib:
                     return i, v if isinstance(v, str) else None
             return None
         chain = [(account, sid, None)]
-        seen = {(account, sid)}
-        cur = (account, sid)
+        cur, bound = (account, sid), ''
+        seen = {(cur, bound)}
         for _ in range(1000):
-            if cur in parent_of:
-                par, via = parent_of[cur], 'switch'
+            cands = [(f, fr) for f, fr in hops_into.get(cur, []) if bound == '' or f < bound]
+            if cands:
+                pbound, par = cands[-1]
+                via = 'switch'
             else:
                 d = derived(cur)
                 if d is None:
                     break
-                par, via = (cur[0], d[0]), d[1]
-            if par in seen:
+                par, via, pbound = (cur[0], d[0]), d[1], ''
+            if (par, pbound) in seen:
                 break
-            seen.add(par)
+            seen.add((par, pbound))
             chain[-1] = (chain[-1][0], chain[-1][1], via)
             chain.append((par[0], par[1], None))
-            cur = par
+            cur, bound = par, pbound
             if not entries(cur):
                 break
         out = [{'account': a, 'sessionId': s_, 'via': v, 'found': True} for a, s_, v in chain]
@@ -2044,6 +2049,17 @@ class Lib:
         if not any(t in ('file', 'dir') for _, t in sl):
             raise Err('SESSION_NOT_FOUND')
         self.blocked_by_sessions(self.sessions(fr), force, match=id_)
+        if args.get('fastForward') and not args.get('overwrite'):
+            self.blocked_by_sessions(self.sessions(to), force, match=id_)
+            for sg in sorted(dst_slugs, key=lambda x: x.encode('utf-8')):
+                rel = 'projects/%s/%s.jsonl' % (sg, id_)
+                def is_file(root):
+                    try:
+                        return fs.lstat(P.join(root, *rel.split('/'))).type == 'file'
+                    except FsErr:
+                        return False
+                if is_file(dst) and not is_file(src):
+                    raise Err('SESSION_EXISTS')
         for r, _ in sl:
             chain = ['projects', '/'.join(r.split('/')[:2])] if r.startswith('projects/') else [r.split('/')[0]]
             for par in chain:

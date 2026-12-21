@@ -1,0 +1,83 @@
+{
+  "id": "b8-ancestors-round-trip-from-target",
+  "description": "a to b then back to a, asked from b:x: the later hop back is ignored, the walk reaches a:x through the first hop and goes into its lineage",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/x.jsonl": {
+      "type": "file",
+      "content": "{\"type\": \"derived-from\", \"v\": 1, \"sessions\": [{\"type\": \"claude_code_session\", \"id\": \"p1\", \"via\": \"compact\"}]}\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/p1.jsonl": {
+      "type": "file",
+      "content": "{\"type\": \"derived-from\", \"v\": 1, \"sessions\": [{\"type\": \"claude_code_session\", \"id\": \"p0\", \"via\": \"resume\"}]}\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/p0.jsonl": {
+      "type": "file",
+      "content": "",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-b/projects/-home-p-proj/x.jsonl": {
+      "type": "file",
+      "content": "",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.local/state/claude-code-multi-account/hops/20261001T100000Z-1.json": {
+      "type": "file",
+      "content": "{\"version\": 1, \"via\": \"switch\", \"at\": \"2026-10-06T12:00:00Z\", \"from\": {\"account\": \"a\", \"sessionId\": \"x\", \"accountUuid\": null, \"organizationUuid\": null}, \"to\": {\"account\": \"b\", \"sessionId\": \"x\", \"accountUuid\": null, \"organizationUuid\": null}}"
+    },
+    "/home/p/.local/state/claude-code-multi-account/hops/20261002T100000Z-1.json": {
+      "type": "file",
+      "content": "{\"version\": 1, \"via\": \"switch\", \"at\": \"2026-10-06T12:00:00Z\", \"from\": {\"account\": \"b\", \"sessionId\": \"x\", \"accountUuid\": null, \"organizationUuid\": null}, \"to\": {\"account\": \"a\", \"sessionId\": \"x\", \"accountUuid\": null, \"organizationUuid\": null}}"
+    }
+  },
+  "op": {
+    "name": "ancestors",
+    "args": {
+      "ref": "b:x"
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": [
+        {
+          "account": "a",
+          "sessionId": "p0",
+          "via": null,
+          "found": true
+        },
+        {
+          "account": "a",
+          "sessionId": "p1",
+          "via": "resume",
+          "found": true
+        },
+        {
+          "account": "a",
+          "sessionId": "x",
+          "via": "compact",
+          "found": true
+        },
+        {
+          "account": "b",
+          "sessionId": "x",
+          "via": "switch",
+          "found": true
+        }
+      ]
+    }
+  }
+}

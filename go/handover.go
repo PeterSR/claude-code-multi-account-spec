@@ -19,6 +19,9 @@ type HandoverOptions struct {
 	// destination transcript that has a source counterpart is a byte prefix of it (equal counts), every
 	// destination location of the id is replaced as with Overwrite, otherwise the error is
 	// SESSION_DIVERGED. It is ignored with Overwrite; with no pair of transcripts SESSION_EXISTS applies.
+	// Right after the source liveness check it also refuses SESSION_LIVE for a session with this id in the
+	// target that B3 reports live (or unknown without Force), and SESSION_EXISTS for a target transcript
+	// under a project folder where the source has none.
 	FastForward bool
 }
 
@@ -344,6 +347,21 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 	}
 	if err := blockedBy(w.sessions(from), opts.Force, &id); err != nil {
 		return nil, err
+	}
+	if opts.FastForward && !opts.Overwrite {
+		// the target's copy is about to be replaced: refuse while it is in use, and refuse a transcript
+		// under a slug where the source has none (it would be deleted without being compared)
+		if err := blockedBy(w.sessions(to), opts.Force, &id); err != nil {
+			return nil, err
+		}
+		dstSlugs := slices.Clone(sv.dl.slugs)
+		sort.Strings(dstSlugs)
+		for _, slug := range dstSlugs {
+			rel := "projects/" + slug + "/" + id + ".jsonl"
+			if w.isRegularNoFollow(w.relPath(dst, rel)) && !w.isRegularNoFollow(w.relPath(src, rel)) {
+				return nil, newError(CodeSessionExists, "", "session %q has a transcript in %q under project %q that %q lacks", id, to, slug, from)
+			}
+		}
 	}
 	// a destination parent that is a link (or file) and would receive a location is an error
 	for _, l := range srcLocs {

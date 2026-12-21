@@ -35,6 +35,7 @@
   "expect": {
     "result": {
       "sourceStatus": "none",
+      "targetStatus": "none",
       "targetHolds": "none",
       "accountsDiffer": "unknown",
       "crossesOrg": "unknown",

@@ -1,0 +1,87 @@
+{
+  "id": "b8-ancestors-four-hops-round-trips",
+  "description": "a to b, b to a, a to b, b to a, asked from a:x: every hop is walked once, in reverse file name order",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/x.jsonl": {
+      "type": "file",
+      "content": "",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-b/projects/-home-p-proj/x.jsonl": {
+      "type": "file",
+      "content": "",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.local/state/claude-code-multi-account/hops/20261001T100000Z-1.json": {
+      "type": "file",
+      "content": "{\"version\": 1, \"via\": \"switch\", \"at\": \"2026-10-06T12:00:00Z\", \"from\": {\"account\": \"a\", \"sessionId\": \"x\", \"accountUuid\": null, \"organizationUuid\": null}, \"to\": {\"account\": \"b\", \"sessionId\": \"x\", \"accountUuid\": null, \"organizationUuid\": null}}"
+    },
+    "/home/p/.local/state/claude-code-multi-account/hops/20261002T100000Z-1.json": {
+      "type": "file",
+      "content": "{\"version\": 1, \"via\": \"switch\", \"at\": \"2026-10-06T12:00:00Z\", \"from\": {\"account\": \"b\", \"sessionId\": \"x\", \"accountUuid\": null, \"organizationUuid\": null}, \"to\": {\"account\": \"a\", \"sessionId\": \"x\", \"accountUuid\": null, \"organizationUuid\": null}}"
+    },
+    "/home/p/.local/state/claude-code-multi-account/hops/20261003T100000Z-1.json": {
+      "type": "file",
+      "content": "{\"version\": 1, \"via\": \"switch\", \"at\": \"2026-10-06T12:00:00Z\", \"from\": {\"account\": \"a\", \"sessionId\": \"x\", \"accountUuid\": null, \"organizationUuid\": null}, \"to\": {\"account\": \"b\", \"sessionId\": \"x\", \"accountUuid\": null, \"organizationUuid\": null}}"
+    },
+    "/home/p/.local/state/claude-code-multi-account/hops/20261004T100000Z-1.json": {
+      "type": "file",
+      "content": "{\"version\": 1, \"via\": \"switch\", \"at\": \"2026-10-06T12:00:00Z\", \"from\": {\"account\": \"b\", \"sessionId\": \"x\", \"accountUuid\": null, \"organizationUuid\": null}, \"to\": {\"account\": \"a\", \"sessionId\": \"x\", \"accountUuid\": null, \"organizationUuid\": null}}"
+    }
+  },
+  "op": {
+    "name": "ancestors",
+    "args": {
+      "ref": "a:x"
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": [
+        {
+          "account": "a",
+          "sessionId": "x",
+          "via": null,
+          "found": true
+        },
+        {
+          "account": "b",
+          "sessionId": "x",
+          "via": "switch",
+          "found": true
+        },
+        {
+          "account": "a",
+          "sessionId": "x",
+          "via": "switch",
+          "found": true
+        },
+        {
+          "account": "b",
+          "sessionId": "x",
+          "via": "switch",
+          "found": true
+        },
+        {
+          "account": "a",
+          "sessionId": "x",
+          "via": "switch",
+          "found": true
+        }
+      ]
+    }
+  }
+}

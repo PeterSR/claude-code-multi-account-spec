@@ -40,6 +40,8 @@ type Resume struct {
 type FlowPlanResult struct {
 	// SourceStatus is the status of the newest source entry: live, unknown, dead or none.
 	SourceStatus string `json:"sourceStatus"`
+	// TargetStatus is B3's status for the session id in the target account: live, unknown, dead or none.
+	TargetStatus string `json:"targetStatus"`
 	// TargetHolds is none, prefix, diverged or other.
 	TargetHolds    string `json:"targetHolds"`
 	AccountsDiffer Tri    `json:"accountsDiffer"`
@@ -134,6 +136,7 @@ func (w *world) planFlow(ref, to string) (*flowPlanned, error) {
 	if err != nil {
 		return nil, err
 	}
+	targetStatus := w.statusOf(w.sessions(to), r.SessionID)
 	ident := w.identityAt(w.globalConfigPath(to))
 	var fromUUID, fromOrg, toUUID, toOrg *string
 	if source.Owner != nil {
@@ -164,7 +167,7 @@ func (w *world) planFlow(ref, to string) (*flowPlanned, error) {
 		args = append(args, "--allow-account-switch")
 	}
 	return &flowPlanned{
-		plan:   FlowPlanResult{SourceStatus: source.Status, TargetHolds: holds, AccountsDiffer: differ, CrossesOrg: crosses, Resume: Resume{Cwd: source.Cwd, Args: args}},
+		plan:   FlowPlanResult{SourceStatus: source.Status, TargetStatus: targetStatus, TargetHolds: holds, AccountsDiffer: differ, CrossesOrg: crosses, Resume: Resume{Cwd: source.Cwd, Args: args}},
 		ref:    r,
 		source: source,
 		toRep:  w.representative(to),
@@ -370,9 +373,10 @@ func HopsOf(in Inputs, ref string) (res []map[string]any, err error) {
 }
 
 // Ancestors walks back from ref, oldest first (B8). The parent of a session is the from of the last
-// hop record (by file name) that ends at it, with via "switch"; else the first other session id in
+// hop record (by file name) that ends at it and sorts before the hop the walk arrived through (any
+// hop for ref itself), with via "switch", so a round trip is walked back through both hops; else the first other session id in
 // the first derived-from line of its account's newest transcript, with that entry's via. The walk
-// stops at a session without a parent, at a parent already visited, after 1000 steps, or at a parent
+// stops at a session without a parent, at a parent already visited with the same hop bound, after 1000 steps, or at a parent
 // whose transcript is not found. The last entry is ref.
 func Ancestors(in Inputs, ref string) (res []Ancestor, err error) {
 	defer func() { err = ioErr(err) }()
@@ -386,11 +390,17 @@ func Ancestors(in Inputs, ref string) (res []Ancestor, err error) {
 		return nil, err
 	}
 	type key struct{ account, id string }
-	parentOf := map[key]key{}
+	// hopsInto lists, per session, the from of every hop that ends at it with that hop's file name,
+	// in file name order.
+	type hopFrom struct {
+		file string
+		from key
+	}
+	hopsInto := map[key][]hopFrom{}
 	for _, h := range hops {
 		ta, ts := hopEndOf(h, "to")
 		fa, fs := hopEndOf(h, "from")
-		parentOf[key{ta, ts}] = key{fa, fs}
+		hopsInto[key{ta, ts}] = append(hopsInto[key{ta, ts}], hopFrom{h["file"].(string), key{fa, fs}})
 	}
 	cache := map[key][]located{}
 	lookup := func(k key) ([]located, error) {
@@ -425,35 +435,46 @@ func Ancestors(in Inputs, ref string) (res []Ancestor, err error) {
 		}
 		return "", nil, false, nil
 	}
-	cur := key{r.Account, r.SessionID}
-	chain := []key{cur}
+	// A step is bounded by the hop it arrived through (empty for the start and for derived-from steps).
+	type node struct {
+		k     key
+		bound string
+	}
+	cur := node{key{r.Account, r.SessionID}, ""}
+	chain := []key{cur.k}
 	vias := []*string{nil}
-	seen := map[key]bool{cur: true}
+	seen := map[node]bool{cur: true}
 	for step := 0; step < maxAncestorSteps; step++ {
-		var parent key
+		var parent node
 		var via *string
-		if p, ok := parentOf[cur]; ok {
-			s := "switch"
-			parent, via = p, &s
-		} else {
-			id, v, ok, err := derivedParent(cur)
+		found := false
+		list := hopsInto[cur.k]
+		for i := len(list) - 1; i >= 0; i-- {
+			if cur.bound == "" || list[i].file < cur.bound {
+				s := "switch"
+				parent, via, found = node{list[i].from, list[i].file}, &s, true
+				break
+			}
+		}
+		if !found {
+			id, v, ok, err := derivedParent(cur.k)
 			if err != nil {
 				return nil, err
 			}
 			if !ok {
 				break
 			}
-			parent, via = key{cur.account, id}, v
+			parent, via = node{key{cur.k.account, id}, ""}, v
 		}
 		if seen[parent] {
 			break
 		}
 		seen[parent] = true
 		vias[len(vias)-1] = via
-		chain = append(chain, parent)
+		chain = append(chain, parent.k)
 		vias = append(vias, nil)
 		cur = parent
-		entries, err := lookup(cur)
+		entries, err := lookup(cur.k)
 		if err != nil {
 			return nil, err
 		}

@@ -211,6 +211,59 @@ ho('b4-ff-win32-prefix-replaced', 'win32 fastForward replaces the prefix transcr
        'C:\\Users\\p\\.claude-b\\tasks\\sess-1\\t.json': F('{}')},
    expectFs={'C:\\Users\\p\\.claude-b\\projects\\-s1\\sess-1.jsonl': {'content': 'abc\n'}, 'C:\\Users\\p\\.claude-b\\tasks\\sess-1\\t.json': None})
 
+# ---- B4 fastForward: the target's own copy (liveness) and unpaired target transcripts
+P300 = {'300': {'procStart': 'T1', 'pidDomain': 'host-1'}}
+LIVE_T = {B + '/sessions/300.json': sess(300, sid=SID)}
+UNK_T = {B + '/sessions/301.json': sess(301, sid=SID, dom='container-9')}
+DEAD_T = {B + '/sessions/302.json': sess(302, sid=SID)}
+OLD_T = {B + TX: F('line1\n'), **STALE}
+UNCHANGED_T = {B + TX: {'content': 'line1\n'}, B + '/tasks/sess-1/stale.json': {'content': 'stale'}, B + '/tasks/sess-1/t.json': None}
+REPLACED_T = {B + TX: {'content': SRC_T}, **STALE_GONE}
+ho('b4-ff-target-live-refused', 'a live session with the id in the target is SESSION_LIVE with fastForward and nothing changes', err('SESSION_LIVE', None), FF,
+   fs={**BASE, **src_files(), **OLD_T, **LIVE_T}, processes=P300, expectFs=UNCHANGED_T)
+ho('b4-ff-target-live-not-forceable', 'force never overrides a live target session', err('SESSION_LIVE', None), {'fastForward': True, 'force': True},
+   fs={**BASE, **src_files(), **OLD_T, **LIVE_T}, processes=P300, expectFs=UNCHANGED_T)
+ho('b4-ff-target-unknown-refused', 'an unknown target session (other pid domain) is SESSION_LIVE without force', err('SESSION_LIVE', None), FF,
+   fs={**BASE, **src_files(), **OLD_T, **UNK_T}, expectFs=UNCHANGED_T)
+ho('b4-ff-target-unknown-force-proceeds', 'force lets an unknown target session through', cpok({'copied': FULL_COPIED}), {'fastForward': True, 'force': True},
+   fs={**BASE, **src_files(), **OLD_T, **UNK_T}, expectFs=REPLACED_T)
+ho('b4-ff-target-dead-proceeds', 'a dead record of the id in the target does not block', cpok({'copied': FULL_COPIED}), FF,
+   fs={**BASE, **src_files(), **OLD_T, **DEAD_T}, expectFs=REPLACED_T)
+ho('b4-ff-target-live-other-id-proceeds', 'a live session with another id in the target does not block', cpok({'copied': FULL_COPIED}), FF,
+   fs={**BASE, **src_files(), **OLD_T, B + '/sessions/300.json': sess(300, sid='other-id')}, processes=P300, expectFs=REPLACED_T)
+ho('b4-ff-target-live-refused-without-destination-locations', 'the target liveness check does not need a destination location: a live target session still refuses', err('SESSION_LIVE', None), FF,
+   fs={**BASE, **src_files(), **LIVE_T}, processes=P300, expectFs={B + TX: None})
+ho('b4-ff-target-live-without-fastforward-ignored', 'without fastForward a live target session does not matter for a plain copy', cpok({'copied': FULL_COPIED}), {},
+   fs={**BASE, **src_files(), **LIVE_T}, processes=P300, expectFs={B + TX: {'content': SRC_T}})
+ho('b4-ff-target-live-with-overwrite-ignored', 'overwrite takes precedence over fastForward: the target liveness is not checked', cpok({'copied': FULL_COPIED}), {'fastForward': True, 'overwrite': True},
+   fs={**BASE, **src_files(), **OLD_T, **LIVE_T}, processes=P300, expectFs=REPLACED_T)
+ho('b4-ff-target-live-checked-before-destination-blocked', 'target SESSION_LIVE comes before DESTINATION_BLOCKED', err('SESSION_LIVE', None), FF,
+   fs={**BASE, **src_files(), B + TX: F('line1\n'), B + '/tasks': LNK('/data/t'), **LIVE_T}, processes=P300)
+ho('b4-ff-target-live-checked-before-diverged', 'target SESSION_LIVE comes before SESSION_DIVERGED', err('SESSION_LIVE', None), FF,
+   fs={**BASE, **src_files(), B + TX: F('lineX\n'), **LIVE_T}, processes=P300)
+ho('b4-ff-source-not-found-before-target-live', 'SESSION_NOT_FOUND comes before the target liveness check', err('SESSION_NOT_FOUND', None), FF,
+   fs={**BASE, **LIVE_T}, processes=P300)
+ho('b4-ff-source-live-before-target-unpaired', 'a live source is SESSION_LIVE before the unpaired target transcript is looked at', err('SESSION_LIVE', None), FF,
+   fs={**BASE, **src_files(), **LIVE_FF, B + '/projects/-y/sess-1.jsonl': F('z')}, processes={'200': {'procStart': 'T1', 'pidDomain': 'host-1'}})
+ho('b4-ff-unpaired-target-transcript-refused', 'a target transcript under a slug where the source has none is SESSION_EXISTS even beside a prefix pair', err('SESSION_EXISTS', None), FF,
+   fs={**BASE, **src_files(), B + TX: F('line1\n'), B + '/projects/-y/sess-1.jsonl': F('keep me')},
+   expectFs={B + TX: {'content': 'line1\n'}, B + '/projects/-y/sess-1.jsonl': {'content': 'keep me'}, B + '/tasks/sess-1/t.json': None})
+ho('b4-ff-unpaired-target-transcript-source-link', 'a link at the source transcript is no transcript: the target one is unpaired', err('SESSION_EXISTS', None), FF,
+   fs={**BASE, A + '/projects/-x/sess-1.jsonl': LNK('/data/s.jsonl'), '/data/s.jsonl': F('s'), A + '/tasks/sess-1/t.json': F('{}'), B + TX: F('s')})
+ho('b4-ff-unpaired-target-transcript-before-destination-blocked', 'the unpaired target transcript is refused before DESTINATION_BLOCKED', err('SESSION_EXISTS', None), FF,
+   fs={**BASE, **src_files(), B + TX: F('line1\n'), B + '/projects/-y/sess-1.jsonl': F('z'), B + '/tasks': LNK('/data/t')})
+ho('b4-ff-unpaired-target-transcript-before-diverged', 'the unpaired target transcript is refused before SESSION_DIVERGED', err('SESSION_EXISTS', None), FF,
+   fs={**BASE, **src_files(), B + TX: F('lineX\n'), B + '/projects/-y/sess-1.jsonl': F('z')})
+ho('b4-ff-unpaired-target-transcript-with-overwrite-replaced', 'with overwrite an unpaired target transcript is simply replaced away', cpok({'copied': FULL_COPIED}), {'fastForward': True, 'overwrite': True},
+   fs={**BASE, **src_files(), B + TX: F('line1\n'), B + '/projects/-y/sess-1.jsonl': F('z')}, expectFs={B + TX: {'content': SRC_T}, B + '/projects/-y/sess-1.jsonl': None})
+ho('b4-ff-unpaired-target-link-slug-ignored', 'a slug that is a link in the target is not a target transcript location', cpok({'copied': FULL_COPIED}), FF,
+   fs={**BASE, **src_files(), B + TX: F('line1\n'), B + '/projects/-y': LNK('/data/y'), '/data/y/sess-1.jsonl': F('z')},
+   expectFs={B + TX: {'content': SRC_T}, '/data/y/sess-1.jsonl': {'content': 'z'}})
+ho('b4-ff-target-sessions-dir-other-id-no-effect-on-pairs', 'a target transcript that has a source counterpart is never unpaired', cpok({'copied': FULL_COPIED}), FF,
+   fs={**BASE, **src_files(), B + TX: F('line1\n')}, expectFs={B + TX: {'content': SRC_T}})
+ho('b4-ff-unpaired-bytewise-slug-order-irrelevant-to-code', 'two unpaired target transcripts give the same error', err('SESSION_EXISTS', None), FF,
+   fs={**BASE, **src_files(), B + TX: F('line1\n'), B + '/projects/-Zed/sess-1.jsonl': F('1'), B + '/projects/-abc/sess-1.jsonl': F('2')})
+
 # ---- B4 locateSession and sessionsForAll
 HOMEP = '/home/p'
 PSLUG = '-home-p-proj'
@@ -648,8 +701,8 @@ def resume_of(cwd=PCWD, allow=True, sid=SID):
     return {'cwd': cwd, 'args': ['--resume', sid] + (['--allow-account-switch'] if allow else [])}
 
 
-def plan_of(status='none', holds='none', differ=True, crosses=True, cwd=PCWD, allow=None, sid=SID):
-    return {'sourceStatus': status, 'targetHolds': holds, 'accountsDiffer': differ, 'crossesOrg': crosses,
+def plan_of(status='none', holds='none', differ=True, crosses=True, cwd=PCWD, allow=None, sid=SID, tstatus='none'):
+    return {'sourceStatus': status, 'targetStatus': tstatus, 'targetHolds': holds, 'accountsDiffer': differ, 'crossesOrg': crosses,
             'resume': resume_of(cwd, differ is not False if allow is None else allow, sid)}
 
 
@@ -700,6 +753,25 @@ fp('b8-plan-unknown-source-reported', 'an unknown source session is reported as 
    {**SRC, **TGT, cfgdir('a') + '/sessions/201.json': sess(201, sid=SID, dom='container-9')}, plan_of(status='unknown'))
 fp('b8-plan-dead-source-reported', 'a dead record is reported as dead',
    {**SRC, **TGT, cfgdir('a') + '/sessions/202.json': sess(202, sid=SID)}, plan_of(status='dead'))
+fp('b8-plan-target-live-reported', 'a live session with the id in the target is reported as targetStatus live, never refused',
+   {**SRC, **TGT, cfgdir('b') + '/sessions/300.json': sess(300, sid=SID)}, plan_of(tstatus='live'), processes={'300': {'procStart': 'T1', 'pidDomain': 'host-1'}})
+fp('b8-plan-target-unknown-reported', 'an unknown session in the target (other pid domain) is reported as unknown',
+   {**SRC, **TGT, cfgdir('b') + '/sessions/301.json': sess(301, sid=SID, dom='container-9')}, plan_of(tstatus='unknown'))
+fp('b8-plan-target-dead-reported', 'a dead record in the target is reported as dead',
+   {**SRC, **TGT, cfgdir('b') + '/sessions/302.json': sess(302, sid=SID)}, plan_of(tstatus='dead'))
+fp('b8-plan-target-status-none-other-id', 'a live session with another id in the target does not count: none',
+   {**SRC, **TGT, cfgdir('b') + '/sessions/300.json': sess(300, sid='other-id')}, plan_of(tstatus='none'), processes={'300': {'procStart': 'T1', 'pidDomain': 'host-1'}})
+fp('b8-plan-target-status-live-beats-unknown-and-dead', 'several records of the id in the target: live wins over unknown and dead',
+   {**SRC, **TGT, cfgdir('b') + '/sessions/300.json': sess(300, sid=SID), cfgdir('b') + '/sessions/301.json': sess(301, sid=SID, dom='container-9'),
+    cfgdir('b') + '/sessions/302.json': sess(302, sid=SID)}, plan_of(tstatus='live'), processes={'300': {'procStart': 'T1', 'pidDomain': 'host-1'}})
+fp('b8-plan-target-status-unknown-beats-dead', 'unknown wins over dead in the target',
+   {**SRC, **TGT, cfgdir('b') + '/sessions/301.json': sess(301, sid=SID, dom='container-9'), cfgdir('b') + '/sessions/302.json': sess(302, sid=SID)}, plan_of(tstatus='unknown'))
+fp('b8-plan-target-status-independent-of-source', 'source dead and target live are reported separately',
+   {**SRC, **TGT, cfgdir('a') + '/sessions/202.json': sess(202, sid=SID), cfgdir('b') + '/sessions/300.json': sess(300, sid=SID)},
+   plan_of(status='dead', tstatus='live'), processes={'300': {'procStart': 'T1', 'pidDomain': 'host-1'}})
+fp('b8-plan-target-live-with-prefix-holds-unchanged', 'targetHolds is computed as before while the target copy is live',
+   {**SRC, **TGT, **tfile('b', trn()[:20]), cfgdir('b') + '/sessions/300.json': sess(300, sid=SID)}, plan_of(holds='prefix', tstatus='live'),
+   processes={'300': {'procStart': 'T1', 'pidDomain': 'host-1'}})
 fp('b8-plan-cwd-null', 'no cwd of this project in the transcript: resume cwd is null', {**tfile('a', trn(cwd=None)), **TGT}, plan_of(cwd=None))
 fp('b8-plan-cwd-of-other-project-is-null', 'a cwd whose project folder is another slug does not count', {**tfile('a', trn(cwd='/home/p/else')), **TGT}, plan_of(cwd=None))
 fp('b8-plan-newest-entry-is-the-source', 'two transcripts in the source account: the newest one gives cwd, owner and organizations',
@@ -809,6 +881,29 @@ flow_case('b8-flow-other-locations-session-exists', 'target locations without a 
           err('SESSION_EXISTS', None), expectFs={tpath('b'): None, STATE: None})
 flow_case('b8-flow-live-checked-before-diverged', 'SESSION_LIVE comes before SESSION_DIVERGED', {**SRC, **TGT, **tfile('b', 'other\n'), cfgdir('a') + '/sessions/200.json': sess(200, sid=SID)},
           err('SESSION_LIVE', None), processes=LIVE_P)
+P300 = {'300': {'procStart': 'T1', 'pidDomain': 'host-1'}}
+LIVE_TGT = {cfgdir('b') + '/sessions/300.json': sess(300, sid=SID)}
+UNK_TGT = {cfgdir('b') + '/sessions/301.json': sess(301, sid=SID, dom='container-9')}
+OLD_B = tfile('b', trn()[:20])
+flow_case('b8-flow-target-live-refused', 'a live copy in the target is SESSION_LIVE and nothing is written', {**SRC, **TGT, **OLD_B, **LIVE_TGT},
+          err('SESSION_LIVE', None), processes=P300, expectFs={tpath('b'): {'content': trn()[:20]}, STATE: None})
+flow_case('b8-flow-target-live-not-forceable', 'force never overrides a live target', {**SRC, **TGT, **OLD_B, **LIVE_TGT},
+          err('SESSION_LIVE', None), force=True, processes=P300, expectFs={tpath('b'): {'content': trn()[:20]}, STATE: None})
+flow_case('b8-flow-target-unknown-refused', 'an unknown target session is refused without force', {**SRC, **TGT, **OLD_B, **UNK_TGT},
+          err('SESSION_LIVE', None), expectFs={tpath('b'): {'content': trn()[:20]}, STATE: None})
+flow_case('b8-flow-target-unknown-force-proceeds', 'force lets an unknown target session through', {**SRC, **TGT, **OLD_B, **UNK_TGT},
+          flow_ok(HOP_AB), force=True, expectFs={tpath('b'): {'content': trn()}, HOPS + '/' + H1: {'contentJson': HOP_AB}})
+flow_case('b8-flow-target-dead-proceeds', 'a dead record in the target does not block', {**SRC, **TGT, **OLD_B, cfgdir('b') + '/sessions/302.json': sess(302, sid=SID)},
+          flow_ok(HOP_AB), expectFs={tpath('b'): {'content': trn()}, HOPS + '/' + H1: {'contentJson': HOP_AB}})
+flow_case('b8-flow-target-live-without-copy-refused', 'a live target session with no copy there yet still refuses the hop', {**SRC, **TGT, **LIVE_TGT},
+          err('SESSION_LIVE', None), processes=P300, expectFs={tpath('b'): None, STATE: None})
+flow_case('b8-flow-target-live-checked-before-diverged', 'target SESSION_LIVE comes before SESSION_DIVERGED', {**SRC, **TGT, **tfile('b', 'other\n'), **LIVE_TGT},
+          err('SESSION_LIVE', None), processes=P300)
+flow_case('b8-flow-unpaired-target-transcript-refused', 'a target transcript under a slug the source lacks is SESSION_EXISTS and nothing is written',
+          {**SRC, **TGT, **OLD_B, **tfile('b', 'keep', slug='-home-p-other')}, err('SESSION_EXISTS', None),
+          expectFs={tpath('b'): {'content': trn()[:20]}, tpath('b', '-home-p-other'): {'content': 'keep'}, STATE: None})
+flow_case('b8-flow-unpaired-checked-before-diverged', 'the unpaired target transcript is refused before SESSION_DIVERGED', {**SRC, **TGT, **tfile('b', 'other\n'), **tfile('b', 'keep', slug='-home-p-other')},
+          err('SESSION_EXISTS', None))
 flow_case('b8-flow-invalid-ref', 'an invalid ref fails before anything else', {**SRC, **TGT}, err('INVALID_SESSION_REF', None), ref='a-' + SID, expectFs={STATE: None})
 flow_case('b8-flow-ref-account-not-found', 'the account gate applies', {**TGT}, err('ACCOUNT_NOT_FOUND', HOMEP + '/.claude-a'), expectFs={STATE: None})
 flow_case('b8-flow-to-account-not-found', 'the target account gate applies', {**SRC}, err('ACCOUNT_NOT_FOUND', HOMEP + '/.claude-b'), expectFs={STATE: None})
@@ -996,9 +1091,33 @@ anc('b8-ancestors-parent-looked-up-in-same-account-only', 'a derived parent that
     {**T('a', 's3', derived('s2')), **T('b', 's2')}, [ae('a', 's2', None, False), ae('a', 's3')])
 anc('b8-ancestors-cycle-derived', 'a derived-from cycle stops at the visited session',
     {**T('a', 's1', derived('s2', via='resume')), **T('a', 's2', derived('s1', via='fork'))}, [ae('a', 's2'), ae('a', 's1', 'resume')], ref='a:s1')
-anc('b8-ancestors-cycle-hops', 'two hops that point at each other: the walk stops when a session repeats',
+anc('b8-ancestors-cycle-hops', 'a to b then b to a, asked from b: a:x is reached through the first hop and the later hop back into it is not before it, so the walk stops',
     {**T('a', 'x'), **T('b', 'x'), **hfile(hrec('a', 'x', 'b', 'x'), N1), **hfile(hrec('b', 'x', 'a', 'x'), N2)}, [ae('a', 'x'), ae('b', 'x', 'switch')], ref='b:x')
-anc('b8-ancestors-self-hop', 'a hop from a session to itself is a cycle of length one', {**T('b', 'x'), **hfile(hrec('b', 'x', 'b', 'x'), N1)}, [ae('b', 'x')], ref='b:x')
+anc('b8-ancestors-self-hop', 'a hop from a session to itself is walked once: the second visit has the hop as its bound and finds no earlier hop', {**T('b', 'x'), **hfile(hrec('b', 'x', 'b', 'x'), N1)}, [ae('b', 'x'), ae('b', 'x', 'switch')], ref='b:x')
+N4, N5 = '20261004T100000Z-1.json', '20261005T100000Z-1.json'
+RT = {**hfile(hrec('a', 'x', 'b', 'x'), N1), **hfile(hrec('b', 'x', 'a', 'x'), N2)}
+RT_A = {**T('a', 'x', derived('p1', via='compact')), **T('a', 'p1', derived('p0', via='resume')), **T('a', 'p0'), **T('b', 'x')}
+anc('b8-ancestors-round-trip-from-origin', 'a to b then back to a, asked from a:x: back through both hops, then into the derived parents of a:x',
+    {**RT_A, **RT}, [ae('a', 'p0'), ae('a', 'p1', 'resume'), ae('a', 'x', 'compact'), ae('b', 'x', 'switch'), ae('a', 'x', 'switch')], ref='a:x')
+anc('b8-ancestors-round-trip-from-target', 'a to b then back to a, asked from b:x: the later hop back is ignored, the walk reaches a:x through the first hop and goes into its lineage',
+    {**RT_A, **RT}, [ae('a', 'p0'), ae('a', 'p1', 'resume'), ae('a', 'x', 'compact'), ae('b', 'x', 'switch')], ref='b:x')
+anc('b8-ancestors-round-trip-without-derived-parent', 'a round trip where a has no derived-from parent: the walk ends at the first a:x',
+    {**T('a', 'x'), **T('b', 'x'), **RT}, [ae('a', 'x'), ae('b', 'x', 'switch'), ae('a', 'x', 'switch')], ref='a:x')
+TRIP = {**RT, **hfile(hrec('a', 'x', 'b', 'x'), N3)}
+anc('b8-ancestors-triple-round-trip-from-target', 'a to b, b to a, a to b again, asked from b:x: all three hops are walked, newest first',
+    {**T('a', 'x'), **T('b', 'x'), **TRIP}, [ae('a', 'x'), ae('b', 'x', 'switch'), ae('a', 'x', 'switch'), ae('b', 'x', 'switch')], ref='b:x')
+anc('b8-ancestors-triple-round-trip-from-origin-with-lineage', 'the same three hops asked from a:x: two hops are walked and the first a:x continues into its derived parent',
+    {**T('a', 'x', derived('p1', via='compact')), **T('a', 'p1'), **T('b', 'x'), **TRIP},
+    [ae('a', 'p1'), ae('a', 'x', 'compact'), ae('b', 'x', 'switch'), ae('a', 'x', 'switch')], ref='a:x')
+anc('b8-ancestors-four-hops-round-trips', 'a to b, b to a, a to b, b to a, asked from a:x: every hop is walked once, in reverse file name order',
+    {**T('a', 'x'), **T('b', 'x'), **TRIP, **hfile(hrec('b', 'x', 'a', 'x'), N4)},
+    [ae('a', 'x'), ae('b', 'x', 'switch'), ae('a', 'x', 'switch'), ae('b', 'x', 'switch'), ae('a', 'x', 'switch')], ref='a:x')
+anc('b8-ancestors-round-trip-bound-uses-file-name-bytewise', 'the bound compares file names bytewise: -2 sorts after -10, so the hop through -2 is not before the one through -10',
+    {**T('a', 'x'), **T('b', 'x'), **hfile(hrec('b', 'x', 'a', 'x'), '20261001T100000Z-10.json'), **hfile(hrec('a', 'x', 'b', 'x'), '20261001T100000Z-2.json')},
+    [ae('b', 'x'), ae('a', 'x', 'switch')], ref='a:x')
+anc('b8-ancestors-derived-step-has-no-bound', 'a session reached through derived-from has no bound: the walk then continues through the last hop into it',
+    {**T('b', 'y', derived('x', via='compact')), **T('b', 'x'), **T('a', 'x'), **hfile(hrec('a', 'x', 'b', 'x'), N1), **hfile(hrec('b', 'x', 'a', 'x'), N2)},
+    [ae('a', 'x'), ae('b', 'x', 'switch'), ae('b', 'y', 'compact')], ref='b:y')
 anc('b8-ancestors-derived-only-self', 'a derived-from whose entries are only the session itself has no parent',
     T('a', 's3', derived('s3', via='resume')), [ae('a', 's3')])
 anc('b8-ancestors-derived-empty-list', 'an empty sessions list has no parent', T('a', 's3', {'type': 'derived-from', 'v': 1, 'sessions': []}), [ae('a', 's3')])

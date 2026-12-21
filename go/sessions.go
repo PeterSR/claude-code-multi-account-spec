@@ -106,6 +106,22 @@ func liveIf(b bool) string {
 
 // blockedBy returns an error when a session of sessions blocks: it is live, or unknown and force
 // is unset. When id is non-nil only that session id counts.
+// statusOf aggregates the status of the sessions with this id: live, else unknown, else dead, else none.
+func (w *world) statusOf(sessions []Session, id string) string {
+	seen := map[string]bool{}
+	for _, s := range sessions {
+		if s.SessionID != nil && *s.SessionID == id {
+			seen[s.Status] = true
+		}
+	}
+	for _, c := range []string{SessionLive, SessionUnknown, SessionDead} {
+		if seen[c] {
+			return c
+		}
+	}
+	return SessionNone
+}
+
 func blockedBy(sessions []Session, force bool, id *string) error {
 	for _, s := range sessions {
 		if id != nil && (s.SessionID == nil || *s.SessionID != *id) {

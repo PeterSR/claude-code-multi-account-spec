@@ -215,7 +215,10 @@ def handover_session(
     for each source project folder whose `<id>.jsonl` is a regular file in both accounts, every
     destination transcript must be a byte prefix of the source one (equal counts), else
     `SESSION_DIVERGED` (path: the first destination transcript by folder name). With no such pair the
-    plain `SESSION_EXISTS` rule applies. `overwrite` wins and nothing is compared.
+    plain `SESSION_EXISTS` rule applies. `overwrite` wins and nothing is compared. Right after the source
+    liveness check it also raises `SESSION_LIVE` for a session with this id in the target that is live (or
+    unknown without `force`), and `SESSION_EXISTS` for a target transcript under a project folder where the
+    source has none.
     """
     if not _ID_RE.fullmatch(session_id):
         raise MultiAccountError(E.INVALID_SESSION_ID, f"invalid session id {session_id!r}")
@@ -233,6 +236,17 @@ def handover_session(
     for s in live_sessions_in(ctx, from_name):
         if s.session_id == session_id and blocks(s.status, force):
             raise MultiAccountError(E.SESSION_LIVE, f"session {session_id!r} is {s.status} in {from_name!r}")
+    if fast_forward and not overwrite:
+        # the target's copy is about to be replaced: refuse while it is in use, and refuse a transcript
+        # under a slug where the source has none (it would be deleted without being compared)
+        for s in live_sessions_in(ctx, to_name):
+            if s.session_id == session_id and blocks(s.status, force):
+                raise MultiAccountError(E.SESSION_LIVE, f"session {session_id!r} is {s.status} in {to_name!r}")
+        bad_dst = set(_bad_parents(ctx, dst))
+        for slug in sorted(n for n in _slugs(ctx, dst) if f"projects/{n}" not in bad_dst):
+            rel = f"projects/{slug}/{session_id}.jsonl"
+            if _lstat_type(ctx, _abs(ctx, dst, rel)) == FILE and _lstat_type(ctx, _abs(ctx, src, rel)) != FILE:
+                raise MultiAccountError(E.SESSION_EXISTS, f"{to_name!r} holds {rel!r} and {from_name!r} has no such transcript")
     for r in found:
         parts = r.split("/")
         needed = ["projects", f"projects/{parts[1]}"] if parts[0] == "projects" else [parts[0]]

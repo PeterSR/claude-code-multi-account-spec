@@ -50,6 +50,7 @@
   "expect": {
     "result": {
       "sourceStatus": "none",
+      "targetStatus": "none",
       "targetHolds": "diverged",
       "accountsDiffer": true,
       "crossesOrg": true,

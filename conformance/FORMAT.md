@@ -601,6 +601,12 @@ the absent-pid test, before any marker comparison). A missing `sessions` dir giv
    under plain-dir parents. If none is a regular file or a dir: `SESSION_NOT_FOUND`.
 5. `SESSION_LIVE` if `live_sessions(from)` has a session with `sessionId == id` that blocks (section
    4).
+5a. **Only with `fastForward` true and `overwrite` not true**, right after step 5 and before step 6: first
+   `SESSION_LIVE` if `live_sessions(to)` has a session with `sessionId == id` that blocks (same rule as step 5, so
+   `unknown` blocks unless `force`, `live` always); then `SESSION_EXISTS` (path null) when, for any plain-dir slug of
+   `to` (taken in slug order), `projects/<slug>/<id>.jsonl` is a regular file by `lstat` in `to` and is not a regular
+   file in `from` (absent, a link or anything else). Such a destination transcript has no source counterpart to compare
+   with and would be deleted. Nothing is changed.
 6. For each source location, in list order, check the destination parents it needs in this order:
    `projects` then `projects/<slug>`, or `file-history`, `session-env`, `tasks`. A parent that
    exists (`lstat`) and is not a plain `dir` (link, file) fails with `DESTINATION_BLOCKED`, path =
@@ -780,15 +786,19 @@ descending, then `account` bytewise, then `id` bytewise.
 `INVALID_SESSION_REF` (as `parse_session_ref`); the account gate for the ref's account, then for `to`; `SAME_ACCOUNT`
 (as `handover_session`, step 3); `SESSION_NOT_FOUND` when `locate_session` has no entry for the id whose `account` is the
 representative of the ref's account (the ref may name any member of an alias group). It never fails on liveness. The source
-is the first (newest) such entry. Result `{"sourceStatus", "targetHolds", "accountsDiffer", "crossesOrg", "resume"}`:
+is the first (newest) such entry. Result `{"sourceStatus", "targetStatus", "targetHolds", "accountsDiffer", "crossesOrg", "resume"}`:
 
 - `sourceStatus`: the source entry's `status`.
+- `targetStatus`: B3 status of the session id in `to`: among the `live_sessions(to)` records (no account gate beyond the
+  one already done) with `sessionId == id`, `live` if any is live, else `unknown` if any is, else `dead` if any is, else
+  `none` (the aggregation `locate_session` uses for `status`). Never fails.
 - `targetHolds`: from the `handover_session` survey of the ref's account (source) and `to` (destination), with its
   locations and slug rules: `none` when the destination holds no location of the id; else compare, for each
   source slug in bytewise order whose `projects/<slug>/<id>.jsonl` is a regular file in both (by `lstat`), the destination
   transcript with the source one: the first one that is not a byte prefix gives `diverged` (comparison stops there); if
   every pair is, and there is at least one pair, `prefix`; with no pair, `other`. A transcript that cannot be read is
-  `IO_ERROR`. Nothing else of `handover_session` (liveness, `DESTINATION_BLOCKED`) is checked.
+  `IO_ERROR`. Nothing else of `handover_session` (liveness, `DESTINATION_BLOCKED`, the unpaired target transcript
+  check of step 5a) is checked: `prefix` means a fast-forward would replace the copy, liveness aside.
 - `accountsDiffer`: `"unknown"` when the source `owner` is null or has a null `accountUuid`, or `identity(to)` is null or has
   a null `accountUuid`; else `true` when the two differ and `false` when equal (string comparison).
 - `crossesOrg`: `orgs` is the source entry's `orgsSeen` plus its `owner.organizationUuid` when that is a string. `"unknown"` when
@@ -826,14 +836,19 @@ kept) plus `"file": <name>`.
 
 **`ancestors`** args `{ref}`. Read only; errors as `hops_of`, plus `IO_ERROR` for a transcript that cannot be read. Result
 `{"entries": [{"account", "sessionId", "via", "found"}]}`, oldest first, the last entry being the ref. Valid hop records are
-read as `hops_of` does; for each, the parent of its `to` pair `(account, sessionId)` is its `from` pair, the later file
-name winning. A pair is looked up with `locate_session` entries whose `account` equals the pair's account (an alias name
+read as `hops_of` does. For each pair `(account, sessionId)` the hops into it are those whose `to` equals the pair, kept in
+file name order. A walk state is the pair plus a `bound`: the file name of the hop through which the walk reached the
+pair, or none (the ref itself, and any pair reached through `derived-from`). The hop parent of a state is the `from` pair
+of the last hop (by file name) into the pair whose file name sorts strictly before the `bound` (any hop when there is no
+bound); the new state's bound is that hop's file name. A pair is looked up with `locate_session` entries whose `account` equals the pair's account (an alias name
 that is not a representative finds nothing); an id that fails the session id grammar finds nothing. Starting at the ref,
-repeat at most 1000 times: the parent of the current pair is the hop parent with link `via` `"switch"`; if there is none,
+repeat at most 1000 times: the parent of the current state is the hop parent with link `via` `"switch"`; if there is none,
 the first element of `sessions`, in the first line of type `derived-from` (line rules of `locate_session`; the line
 counts even when it yields no parent) of the newest entry's transcript, that is an object with a string `id` that fits the
 session id grammar and differs from the current id, with link `via` its string `via` (else null), in the current pair's
-account. No parent, or a parent already seen (the ref included): stop. Otherwise the parent is added, and the current
+account (the new state has no bound). No parent, or a parent state (pair and bound) already seen (the ref's state
+included): stop. So a round trip a to b to a is walked back through both hops and then into a's own lineage, and the
+same pair can appear more than once. Otherwise the parent is added, and the current
 entry's `via` is the link's `via`. If the added parent has no entries, stop. The oldest entry has `via` null, and its
 `found` is whether it has entries (so false when it is a parent that was not found, or the ref itself without any
 transcript); every other entry has `found` true.
