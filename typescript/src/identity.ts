@@ -1,6 +1,7 @@
 import { Ctx, isObject } from "./ctx.js";
 import { guarded } from "./errors.js";
 import { isLink } from "./fs.js";
+import { usageFrom } from "./usage.js";
 import type { Credentials, Identity, Inputs, ResolveResult, Usage } from "./types.js";
 
 /** Global config of a name (gated) or of a resolution (its `globalConfig`, null gives no data). */
@@ -52,39 +53,23 @@ function identityOf(inputs: Inputs, target: string | Pick<ResolveResult, "global
   });
 }
 
-/** `usage(name or resolution)`: `cachedUsageUtilization` from the global config, as fresh as Claude Code left it (B2). */
+/**
+ * `usage(name)`: how much of its limits an account has used, from the best source there is (B2):
+ * `inputs.usageSource`, a report published with `publishUsage`, or the usage Claude Code cached.
+ */
 export function usage(inputs: Inputs, name: string): Promise<Usage | null> {
-  return usageOf(inputs, name);
-}
-
-/** `usageFor(resolution)`: as `usage`, from the resolution's `globalConfig`. */
-export function usageFor(inputs: Inputs, res: Pick<ResolveResult, "globalConfig">): Promise<Usage | null> {
-  return usageOf(inputs, res);
-}
-
-function usageOf(inputs: Inputs, target: string | Pick<ResolveResult, "globalConfig">): Promise<Usage | null> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    const d = await globalConfig(ctx, target);
-    const u = d?.["cachedUsageUtilization"];
-    if (!isObject(u)) return null;
-    const ms = u["fetchedAtMs"];
-    const windows: Usage["windows"] = {};
-    const util = u["utilization"];
-    if (isObject(util)) {
-      for (const [k, v] of Object.entries(util)) {
-        if (!isObject(v)) continue;
-        windows[k] = {
-          utilization: typeof v["utilization"] === "number" ? v["utilization"] : null,
-          resetsAt: typeof v["resets_at"] === "string" ? v["resets_at"] : null,
-        };
-      }
-    }
-    const oauth = d?.["oauthAccount"];
-    const ownUuid = isObject(oauth) ? oauth["accountUuid"] : undefined;
-    const age = typeof ms === "number" ? ctx.requireClock().now().getTime() - ms : NaN;
-    const stale = typeof ms !== "number" || age < 0 || age > 3_600_000 || u["accountUuid"] !== ownUuid;
-    return { fetchedAt: typeof ms === "number" ? isoMillis(ms) : null, data: u, windows, stale };
+    return usageFrom(ctx, await globalConfig(ctx, name), name);
+  });
+}
+
+/** `usageFor(resolution)`: as `usage`, for the login in the resolution's `globalConfig`. */
+export function usageFor(inputs: Inputs, res: Pick<ResolveResult, "globalConfig"> & { account?: string | null }): Promise<Usage | null> {
+  return guarded(async () => {
+    if (res.globalConfig === null) return null;
+    const ctx = new Ctx(inputs);
+    return usageFrom(ctx, await globalConfig(ctx, res), res.account ?? null);
   });
 }
 

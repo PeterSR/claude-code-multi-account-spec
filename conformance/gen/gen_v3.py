@@ -1,4 +1,6 @@
 """Cases added for spec v0.3."""
+import datetime
+
 from gen_lib import *
 
 NAME = 'claude-code-multi-account'
@@ -1199,3 +1201,102 @@ fuse('b5-usage-limits-reset-passed', 'a reset at or before now gives nothing', {
 fuse('b5-usage-limits-reset-text-unreadable', 'a reset that is not an RFC 3339 instant gives nothing', {'five_hour': (100, 'tomorrow'), 'seven_day': (100, '2026-10-09')}, [])
 fuse('b5-usage-limits-offset-and-fraction', 'the reset is given in UTC with the fraction dropped', {'five_hour': (100, '2026-10-06T16:00:00.987654+02:00')}, [lim('five_hour', R1)])
 fuse('b5-usage-limits-fraction-after-now', 'the reset is compared with now before the fraction is dropped', {'five_hour': (100, '2026-10-06T12:00:00.500Z')}, [lim('five_hour', '2026-10-06T12:00:00Z')])
+
+
+# ---- usage sources (B2). NOW is 2026-10-06T12:00:00Z.
+UDIR = HOMEP + '/.local/state/claude-code-multi-account/usage'
+UNOW = '2026-10-06T12:00:00Z'
+UW1 = {'five_hour': {'utilization': 42, 'resetsAt': '2026-10-06T14:00:00Z'}, 'seven_day': {'utilization': 7.5, 'resetsAt': None}}
+
+
+def urep(at='2026-10-06T11:50:00Z', source='usage-monitor', windows=UW1, **kw):
+    return dict({'source': source, 'fetchedAt': at, 'windows': windows}, **kw)
+
+
+def ufile(uuid='acc-1', **kw):
+    return {UDIR + '/' + uuid + '.json': F(json.dumps(urep(**dict({'version': 1, 'accountUuid': uuid}, **kw))))}
+
+
+def uconf(cache_ms=None, uuid='acc-1'):
+    d = {}
+    if uuid is not None:
+        d['oauthAccount'] = {'accountUuid': uuid}
+    if cache_ms is not None:
+        d['cachedUsageUtilization'] = {'fetchedAtMs': cache_ms, 'utilization': {'five_hour': {'utilization': 1, 'resets_at': None}}}
+        if uuid is not None:
+            d['cachedUsageUtilization']['accountUuid'] = uuid
+    return {cfgdir('work') + '/.claude.json': F(json.dumps(d))}
+
+
+def ures(at='2026-10-06T11:50:00.000Z', source='usage-monitor', windows=UW1, stale=False):
+    return {'source': source, 'fetchedAt': at, 'data': None, 'windows': windows, 'stale': stale}
+
+
+def usrc(id, desc, files, expect, source=None, now=UNOW, **kw):
+    a = {'name': 'work'} if source is None else {'name': 'work', 'source': source}
+    mk(id, desc, 'B2', op('usage', **a), ok(expect), fs={cfgdir('work'): DIRE(), **files}, now=now, **kw)
+
+
+UMS = 1791288000000  # UNOW
+MIN = 60000
+
+
+def ucache(ms, uuid='acc-1'):
+    d = json.loads(uconf(ms, uuid)[cfgdir('work') + '/.claude.json']['content'])['cachedUsageUtilization']
+    at = datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')
+    return {'source': 'claude-code', 'fetchedAt': at, 'data': d, 'windows': {'five_hour': {'utilization': 1, 'resetsAt': None}}, 'stale': UMS - ms > 3600000}
+
+
+usrc('b2-usage-published', 'a published report is used when Claude Code cached nothing', {**uconf(), **ufile()}, ures())
+usrc('b2-usage-published-newer-than-cache', 'a published report newer than the cache is used', {**uconf(UMS - 20 * MIN), **ufile()}, ures())
+usrc('b2-usage-published-same-time-as-cache', 'at the same time the published report is used', {**uconf(UMS - 10 * MIN), **ufile()}, ures())
+usrc('b2-usage-cache-newer-than-published', 'a fresh cache newer than the report is used', {**uconf(UMS - 5 * MIN), **ufile()}, ucache(UMS - 5 * MIN))
+usrc('b2-usage-published-stale-cache-fresh', 'a stale report loses to a fresh cache', {**uconf(UMS - 50 * MIN), **ufile(at='2026-10-06T12:00:01Z')}, ucache(UMS - 50 * MIN))
+usrc('b2-usage-published-stale-no-cache', 'a stale report is returned marked stale', {**uconf(), **ufile(at='2026-10-06T10:59:59Z')}, ures('2026-10-06T10:59:59.000Z', stale=True))
+usrc('b2-usage-published-both-stale', 'when both are stale the report is returned', {**uconf(UMS - 61 * MIN), **ufile(at='2026-10-06T10:00:00Z')}, ures('2026-10-06T10:00:00.000Z', stale=True))
+usrc('b2-usage-published-offset-and-fraction', 'fetchedAt is given in UTC with three digits', {**uconf(), **ufile(at='2026-10-06T13:50:00.1239+02:00')}, ures('2026-10-06T11:50:00.123Z'))
+usrc('b2-usage-published-other-login', 'a report for another login is not read', {**uconf(), **ufile('acc-2')}, None)
+usrc('b2-usage-published-uuid-in-file-differs', 'a file that names another login is ignored', {**uconf(), **ufile(accountUuid='acc-2')}, None)
+usrc('b2-usage-published-no-login', 'without a login there is no report to read', {**uconf(uuid=None), **ufile()}, None)
+usrc('b2-usage-published-uuid-not-a-file-name', 'an accountUuid that could leave the directory is never used as a file name',
+     {**uconf(uuid='../acc-1'), UDIR[:-6] + '/acc-1.json': list(ufile(accountUuid='../acc-1').values())[0]}, None)
+usrc('b2-usage-published-version-2', 'a version that is not understood is ignored', {**uconf(), **ufile(version=2)}, None)
+usrc('b2-usage-published-not-json', 'a report that does not parse is ignored', {**uconf(UMS - 20 * MIN), UDIR + '/acc-1.json': F('{')}, ucache(UMS - 20 * MIN))
+usrc('b2-usage-published-no-source', 'a report without a source is ignored', {**uconf(), **ufile(source='')}, None)
+usrc('b2-usage-published-bad-time', 'a report without a valid time is ignored', {**uconf(), **ufile(at='yesterday')}, None)
+usrc('b2-usage-published-odd-windows', 'values of the wrong type are null, windows that are not objects are left out',
+     {**uconf(), **ufile(windows={'five_hour': {'utilization': '1', 'resetsAt': 5}, 'seven_day': 3})}, ures(windows={'five_hour': {'utilization': None, 'resetsAt': None}}))
+usrc('b2-usage-published-default', 'an xdg state directory is used', {**uconf(), '/xdg/st/claude-code-multi-account/usage/acc-1.json': list(ufile().values())[0]}, ures(), env={'XDG_STATE_HOME': '/xdg/st'})
+usrc('b2-usage-source-wins', 'the program\'s own source wins over a newer report and cache', {**uconf(UMS), **ufile(at=UNOW)},
+     ures('2026-10-06T11:30:00.000Z', source='mine'), source={'acc-1': urep('2026-10-06T11:30:00Z', source='mine')})
+usrc('b2-usage-source-does-not-know', 'a source that does not know falls through to the report', {**uconf(), **ufile()}, ures(), source={'acc-2': urep(source='mine')})
+usrc('b2-usage-source-invalid-report', 'an answer without a valid time counts as not knowing', {**uconf(), **ufile()}, ures(), source={'acc-1': urep('soon', source='mine')})
+usrc('b2-usage-source-stale-still-wins', 'the program\'s own answer is returned even when stale', {**uconf(UMS), **ufile()},
+     ures('2026-10-06T09:00:00.000Z', source='mine', stale=True), source={'acc-1': urep('2026-10-06T09:00:00Z', source='mine')})
+usrc('b2-usage-source-without-login', 'the source is asked even when nobody is logged in', {}, ures(source='mine'), source={'': urep(source='mine')})
+mk('b2-usage-published-resolve', 'a resolution uses the login of its global config', 'B2', op('usage', resolve=True), ok(ures()),
+   fs={**uconf(), **ufile()}, env={'CLAUDE_CONFIG_DIR': cfgdir('work')}, now=UNOW)
+
+
+def pub(id, desc, report, expect='ok', uuid='acc-1', stored=None, fs=None, path=None, **kw):
+    p = path or UDIR + '/' + uuid + '.json'
+    good = expect == 'ok'
+    mk(id, desc, 'B2', op('publish_usage', accountUuid=uuid, report=report), ok({'path': p}) if good else err('INVALID_ENTRY'), fs=fs or {},
+       expectFs={p: {'type': 'file', 'mode': '0600', 'contentJson': stored}} if good else None, now=UNOW, **kw)
+
+
+def ust(at='2026-10-06T11:50:00.000Z', windows=UW1, uuid='acc-1'):
+    return {'version': 1, 'accountUuid': uuid, 'source': 'usage-monitor', 'fetchedAt': at, 'windows': windows}
+
+
+pub('b2-publish-usage-creates', 'the file and its directories are created', urep(), stored=ust())
+pub('b2-publish-usage-replaces', 'an existing report is replaced whole, also one that is not understood', urep(windows={}), stored=ust(windows={}), fs=ufile(version=9))
+pub('b2-publish-usage-time-normalised', 'fetchedAt is stored in UTC with three digits', urep('2026-10-06T13:50:00.5+02:00'), stored=ust('2026-10-06T11:50:00.500Z'))
+pub('b2-publish-usage-xdg', 'an xdg state directory whose parent exists', urep(), stored=ust(), path='/xdg/st/claude-code-multi-account/usage/acc-1.json',
+    fs={'/xdg/st': DIRE()}, env={'XDG_STATE_HOME': '/xdg/st'})
+pub('b2-publish-usage-bad-uuid', 'an accountUuid that is not a plain name', urep(), 'bad', uuid='../x')
+pub('b2-publish-usage-empty-uuid', 'an empty accountUuid', urep(), 'bad', uuid='')
+pub('b2-publish-usage-no-source', 'an empty source', urep(source=''), 'bad')
+pub('b2-publish-usage-bad-time', 'a time that is not RFC 3339', urep('2026-10-06'), 'bad')
+pub('b2-publish-usage-negative', 'a negative utilization', urep(windows={'five_hour': {'utilization': -1, 'resetsAt': None}}), 'bad')
+pub('b2-publish-usage-bad-reset', 'a reset that is not RFC 3339', urep(windows={'five_hour': {'utilization': 1, 'resetsAt': 'soon'}}), 'bad')

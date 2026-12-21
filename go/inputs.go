@@ -98,6 +98,8 @@ type Inputs struct {
 	// LockWait bounds how long a held lock is retried before LOCK_BUSY. Zero means no retry. The
 	// wait goes through the clock when it implements [Sleeper], so without one nothing waits.
 	LockWait time.Duration
+	// UsageSource is this program's own usage provider (B2), asked first by [Usage]. Nil means none.
+	UsageSource UsageSource
 	// TempSuffix returns the "<pid>.<12 hex>" part of temp file names. Nil means the process id
 	// and random bytes. Tests can set it to make writes deterministic.
 	TempSuffix func() string

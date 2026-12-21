@@ -28,6 +28,7 @@
   },
   "expect": {
     "result": {
+      "source": "claude-code",
       "fetchedAt": null,
       "data": {
         "utilization": {

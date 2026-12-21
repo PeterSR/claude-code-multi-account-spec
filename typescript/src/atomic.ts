@@ -103,3 +103,24 @@ export async function writeFileAtomic(ctx: Ctx, path: string, text: string): Pro
 export function atomicWrite(ctx: Ctx, path: string, text: string): Promise<void> {
   return withFileLock(ctx, path, () => writeFileAtomic(ctx, path, text));
 }
+
+/** Creates `path` with mode 0700, and missing parents inside home (or the state directory and `dir` themselves). */
+export async function mkdirState(ctx: Ctx, path: string, state: string, dir: string): Promise<void> {
+  const { P, fs } = ctx;
+  try {
+    await fs.lstat(path);
+    return;
+  } catch {
+    /* missing */
+  }
+  const parent = P.parent(path);
+  const home = P.join(ctx.home);
+  if (parent !== null && (parent === state || parent === dir || parent.startsWith(home.replace(/[\\/]+$/, "") + P.sep))) {
+    await mkdirState(ctx, parent, state, dir);
+  }
+  try {
+    await fs.mkdir(path, 0o700);
+  } catch (e) {
+    if (fsCode(e) !== "EEXIST") throw e;
+  }
+}

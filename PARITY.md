@@ -40,8 +40,10 @@ Names below record the current library APIs; the libraries must match this table
 | stored credentials (read only, no refresh token) | `credentials` | B2 | `Credentials(in, name)` | `credentials(in, name)` | `credentials(in, name)` |
 | identity by name (adds `accountUuid`; a value that is not a string is `null`) | `identity` | B2 | `Identity(in, name)` | `identity(in, name)` | `identity(in, name)` |
 | identity of a resolution (`{resolve: true}`) | `identity` | B2 | `IdentityFor(in, res)` | `identityFor(in, res)` | `identity_for(in, res)` |
-| cached usage by name (adds `windows`, `stale`) | `usage` | B2 | `Usage(in, name)` | `usage(in, name)` | `usage(in, name)` |
-| cached usage of a resolution | `usage` | B2 | `UsageFor(in, res)` | `usageFor(in, res)` | `usage_for(in, res)` |
+| usage by name, from the best source (`source`, `windows`, `stale`) | `usage` | B2 | `Usage(in, name)` | `usage(in, name)` | `usage(in, name)` |
+| usage of a resolution | `usage` | B2 | `UsageFor(in, res)` | `usageFor(in, res)` | `usage_for(in, res)` |
+| a program's own usage provider (case arg `source`) | `usage` | B2 | `Inputs.UsageSource` `func(UsageLogin) (*UsageReport, error)` | `Inputs.usageSource` `({account, accountUuid}) => UsageReport or null`, may be async | `Inputs.usage_source` `(UsageLogin) -> UsageReport or None` |
+| publish usage for every tool on the machine (case result `{path}`; the libraries return the path) | `publish_usage` | B2 | `PublishUsage(in, accountUUID, report)` | `publishUsage(in, accountUuid, report)` | `publish_usage(inp, account_uuid, report)` |
 | live sessions | `live_sessions` | B3 | `LiveSessions(in, name)` | `liveSessions(in, name)` | `live_sessions(in, name)` |
 | session handover (`overwrite`, `force`, `fastForward`; result `copied` and `skipped`; error `SESSION_DIVERGED`) | `handover_session` | B4 | `HandoverSession(in, id, from, to, opts)` with `HandoverOptions{Overwrite, Force, FastForward}` | `handoverSession(in, id, from, to, opts)` with `{overwrite, force, fastForward}` | `handover_session(in, id, from, to, overwrite=False, force=False, fast_forward=False)` |
 | mark limited | `mark_limited` | B5 | `MarkLimited(in, name, entry)` | `markLimited(in, name, entry)` | `mark_limited(in, name, entry)` |

@@ -10,6 +10,7 @@ import json
 import os
 import sys
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +45,7 @@ from . import (
     limit_from_status_line,
     limit_from_usage,
     select_accounts,
+    publish_usage,
     limits,
     locate_session,
     parse_session_ref,
@@ -71,10 +73,10 @@ from . import (
     slot,
     usage,
 )
-from .models import Usage, jsonable
+from .models import Usage, UsageReport, jsonable
 from .timeutil import parse_time
 
-WRITE_OPS = {"move_session", "update_spec_file", "claim", "unclaim", "create", "handover_session", "mark_limited", "clear_limited", "adopt", "activate"}
+WRITE_OPS = {"publish_usage", "move_session", "update_spec_file", "claim", "unclaim", "create", "handover_session", "mark_limited", "clear_limited", "adopt", "activate"}
 
 
 class _FakeProcessTable:
@@ -127,7 +129,11 @@ def _entry(e: Mapping[str, Any]) -> LimitEntry:
 
 
 def _usage(u: Mapping[str, Any] | None) -> Usage | None:
-    return None if u is None else Usage(u["fetchedAt"], u["data"], u["windows"], u["stale"])
+    return None if u is None else Usage("test", u["fetchedAt"], u["data"], u["windows"], u["stale"])
+
+
+def _report(r: Mapping[str, Any] | None) -> UsageReport | None:
+    return None if r is None else UsageReport(r.get("source"), r.get("fetchedAt"), r.get("windows"))  # type: ignore[arg-type]
 
 
 def _signal(e: LimitEntry) -> dict[str, Any]:
@@ -143,6 +149,8 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
         ignore_hook_env=bool(o.get("ignoreHookEnv", False)),
         ceiling_dirs=tuple(o.get("ceilingDirs", [])),
     )
+    if "source" in args and op == "usage":
+        inp = replace(inp, usage_source=lambda who: _report(args["source"].get(who.account_uuid or "")))
     ops: dict[str, Callable[[], Any]] = {
         "canonical_path": lambda: {"path": canonical_path(inp.home, args["name"], inp.platform)},
         "discover": lambda: list_accounts(inp),
@@ -183,6 +191,7 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
         "locate_session": lambda: {"entries": locate_session(inp, args["id"])},
         "sessions_for_all": lambda: {"sessions": sessions_for_all(inp, args["cwd"])},
         "select_accounts": lambda: {"accounts": select_accounts(inp, args.get("names"))},
+        "publish_usage": lambda: {"path": publish_usage(inp, args["accountUuid"], _report(args["report"]))},  # type: ignore[arg-type]
         "limit_from_usage": lambda: {"entries": [_signal(e) for e in limit_from_usage(_usage(args["usage"]), parse_time(case["now"]))]},
         "limit_from_status_line": lambda: {"entries": [_signal(e) for e in limit_from_status_line(args["payload"], parse_time(case["now"]))]},
         "mark_limited": lambda: mark_limited(inp, args["name"], _entry(args["entry"])),

@@ -1,3 +1,4 @@
+import { mkdirState } from "./atomic.js";
 import { byteCompare, decodeUtf8, encodeUtf8 } from "./bytes.js";
 import { Ctx, isObject } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
@@ -129,32 +130,11 @@ export function planMove(inputs: Inputs, ref: string, to: string): Promise<MoveP
   return guarded(async () => (await checkMove(new Ctx(inputs), inputs, ref, to)).plan);
 }
 
-/** Creates `path` with mode 0700, and missing parents inside home (or the state and hops directories themselves). */
-async function mkdirs(ctx: Ctx, path: string, state: string, hops: string): Promise<void> {
-  const { P, fs } = ctx;
-  try {
-    await fs.lstat(path);
-    return;
-  } catch {
-    /* missing */
-  }
-  const parent = P.parent(path);
-  const home = P.join(ctx.home);
-  if (parent !== null && (parent === state || parent === hops || parent.startsWith(home.replace(/[\\/]+$/, "") + P.sep))) {
-    await mkdirs(ctx, parent, state, hops);
-  }
-  try {
-    await fs.mkdir(path, 0o700);
-  } catch (e) {
-    if (fsCode(e) !== "EEXIST") throw e;
-  }
-}
-
 async function writeHop(ctx: Ctx, inputs: Inputs, hop: HopRecord): Promise<void> {
   const { P, fs } = ctx;
   const state = osDirs(inputs).state;
   const hops = P.join(state, "hops");
-  await mkdirs(ctx, hops, state, hops);
+  await mkdirState(ctx, hops, state, hops);
   const data = encodeUtf8(`${JSON.stringify(hop)}\n`);
   const stamp = hop.at.replace(/[-:]/g, "");
   for (let n = 1; ; n++) {

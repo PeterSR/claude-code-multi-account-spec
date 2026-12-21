@@ -69,7 +69,8 @@ Use one of these or all of them. Each works without the others.
 | Know which account applies in a directory | `resolve` |
 | List accounts, or launch as a given one | `list`, `env` |
 | Tie a directory to an account | `claim`, or a `.claude-code-multi-account` file in it |
-| Show who is logged in, and cached usage | `identity`, `usage` |
+| Show who is logged in, and how much usage is left | `identity`, `usage` |
+| Provide usage numbers, for your own program or for every tool on the machine | `usageSource`, `publishUsage` |
 | Look in all accounts, or some | `selectAccounts` |
 | Find a session, or a project's sessions, in every account | `locateSession`, `sessionsForAll` |
 | See which sessions are running | `liveSessions` |

@@ -851,10 +851,70 @@ class Lib:
                 'billingType': sv('billingType'), 'userRateLimitTier': sv('userRateLimitTier'),
                 'organizationRateLimitTier': sv('organizationRateLimitTier')}
 
+    USAGE_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9-]{0,63}')
+
+    def report_usage(self, r):
+        """A provider's report as the result of usage, or None when it is not one."""
+        if not isinstance(r, dict) or not isinstance(r.get('source'), str) or r['source'] == '':
+            return None
+        at = self.entry_until({'until': r.get('fetchedAt')})
+        if at is None:
+            return None
+        at = at.astimezone(datetime.timezone.utc)
+        at = at.replace(microsecond=at.microsecond // 1000 * 1000)
+        age = self.now - at
+        ws = r.get('windows') if isinstance(r.get('windows'), dict) else {}
+        inner = {k: dict(v, resets_at=v.get('resetsAt')) for k, v in ws.items() if isinstance(v, dict)}
+        return {'source': r['source'], 'fetchedAt': at.strftime('%Y-%m-%dT%H:%M:%S.') + '%03dZ' % (at.microsecond // 1000), 'data': None,
+                'windows': self.usage_windows({'utilization': inner}), 'stale': not datetime.timedelta(0) <= age <= datetime.timedelta(hours=1)}
+
+    def usage_file(self, uuid):
+        return self.P.join(self.P.join(self.op_os_dirs({})['state'], 'usage'), uuid + '.json')
+
     def op_usage(self, args):
         gc = self.gc_target(args)
-        d = self.read_json(gc) if gc else None
-        if not isinstance(d, dict) or not isinstance(d.get('cachedUsageUtilization'), dict):
+        if gc is None:
+            return None
+        d = self.read_json(gc)
+        d = d if isinstance(d, dict) else {}
+        oa = d.get('oauthAccount')
+        uuid = oa.get('accountUuid') if isinstance(oa, dict) else None
+        uuid = uuid if isinstance(uuid, str) else None
+        own = self.report_usage((args.get('source') or {}).get(uuid or ''))
+        if own is not None:
+            return own
+        cache = self.cached_usage(d)
+        pub = None
+        if uuid is not None and self.USAGE_ID.fullmatch(uuid):
+            f = self.read_json(self.usage_file(uuid))
+            if isinstance(f, dict) and f.get('version') == 1 and f['version'] is not True and f.get('accountUuid') == uuid:
+                pub = self.report_usage(f)
+        if pub is None:
+            return cache
+        if cache is None or cache['stale']:
+            return pub
+        return cache if pub['stale'] or cache['fetchedAt'] > pub['fetchedAt'] else pub
+
+    def op_publish_usage(self, args):
+        uuid, r = args['accountUuid'], args['report']
+        at = self.entry_until({'until': r['fetchedAt']})
+        good = self.USAGE_ID.fullmatch(uuid) and r['source'] and at is not None
+        for w in r['windows'].values():
+            if w['utilization'] is not None and w['utilization'] < 0:
+                good = False
+            if w['resetsAt'] is not None and self.entry_until({'until': w['resetsAt']}) is None:
+                good = False
+        if not good:
+            raise Err('INVALID_ENTRY')
+        path = self.usage_file(uuid)
+        directory = self.P.dirname(path)
+        self.make_state_dir(directory, directory)
+        u = self.report_usage(r)
+        self.write_file(path, json.dumps({'version': 1, 'accountUuid': uuid, 'source': r['source'], 'fetchedAt': u['fetchedAt'], 'windows': u['windows']}))
+        return {'path': path}
+
+    def cached_usage(self, d):
+        if not isinstance(d.get('cachedUsageUtilization'), dict):
             return None
         u = d['cachedUsageUtilization']
         ms = u.get('fetchedAtMs')
@@ -862,7 +922,7 @@ class Lib:
         if isinstance(ms, (int, float)) and not isinstance(ms, bool):
             dt = datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc)
             fa = dt.strftime('%Y-%m-%dT%H:%M:%S.') + '%03dZ' % (int(ms) % 1000)
-        return {'fetchedAt': fa, 'data': u, 'windows': self.usage_windows(u), 'stale': self.usage_stale(u, d)}
+        return {'source': 'claude-code', 'fetchedAt': fa, 'data': u, 'windows': self.usage_windows(u), 'stale': self.usage_stale(u, d)}
 
     @staticmethod
     def usage_windows(u):
@@ -1495,6 +1555,18 @@ class Lib:
     def hops_dir(self):
         return self.P.join(self.op_os_dirs({})['state'], 'hops')
 
+    def make_state_dir(self, p, directory):
+        """mkdir with missing parents that are inside home, or are the state directory or `directory`."""
+        try:
+            self.fs.lstat(p)
+            return
+        except FsErr:
+            pass
+        par = self.P.parent(p)
+        if par is not None and (par in (self.op_os_dirs({})['state'], directory) or par.startswith(self.P.join(self.home).rstrip(self.P.sep) + self.P.sep)):
+            self.make_state_dir(par, directory)
+        self.fs.mkdir(p, '0700')
+
     def op_move_session(self, args):
         account, sid, to, src, ident, plan = self.move_checks(args['ref'], args['to'])
         res = self.op_handover_session({'id': sid, 'from': account, 'to': to, 'force': args.get('force'), 'fastForward': True})
@@ -1507,19 +1579,7 @@ class Lib:
                       'organizationUuid': (ident or {}).get('orgUuid')}}
         state = self.op_os_dirs({})['state']
         hops = self.P.join(state, 'hops')
-        home_n = self.P.join(self.home)
-
-        def mk(p):
-            try:
-                self.fs.lstat(p)
-                return
-            except FsErr:
-                pass
-            par = self.P.parent(p)
-            if par is not None and (par in (state, hops) or par.startswith(home_n.rstrip(self.P.sep) + self.P.sep)):
-                mk(par)
-            self.fs.mkdir(p, '0700')
-        mk(hops)
+        self.make_state_dir(hops, hops)
         text = json.dumps(hop, separators=(',', ':'), ensure_ascii=False) + '\n'
         stamp = at.replace('-', '').replace(':', '')
         n = 1
@@ -2315,7 +2375,7 @@ class Lib:
         return self.resolve_account('default', 'default', None, warnings, ignored)
 
 
-WRITE_OPS = ('create', 'move_session', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim')
+WRITE_OPS = ('create', 'publish_usage', 'move_session', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim')
 
 
 def main():

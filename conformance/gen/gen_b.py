@@ -147,7 +147,7 @@ CU = {'utilization': {'five_hour': {'utilization': 42.5, 'resets_at': '2026-10-0
 WIN = {'five_hour': {'utilization': 42.5, 'resetsAt': '2026-10-06T15:00:00Z'}, 'seven_day': {'utilization': 10, 'resetsAt': '2026-10-09T14:00:00Z'},
        'seven_day_opus': {'utilization': 80.25, 'resetsAt': '2026-10-09T14:00:00Z'}}
 def uexp(fetched, data, windows, stale):
-    return ok({'fetchedAt': fetched, 'data': data, 'windows': windows, 'stale': stale})
+    return ok({'source': 'claude-code', 'fetchedAt': fetched, 'data': data, 'windows': windows, 'stale': stale})
 def iso_ms(ms):
     return datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.') + '%03dZ' % (ms % 1000)
 mk('b2-usage-basic', 'cached usage with fetchedAt', 'B2', op('usage', name='work'),

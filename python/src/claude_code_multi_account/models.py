@@ -153,9 +153,33 @@ class AccountDir:
 
 
 @dataclass(frozen=True)
+class UsageLogin:
+    """Whose usage is wanted from an `Inputs.usage_source`. Either can be None when it is not known."""
+
+    account: str | None
+    account_uuid: str | None
+
+
+@dataclass(frozen=True)
+class UsageReport:
+    """What a usage provider says about one login (B2). Any program that knows can be a provider.
+
+    `fetched_at` is an RFC 3339 instant; `windows` maps Claude Code's window keys, such as
+    `five_hour`, to `{"utilization": percent or None, "resetsAt": RFC 3339 or None}`.
+    """
+
+    source: str
+    fetched_at: str
+    windows: dict[str, dict[str, Any]]
+
+
+@dataclass(frozen=True)
 class Usage:
+    """`source` is a provider's name or `claude-code`; `data` is Claude Code's cache verbatim, else None."""
+
+    source: str
     fetched_at: str | None
-    data: dict[str, Any]
+    data: dict[str, Any] | None
     windows: dict[str, dict[str, Any]]
     stale: bool
 

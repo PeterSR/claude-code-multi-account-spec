@@ -25,7 +25,7 @@ OPS = {
     'env': {'name', 'clearAuthOverrides'},
     'credential_locations': {'name'},
     'identity': {'name', 'resolve'},
-    'usage': {'name', 'resolve'},
+    'usage': {'name', 'resolve', 'source'}, 'publish_usage': {'accountUuid', 'report'},
     'limits': {'name'}, 'available_at': {'name', 'model'}, 'spec_file': {'name'}, 'update_spec_file': {'name', 'patch'},
     'claim': {'name', 'dir'}, 'unclaim': {'name', 'dir'}, 'pool_members': {'pool'}, 'session_of_pid': {'name', 'pid'},
     'project_slug': {'cwd'}, 'sessions_for': {'name', 'cwd'}, 'os_dirs': set(),
@@ -59,9 +59,9 @@ OP_REQUIRED = {
     'parse_session_ref': {'ref'}, 'format_session_ref': {'account', 'sessionId'}, 'locate_session': {'id'}, 'sessions_for_all': {'cwd'},
     'plan_move': {'ref', 'to'}, 'move_session': {'ref', 'to'}, 'hops_of': {'ref'}, 'ancestors': {'ref'},
     'limit_from_status_line': {'payload'},
-    'limit_from_usage': {'usage'}, 'select_accounts': set(),
+    'limit_from_usage': {'usage'}, 'select_accounts': set(), 'publish_usage': {'accountUuid', 'report'},
 }
-WRITE_OPS = {'create', 'move_session', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim'}
+WRITE_OPS = {'create', 'publish_usage', 'move_session', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim'}
 OPTIONS_KEYS = {'trustRepoMarkers', 'ignoreHookEnv', 'ceilingDirs', 'canCreateSymlinks', 'userName'}
 ERROR_CODES = {'DESTINATION_BLOCKED', 'INVALID_SESSION_ID', 'SAME_ACCOUNT', 'SLOT_CONFLICT', 'SLOT_TARGET_INVALID', 'STATE_FILE_INVALID', 'INVALID_ENTRY', 'IO_ERROR',
     'INVALID_NAME', 'RESERVED_NAME', 'ACCOUNT_NOT_FOUND', 'ACCOUNT_UNAVAILABLE', 'ACCOUNT_EXISTS', 'ENV_CONFLICT',

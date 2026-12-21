@@ -33,7 +33,8 @@
         "fetchedAtMs": 1791287400000
       },
       "windows": {},
-      "stale": false
+      "stale": false,
+      "source": "claude-code"
     }
   }
 }

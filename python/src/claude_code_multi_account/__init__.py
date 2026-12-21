@@ -21,6 +21,7 @@ from .inputs import (
     ResolveOptions,
     from_process,
 )
+from .usage import publish_usage
 from .limits import available, available_at, clear_limited, limits, mark_limited
 from .mapping import map_config_dir
 from .marker import parse_marker
@@ -28,6 +29,8 @@ from .memfs import MemoryFs
 from .models import (
     Account,
     AccountDir,
+    UsageLogin,
+    UsageReport,
     AccountList,
     Ancestor,
     MovePlan,
@@ -71,7 +74,7 @@ from .timeutil import Clock, FixedClock, SystemClock
 __all__ = [
     "Ancestor", "MovePlan", "MoveResult", "Resume", "ancestors", "move_session", "plan_move", "hops_of",
     "AccountSession", "SessionLocation", "SessionOwner", "SessionRef", "format_session_ref", "limit_from_status_line",
-    "AccountDir", "select_accounts", "limit_from_usage",
+    "UsageLogin", "UsageReport", "publish_usage", "AccountDir", "select_accounts", "limit_from_usage",
     "locate_session", "parse_session_ref", "sessions_for_all",
     "available_at", "claim", "identity_for", "limits", "pool_members", "project_slug", "session_of_pid",
     "sessions_for", "spec_file", "unclaim", "update_spec_file", "usage_for",

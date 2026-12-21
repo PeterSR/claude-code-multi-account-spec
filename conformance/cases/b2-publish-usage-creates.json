@@ -1,0 +1,66 @@
+{
+  "id": "b2-publish-usage-creates",
+  "description": "the file and its directories are created",
+  "spec": [
+    "B2"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "publish_usage",
+    "args": {
+      "accountUuid": "acc-1",
+      "report": {
+        "source": "usage-monitor",
+        "fetchedAt": "2026-10-06T11:50:00Z",
+        "windows": {
+          "five_hour": {
+            "utilization": 42,
+            "resetsAt": "2026-10-06T14:00:00Z"
+          },
+          "seven_day": {
+            "utilization": 7.5,
+            "resetsAt": null
+          }
+        }
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "path": "/home/p/.local/state/claude-code-multi-account/usage/acc-1.json"
+    }
+  },
+  "expectFs": {
+    "/home/p/.local/state/claude-code-multi-account/usage/acc-1.json": {
+      "type": "file",
+      "mode": "0600",
+      "contentJson": {
+        "version": 1,
+        "accountUuid": "acc-1",
+        "source": "usage-monitor",
+        "fetchedAt": "2026-10-06T11:50:00.000Z",
+        "windows": {
+          "five_hour": {
+            "utilization": 42,
+            "resetsAt": "2026-10-06T14:00:00Z"
+          },
+          "seven_day": {
+            "utilization": 7.5,
+            "resetsAt": null
+          }
+        }
+      }
+    }
+  }
+}

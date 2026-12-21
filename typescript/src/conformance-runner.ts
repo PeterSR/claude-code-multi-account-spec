@@ -36,6 +36,7 @@ import {
   limitFromStatusLine,
   limitFromUsage,
   selectAccounts,
+  publishUsage,
   locateSession,
   markLimited,
   next,
@@ -54,7 +55,7 @@ import {
   resolve,
   usage,
 } from "./index.js";
-import type { FakeEntry, Inputs, LimitInput, Platform, ProcessInfo, ProcessTable, ResolveOptions, Usage } from "./index.js";
+import type { FakeEntry, Inputs, LimitInput, Platform, ProcessInfo, ProcessTable, ResolveOptions, Usage, UsageReport } from "./index.js";
 
 interface Case {
   platform: Platform;
@@ -71,7 +72,7 @@ interface Case {
   op: { name: string; args?: Record<string, unknown> };
 }
 
-const WRITE_OPS = new Set(["move_session", "create", "handover_session", "mark_limited", "clear_limited", "adopt", "activate", "update_spec_file", "claim", "unclaim"]);
+const WRITE_OPS = new Set(["publish_usage", "move_session", "create", "handover_session", "mark_limited", "clear_limited", "adopt", "activate", "update_spec_file", "claim", "unclaim"]);
 
 function readStdin(): string {
   return readFileSync(0, "utf8");
@@ -113,6 +114,10 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
     case "identity":
       return a["resolve"] === true ? identityFor(inputs, await resolve(inputs, c.options ?? {})) : identity(inputs, name);
     case "usage":
+      if (a["source"] !== undefined) {
+        const reports = a["source"] as Record<string, UsageReport | null>;
+        inputs.usageSource = ({ accountUuid }) => reports[accountUuid ?? ""] ?? null;
+      }
       return a["resolve"] === true ? usageFor(inputs, await resolve(inputs, c.options ?? {})) : usage(inputs, name);
     case "live_sessions":
       return { sessions: await liveSessions(inputs, name) };
@@ -140,6 +145,8 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
       return { sessions: await sessionsForAll(inputs, a["cwd"] as string) };
     case "select_accounts":
       return { accounts: await selectAccounts(inputs, a["names"] as string[] | undefined) };
+    case "publish_usage":
+      return { path: await publishUsage(inputs, a["accountUuid"] as string, a["report"] as UsageReport) };
     case "limit_from_usage":
       return { entries: limitFromUsage(a["usage"] as Usage | null, new Date(c.now)) };
     case "limit_from_status_line":

@@ -64,7 +64,7 @@ func (f fakeProcs) Lookup(pid int) (ma.ProcessInfo, ma.LookupState) {
 	return ma.ProcessInfo{Start: e.ProcStart, StartFt: e.ProcStartFt}, ma.ProcFound
 }
 
-var writeOps = map[string]bool{"move_session": true, "create": true, "handover_session": true, "mark_limited": true, "clear_limited": true, "adopt": true, "activate": true, "update_spec_file": true, "claim": true, "unclaim": true}
+var writeOps = map[string]bool{"publish_usage": true, "move_session": true, "create": true, "handover_session": true, "mark_limited": true, "clear_limited": true, "adopt": true, "activate": true, "update_spec_file": true, "claim": true, "unclaim": true}
 
 func main() {
 	var c testCase
@@ -130,38 +130,49 @@ func main() {
 
 func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw json.RawMessage) (any, error) {
 	var a struct {
-		Name               string         `json:"name"`
-		Path               string         `json:"path"`
-		Value              string         `json:"value"`
-		ClearAuthOverrides bool           `json:"clearAuthOverrides"`
-		ID                 string         `json:"id"`
-		From               string         `json:"from"`
-		To                 string         `json:"to"`
-		Overwrite          bool           `json:"overwrite"`
-		Force              bool           `json:"force"`
-		Entry              map[string]any `json:"entry"`
-		Window             string         `json:"window"`
-		Model              *string        `json:"model"`
-		Pool               string         `json:"pool"`
-		Current            string         `json:"current"`
-		Candidates         []string       `json:"candidates"`
-		Resolve            bool           `json:"resolve"`
-		Pid                any            `json:"pid"`
-		Cwd                string         `json:"cwd"`
-		Dir                string         `json:"dir"`
-		Patch              any            `json:"patch"`
-		FastForward        bool           `json:"fastForward"`
-		ExemptPids         []int          `json:"exemptPids"`
-		Ref                string         `json:"ref"`
-		Account            string         `json:"account"`
-		SessionID          string         `json:"sessionId"`
-		Payload            any            `json:"payload"`
-		Names              []string       `json:"names"`
-		Usage              *ma.UsageInfo  `json:"usage"`
+		Name               string                     `json:"name"`
+		Path               string                     `json:"path"`
+		Value              string                     `json:"value"`
+		ClearAuthOverrides bool                       `json:"clearAuthOverrides"`
+		ID                 string                     `json:"id"`
+		From               string                     `json:"from"`
+		To                 string                     `json:"to"`
+		Overwrite          bool                       `json:"overwrite"`
+		Force              bool                       `json:"force"`
+		Entry              map[string]any             `json:"entry"`
+		Window             string                     `json:"window"`
+		Model              *string                    `json:"model"`
+		Pool               string                     `json:"pool"`
+		Current            string                     `json:"current"`
+		Candidates         []string                   `json:"candidates"`
+		Resolve            bool                       `json:"resolve"`
+		Pid                any                        `json:"pid"`
+		Cwd                string                     `json:"cwd"`
+		Dir                string                     `json:"dir"`
+		Patch              any                        `json:"patch"`
+		FastForward        bool                       `json:"fastForward"`
+		ExemptPids         []int                      `json:"exemptPids"`
+		Ref                string                     `json:"ref"`
+		Account            string                     `json:"account"`
+		SessionID          string                     `json:"sessionId"`
+		Payload            any                        `json:"payload"`
+		Names              []string                   `json:"names"`
+		Usage              *ma.UsageInfo              `json:"usage"`
+		AccountUUID        string                     `json:"accountUuid"`
+		Report             ma.UsageReport             `json:"report"`
+		Source             map[string]*ma.UsageReport `json:"source"`
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
+		}
+	}
+	if a.Source != nil {
+		in.UsageSource = func(l ma.UsageLogin) (*ma.UsageReport, error) {
+			if l.AccountUUID == nil {
+				return a.Source[""], nil
+			}
+			return a.Source[*l.AccountUUID], nil
 		}
 	}
 	model := ""
@@ -252,6 +263,12 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 			return nil, err
 		}
 		return map[string]any{"accounts": accounts}, nil
+	case "publish_usage":
+		path, err := ma.PublishUsage(in, a.AccountUUID, a.Report)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"path": path}, nil
 	case "limit_from_usage":
 		return map[string]any{"entries": signalEntries(ma.LimitFromUsage(a.Usage, now))}, nil
 	case "limit_from_status_line":

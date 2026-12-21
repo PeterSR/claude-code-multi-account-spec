@@ -83,27 +83,23 @@ type UsageWindow struct {
 	ResetsAt    *string  `json:"resetsAt"`
 }
 
-// UsageInfo is the cachedUsageUtilization of an account's global config file (B2).
+// UsageInfo is how much of its limits an account has used (B2).
 type UsageInfo struct {
-	// FetchedAt is fetchedAtMs as RFC 3339 UTC with milliseconds, nil if the cache has no number.
+	// Source is who said so: a provider's name, or "claude-code" for Claude Code's own cache.
+	Source string `json:"source"`
+	// FetchedAt is when it was fetched, RFC 3339 UTC with milliseconds, nil if the cache does not say.
 	FetchedAt *string `json:"fetchedAt"`
-	// Data is the cachedUsageUtilization object verbatim.
+	// Data is Claude Code's cachedUsageUtilization object verbatim, null from any other source.
 	Data json.RawMessage `json:"data"`
-	// Windows holds each object under data.utilization, by key; empty when there is none.
+	// Windows holds each window by key; empty when there is none.
 	Windows map[string]UsageWindow `json:"windows"`
-	// Stale says the cache should not be trusted: no fetch time, a fetch time in the future or more
+	// Stale says it should not be trusted: no fetch time, a fetch time in the future or more
 	// than an hour old, or an accountUuid that is not the logged-in account's.
 	Stale bool `json:"stale"`
 }
 
-func (w *world) usageAt(gc string) *UsageInfo {
-	if gc == "" {
-		return nil
-	}
-	d, ok := w.readJSONObject(gc)
-	if !ok {
-		return nil
-	}
+// cachedUsage reads cachedUsageUtilization from a parsed global config.
+func (w *world) cachedUsage(d map[string]any) *UsageInfo {
 	u, ok := d["cachedUsageUtilization"].(map[string]any)
 	if !ok {
 		return nil
@@ -112,27 +108,10 @@ func (w *world) usageAt(gc string) *UsageInfo {
 	if err != nil {
 		return nil
 	}
-	out := &UsageInfo{Data: raw, Windows: map[string]UsageWindow{}}
-	ms, hasMs := numberValue(u["fetchedAtMs"])
-	if hasMs {
+	out := &UsageInfo{Source: sourceClaudeCode, Data: raw, Windows: usageWindows(u["utilization"], "resets_at"), Stale: true}
+	if ms, ok := numberValue(u["fetchedAtMs"]); ok {
 		out.FetchedAt = strp(formatMillis(ms))
-		age := float64(w.now.UnixMilli()) - ms
-		out.Stale = age < 0 || age > 3600000
-	} else {
-		out.Stale = true
-	}
-	if util, ok := u["utilization"].(map[string]any); ok {
-		for k, v := range util {
-			m, ok := v.(map[string]any)
-			if !ok {
-				continue
-			}
-			uw := UsageWindow{ResetsAt: strField(m, "resets_at")}
-			if f, ok := numberValue(m["utilization"]); ok {
-				uw.Utilization = &f
-			}
-			out.Windows[k] = uw
-		}
+		out.Stale = w.staleAt(ms)
 	}
 	var want any
 	wantSet := false
@@ -150,8 +129,9 @@ func formatMillis(ms float64) string {
 	return time.UnixMilli(int64(ms)).UTC().Format("2006-01-02T15:04:05.000Z")
 }
 
-// Usage reads cachedUsageUtilization. It is as fresh as Claude Code last made it, and Stale says
-// whether to trust it. It returns nil when absent. It needs Inputs.Clock.
+// Usage says how much of its limits an account has used, from the best source there is (B2):
+// Inputs.UsageSource, a report published with [PublishUsage], or the usage Claude Code cached. Stale
+// says whether to trust it. It returns nil when no source knows. It needs Inputs.Clock.
 func Usage(in Inputs, name string) (info *UsageInfo, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
@@ -162,7 +142,7 @@ func Usage(in Inputs, name string) (info *UsageInfo, err error) {
 	if err := w.needClock(); err != nil {
 		return nil, err
 	}
-	return w.usageAt(gc), nil
+	return w.usageAt(gc, &name)
 }
 
 // UsageFor is Usage for a resolution (see [IdentityFor]).
@@ -175,7 +155,7 @@ func UsageFor(in Inputs, r *Resolution) (info *UsageInfo, err error) {
 	if err := w.needClock(); err != nil {
 		return nil, err
 	}
-	return w.usageAt(*r.GlobalConfig), nil
+	return w.usageAt(*r.GlobalConfig, r.Account)
 }
 
 // StoredCredentials is the stored OAuth token of an account, read-only (B2). The refresh token is

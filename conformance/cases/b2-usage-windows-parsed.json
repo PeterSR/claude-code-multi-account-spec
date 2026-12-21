@@ -61,7 +61,8 @@
           "resetsAt": null
         }
       },
-      "stale": false
+      "stale": false,
+      "source": "claude-code"
     }
   }
 }

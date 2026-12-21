@@ -53,6 +53,8 @@ export interface Inputs {
   lockWaitMs?: number;
   /** Replaces the embedded reserved-name list. */
   reserved?: readonly string[];
+  /** This program's own usage provider (B2), asked first by `usage`. */
+  usageSource?: UsageSource;
   /** Returns the `<pid>.<12 hex>` part of temp file names. Default: pid 0 and random hex. */
   tempId?: () => string;
 }
@@ -178,16 +180,42 @@ export interface Identity {
   organizationRateLimitTier: string | null;
 }
 
+export interface UsageWindow {
+  /** Percent used, or null when unknown. */
+  utilization: number | null;
+  /** When the window resets, or null when unknown. */
+  resetsAt: string | null;
+}
+
 export interface Usage {
-  /** `fetchedAtMs` as RFC 3339 UTC with milliseconds, or null when absent. */
+  /** Who said so: a provider's name, or `claude-code` for Claude Code's own cache. */
+  source: string;
+  /** When it was fetched, RFC 3339 UTC with milliseconds, or null when the cache does not say. */
   fetchedAt: string | null;
-  /** The `cachedUsageUtilization` object verbatim. */
-  data: Record<string, unknown>;
-  /** Per window of `data.utilization`: its utilization number and `resets_at` string (null when absent). */
-  windows: Record<string, { utilization: number | null; resetsAt: string | null }>;
-  /** True when the cache is older than an hour, from the future, undated, or belongs to another account uuid. */
+  /** Claude Code's `cachedUsageUtilization` object verbatim, null from any other source. */
+  data: Record<string, unknown> | null;
+  /** Each window by Claude Code's own key, such as `five_hour`. */
+  windows: Record<string, UsageWindow>;
+  /** True when it is older than an hour, from the future, undated, or belongs to another account uuid. */
   stale: boolean;
 }
+
+/** What a usage provider says about one login (B2). Any program that knows can be a provider. */
+export interface UsageReport {
+  /** The provider's name, for example `usage-monitor`. */
+  source: string;
+  /** When the numbers were true, an RFC 3339 instant. */
+  fetchedAt: string;
+  windows: Record<string, UsageWindow>;
+}
+
+/** A program's own usage provider (`Inputs.usageSource`). Null when it does not know; a failure reaches the caller of `usage`. */
+export type UsageSource = (login: {
+  /** The name asked for, or null for a resolution without one. */
+  account: string | null;
+  /** The login, or null when nobody is logged in with a subscription. */
+  accountUuid: string | null;
+}) => UsageReport | null | Promise<UsageReport | null>;
 
 /** A stored OAuth token, read only. The refresh token is never returned. */
 export interface Credentials {

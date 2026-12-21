@@ -195,14 +195,14 @@ func PlanMove(in Inputs, ref, to string) (res *MovePlan, err error) {
 	return &p.plan, nil
 }
 
-// mkdirHops creates path with mode 0700 and missing parents that are inside home, or are the state
-// or hops directory themselves. Any other missing parent makes Mkdir fail.
-func (w *world) mkdirHops(path, state, hops string) error {
+// mkdirState creates path with mode 0700 and missing parents that are inside home, or are the state
+// directory or dir themselves. Any other missing parent makes Mkdir fail.
+func (w *world) mkdirState(path, state, dir string) error {
 	if _, err := w.fs.Lstat(path); err == nil {
 		return nil
 	}
-	if par, ok := w.p.parent(path); ok && (par == state || par == hops || w.insideHome(par)) {
-		if err := w.mkdirHops(par, state, hops); err != nil {
+	if par, ok := w.p.parent(path); ok && (par == state || par == dir || w.insideHome(par)) {
+		if err := w.mkdirState(par, state, dir); err != nil {
 			return err
 		}
 	}
@@ -220,7 +220,7 @@ func (w *world) insideHome(path string) bool {
 func (w *world) writeHop(hop HopRecord) error {
 	state := OSDirs(w.in).State
 	hops := w.p.join(state, "hops")
-	if err := w.mkdirHops(hops, state, hops); err != nil {
+	if err := w.mkdirState(hops, state, hops); err != nil {
 		return err
 	}
 	data, err := marshalPlain(hop)

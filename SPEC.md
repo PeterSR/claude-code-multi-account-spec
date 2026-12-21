@@ -671,7 +671,7 @@ not absolute); otherwise it counts as unset and the fallback applies, as the XDG
 names are matched exactly. WSL is `linux`. macOS never reads the `XDG_*` variables, so every tool on
 one machine agrees on one directory. A writer creates a missing directory, and any missing parents
 inside `home`, with mode 0700. Only the names Part B reserves live at the top of these directories
-(`hops/` in `state`); a tool keeps its own files under
+(`hops/` and `usage/` in `state`); a tool keeps its own files under
 `tools/<tool name>/`.
 
 ## B2. Identity and usage
@@ -684,21 +684,51 @@ string, is `null`). It returns `null` when there is no file,
 it cannot be parsed, or there is no `oauthAccount` object. No credential is read, so a status line
 never triggers a keychain prompt on macOS.
 
-`usage(name)` reads `cachedUsageUtilization` from the same file and returns
-`{fetchedAt, data, windows, stale}`. Claude Code writes it as
+`usage(name)` says how much of its limits an account has used, as
+`{source, fetchedAt, data, windows, stale}`, or `null` when nobody knows. `windows` maps Claude Code's
+own window keys (`five_hour`, `seven_day`, `seven_day_opus`, ...) to `{utilization, resetsAt}`: a
+percentage or `null`, and an RFC 3339 string or `null`. `source` names who said so. `stale` is `true`
+when `fetchedAt` is missing, in the future or more than one hour (3 600 000 ms; exactly one hour is
+fresh) before the caller's `now`. A stale answer is still returned, so a caller can show it marked as old.
+
+A caller of `usage` does not need to know where the numbers come from. Anything that knows them can
+provide them, by making a **usage report**: `{source, fetchedAt, windows}`, where `source` is the
+provider's own name (not empty) and `fetchedAt` is the RFC 3339 instant the numbers were true. There
+are three sources, asked in this order:
+
+1. **The program's own.** An optional function in the inputs, `usageSource({account, accountUuid})`,
+   that returns a report or `null`. It is for one program or project that has its own way to know.
+   When it answers, that is the result, even if stale. When it fails, `usage` fails with its error.
+   `account` is the name asked for (`null` for a resolution without one) and `accountUuid` the login
+   from the global config (`null` when there is none).
+2. **A published report**, for every tool on the machine: `<state>/usage/<accountUuid>.json` (B1), an
+   object `{"version": 1, "accountUuid", "source", "fetchedAt", "windows"}`. It is keyed by login, not by
+   account name, so it stays right when a directory logs in as someone else and when two names mean
+   one account. It is read only when the login's `accountUuid` matches
+   `[A-Za-z0-9][A-Za-z0-9-]{0,63}`.
+3. **Claude Code's cache**, `cachedUsageUtilization` in the global config, with `source`
+   `claude-code`. This needs no provider.
+
+Between 2 and 3 the published report is used, unless the cache is fresh and the report is either stale
+or older than the cache. A report that is not an object, has another `version` or `accountUuid`, or lacks
+a non-empty `source` or a readable `fetchedAt` counts as absent, as does such an answer from 1. In
+`windows`, values that are not objects are left out and fields of the wrong type are `null`.
+`fetchedAt` in the result is UTC with exactly three fractional digits (finer digits dropped).
+
+`publishUsage(accountUuid, report)` writes source 2 and returns its path. It creates `<state>/usage/`
+(B1's rules) and replaces the whole file by a temporary sibling and a rename (A3 steps 3 and 4, no
+lock: the last writer wins). A bad `accountUuid`, an empty `source`, a `fetchedAt` or `resetsAt` that is not
+RFC 3339, or a negative `utilization` is `INVALID_ENTRY` and nothing is written. A provider that also
+wants limits recorded calls `markLimited` (B5) itself, for example with `limitFromUsage`.
+
+Claude Code writes its cache as
 `{fetchedAtMs, accountUuid?, utilization: {five_hour: {utilization, resets_at}, seven_day: ...,
-seven_day_opus: ...}}`. `data` is the object verbatim. `fetchedAt` is its `fetchedAtMs` as RFC 3339
-UTC with exactly three fractional digits (`null` if absent). `windows` maps each key of
-`data.utilization` whose value is an object to `{utilization, resetsAt}`: `utilization` is the number
-(percent) or `null`, `resetsAt` is the `resets_at` string as given or `null`; keys with non-object
-values are left out, and `windows` is `{}` without a `utilization` object. `stale` is `true` when
-there is no numeric `fetchedAtMs`, when the age at the caller's `now` is negative or more than one
-hour (3 600 000 ms; exactly one hour is fresh), or when the cache's `accountUuid` differs from the
-global config's `oauthAccount.accountUuid` (both absent counts as equal). That is Claude Code's own
-rule for ignoring the cache. `usage` returns `null` when the object is absent. A stale cache is still
-returned, so a caller can show it marked as old. Claude Code writes the cache at most once a minute
-and only when it fetches usage, so it can lag a live session; a limit that must be caught promptly
-should also use the status line payload's rate limit fields, which this spec does not read.
+seven_day_opus: ...}}`. For source 3, `data` is that object verbatim (it is `null` for the others),
+`fetchedAt` is its `fetchedAtMs` (`null` if absent) and `windows` comes from `data.utilization` (`{}`
+without one). It is also `stale` when its `accountUuid` differs from the global config's
+`oauthAccount.accountUuid` (both absent counts as equal). That is Claude Code's own rule for ignoring
+the cache. Claude Code writes it at most once a minute and only when it fetches usage, so it can lag a
+live session.
 
 Both take **either a name or a resolution** (the result of `resolve()`), and then read that
 resolution's `globalConfig`. A status line MUST pass the resolution, because for
@@ -1224,6 +1254,8 @@ Known caveats, not relied on:
 - B1: `selectAccounts`, all or some accounts to look in, each login once.
 - B1: `osDirs`, the per-user config and state directories for records that span accounts.
 - A6: session references `<account>:<session-id>`, `parseSessionRef`, `formatSessionRef`.
+- B2: `usage` takes its numbers from any provider: a function in the program, a report published for
+  the whole machine with `publishUsage`, or Claude Code's cache as before. The result has `source`.
 - B2: `identity` reports `accountUuid`; non-string values are `null`.
 - B4: `locateSession` and `sessionsForAll` across accounts; `fastForward` for `handoverSession`.
 - B5: `limitFromUsage` and `limitFromStatusLine`, two optional sources of limit entries.

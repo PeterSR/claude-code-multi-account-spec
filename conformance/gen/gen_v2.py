@@ -742,7 +742,7 @@ def usg(id, desc, cache, expect, oauth=None, **kw):
     gcd = {'cachedUsageUtilization': cache}
     if oauth is not None:
         gcd['oauthAccount'] = oauth
-    mk(id, desc, 'B2', op('usage', name='work'), ok(expect), fs={GC: F(jd(gcd))}, **kw)
+    mk(id, desc, 'B2', op('usage', name='work'), ok(dict(expect, source='claude-code')), fs={GC: F(jd(gcd))}, **kw)
 usg('b2-usage-windows-parsed', 'windows from the utilization object: numbers and strings kept, anything else null, non-objects left out',
     dict(UW, fetchedAtMs=FRESH), {'fetchedAt': iso_ms(FRESH), 'data': dict(UW, fetchedAtMs=FRESH),
     'windows': {'five_hour': {'utilization': 5, 'resetsAt': '2026-10-06T15:00:00Z'}, 'seven_day': {'utilization': None, 'resetsAt': None},
@@ -764,7 +764,7 @@ stale_case('b2-usage-stale-uuid-in-cache-only', 'a cache with accountUuid but no
 stale_case('b2-usage-stale-uuid-in-oauth-only', 'an oauthAccount uuid the cache lacks is stale', FRESH, True, oauth=OA)
 stale_case('b2-usage-stale-no-uuid-anywhere', 'neither side has a uuid: fresh', FRESH, False)
 mk('b2-usage-resolve-includes-windows', 'a resolution gives the same windows and stale', 'B2', op('usage', resolve=True),
-   ok({'fetchedAt': iso_ms(FRESH), 'data': CUV, 'windows': {'five_hour': {'utilization': 1, 'resetsAt': '2026-10-06T15:00:00Z'}}, 'stale': False}),
+   ok({'source': 'claude-code', 'fetchedAt': iso_ms(FRESH), 'data': CUV, 'windows': {'five_hour': {'utilization': 1, 'resetsAt': '2026-10-06T15:00:00Z'}}, 'stale': False}),
    fs={'/home/p/.claude.json': F(jd({'cachedUsageUtilization': CUV}))})
 
 # ---- A3 spec_file, update_spec_file, claim, unclaim

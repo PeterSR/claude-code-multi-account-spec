@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from . import errors as E
+from .statedir import mkdir_state
 from .context import Context
 from .errors import MultiAccountError
 from .fs import FsError
@@ -63,33 +64,10 @@ def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[MovePlan, Sessi
     return plan, source, _representative(ctx, to), ident
 
 
-def _mkdirs(ctx: Context, path: str, state: str, hops: str) -> None:
-    """Create `path` with mode 0700, and missing parents that are inside home (or the state
-    and hops directories themselves). Any other missing parent makes `mkdir` fail."""
-    try:
-        ctx.fs.lstat(path)
-        return
-    except FsError:
-        pass
-    parent = ctx.P.parent(path)
-    if parent is not None and (parent in (state, hops) or _inside_home(ctx, parent)):
-        _mkdirs(ctx, parent, state, hops)
-    try:
-        ctx.fs.mkdir(path, 0o700)
-    except FsError as e:
-        if e.code != "EEXIST":
-            raise
-
-
-def _inside_home(ctx: Context, path: str) -> bool:
-    home = ctx.P.join(ctx.home)
-    return path.startswith(home.rstrip(ctx.P.sep) + ctx.P.sep)
-
-
 def _write_hop(ctx: Context, inp: Inputs, hop: dict[str, Any], at: str) -> None:
     state = os_dirs(inp).state
     hops = ctx.P.join(state, "hops")
-    _mkdirs(ctx, hops, state, hops)
+    mkdir_state(ctx, hops, state, hops)
     data = (json.dumps(hop, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
     stamp = at.replace("-", "").replace(":", "")
     n = 1

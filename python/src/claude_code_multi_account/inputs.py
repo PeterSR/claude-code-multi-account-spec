@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from .fs import Fs
 from .timeutil import Clock
+
+if TYPE_CHECKING:
+    from .models import UsageLogin, UsageReport
 
 
 @dataclass(frozen=True)
@@ -57,7 +60,8 @@ class Inputs:
     `processes` by B3. `case_insensitive` says whether the filesystem folds case.
     `user_name` (B1) and `can_create_symlinks` (B7) stand for the OS user database and a symlink
     probe, which `from_process` fills. `lock_wait` bounds, in seconds, how long a write waits for
-    a held lock before giving up with `LOCK_BUSY` (0 means fail at once).
+    a held lock before giving up with `LOCK_BUSY` (0 means fail at once). `usage_source` is this
+    program's own usage provider (B2), asked first by `usage`.
     """
 
     env: Mapping[str, str]
@@ -73,6 +77,7 @@ class Inputs:
     can_create_symlinks: bool = True
     case_insensitive: bool = False
     lock_wait: float = 0.0
+    usage_source: Callable[[UsageLogin], UsageReport | None] | None = None
 
 
 def platform_name() -> str:

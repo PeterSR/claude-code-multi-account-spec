@@ -1,0 +1,62 @@
+{
+  "id": "b2-usage-source-without-login",
+  "description": "the source is asked even when nobody is logged in",
+  "spec": [
+    "B2"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "usage",
+    "args": {
+      "name": "work",
+      "source": {
+        "": {
+          "source": "mine",
+          "fetchedAt": "2026-10-06T11:50:00Z",
+          "windows": {
+            "five_hour": {
+              "utilization": 42,
+              "resetsAt": "2026-10-06T14:00:00Z"
+            },
+            "seven_day": {
+              "utilization": 7.5,
+              "resetsAt": null
+            }
+          }
+        }
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "source": "mine",
+      "fetchedAt": "2026-10-06T11:50:00.000Z",
+      "data": null,
+      "windows": {
+        "five_hour": {
+          "utilization": 42,
+          "resetsAt": "2026-10-06T14:00:00Z"
+        },
+        "seven_day": {
+          "utilization": 7.5,
+          "resetsAt": null
+        }
+      },
+      "stale": false
+    }
+  }
+}

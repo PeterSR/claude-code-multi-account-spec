@@ -558,8 +558,13 @@ Result `null` when there is no data or no `oauthAccount` object, else
 `organizationUuid`, and the other four by the same name; a missing key, or a value that is not a string
 (number, boolean, array, object, `null`), is `null`. An empty string is a string and is kept.
 
-**`usage`** args `{name}` or `{"resolve": true}` (as `identity`). Reads `cachedUsageUtilization` from
-the global config. Result `null` when absent or not an object, else `{"fetchedAt": <string|null>,
+**`usage`** args `{name, source?}` or `{"resolve": true, source?}` (as `identity`). The sources and their order are
+SPEC.md B2. `source`, when given, makes the runner set the program's own usage source: a map from `accountUuid`
+(`""` for a login without one) to a report; a missing key is `null`. The published report is a file in the case's `fs`.
+`null` when no source answers. For a report the result is `{"source", "fetchedAt", "data": null, "windows", "stale"}`.
+
+Claude Code's cache has `"source": "claude-code"` and works as follows. It reads `cachedUsageUtilization` from
+the global config. Result `null` when absent or not an object, else `{"source", "fetchedAt": <string|null>,
 "data": <the object verbatim>, "windows": {...}, "stale": bool}`. `fetchedAt` is `fetchedAtMs` (a number inside the object) as an RFC
 3339 UTC string with exactly three fractional digits, `null` if `fetchedAtMs` is not a number.
 `windows`: for each key of `data.utilization` (if that is an object) whose value is an object,
@@ -569,6 +574,10 @@ the global config. Result `null` when absent or not an object, else `{"fetchedAt
 (milliseconds) is below 0 or above 3600000, or `data.accountUuid` (absent counts as undefined) is not
 equal to the global config's `oauthAccount.accountUuid` (absent, or `oauthAccount` not an object, counts
 as undefined).
+
+**`publish_usage`** args `{accountUuid, report}`. Write op. Result `{"path": <the file>}`. The file holds
+`version`, `accountUuid`, `source`, `fetchedAt` (UTC, three fractional digits) and `windows`, mode `0600`. Errors
+`INVALID_ENTRY` (SPEC.md B2).
 
 **`credentials`** args `{name}`. Account gate. Reads `<config home>/.credentials.json` (never a keychain).
 If `lstat` of the file shows a link: `null`. Otherwise read it as JSON; `null` when absent, unparseable

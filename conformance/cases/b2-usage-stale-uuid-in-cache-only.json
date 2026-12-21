@@ -35,7 +35,8 @@
         "accountUuid": "acc-1"
       },
       "windows": {},
-      "stale": true
+      "stale": true,
+      "source": "claude-code"
     }
   }
 }
