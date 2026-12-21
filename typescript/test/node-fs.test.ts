@@ -10,7 +10,7 @@ const fs = new NodeFs();
 let root: string;
 
 before(async () => {
-  root = await mkdtemp(join(tmpdir(), "ccma-nodefs-"));
+  root = await mkdtemp(join(tmpdir(), "multi-account-nodefs-"));
 });
 
 after(async () => {

@@ -13,7 +13,7 @@ Layout:
 - `conformance/validate_cases.py` checks that every case file is well formed.
 - `conformance/gen/` holds the tables the case files are generated from, and `reference_runner.py`,
   a single-file runner used only to cross-check the cases. It is not one of the three libraries.
-- `spec/reserved.json` is read by runners from `$CCMA_REPO_ROOT/spec/reserved.json` (run.sh sets it
+- `spec/reserved.json` is read by runners from `$CONFORMANCE_REPO_ROOT/spec/reserved.json` (run.sh sets it
   to the absolute repo root; when unset use the working directory) unless the case carries its own
   `reserved` list.
 

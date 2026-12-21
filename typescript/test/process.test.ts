@@ -8,7 +8,7 @@ import { claudePidDomain, fromProcess, NodeProcessTable, parseProcStat, probeFil
 
 let root: string;
 before(async () => {
-  root = await mkdtemp(join(tmpdir(), "ccma-proc-"));
+  root = await mkdtemp(join(tmpdir(), "multi-account-proc-"));
 });
 after(async () => {
   await rm(root, { recursive: true, force: true });

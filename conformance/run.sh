@@ -44,7 +44,7 @@ wanted() {
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-export CCMA_REPO_ROOT="$ROOT"
+export CONFORMANCE_REPO_ROOT="$ROOT"
 
 runners=()   # name=command
 if [ -n "$custom" ]; then
@@ -54,11 +54,11 @@ fi
 if wanted go; then
   if [ -d go/cmd/conformance-runner ]; then
     if [ -f go/go.mod ]; then
-      (cd go && go build -o "$TMP/ccma-go" ./cmd/conformance-runner)
+      (cd go && go build -o "$TMP/conformance-go" ./cmd/conformance-runner)
     else
-      go build -o "$TMP/ccma-go" ./go/cmd/conformance-runner
+      go build -o "$TMP/conformance-go" ./go/cmd/conformance-runner
     fi
-    if [ -x "$TMP/ccma-go" ]; then runners+=("go=$TMP/ccma-go"); else echo "NOTICE go: build failed"; missing=1; fi
+    if [ -x "$TMP/conformance-go" ]; then runners+=("go=$TMP/conformance-go"); else echo "NOTICE go: build failed"; missing=1; fi
   else
     echo "NOTICE go: runner not found (go/cmd/conformance-runner), skipped"; missing=1
   fi

@@ -16,21 +16,21 @@ package main
 import (
 	"fmt"
 
-	cma "github.com/PeterSR/claude-code-multi-account-spec/go"
+	multiaccount "github.com/PeterSR/claude-code-multi-account-spec/go"
 )
 
 func main() {
-	in, err := cma.FromProcess()
+	in, err := multiaccount.FromProcess()
 	if err != nil {
 		panic(err)
 	}
-	res, err := cma.Resolve(in, cma.ResolveOptions{})
+	res, err := multiaccount.Resolve(in, multiaccount.ResolveOptions{})
 	if err != nil {
 		panic(err)
 	}
 	fmt.Println(*res.Account, *res.ConfigDir)
 
-	hits, err := cma.LocateSession(in, "4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10")
+	hits, err := multiaccount.LocateSession(in, "4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10")
 	if err != nil {
 		panic(err)
 	}
@@ -39,7 +39,7 @@ func main() {
 	}
 
 	// hop a session to another account, keeping its id, and record the hop (B8)
-	plan, err := cma.PlanMove(in, "work:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10", "personal")
+	plan, err := multiaccount.PlanMove(in, "work:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10", "personal")
 	if err != nil {
 		fmt.Println(err) // for example SESSION_NOT_FOUND
 		return

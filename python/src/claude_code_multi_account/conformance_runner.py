@@ -93,7 +93,7 @@ class _FakeProcessTable:
 def _reserved(case: Mapping[str, Any]) -> tuple[str, ...]:
     if case.get("reserved") is not None:
         return tuple(case["reserved"])
-    root = os.environ.get("CCMA_REPO_ROOT") or "."
+    root = os.environ.get("CONFORMANCE_REPO_ROOT") or "."
     return reserved_names(Path(root) / "spec" / "reserved.json")
 
 

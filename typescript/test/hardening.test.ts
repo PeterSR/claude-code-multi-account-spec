@@ -18,7 +18,7 @@ import type { Fs, Inputs } from "../src/index.js";
 
 let root: string;
 before(async () => {
-  root = await mkdtemp(join(tmpdir(), "ccma-hard-"));
+  root = await mkdtemp(join(tmpdir(), "multi-account-hard-"));
 });
 after(async () => {
   await rm(root, { recursive: true, force: true });

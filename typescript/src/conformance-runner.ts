@@ -80,7 +80,7 @@ function readStdin(): string {
 
 function reservedFor(c: Case): readonly string[] {
   if (c.reserved) return c.reserved;
-  const root = process.env["CCMA_REPO_ROOT"] ?? process.cwd();
+  const root = process.env["CONFORMANCE_REPO_ROOT"] ?? process.cwd();
   try {
     const data = JSON.parse(readFileSync(join(root, "spec", "reserved.json"), "utf8")) as { names: { name: string }[] };
     return data.names.map((n) => n.name);

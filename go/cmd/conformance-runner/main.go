@@ -87,7 +87,7 @@ func main() {
 	if c.Reserved != nil {
 		reserved = *c.Reserved
 	} else {
-		root := os.Getenv("CCMA_REPO_ROOT")
+		root := os.Getenv("CONFORMANCE_REPO_ROOT")
 		if root == "" {
 			root = "."
 		}

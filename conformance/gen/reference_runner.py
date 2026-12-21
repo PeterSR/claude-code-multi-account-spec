@@ -432,7 +432,7 @@ class Lib:
         self.now = parse_ts(case['now'])
         res = case.get('reserved')
         if res is None:
-            res = [n['name'] for n in json.load(open(os.path.join(os.environ.get('CCMA_REPO_ROOT', '.'), 'spec', 'reserved.json')))['names']]
+            res = [n['name'] for n in json.load(open(os.path.join(os.environ.get('CONFORMANCE_REPO_ROOT', '.'), 'spec', 'reserved.json')))['names']]
         self.reserved = res
         self._acc = None
 
