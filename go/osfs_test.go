@@ -83,14 +83,14 @@ func TestOSFSLinkLoopIsELOOP(t *testing.T) {
 
 func TestOSFSReadDirSorted(t *testing.T) {
 	dir := t.TempDir()
-	for _, n := range []string{"b", "a", "B", ".claude-x"} {
+	for _, n := range []string{"c", "a", "B", ".claude-x"} {
 		write(t, filepath.Join(dir, n), "")
 	}
 	got, err := (OSFS{}).ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{".claude-x", "B", "a", "b"}; !reflect.DeepEqual(got, want) {
+	if want := []string{".claude-x", "B", "a", "c"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("ReadDir = %v, want %v", got, want)
 	}
 	if _, err := (OSFS{}).ReadDir(filepath.Join(dir, "a")); ErrnoOf(err) != ENOTDIR {
