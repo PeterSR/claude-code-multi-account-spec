@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from . import errors as E
 from .fs import FsError
 from .context import SPEC_FILE, Context
 from .inputs import Inputs
 from .ioerr import io_errors
-from .models import Account, AccountList, Conflict, SpecError, SpecWarning
+from .models import Account, AccountDir, AccountList, Conflict, SpecError, SpecWarning
 
 
 @io_errors
@@ -28,6 +30,22 @@ def list_accounts(inp: Inputs) -> AccountList:
         warnings = [SpecWarning(E.RESERVED_NAME)] if e.name != "default" and e.name in ctx.reserved else []
         accounts.append(Account(e.name, e.dir, e.state, has_spec, has_global, e.alias_of, spec_error, warnings))
     return AccountList(accounts, _conflicts(ctx), ctx.top_warnings())
+
+
+@io_errors
+def select_accounts(inp: Inputs, names: Sequence[str] | None = None) -> list[AccountDir]:
+    """The accounts a tool should look in, each login once (B1).
+
+    Without `names` it is every `ok` account, `default` first, then by name. Otherwise it is the named
+    ones in the order given; one that does not exist is an error, never skipped. An alias is given
+    under the name of its group's representative.
+    """
+    ctx = Context(inp)
+    if names is None:
+        chosen = [e.name for e in ctx.primaries()]
+    else:
+        chosen = [(e.representative or e).name for e in map(ctx.gate, names)]
+    return [AccountDir(n, ctx.config_home(n)) for n in dict.fromkeys(chosen)]
 
 
 def _conflicts(ctx: Context) -> list[Conflict]:

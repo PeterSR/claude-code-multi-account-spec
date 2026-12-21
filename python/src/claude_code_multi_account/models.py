@@ -145,6 +145,14 @@ class Identity:
 
 
 @dataclass(frozen=True)
+class AccountDir:
+    """B1: one account to look in, its name and its config home."""
+
+    name: str
+    config_dir: str
+
+
+@dataclass(frozen=True)
 class Usage:
     fetched_at: str | None
     data: dict[str, Any]

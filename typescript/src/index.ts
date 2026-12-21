@@ -1,4 +1,5 @@
-export { canonicalPath, list } from "./accounts.js";
+export { canonicalPath, list, selectAccounts } from "./accounts.js";
+export type { AccountDir } from "./accounts.js";
 export { create } from "./create.js";
 export { credentialLocations, env } from "./env.js";
 export { MultiAccountError } from "./errors.js";
@@ -18,7 +19,7 @@ export { projectSlug, sessionsFor, sessionsForAll } from "./project.js";
 export type { AccountSession, ProjectSession } from "./project.js";
 export { formatSessionRef, parseSessionRef } from "./sessionref.js";
 export type { SessionRef } from "./sessionref.js";
-export { limitFromStatusLine, limitFromStopFailure } from "./signals.js";
+export { limitFromStatusLine, limitFromStopFailure, limitFromUsage } from "./signals.js";
 export { claim, specFile, unclaim, updateSpecFile } from "./spec-file.js";
 export { parseMarker } from "./marker.js";
 export { NodeFs } from "./node-fs.js";

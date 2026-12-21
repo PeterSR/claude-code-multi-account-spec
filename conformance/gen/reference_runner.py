@@ -1658,6 +1658,33 @@ class Lib:
                         'reason': 'rate_limit'})
         return out
 
+    def op_limit_from_usage(self, args):
+        u, out = args['usage'], []
+        if u is None or u['stale']:
+            return {'entries': out}
+        for key, model in (('five_hour', None), ('seven_day', None), ('seven_day_opus', 'opus'), ('seven_day_sonnet', 'sonnet')):
+            w = u['windows'].get(key)
+            if w is None or w['utilization'] is None or w['utilization'] < 100:
+                continue
+            until = self.entry_until({'until': w['resetsAt']})
+            if until is None or until <= self.now:
+                continue
+            out.append({'window': 'seven_day' if model else key, 'model': model, 'until': until.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+                        'reason': 'rate_limit'})
+        return {'entries': out}
+
+    def op_select_accounts(self, args):
+        if args.get('names') is None:
+            found = [a['name'] for a in self.search_accounts()]
+        else:
+            found = []
+            for n in args['names']:
+                self.gate(n)
+                r = self.rep_name(n)
+                if r not in found:
+                    found.append(r)
+        return {'accounts': [{'name': n, 'configDir': self.cfg_home(n)} for n in found]}
+
     def op_limit_from_status_line(self, args):
         return {'entries': self.from_status_line(args['payload'])}
 

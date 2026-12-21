@@ -74,3 +74,35 @@ func LimitFromStopFailure(input, lastPayload any, now time.Time) []LimitEntry {
 	}
 	return []LimitEntry{}
 }
+
+// usageLimitWindows maps the keys of the cached usage that limit Claude Code to a window and model.
+var usageLimitWindows = []struct{ key, window, model string }{
+	{"five_hour", "five_hour", ""}, {"seven_day", "seven_day", ""},
+	{"seven_day_opus", "seven_day", "opus"}, {"seven_day_sonnet", "seven_day", "sonnet"},
+}
+
+// LimitFromUsage turns the result of [Usage] into entries for MarkLimited (B5): one for each window at
+// 100 percent or more that resets after now. A stale cache, or nil, gives none. The caller sets
+// UpdatedBy. The list is never nil.
+func LimitFromUsage(usage *UsageInfo, now time.Time) []LimitEntry {
+	out := []LimitEntry{}
+	if usage == nil || usage.Stale {
+		return out
+	}
+	for _, k := range usageLimitWindows {
+		w, ok := usage.Windows[k.key]
+		if !ok || w.Utilization == nil || !(*w.Utilization >= 100) || w.ResetsAt == nil {
+			continue
+		}
+		until, ok := parseInstant(*w.ResetsAt)
+		if !ok || !until.After(now) {
+			continue
+		}
+		e := LimitEntry{Window: k.window, Until: until.UTC().Truncate(time.Second), Reason: "rate_limit"}
+		if k.model != "" {
+			e.Model = strp(k.model)
+		}
+		out = append(out, e)
+	}
+	return out
+}

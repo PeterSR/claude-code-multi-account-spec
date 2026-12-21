@@ -18,6 +18,30 @@ export function canonicalPath(home: string, name: string, platform: Platform): s
   return P.join(home, name === "default" ? ".claude" : `.claude-${name}`).normalize("NFC");
 }
 
+/** One account to look in: its name and its config home. */
+export interface AccountDir {
+  name: string;
+  configDir: string;
+}
+
+/**
+ * `selectAccounts(names)` (B1): the accounts a tool should look in, each login once. Without `names` it is every
+ * `ok` account, `default` first, then by name. Otherwise it is the named ones in the order given; one that does not
+ * exist is an error, never skipped. An alias is given under the name of its group's representative.
+ */
+export function selectAccounts(inputs: Inputs, names?: readonly string[] | null): Promise<AccountDir[]> {
+  return guarded(async () => {
+    const ctx = new Ctx(inputs);
+    let entries = names == null ? await ctx.primaries() : [];
+    for (const n of names ?? []) {
+      const e = await ctx.gate(n);
+      entries.push(e.rep ?? e);
+    }
+    entries = entries.filter((e, i) => entries.findIndex((x) => x.name === e.name) === i);
+    return entries.map((e) => ({ name: e.name, configDir: ctx.configHome(e.name) }));
+  });
+}
+
 /** Lists the accounts under `home` (A2 discovery), their alias relations and claim conflicts. */
 export function list(inputs: Inputs): Promise<ListResult> {
   return guarded(() => listImpl(inputs));

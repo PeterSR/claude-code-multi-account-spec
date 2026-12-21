@@ -1,5 +1,6 @@
 import type { LimitInput } from "./state.js";
-import { isObject } from "./ctx.js";
+import type { Usage } from "./types.js";
+import { isObject, parseRfc3339 } from "./ctx.js";
 
 const LAST_SECOND_OF_9999 = 253402300799;
 const isNumber = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
@@ -34,4 +35,30 @@ export function limitFromStatusLine(payload: unknown, now: Date): LimitInput[] {
  */
 export function limitFromStopFailure(input: unknown, lastPayload: unknown, now: Date): LimitInput[] {
   return isObject(input) && input["error"] === "rate_limit" ? limitFromStatusLine(lastPayload, now) : [];
+}
+
+/** The keys of the cached usage that limit Claude Code, as window and model. */
+const USAGE_WINDOWS = [
+  ["five_hour", "five_hour", null],
+  ["seven_day", "seven_day", null],
+  ["seven_day_opus", "seven_day", "opus"],
+  ["seven_day_sonnet", "seven_day", "sonnet"],
+] as const;
+
+/**
+ * `limitFromUsage(usage, now)` (B5): entries for `markLimited` from the result of `usage`, one for each window at
+ * 100 percent or more that resets after `now`. A stale cache, or null, gives none. The caller adds `updatedBy`.
+ */
+export function limitFromUsage(usage: Usage | null, now: Date): LimitInput[] {
+  const out: LimitInput[] = [];
+  if (usage === null || usage.stale) return out;
+  for (const [key, window, model] of USAGE_WINDOWS) {
+    const w = Object.hasOwn(usage.windows, key) ? usage.windows[key] : undefined;
+    if (!w || w.utilization === null || !(w.utilization >= 100)) continue;
+    const us = parseRfc3339(w.resetsAt);
+    if (us === null || !(us > now.getTime() * 1000)) continue;
+    const until = new Date(Math.floor(us / 1_000_000) * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    out.push({ window, model, until, reason: "rate_limit" });
+  }
+  return out;
 }

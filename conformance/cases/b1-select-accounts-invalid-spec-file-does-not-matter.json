@@ -1,0 +1,51 @@
+{
+  "id": "b1-select-accounts-invalid-spec-file-does-not-matter",
+  "description": "spec files are not read",
+  "spec": [
+    "B1"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": {
+      "type": "dir"
+    },
+    "/home/p/.claude-personal": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work/.claude-code-multi-account.json": {
+      "type": "file",
+      "content": "{"
+    }
+  },
+  "op": {
+    "name": "select_accounts",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "accounts": [
+        {
+          "name": "default",
+          "configDir": "/home/p/.claude"
+        },
+        {
+          "name": "personal",
+          "configDir": "/home/p/.claude-personal"
+        },
+        {
+          "name": "work",
+          "configDir": "/home/p/.claude-work"
+        }
+      ]
+    }
+  }
+}

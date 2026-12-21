@@ -442,3 +442,40 @@ func MapConfigDir(in Inputs, value string) (res *MapResult, err error) {
 	}
 	return res, nil
 }
+
+// AccountDir is one account to look in: its name and its config home.
+type AccountDir struct {
+	Name      string `json:"name"`
+	ConfigDir string `json:"configDir"`
+}
+
+// SelectAccounts gives the accounts a tool should look in, each login once (B1). With nil names it is
+// every ok account, default first, then by name. Otherwise it is the named ones in the order given.
+// A named account that does not exist is an error, never skipped. An alias is given under the name of
+// its group's representative. The list is never nil.
+func SelectAccounts(in Inputs, names []string) (res []AccountDir, err error) {
+	defer func() { err = ioErr(err) }()
+	w := newWorld(in)
+	out := []AccountDir{}
+	if names == nil {
+		for _, a := range w.primaries() {
+			out = append(out, AccountDir{a.name, a.dir})
+		}
+		return out, nil
+	}
+	seen := map[string]bool{}
+	for _, n := range names {
+		a, err := w.gate(n)
+		if err != nil {
+			return nil, err
+		}
+		if a.rep != nil {
+			a = a.rep
+		}
+		if !seen[a.name] {
+			seen[a.name] = true
+			out = append(out, AccountDir{a.name, a.dir})
+		}
+	}
+	return out, nil
+}

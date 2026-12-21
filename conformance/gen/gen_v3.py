@@ -1165,3 +1165,57 @@ for i in range(0, 1002):
     CHAIN.update(T('a', 's%04d' % i, derived('s%04d' % (i - 1), via='resume')) if i else T('a', 's0000'))
 anc('b8-ancestors-stops-after-1000-steps', 'a chain of 1002 sessions: 1000 parents are followed, so 1001 entries and the oldest two are not reached', CHAIN,
     [ae('a', 's%04d' % i, 'resume' if i > 1 else None) for i in range(1, 1002)], ref='a:s1001')
+
+
+# ---- select_accounts (B1)
+def sel(id, desc, files, expect, names=None, **kw):
+    a = {} if names is None else {'names': names}
+    if isinstance(expect, list):
+        expect = ok({'accounts': [{'name': n, 'configDir': d} for n, d in expect]})
+    mk(id, desc, 'B1', op('select_accounts', **a), expect, fs=files, **kw)
+
+
+def ad(name):
+    return (name, cfgdir(name))
+
+
+TWO = {cfgdir('work'): DIRE(), cfgdir('personal'): DIRE()}
+sel('b1-select-accounts-all', 'without names every account is given, default first, then by name', TWO, [ad('default'), ad('personal'), ad('work')])
+sel('b1-select-accounts-only-default', 'default is given when there is no other account', {}, [ad('default')])
+sel('b1-select-accounts-slot-counts-once', 'while the slot holds work, default is not given beside it', managed(wl), [ad('work')])
+sel('b1-select-accounts-linked-names-count-once', 'two names for one directory: the first name', {cfgdir('zed'): DIRE(), cfgdir('abc'): LNK(cfgdir('zed'))}, [ad('default'), ad('abc')])
+sel('b1-select-accounts-all-skips-not-ok', 'without names dangling and unreadable accounts are left out',
+    {**TWO, cfgdir('gone'): LNK('/mnt/gone'), cfgdir('un'): LNK('/data/un', unreadable=True), '/data/un': DIRE()}, [ad('default'), ad('personal'), ad('work')])
+sel('b1-select-accounts-invalid-spec-file-does-not-matter', 'spec files are not read', {**TWO, cfgdir('work') + '/.claude-code-multi-account.json': F('{')}, [ad('default'), ad('personal'), ad('work')])
+sel('b1-select-accounts-named-in-order', 'named accounts come in the order given, and default only when named', TWO, [ad('work'), ad('personal')], names=['work', 'personal'])
+sel('b1-select-accounts-named-duplicate', 'a name given twice counts once', TWO, [ad('work'), ad('personal')], names=['work', 'personal', 'work'])
+sel('b1-select-accounts-named-alias', 'default named while the slot holds work is work, once', managed(wl), [ad('work')], names=['default', 'work'])
+sel('b1-select-accounts-named-none', 'an empty list of names gives no accounts', TWO, [], names=[])
+sel('b1-select-accounts-named-missing', 'a named account that does not exist is an error, not skipped', TWO, err('ACCOUNT_NOT_FOUND', cfgdir('gone')), names=['work', 'gone'])
+sel('b1-select-accounts-named-dangling', 'a named account that cannot be reached is an error', {**TWO, cfgdir('gone'): LNK('/mnt/gone')}, err('ACCOUNT_UNAVAILABLE', cfgdir('gone')), names=['gone'])
+sel('b1-select-accounts-named-invalid', 'an invalid name is an error', TWO, err('INVALID_NAME', None), names=['work', 'Not Valid'])
+
+
+# ---- limit_from_usage (B5)
+def fuse(id, desc, windows, entries, stale=False, usage=0):
+    u = {'fetchedAt': '2026-10-06T11:59:00.000Z', 'data': {}, 'windows': {k: {'utilization': p, 'resetsAt': r} for k, (p, r) in windows.items()}, 'stale': stale}
+    mk(id, desc, 'B5', op('limit_from_usage', usage=u if usage == 0 else usage), ok({'entries': entries}), now='2026-10-06T12:00:00Z')
+
+
+def lim(window, until, model=None):
+    return {'window': window, 'model': model, 'until': until, 'reason': 'rate_limit'}
+
+
+R1, R2 = '2026-10-06T14:00:00Z', '2026-10-09T14:00:00Z'
+fuse('b5-usage-limits-in-order', 'windows at 100 give entries in a fixed order, model windows with their model',
+     {'seven_day_sonnet': (100, R2), 'seven_day_opus': (101.5, R2), 'seven_day': (100, R2), 'five_hour': (100, R1)},
+     [lim('five_hour', R1), lim('seven_day', R2), lim('seven_day', R2, 'opus'), lim('seven_day', R2, 'sonnet')])
+fuse('b5-usage-limits-below-100', 'a window below 100 is not limited', {'five_hour': (99.9, R1), 'seven_day': (0, R2)}, [])
+fuse('b5-usage-limits-stale', 'a stale cache gives nothing', {'five_hour': (100, R1)}, [], stale=True)
+fuse('b5-usage-limits-null', 'no cached usage gives nothing', {}, [], usage=None)
+fuse('b5-usage-limits-other-windows-ignored', 'windows that do not limit Claude Code are ignored', {'seven_day_oauth_apps': (100, R2), 'extra_usage': (100, R2), 'iguana': (100, R2)}, [])
+fuse('b5-usage-limits-no-reset', 'a window without a reset time, or a use without a number, gives nothing', {'five_hour': (100, None), 'seven_day': (None, R2)}, [])
+fuse('b5-usage-limits-reset-passed', 'a reset at or before now gives nothing', {'five_hour': (100, '2026-10-06T12:00:00Z'), 'seven_day': (100, '2026-10-06T11:00:00Z')}, [])
+fuse('b5-usage-limits-reset-text-unreadable', 'a reset that is not an RFC 3339 instant gives nothing', {'five_hour': (100, 'tomorrow'), 'seven_day': (100, '2026-10-09')}, [])
+fuse('b5-usage-limits-offset-and-fraction', 'the reset is given in UTC with the fraction dropped', {'five_hour': (100, '2026-10-06T16:00:00.987654+02:00')}, [lim('five_hour', R1)])
+fuse('b5-usage-limits-fraction-after-now', 'the reset is compared with now before the fraction is dropped', {'five_hour': (100, '2026-10-06T12:00:00.500Z')}, [lim('five_hour', '2026-10-06T12:00:00Z')])

@@ -49,14 +49,14 @@ Someone with one account sees no difference. Someone with two gets the right one
 **If your tool reads Claude Code's files**, go through every account instead of only `~/.claude`:
 
 ```ts
-import { fromProcess, list } from "claude-code-multi-account-core";
+import { fromProcess, selectAccounts } from "claude-code-multi-account-core";
 
-const { accounts } = await list(fromProcess());
-for (const a of accounts) {
-  if (a.state !== "ok" || a.aliasOf) continue;   // unreachable, or another name for the same account
-  console.log(a.name, a.configDir);              // e.g. "personal" "/home/me/.claude-personal"
+for (const { name, configDir } of await selectAccounts(fromProcess())) {
+  console.log(name, configDir);   // e.g. "personal" "/home/me/.claude-personal"
 }
 ```
+
+Pass names, `selectAccounts(inputs, ["work"])`, to look only in the accounts a user chose.
 
 **If your tool lets people choose**, offer the names from `list` and launch with `env(inputs, name)`.
 
@@ -70,9 +70,10 @@ Use one of these or all of them. Each works without the others.
 | List accounts, or launch as a given one | `list`, `env` |
 | Tie a directory to an account | `claim`, or a `.claude-code-multi-account` file in it |
 | Show who is logged in, and cached usage | `identity`, `usage` |
+| Look in all accounts, or some | `selectAccounts` |
 | Find a session, or a project's sessions, in every account | `locateSession`, `sessionsForAll` |
 | See which sessions are running | `liveSessions` |
-| Remember that an account has run out, and until when | `markLimited`, `availableAt` |
+| Remember that an account has run out, and until when | `markLimited`, `availableAt`, `limitFromUsage` |
 | Choose the next account with usage left | `pick`, `next`, `pickFrom`, `nextFrom` |
 | Continue a conversation on another account | `planMove`, `moveSession` |
 | Switch which account plain `claude` uses (not on macOS) | `slot`, `adopt`, `activate` |

@@ -34,6 +34,8 @@ import {
   formatSessionRef,
   handoverSession,
   limitFromStatusLine,
+  limitFromUsage,
+  selectAccounts,
   limitFromStopFailure,
   locateSession,
   markLimited,
@@ -53,7 +55,7 @@ import {
   resolve,
   usage,
 } from "./index.js";
-import type { FakeEntry, Inputs, LimitInput, Platform, ProcessInfo, ProcessTable, ResolveOptions } from "./index.js";
+import type { FakeEntry, Inputs, LimitInput, Platform, ProcessInfo, ProcessTable, ResolveOptions, Usage } from "./index.js";
 
 interface Case {
   platform: Platform;
@@ -137,6 +139,10 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
       return { entries: await locateSession(inputs, a["id"] as string) };
     case "sessions_for_all":
       return { sessions: await sessionsForAll(inputs, a["cwd"] as string) };
+    case "select_accounts":
+      return { accounts: await selectAccounts(inputs, a["names"] as string[] | undefined) };
+    case "limit_from_usage":
+      return { entries: limitFromUsage(a["usage"] as Usage | null, new Date(c.now)) };
     case "limit_from_status_line":
       return { entries: limitFromStatusLine(a["payload"], new Date(c.now)) };
     case "limit_from_stop_failure":

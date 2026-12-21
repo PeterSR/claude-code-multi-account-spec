@@ -637,6 +637,22 @@ function: it does not look for the account on disk and ignores reservation.
 - Windows: `[{file: ...}]`, or `[{credentialManager: {}}, {file: ...}]` when Credential Manager
   is in use (the target name is not yet verified, so the item carries no fields).
 
+### Accounts to look in
+
+`selectAccounts(names)` is for tools that read what accounts hold (transcripts, sessions, settings) and
+should look in all of them, or in the ones a user chose. It returns `[{name, configDir}]` with every
+login once.
+
+- Without `names`: every account whose state is `ok`, one per alias group (its representative),
+  `default` first, then by name bytewise. Accounts that cannot be reached are left out. A new account is
+  included the next time it is called.
+- With `names`: each name passes the account gate in the order given, is replaced by its group's
+  representative, and is listed once, at its first place. A chosen account that is missing or
+  unreachable is an error: leaving it out silently would look like an account with nothing in it. An
+  empty list gives an empty list.
+
+Spec files are not read. `configDir` is the account's config home, which for `default` may not exist.
+
 ### OS directories
 
 `osDirs(env, home, platform)` returns `{config, state}`, the directories where Part B keeps records
@@ -908,8 +924,8 @@ depends on the mode and model.
 - Results are `{limits}` (the written list), `{available}`, `{limits}` for `limits`, and
   `{availableAt}`.
 
-**Entries from Claude Code's own signals.** Two pure functions turn what a status line command or
-a hook receives into entries for `markLimited`. They never fail; input they do not understand gives
+**Entries from Claude Code's own signals.** Three pure functions turn what a status line command or
+a hook receives, or the usage Claude Code cached, into entries for `markLimited`. They never fail; input they do not understand gives
 no entries.
 
 - `limitFromStatusLine(payload, now)` looks at `payload.rate_limits.five_hour` and then
@@ -919,6 +935,11 @@ no entries.
   null, until, reason: "rate_limit"}`, with `until` the reset instant truncated to whole seconds
   and formatted as UTC `YYYY-MM-DDTHH:MM:SSZ`. Booleans and non-finite values are not numbers, and
   a reset after year 9999 is ignored. A window below 100 is never limited, whatever extra usage allows.
+- `limitFromUsage(usage, now)` takes the result of `usage` (B2). It looks at the windows `five_hour`,
+  `seven_day`, `seven_day_opus` and `seven_day_sonnet`, in that order; the last two give `seven_day` with
+  `model` `opus` or `sonnet`. A window gives an entry when its `utilization` is at least 100 and its
+  `resetsAt` is an RFC 3339 instant later than `now` (compared before rounding), with `until` and `reason`
+  as above. Other windows do not limit Claude Code itself. `null`, or a usage that is `stale`, gives none.
 - `limitFromStopFailure(input, lastPayload, now)` returns `limitFromStatusLine(lastPayload, now)`
   when `input.error` is the string `rate_limit`, else no entries. The hook carries no reset time,
   and a `rate_limit` stop with no window at 100 percent may be a short-lived refusal, so the status
@@ -1206,11 +1227,12 @@ Known caveats, not relied on:
   marker file `.claude-code-multi-account`, and the env vars `CLAUDE_CODE_MULTI_ACCOUNT` and
   `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE`. Old names are ignored. `code-multi-account` is reserved;
   `account` stays reserved for old markers. Launch env `unset` lists follow the new bytewise order.
+- B1: `selectAccounts`, all or some accounts to look in, each login once.
 - B1: `osDirs`, the per-user config and state directories for records that span accounts.
 - A6: session references `<account>:<session-id>`, `parseSessionRef`, `formatSessionRef`.
 - B2: `identity` reports `accountUuid`; non-string values are `null`.
 - B4: `locateSession` and `sessionsForAll` across accounts; `fastForward` for `handoverSession`.
-- B5: `limitFromStatusLine` and `limitFromStopFailure`.
+- B5: `limitFromStatusLine`, `limitFromStopFailure` and `limitFromUsage`.
 - B7: `exemptPids` for `adopt` and `activate`.
 - B8: hops between accounts (`planMove`, `moveSession`, `hopsOf`, `ancestors`), with the consent rule for
   moving a conversation to another organization.

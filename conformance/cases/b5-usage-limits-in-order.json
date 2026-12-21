@@ -1,0 +1,77 @@
+{
+  "id": "b5-usage-limits-in-order",
+  "description": "windows at 100 give entries in a fixed order, model windows with their model",
+  "spec": [
+    "B5"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "limit_from_usage",
+    "args": {
+      "usage": {
+        "fetchedAt": "2026-10-06T11:59:00.000Z",
+        "data": {},
+        "windows": {
+          "seven_day_sonnet": {
+            "utilization": 100,
+            "resetsAt": "2026-10-09T14:00:00Z"
+          },
+          "seven_day_opus": {
+            "utilization": 101.5,
+            "resetsAt": "2026-10-09T14:00:00Z"
+          },
+          "seven_day": {
+            "utilization": 100,
+            "resetsAt": "2026-10-09T14:00:00Z"
+          },
+          "five_hour": {
+            "utilization": 100,
+            "resetsAt": "2026-10-06T14:00:00Z"
+          }
+        },
+        "stale": false
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": [
+        {
+          "window": "five_hour",
+          "model": null,
+          "until": "2026-10-06T14:00:00Z",
+          "reason": "rate_limit"
+        },
+        {
+          "window": "seven_day",
+          "model": null,
+          "until": "2026-10-09T14:00:00Z",
+          "reason": "rate_limit"
+        },
+        {
+          "window": "seven_day",
+          "model": "opus",
+          "until": "2026-10-09T14:00:00Z",
+          "reason": "rate_limit"
+        },
+        {
+          "window": "seven_day",
+          "model": "sonnet",
+          "until": "2026-10-09T14:00:00Z",
+          "reason": "rate_limit"
+        }
+      ]
+    }
+  }
+}

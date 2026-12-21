@@ -1,0 +1,44 @@
+{
+  "id": "b5-usage-limits-below-100",
+  "description": "a window below 100 is not limited",
+  "spec": [
+    "B5"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "limit_from_usage",
+    "args": {
+      "usage": {
+        "fetchedAt": "2026-10-06T11:59:00.000Z",
+        "data": {},
+        "windows": {
+          "five_hour": {
+            "utilization": 99.9,
+            "resetsAt": "2026-10-06T14:00:00Z"
+          },
+          "seven_day": {
+            "utilization": 0,
+            "resetsAt": "2026-10-09T14:00:00Z"
+          }
+        },
+        "stale": false
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": []
+    }
+  }
+}

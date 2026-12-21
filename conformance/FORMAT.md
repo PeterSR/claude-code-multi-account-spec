@@ -512,6 +512,10 @@ folded, a trailing newline fails. Result `{"account": str, "sessionId": str}`.
 
 ### Part B
 
+**`select_accounts`** args `{names?}`. Result `{"accounts": [{"name", "configDir"}]}` (SPEC.md B1). Without
+`names`: the account set of `locate_session`, `default` first, then by name. With `names`: the account
+gate for each in order, then its group's representative, duplicates dropped.
+
 **`env`** args `{name, clearAuthOverrides?}`. Pure. Result `{"set": {..}, "unset": [..],
 "overriddenBy": [..]}`. Named: `set` is `CLAUDE_CONFIG_DIR` = canonical path and
 `CLAUDE_CODE_MULTI_ACCOUNT` = name. `default`: no `CLAUDE_CONFIG_DIR` in `set`; `CLAUDE_CODE_MULTI_ACCOUNT`
@@ -717,6 +721,10 @@ number (not a boolean) strictly later than `now` in Unix epoch seconds and whose
 "five_hour"|"seven_day", "model": null, "until": <floor(resets_at) as UTC YYYY-MM-DDTHH:MM:SSZ>,
 "reason": "rate_limit"}`. Entries are in the order five_hour, seven_day. Anything else (strings,
 booleans, null, missing keys, a window below 100) gives no entry for that window.
+
+**`limit_from_usage`** args `{usage}`. Pure; `now` is the case's `now`. `usage` is a result of `usage` or
+`null`. Result `{"entries": [...]}` in the order `five_hour`, `seven_day`, `seven_day_opus`,
+`seven_day_sonnet` (SPEC.md B5). `null` or `stale: true` gives `[]`.
 
 **`limit_from_stop_failure`** args `{input, lastPayload}`. Pure. Result `{"entries": [...]}`: the entries of
 `limit_from_status_line` for `lastPayload` when `input` is an object whose `error` is the string

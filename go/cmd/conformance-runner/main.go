@@ -156,6 +156,8 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		Account            string         `json:"account"`
 		SessionID          string         `json:"sessionId"`
 		Payload            any            `json:"payload"`
+		Names              []string       `json:"names"`
+		Usage              *ma.UsageInfo  `json:"usage"`
 		Input              any            `json:"input"`
 		LastPayload        any            `json:"lastPayload"`
 	}
@@ -246,6 +248,14 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 			return nil, err
 		}
 		return map[string]any{"sessions": sessions}, nil
+	case "select_accounts":
+		accounts, err := ma.SelectAccounts(in, a.Names)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"accounts": accounts}, nil
+	case "limit_from_usage":
+		return map[string]any{"entries": signalEntries(ma.LimitFromUsage(a.Usage, now))}, nil
 	case "limit_from_status_line":
 		return map[string]any{"entries": signalEntries(ma.LimitFromStatusLine(a.Payload, now))}, nil
 	case "limit_from_stop_failure":

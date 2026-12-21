@@ -42,6 +42,8 @@ from . import (
     identity,
     identity_for,
     limit_from_status_line,
+    limit_from_usage,
+    select_accounts,
     limit_from_stop_failure,
     limits,
     locate_session,
@@ -70,7 +72,7 @@ from . import (
     slot,
     usage,
 )
-from .models import jsonable
+from .models import Usage, jsonable
 from .timeutil import parse_time
 
 WRITE_OPS = {"move_session", "update_spec_file", "claim", "unclaim", "create", "handover_session", "mark_limited", "clear_limited", "adopt", "activate"}
@@ -125,6 +127,10 @@ def _entry(e: Mapping[str, Any]) -> LimitEntry:
     return LimitEntry(e.get("window"), e.get("model"), e.get("until"), e.get("reason"), e.get("updatedBy"))  # type: ignore[arg-type]
 
 
+def _usage(u: Mapping[str, Any] | None) -> Usage | None:
+    return None if u is None else Usage(u["fetchedAt"], u["data"], u["windows"], u["stale"])
+
+
 def _signal(e: LimitEntry) -> dict[str, Any]:
     return {"window": e.window, "model": e.model, "until": e.until, "reason": e.reason}
 
@@ -177,6 +183,8 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
         "format_session_ref": lambda: {"ref": format_session_ref(args["account"], args["sessionId"])},
         "locate_session": lambda: {"entries": locate_session(inp, args["id"])},
         "sessions_for_all": lambda: {"sessions": sessions_for_all(inp, args["cwd"])},
+        "select_accounts": lambda: {"accounts": select_accounts(inp, args.get("names"))},
+        "limit_from_usage": lambda: {"entries": [_signal(e) for e in limit_from_usage(_usage(args["usage"]), parse_time(case["now"]))]},
         "limit_from_status_line": lambda: {"entries": [_signal(e) for e in limit_from_status_line(args["payload"], parse_time(case["now"]))]},
         "limit_from_stop_failure": lambda: {
             "entries": [_signal(e) for e in limit_from_stop_failure(args["input"], args["lastPayload"], parse_time(case["now"]))]
