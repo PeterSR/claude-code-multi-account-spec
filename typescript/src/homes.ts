@@ -177,6 +177,17 @@ const notManaged = (name: string): MultiAccountError =>
   new MultiAccountError("HOME_NOT_MANAGED", `${name} is not a managed home: its name is its directory`);
 
 /** Refuses to take a name away that `~/.claude` goes through. */
+async function throughAlias(ctx: Ctx, name: string): Promise<void> {
+  for (const e of (await ctx.accounts()).entries) {
+    if (e.name === name || e.name === "default") continue;
+    const link = ctx.entryPath(e.name);
+    const target = await ctx.fs.readlink(link).catch(() => null);
+    if (target !== null && ctx.linkTarget(target) === ctx.entryPath(name)) {
+      throw new MultiAccountError("ALIAS_IN_USE", `${JSON.stringify(e.name)} links to ${JSON.stringify(name)}: remove or rename it first`, link);
+    }
+  }
+}
+
 async function throughSlot(ctx: Ctx, name: string): Promise<void> {
   const link = ctx.P.join(ctx.home, ".claude");
   const target = await ctx.fs.readlink(link).catch(() => null);
@@ -229,6 +240,7 @@ export function renameAlias(inputs: Inputs, alias: string, to: string): Promise<
     await aliasLock(ctx, a.dir, async () => {
       await checkFree(ctx, to);
       await throughSlot(ctx, alias);
+      await throughAlias(ctx, alias);
       const link = ctx.usesAliasFiles() && (await hasEntryLink(ctx, alias));
       await writeAlias(ctx, a.home as string, a.dir, to);
       if (link) await ctx.fs.symlink(a.dir, ctx.entryPath(to), "dir");
@@ -254,6 +266,7 @@ export function removeAlias(inputs: Inputs, alias: string, opts: AliasOptions = 
     if (a.name === "default") throw notManaged(alias);
     await aliasLock(ctx, a.dir, async () => {
       await throughSlot(ctx, alias);
+      await throughAlias(ctx, alias);
       if (opts.link === true && a.file) return dropLink(ctx, alias);
       if (a.state === "ok" && (await ctx.namesOfHome(a.home as string)).length < 2) {
         throw new MultiAccountError("LAST_ALIAS", `${JSON.stringify(alias)} is the only name of its home`);

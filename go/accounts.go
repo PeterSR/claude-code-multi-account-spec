@@ -164,6 +164,9 @@ func (w *world) listAccounts() []*acct {
 				break
 			}
 		}
+		if g[0].name == DefaultName && len(g) == 1 {
+			g[0].home = w.slotHome() // the slot can hold a home that has no name
+		}
 		managed := g[0]
 		for _, m := range g {
 			m.group, m.rep = g, rep

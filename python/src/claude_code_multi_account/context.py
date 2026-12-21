@@ -288,6 +288,14 @@ class Context:
         if files:
             out[1:] = sorted(out[1:], key=lambda e: e.name)
 
+    def _slot_home(self) -> str | None:
+        """The id of the managed home that `~/.claude` links straight to."""
+        try:
+            target = self.fs.readlink(self.P.join(self.home, ".claude"))
+        except FsError:
+            return None
+        return self.managed_home(self.P.normalize(target)) if self.P.is_abs(target) else None
+
     def _group(self, out: list[Entry]) -> None:
         """Alias groups: the `ok` entries that are one directory. The representative is the first named member."""
         groups: dict[tuple[int, int], list[Entry]] = {}
@@ -303,6 +311,8 @@ class Context:
         for g in groups.values():
             named = [m for m in g if m.name != "default"]
             rep = named[0] if named else g[0]
+            if not named:
+                rep.home = self._slot_home()  # the slot can hold a home that has no name
             # one link to a managed home makes the group managed, whatever the others go through
             managed = next((m for m in g if m.home), None)
             for m in g:

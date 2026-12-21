@@ -139,9 +139,9 @@ An **alias** of it is
 - on every system, a link `$HOME/.claude-<alias>` (a junction on Windows) whose target is absolute and, normalised, ends in
   `claude-code-multi-account/homes/h.<id>`. One link is read and no other file, so resolving a name does not depend on
   `XDG_DATA_HOME`. A link to such a link belongs to the same alias group (below), and the group is managed when any member
-  links straight to the home;
+  links straight to the home. When `~/.claude` links straight to a home that has no name, it is that home's only name;
 - on macOS also a regular file `claude-code-multi-account/aliases/<alias>` in the OS data directory that holds the home id,
-  with ASCII space around it ignored. A file that holds anything else is listed as `unreadable`.
+  with ASCII whitespace around it ignored. A file that holds anything else is listed as `unreadable`.
 
 macOS has the file because a link is a trap there: the keychain item is named by the text of `CLAUDE_CONFIG_DIR` (below), so
 `claude` started through `~/.claude-work` has another login than one started by the home's own path, while both share one
@@ -149,7 +149,8 @@ global config that says who is signed in. A tool SHOULD make the link on macOS o
 more sign-in for each link, and both logins must be of the same account.
 
 On macOS a file and an entry `$HOME/.claude-<alias>` can name two different directories. That name has `state: "conflict"`,
-and using it is `ALIAS_CONFLICT`. A file and a link to the same home are one alias.
+and using it is `ALIAS_CONFLICT`. No operation resolves that: the user removes the file or renames the directory. A file and a
+link with the same home id are one alias.
 
 **A managed home is launched by its own path**, never through an alias, so that renaming one changes nothing for a login or for
 a running `claude`. Its config dir and canonical path are that path. A managed home without any alias is not listed as an
@@ -190,6 +191,8 @@ Every operation that takes an account takes a reference, in one of these forms:
   (A1). They compare with the login in its global config (B2).
 - Nothing found is `ACCOUNT_NOT_FOUND`: the path is the entry for a name, the home's directory for an id, and none for an account.
   An account id signed in to several organizations is `REFERENCE_AMBIGUOUS`.
+- A home id means the home that its first alias leads to, and only without an alias the one in the homes directory. When all its
+  aliases are dangling it is `ACCOUNT_UNAVAILABLE` (path: where they lead).
 
 An operation that needs one home fails with `REFERENCE_AMBIGUOUS` when an account has several. Nothing is picked silently. These
 do not need one: `limits`, `available`, `availableAt`, `markLimited` and `clearLimited`, whose data belongs to the login;
@@ -281,7 +284,7 @@ accounts sorted bytewise by name. Each account is
 `homes()` returns every home once, as `{id, kind, name, configDir, aliases, login, expectedLogin, state}`: `kind` is
 `managed`, `plain` or `default`; `name` a reference to it; `aliases` all its names, sorted bytewise, with `default` among them when
 the slot (B7) holds it; `login` as in B2; `expectedLogin` the recorded one (A3). The order is that of `list()`, then managed homes
-without a name by id.
+without a name by id. An alias whose home is gone is listed by itself.
 
 ### Create
 
@@ -304,10 +307,15 @@ entry. On macOS an alias file blocks it too. Logging in is left to `claude` itse
   directory (A3 lock rules).
 - For a home that is not managed they fail with `HOME_NOT_MANAGED`: its name is its directory. `renameAlias` and `removeAlias` take
   the alias itself, never `default`.
+- They check the reference or alias first, then that the home is managed, then the new name, and the rest under the lock. The lock
+  is beside the homes directory that holds the home, and is left out when that directory is gone. `create` and `adopt` need no
+  lock, since making a link or file fails when the name is taken.
 - A new name is checked as in `create`: `INVALID_NAME`, `RESERVED_NAME`, `ACCOUNT_EXISTS`.
 - Removing the last name of a home that exists is `LAST_ALIAS`. A name whose home is gone can be removed.
 - An alias that `~/.claude` goes through (B7) cannot be renamed or removed: `SLOT_STATE`. Activate the account again first, which
   links it straight to the home.
+- An alias that the link of another alias goes through cannot be renamed or removed either: `ALIAS_IN_USE`. Rename or remove the
+  other one first. A rename makes its link go straight to the home.
 - Only links and alias files are removed. A real directory is never touched.
 - `link` matters on macOS only. `addAlias` with it also makes the link, for a new alias or for one the home has. `removeAlias`
   with it removes only the link. A link moves along when its alias is renamed, which is a new login for whoever uses it.
@@ -639,7 +647,8 @@ with a named account (the slot, B7) it carries `aliasOf: <that account>`.
   the value is relative, missing or not a directory; it is `true` otherwise.
 - `candidates` is the ordered list of accounts the binding allows: the entries of a marker list;
   `[account]` for a single-name binding, a claim, env, config-dir and default; `[]` for a pool or a
-  foreign directory. The entries are references as written, and `account` is the name the first one means.
+  foreign directory. The entries of a marker are references as written, also a single one, and `account` is the name the first
+  one means.
 - `applied` is `false` only for the `ENV_NOT_APPLIED` result above.
 - `globalConfig` is the effective global config path (A1) for the config home that `claude` will
   use: the account's for every source except `config-dir`, where it is derived from the value as
@@ -676,6 +685,7 @@ Errors carry `code`, a human `message` and, where relevant, `path`. A warning is
 | `ALIAS_CONFLICT` | error | `$HOME/.claude-<name>` | macOS: an alias file and another directory have the name (A2) |
 | `HOME_NOT_MANAGED` | error | none | An alias operation on another home (A2) |
 | `LAST_ALIAS` | error | none | `removeAlias` (A2) |
+| `ALIAS_IN_USE` | error | the other alias's link | `renameAlias`, `removeAlias` (A2) |
 | `LOGIN_MISMATCH` | error for a marker or claim, else warning | the spec file | Step 2 |
 | `LOGIN_UNKNOWN` | error from `confirmLogin`, else warning | the global config | A3, step 2 |
 | `ENV_CONFLICT` | error | none | Step 1.3 and 1.5 |
@@ -693,7 +703,7 @@ Errors carry `code`, a human `message` and, where relevant, `path`. A warning is
 | `STATE_FILE_INVALID` | error | the state file | B5 |
 | `INVALID_ENTRY` | error | none | B5 |
 | `SLOT_UNSUPPORTED` | error | none | B7 |
-| `SLOT_STATE` | error | none | B7 |
+| `SLOT_STATE` | error | none, `~/.claude` for an alias operation | B7, A2 |
 | `SLOT_CONFLICT` | error | `~/.claude/.claude.json` | B7 |
 | `SLOT_TARGET_INVALID` | error | the offending file | B7 |
 | `LOCK_BUSY` | error | the lock | A3 file safety rules |

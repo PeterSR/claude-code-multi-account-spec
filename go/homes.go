@@ -502,6 +502,31 @@ func (w *world) throughSlot(name string) error {
 	return nil
 }
 
+// slotHome is the id of the managed home that ~/.claude links straight to, empty when it does not.
+func (w *world) slotHome() string {
+	l, _ := w.slotPaths()
+	t, err := w.fs.Readlink(l)
+	if err != nil || !w.p.isAbs(t) {
+		return ""
+	}
+	id, _ := w.managedHome(w.p.normalize(t))
+	return id
+}
+
+// throughAlias refuses to take a name away that the link of another one goes through.
+func (w *world) throughAlias(name string) error {
+	for _, a := range w.listAccounts() {
+		if a.name == name || a.name == DefaultName {
+			continue
+		}
+		p := w.entryPath(a.name)
+		if t, err := w.fs.Readlink(p); err == nil && w.linkTarget(t) == w.entryPath(name) {
+			return newError(CodeAliasInUse, p, "%q links to %q: remove or rename it first", a.name, name)
+		}
+	}
+	return nil
+}
+
 func hasEntryLink(w *world, name string) bool {
 	fi, err := w.fs.Lstat(w.entryPath(name))
 	return err == nil && fi.Type.IsLink()
@@ -588,6 +613,9 @@ func RenameAlias(in Inputs, old, name string) (res *AliasResult, err error) {
 		if err := w.throughSlot(old); err != nil {
 			return err
 		}
+		if err := w.throughAlias(old); err != nil {
+			return err
+		}
 		link := w.usesAliasFiles() && hasEntryLink(w, old)
 		if err := w.writeAlias(a.home, a.dir, name); err != nil {
 			return err
@@ -625,6 +653,9 @@ func RemoveAlias(in Inputs, alias string, opts AliasOptions) (res *AliasResult, 
 	}
 	err = w.aliasLock(a.dir, func() error {
 		if err := w.throughSlot(alias); err != nil {
+			return err
+		}
+		if err := w.throughAlias(alias); err != nil {
 			return err
 		}
 		if opts.Link && a.file {

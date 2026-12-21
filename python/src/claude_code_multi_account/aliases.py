@@ -145,6 +145,20 @@ def _through_slot(ctx: Context, name: str) -> None:
         raise MultiAccountError(E.SLOT_STATE, f"~/.claude goes through {name!r}: activate it again first", link)
 
 
+def _through_alias(ctx: Context, name: str) -> None:
+    """Refuses to take a name away that the link of another one goes through."""
+    for entry in ctx.entries():
+        if entry.name in (name, "default"):
+            continue
+        path = ctx.entry_path(entry.name)
+        try:
+            target = ctx.link_target(ctx.fs.readlink(path))
+        except FsError:
+            continue
+        if target == ctx.entry_path(name):
+            raise MultiAccountError(E.ALIAS_IN_USE, f"{entry.name!r} links to {name!r}: remove or rename it first", path)
+
+
 def _has_link(ctx: Context, name: str) -> bool:
     try:
         return ctx.fs.lstat(ctx.entry_path(name)).is_link
@@ -197,6 +211,7 @@ def rename_alias(inp: Inputs, alias: str, to: str) -> AliasResult:
         if (path := taken(ctx, to)) is not None:
             raise MultiAccountError(E.ACCOUNT_EXISTS, f"{to!r} is in use", path)
         _through_slot(ctx, alias)
+        _through_alias(ctx, alias)
         link = ctx.uses_alias_files and _has_link(ctx, alias)
         write_alias(ctx, entry.home, entry.dir, to)
         if link:
@@ -220,6 +235,7 @@ def remove_alias(inp: Inputs, alias: str, link: bool = False) -> AliasResult:
         raise _not_managed(alias)
     with _alias_lock(ctx, entry.dir):
         _through_slot(ctx, alias)
+        _through_alias(ctx, alias)
         if link and entry.file:
             drop_link(ctx, alias)
         elif entry.state == "ok" and len(names_of_home(ctx, entry.home)) < 2:

@@ -292,6 +292,19 @@ al('a2-alias-remove-missing', 'no such name', op('remove_alias', alias='gone'), 
 al('a2-alias-remove-slot-through', 'the slot needs it', op('remove_alias', alias='work'), err('SLOT_STATE', wl('.claude')),
    {**home(ID1, 'work', 'abc'), wl('.claude'): L(wl('.claude-work'))}, {wl('.claude-work'): ln()})
 
+CHAIN = {**W1, wl('.claude-p'): L(wl('.claude-work'))}
+al('a2-alias-remove-through', 'another name links to it', op('remove_alias', alias='work'), err('ALIAS_IN_USE', wl('.claude-p')), CHAIN, {wl('.claude-work'): ln()})
+al('a2-alias-rename-through', 'the same for a rename', op('rename_alias', alias='work', to='job'), err('ALIAS_IN_USE', wl('.claude-p')), CHAIN, {wl('.claude-work'): ln(), wl('.claude-job'): None})
+al('a2-alias-remove-indirect', 'the name that links to another can go', op('remove_alias', alias='p'), ['work'], CHAIN, {wl('.claude-p'): None, wl('.claude-work'): ln()})
+al('a2-alias-rename-indirect', 'its new link goes straight to the home', op('rename_alias', alias='p', to='q'), ['q', 'work'], CHAIN, {wl('.claude-p'): None, wl('.claude-q'): ln()})
+al('a2-alias-remove-through-relative', 'a relative link counts too', op('remove_alias', alias='work'), err('ALIAS_IN_USE', wl('.claude-p')), {**W1, wl('.claude-p'): L('.claude-work')}, {wl('.claude-work'): ln()})
+
+# the slot holds a home that has no name
+NS = {**home(ID1, login=LG1), wl('.claude'): L(hdir(ID1)), wl('.claude.json'): L(hdir(ID1) + '/.claude.json')}
+homes('a2-homes-slot-nameless', 'a home in the slot is listed once', NS, hm('default', id=ID1, dir=wl('.claude'), login=LG1))
+ref('a2-ref-slot-nameless', 'and an account finds it once', F1, ['default'], NS, LG1)
+al('a2-alias-add-slot-nameless', 'it can be given a name', op('add_alias', ref='default', alias='job'), ['job'], NS, {wl('.claude-job'): ln()})
+
 mk('a2-create-xdg', 'the home is made in XDG_DATA_HOME', 'A2 Create', op('create', name='work'), ok({'name': 'work', 'home': HID, 'configDir': '/xdg/' + N + '/homes/' + HID}),
    fs={'/xdg': D()}, env={'XDG_DATA_HOME': '/xdg'}, expectFs={'/xdg/' + N: {'type': 'dir', 'mode': '0700'}, '/xdg/' + N + '/homes': {'type': 'dir', 'mode': '0700'},
    wl('.claude-work'): {'type': 'symlink', 'target': '/xdg/' + N + '/homes/' + HID}})
@@ -456,6 +469,9 @@ o('b6-home-pick-other-login', 'also a member of a pool', 'B6', op('pick', pool='
   {**plain('abc', LG2, spec={'pool': 'team', 'login': LG1}), **plain('work', spec={'pool': 'team'})}, now=UN)
 o('b6-home-next-id', 'current by id', 'B6', op('next', pool='team', current=ID1), {'account': 'zed'},
   {**home(ID1, 'work', spec={'pool': 'team'}), **plain('abc', spec={'pool': 'team'}), **plain('zed', spec={'pool': 'team'})}, now=UN)
+
+o('b6-home-next-alias', 'current by a name that is not the first', 'B6', op('next', pool='team', current='work'), {'account': 'zed'},
+  {**home(ID1, 'work', 'job', spec={'pool': 'team'}), **plain('abc', spec={'pool': 'team'}), **plain('zed', spec={'pool': 'team'})}, now=UN)
 
 # the slot
 SL = {wl('.claude'): L(hdir(ID1)), wl('.claude.json'): L(hdir(ID1) + '/.claude.json')}

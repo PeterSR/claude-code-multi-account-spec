@@ -27,6 +27,7 @@ export type ErrorCode =
   | "ALIAS_CONFLICT"
   | "HOME_NOT_MANAGED"
   | "LAST_ALIAS"
+  | "ALIAS_IN_USE"
   | "LOGIN_MISMATCH"
   | "LOGIN_UNKNOWN"
   | "LOCK_BUSY"

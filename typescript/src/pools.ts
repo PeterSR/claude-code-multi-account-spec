@@ -74,7 +74,7 @@ export function next(
     const list = await members(ctx, pool);
     // a reference to a member's home, such as its id, counts as the member's name
     const home = await ctx.tryGate(current);
-    if (home?.rep && !list.includes(current) && current !== home.name) current = home.rep.name;
+    if (home?.rep && !list.includes(current)) current = home.rep.name;
     const order = await otherLoginsFirst(ctx, afterCurrent(list, current), current);
     return firstAvailable(ctx, order, now, opts.model ?? null);
   });

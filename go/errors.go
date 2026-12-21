@@ -34,6 +34,7 @@ const (
 	CodeIOError            = "IO_ERROR"
 	CodeAliasConflict      = "ALIAS_CONFLICT"
 	CodeLastAlias          = "LAST_ALIAS"
+	CodeAliasInUse         = "ALIAS_IN_USE"
 	CodeReferenceAmbiguous = "REFERENCE_AMBIGUOUS"
 	CodeHomeNotManaged     = "HOME_NOT_MANAGED"
 	CodeLoginMismatch      = "LOGIN_MISMATCH"

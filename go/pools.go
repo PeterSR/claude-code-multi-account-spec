@@ -116,7 +116,7 @@ func Next(in Inputs, pool, current string, now time.Time, model string) (res *Pi
 	if err != nil {
 		return nil, err
 	}
-	if a, err := w.gate(current); err == nil && a.rep != nil && !slices.Contains(m, current) && current != a.name {
+	if a, err := w.gate(current); err == nil && a.rep != nil && !slices.Contains(m, current) {
 		current = a.rep.name
 	}
 	return w.nextOf(m, current, now, model), nil

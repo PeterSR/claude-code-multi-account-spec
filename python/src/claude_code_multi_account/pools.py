@@ -71,7 +71,7 @@ def next_in_pool(inp: Inputs, pool: str, current: str, model: str | None = None)
     except MultiAccountError:
         pass
     else:
-        if entry.representative is not None and current not in members and current != entry.name:
+        if entry.representative is not None and current not in members:
             current = entry.representative.name
     return _first_available(ctx, other_logins_first(ctx, _rotation(members, current), current), model)
 

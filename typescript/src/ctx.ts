@@ -136,6 +136,12 @@ export class Ctx {
     return root !== null && parts[n - 3] === "claude-code-multi-account" && parts[n - 2] === "homes" && validHomeId(id) ? id : null;
   }
 
+  /** The id of the managed home that `~/.claude` links straight to. */
+  private async slotHome(): Promise<string | null> {
+    const target = await this.fs.readlink(this.P.join(this.home, ".claude")).catch(() => null);
+    return target !== null && this.P.isAbsolute(target) ? this.managedHome(this.P.normalize(target)) : null;
+  }
+
   homesDir(): string {
     return this.P.join(osDirs(this.inputs).data, "homes");
   }
@@ -327,6 +333,7 @@ export class Ctx {
     }
     for (const g of groups.values()) {
       const rep = g.find((m) => m.name !== "default") ?? (g[0] as Entry);
+      if (rep.name === "default") rep.home = await this.slotHome(); // the slot can hold a home that has no name
       // one link to a managed home makes the group managed, whatever the others go through
       const managed = g.find((m) => m.home !== null);
       for (const m of g) {
