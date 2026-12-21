@@ -28,6 +28,8 @@ or when an API key replaces the login. An alias reaches an account only through 
 
 ## Layout
 
+On Linux:
+
 ```
 ~/.local/share/claude-code-multi-account/homes/
     h.7f3a9c2e41b0/        a managed home
@@ -42,18 +44,34 @@ or when an API key replaces the login. An alias reaches an account only through 
 | `plain` | Every other `~/.claude-<name>`, also a link to another place | Its name, which is fixed | `~/.claude-<name>`, as today |
 | `default` | `~/.claude` | `default` | Unset. When it links to a managed home it is an alias of that home. |
 
-- **Home id:** `h.` and 12 random lower-case hex digits, which is the directory's name. It has no meaning and is
-  stored nowhere else. The account ids are not used as the name: they are unknown until sign-in, can change, and
+- **Home id:** `h.` and 12 random lower-case hex digits, which is the directory's name. It has no meaning and no
+  file in the home repeats it. The account ids are not used as the name: they are unknown until sign-in, can change, and
   can be shared by two homes.
 - **Plain homes have no id.** Their name cannot change, so it already is a stable reference.
 - **Recognising a managed home** reads one link and no file: the target is absolute and lexically normal, and ends in
   `claude-code-multi-account/homes/h.<id>`. A link to a link is not managed. Links to the same directory are grouped first,
   and the group is managed when any of them is.
-- **Homes directory:** `$XDG_DATA_HOME` or `~/.local/share`. It is used to create homes and to list those without an
-  alias. Resolving an alias follows its link, so it does not depend on `XDG_*`. Directories are 0700.
-- **Linux only in 0.4.** On macOS the keychain item is named by the text of `CLAUDE_CONFIG_DIR`. Starting a managed
-  home by its alias, which the documentation's example and every 0.3 tool do, would then be a second login beside the
-  first, with one global config describing both. macOS and Windows keep plain homes until this has been tried there.
+- **Homes directory:** `claude-code-multi-account/homes` in the data directory below. On Linux it is used to create homes and
+  to list those without an alias. Resolving an alias there follows its link, so it does not depend on `XDG_*`. Directories
+  are 0700.
+
+### Where aliases live
+
+| System | An alias is | Homes and aliases are in |
+|---|---|---|
+| Linux | A link `~/.claude-<alias>` | `$XDG_DATA_HOME` or `~/.local/share` |
+| macOS | A file `aliases/<alias>` beside `homes/`, holding the home id on one line | `~/.local/share` |
+| Windows | The same file | `%LOCALAPPDATA%` |
+
+On macOS a link in the home directory is a trap. The keychain item is named by the text of `CLAUDE_CONFIG_DIR`, so
+starting a home by a link, as the documentation's example and every 0.3 tool do, is a second login beside the first, with
+one global config describing both. Without the link there is only one path to start a managed home by. The path is fixed,
+so by the same rule a rename keeps the login. Windows needs no links this way either, which can require extra rights.
+
+The cost is that tools without this spec do not see managed homes on macOS and Windows. Plain homes stay visible to them.
+Every operation, reference form and library call is the same on all three. Only the storage of an alias differs. A plain home
+`~/.claude-<name>` with the name of an alias is `ALIAS_CONFLICT` when the name is used, and `create` and `addAlias` refuse to
+make one.
 
 ## References
 
@@ -105,19 +123,19 @@ For managed homes only. For another home they fail with `HOME_NOT_MANAGED`, and 
 
 | Operation | Effect | Refused when |
 |---|---|---|
-| `addAlias(ref, alias)` | A new link with the home's existing path | Any entry has the name, or it is invalid or reserved |
+| `addAlias(ref, alias)` | A new link (or alias file) with the home's existing path | Any entry has the name, or it is invalid or reserved |
 | `renameAlias(old, new)` | Adds the new link, then removes the old | As above |
 | `removeAlias(alias)` | Removes the link | It is the last one |
 
 - An interrupted rename leaves both aliases, never none.
-- Only links are removed, with `unlink(2)`, which refuses a real directory. A language's general remove call may not.
+- On Linux only links are removed, with `unlink(2)`, which refuses a real directory. A language's general remove call may not.
 - The caller makes sure that no process runs with the old link as `CLAUDE_CONFIG_DIR`, since its next write would create a
   new directory there. Tools that follow this spec launch by the real path and are not affected. `ccma` gets a process
   class for this and refuses.
 - An old name in a script or a handwritten marker stops working, which is an error and not another account. If the
   name is given to another home later, they follow it. Add an alias instead of renaming to keep the old one.
 
-`create(name)` makes a managed home and its first alias on Linux, and a plain home elsewhere.
+`create(name)` makes a managed home and its first alias.
 
 ## When someone signs in to another account
 
@@ -150,6 +168,9 @@ report the new form as `broken` and refuse to switch it, which is safe.
 
 ## Moving a plain home
 
+This is about the directory of an account, once. Moving a conversation to another account (`ccma move`) is something else and
+only needs that conversation to be closed.
+
 Optional, and needed only for aliases. It is a command of `ccma`, not of the libraries: it needs an atomic swap that not every
 language has, and rewriting settings is a tool's job. The spec describes the result and this procedure:
 
@@ -158,6 +179,8 @@ language has, and rewriting settings is a tool's job. The spec describes the res
 3. Create a link at `<homes>/h.<id>` that points to that same path, then swap it with the directory in one
    `renameat2(RENAME_EXCHANGE)`. The old name is never missing, and a crash leaves either the old state or the new one.
    Without support for the swap, refuse.
+   On macOS and Windows there is no link to swap in: the directory is renamed, and the alias file written first. On macOS the
+   user signs in once more, because the path changes. Until this has run there it needs an explicit flag.
 4. Rewrite absolute paths to the old name in `settings.json` and `plugins/*.json`, after a backup, as `ccma setup` does. A path
    that was missed still works through the alias. Before an alias is removed, `ccma` lists what still mentions it.
 
@@ -172,7 +195,7 @@ language has, and rewriting settings is a tool's job. The spec describes the res
 | A6, B2 to B8 | References by the table above |
 | B1 | `env` reads one link and is no longer pure |
 | B7 | The slot links to a managed home |
-| Codes | `REFERENCE_AMBIGUOUS`, `HOME_NOT_MANAGED`, `LOGIN_MISMATCH`, `LOGIN_UNKNOWN` |
+| Codes | `ALIAS_CONFLICT`, `REFERENCE_AMBIGUOUS`, `HOME_NOT_MANAGED`, `LOGIN_MISMATCH`, `LOGIN_UNKNOWN` |
 
 With `trustRepoMarkers`, a repository can name an account by its ids without guessing a local name. The option stays off by
 default, and the spec says so there.
@@ -180,6 +203,8 @@ default, and the spec says so there.
 ## Compatibility
 
 - Plain homes only: nothing changes.
+- `~/.claude` on macOS keeps its login in the keychain without a path, so it stays a plain home and there is no slot to switch,
+  as today. Side by side accounts, claims and moving conversations do not need the slot.
 - 0.3 tools see a managed home as a linked account. Launched either way it is the same login on Linux.
 - 0.3 tools give an error for a marker with a new form. It never selects another account.
 
@@ -202,9 +227,23 @@ default, and the spec says so there.
 | 0.3 rejects a home id in `CLAUDE_CODE_MULTI_ACCOUNT` | Read in `go/v0.3.0` |
 | The macOS keychain item is named by the path | SPEC.md, verified on 2.1.282. What follows for aliases is not tested. |
 
+## macOS and Windows
+
+The libraries compile for both, and so does `ccma`, on amd64 and arm64. None of it has run there. What is missing:
+
+| Missing | Needed for |
+|---|---|
+| Listing processes and reading their `CLAUDE_CONFIG_DIR` | `ccma use`, `setup`, `move-home` and alias renames. Without it they refuse. |
+| The keychain formula and pid markers, run on a real macOS | Trusting the login and live session results |
+| Junctions, file replacement and locks, run on a real Windows | The same |
+
+GitHub's hosted macOS and Windows machines can run the library tests, the CLI tests and a test of the keychain naming with a
+made-up item. They cannot sign in to Claude, so one sign-in, rename and restart on a real Mac remains a check by hand.
+
 ## Order of work
 
 1. SPEC.md and conformance cases: references, managed homes, aliases, login check, slot.
 2. The Go library, then TypeScript and Python, until all cases agree.
 3. `ccma`: references everywhere, `ccma alias add|rename|remove`, `ccma confirm`, `ccma move-home`, status by account.
-4. An audit of the code, then publish 0.4.0.
+4. Tests on hosted macOS and Windows machines, and the process list for both.
+5. An audit of the code, then publish 0.4.0. A system where the tests do not pass is called experimental in the README.
