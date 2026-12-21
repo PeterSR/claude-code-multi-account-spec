@@ -1,5 +1,6 @@
 import { mkdirState, writeFileAtomic } from "./atomic.js";
 import { Ctx, isObject, parseRfc3339 } from "./ctx.js";
+import type { Entry } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { osDirs } from "./osdirs.js";
 import { loginKey, loginOf } from "./login.js";
@@ -100,16 +101,34 @@ function cached(ctx: Ctx, d: Record<string, unknown>): Usage | null {
   };
 }
 
-/** The best usage there is for a global config (B2): the program's source, a published report or the cache. */
-export async function usageFrom(ctx: Ctx, config: Record<string, unknown> | null, account: string | null): Promise<Usage | null> {
-  const d = config ?? {};
-  const login = loginOf(d["oauthAccount"]);
-  const own = fromReport(ctx, await ctx.inputs.usageSource?.({ account, login }));
-  if (own) return own;
+/** The better one of the published report and Claude Code's cache. */
+async function recorded(ctx: Ctx, d: Record<string, unknown>, login: Login | null): Promise<Usage | null> {
   const [cache, pub] = [cached(ctx, d), await published(ctx, login)];
   if (!pub) return cache;
   const cacheWins = cache !== null && !cache.stale && (pub.stale || (cache.fetchedAt as string) > (pub.fetchedAt as string));
   return cacheWins ? cache : pub;
+}
+
+/** The best usage there is for a global config (B2): the program's source, a published report or the cache. */
+export async function usageFrom(ctx: Ctx, config: Record<string, unknown> | null, account: string | null): Promise<Usage | null> {
+  const d = config ?? {};
+  const login = loginOf(d["oauthAccount"]);
+  return fromReport(ctx, await ctx.inputs.usageSource?.({ account, login })) ?? recorded(ctx, d, login);
+}
+
+/** The usage of one account that is signed in at several homes: each has its own cache, and the freshest is used. */
+export async function usageOf(ctx: Ctx, homes: readonly Entry[]): Promise<Usage | null> {
+  const configs = await Promise.all(homes.map(async (e) => ctx.readJson(await ctx.globalConfigPath(e.name))));
+  const first = configs[0];
+  const login = isObject(first) ? loginOf(first["oauthAccount"]) : null;
+  const own = fromReport(ctx, await ctx.inputs.usageSource?.({ account: null, login }));
+  if (own) return own;
+  let best: Usage | null = null;
+  for (const d of configs) {
+    const u = await recorded(ctx, isObject(d) ? d : {}, login);
+    if (u && (best === null || (best.stale && !u.stale) || (best.stale === u.stale && (u.fetchedAt ?? "") > (best.fetchedAt ?? "")))) best = u;
+  }
+  return best;
 }
 
 /**

@@ -11,14 +11,13 @@ import type { Inputs, LiveSession, SessionStatus } from "./types.js";
 export function liveSessions(inputs: Inputs, name: string): Promise<LiveSession[]> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    await ctx.gate(name);
-    return readSessions(ctx, name);
+    return readSessions(ctx, (await ctx.gate(name)).name);
   });
 }
 
 /** Session listing without the account gate (shared with B4 and B7). */
 export async function readSessions(ctx: Ctx, name: string): Promise<LiveSession[]> {
-  const dir = ctx.P.join(ctx.configHome(name), "sessions");
+  const dir = ctx.P.join(await ctx.configHome(name), "sessions");
   let names: string[];
   try {
     names = await ctx.fs.readdir(dir);
@@ -74,9 +73,9 @@ export function refuseIfBlocked(sessions: readonly LiveSession[], force: boolean
 export function sessionOfPid(inputs: Inputs, name: string, pid: number): Promise<string | null> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    await ctx.gate(name);
+    const account = (await ctx.gate(name)).name;
     if (!Number.isInteger(pid) || pid < 1) return null;
-    const d = await ctx.readJson(ctx.P.join(ctx.configHome(name), "sessions", `${pid}.json`));
+    const d = await ctx.readJson(ctx.P.join(await ctx.configHome(account), "sessions", `${pid}.json`));
     return isObject(d) && typeof d["sessionId"] === "string" && d["sessionId"] !== "" ? d["sessionId"] : null;
   });
 }

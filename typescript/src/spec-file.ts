@@ -96,8 +96,7 @@ export function claim(inputs: Inputs, name: string, dir: string): Promise<{ dire
     const me = await ctx.gate(name);
     const e = expand(ctx, dir);
     for (const o of await ctx.primaries()) {
-      if (o.group !== null && o.group === me.group) continue;
-      if (o === me) continue;
+      if (o === me || o === me.rep) continue;
       const s = await readSpec(ctx, o);
       for (const x of await entriesOf(s)) {
         const p = ctx.expandClaim(x);

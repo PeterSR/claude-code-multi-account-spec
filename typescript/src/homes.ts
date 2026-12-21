@@ -1,0 +1,314 @@
+import { randomBytes } from "node:crypto";
+import { mkdirState, removeLink, withLock } from "./atomic.js";
+import { byteCompare, encodeUtf8 } from "./bytes.js";
+import { Ctx, isObject, isValidName } from "./ctx.js";
+import type { Entry } from "./ctx.js";
+import { guarded, MultiAccountError } from "./errors.js";
+import { fsCode, isLink } from "./fs.js";
+import { loginAt, loginOf, sameLogin } from "./login.js";
+import { settingsReplaceLogin } from "./env.js";
+import { updateSpecFile } from "./spec-file.js";
+import type { Inputs, Login } from "./types.js";
+
+/** The result of `resolveReference`: every entry of `homes` is a reference to one home, its name or else its id. */
+export interface ResolvedReference {
+  homes: string[];
+  /** Who is signed in at the first, null when nobody is. */
+  login: Login | null;
+}
+
+/** One home as `homes` lists it (A1, A2). */
+export interface Home {
+  /** A managed home's id, null for the others: their name cannot change. */
+  id: string | null;
+  kind: "managed" | "plain" | "default";
+  /** A reference to it: its first name, or its id when no name leads to it. */
+  name: string;
+  configDir: string;
+  /** All its names, sorted bytewise. */
+  aliases: string[];
+  login: Login | null;
+  /** The login recorded with `confirmLogin`. */
+  expectedLogin: Login | null;
+  state: Entry["state"];
+}
+
+/** Options of `addAlias` and `removeAlias`. They matter on macOS only. */
+export interface AliasOptions {
+  /**
+   * Whether to also make (or, for `removeAlias`, remove only) the link `~/.claude-<alias>` next to the alias file, for tools
+   * that know only such directories. Claude Code started through it is a login of its own on macOS, so it is not made
+   * unless asked for.
+   */
+  link?: boolean;
+}
+
+/** The result of `addAlias`, `renameAlias` and `removeAlias`: the id of the home and its names afterwards. */
+export interface AliasResult {
+  home: string;
+  aliases: string[];
+}
+
+/** The result of `confirmLogin`. */
+export interface ConfirmLoginResult {
+  login: Login;
+}
+
+/**
+ * `resolveReference(ref)`: what a reference means (A2). An account can be signed in at several homes, and an account
+ * id alone is `REFERENCE_AMBIGUOUS` when it is signed in to several organizations here.
+ */
+export function resolveReference(inputs: Inputs, ref: string): Promise<ResolvedReference> {
+  return guarded(async () => {
+    const ctx = new Ctx(inputs);
+    const homes = await ctx.lookup(ref);
+    return { homes: homes.map((e) => e.name), login: await loginAt(ctx, await ctx.globalConfigPath((homes[0] as Entry).name)) };
+  });
+}
+
+/** `homes()`: every home once with all its names, also managed homes without one (A2). Default first, then by name, then by id. */
+export function homes(inputs: Inputs): Promise<Home[]> {
+  return guarded(async () => {
+    const ctx = new Ctx(inputs);
+    const describe = async (e: Entry): Promise<Home> => {
+      const gc = await ctx.globalConfigPath(e.name);
+      const ok = e.state === "ok";
+      return {
+        id: e.home,
+        kind: e.home !== null ? "managed" : e.name === "default" ? "default" : "plain",
+        name: e.name,
+        configDir: e.dir,
+        aliases: (e.group ?? [e]).filter((m) => m.name !== m.home).map((m) => m.name).sort(byteCompare),
+        login: ok ? await loginAt(ctx, gc) : null,
+        expectedLogin: ok ? await expectedLogin(ctx, e) : null,
+        state: e.state,
+      };
+    };
+    const out: Home[] = [];
+    for (const e of (await ctx.accounts()).entries) if (e.rep === null || e.rep === e) out.push(await describe(e));
+    for (const e of await ctx.allHomes()) if (e.name === e.home && e.rep === e) out.push(await describe(e));
+    return out;
+  });
+}
+
+// ---- aliases
+
+export async function checkNewName(ctx: Ctx, name: string): Promise<void> {
+  if (!isValidName(name)) throw new MultiAccountError("INVALID_NAME", `invalid account name: ${JSON.stringify(name)}`);
+  if (ctx.reserved.includes(name)) throw new MultiAccountError("RESERVED_NAME", `reserved account name: ${name}`);
+}
+
+/** The entry that already has a name, null when it is free. */
+async function taken(ctx: Ctx, name: string): Promise<string | null> {
+  for (const p of [ctx.entryPath(name), ...(ctx.usesAliasFiles() ? [ctx.aliasFile(name)] : [])]) {
+    if (await ctx.fs.lstat(p).then(() => true, () => false)) return p;
+  }
+  return null;
+}
+
+export async function checkFree(ctx: Ctx, name: string): Promise<void> {
+  const p = await taken(ctx, name);
+  if (p !== null) throw new MultiAccountError("ACCOUNT_EXISTS", `account already exists: ${p}`, p);
+}
+
+function newHomeId(ctx: Ctx): string {
+  return ctx.inputs.homeId ? ctx.inputs.homeId() : `h.${randomBytes(6).toString("hex")}`;
+}
+
+/** Creates the homes directory with its missing parents and gives the id and path of a new home in it. */
+export async function newHomeDir(ctx: Ctx): Promise<{ id: string; dir: string }> {
+  const homes = ctx.homesDir();
+  await mkdirState(ctx, homes, ctx.P.parent(homes) ?? homes, homes);
+  const id = newHomeId(ctx);
+  return { id, dir: ctx.P.join(homes, id) };
+}
+
+async function writeAliasFile(ctx: Ctx, id: string, name: string): Promise<void> {
+  const path = ctx.aliasFile(name);
+  const dir = ctx.P.parent(path) ?? path;
+  await mkdirState(ctx, dir, ctx.P.parent(dir) ?? dir, dir);
+  const h = await ctx.fs.open(path, ["CREAT_EXCL_WRONLY"], 0o600);
+  try {
+    try {
+      await h.write(encodeUtf8(`${id}\n`));
+      await h.sync();
+    } finally {
+      await h.close();
+    }
+  } catch (e) {
+    await ctx.fs.unlink(path).catch(() => undefined);
+    throw e;
+  }
+}
+
+/** Makes a new name for a managed home: a link, or a file on macOS. */
+export async function writeAlias(ctx: Ctx, id: string, dir: string, name: string): Promise<void> {
+  if (ctx.usesAliasFiles()) await writeAliasFile(ctx, id, name);
+  else await ctx.fs.symlink(dir, ctx.entryPath(name), "dir");
+}
+
+const hasEntryLink = (ctx: Ctx, name: string): Promise<boolean> =>
+  ctx.fs.lstat(ctx.entryPath(name)).then((st) => isLink(st.type), () => false);
+
+/** Removes the link of an alias and nothing else: a real directory is never touched. */
+export async function dropLink(ctx: Ctx, name: string): Promise<void> {
+  if (await hasEntryLink(ctx, name)) await removeLink(ctx, ctx.entryPath(name));
+}
+
+async function dropAlias(ctx: Ctx, a: Entry): Promise<void> {
+  if (a.file) {
+    await ctx.fs.unlink(ctx.aliasFile(a.name)).catch((e: unknown) => {
+      if (fsCode(e) !== "ENOENT") throw e;
+    });
+  }
+  await dropLink(ctx, a.name);
+}
+
+/** Runs `fn` under the lock that every change to the aliases of a homes directory takes. */
+async function aliasLock<T>(ctx: Ctx, home: string, fn: () => Promise<T>): Promise<T> {
+  const up = (p: string): string => ctx.P.parent(p) ?? p;
+  const lock = ctx.P.join(up(up(home)), "aliases.lock");
+  // the homes directory is gone, so there is nothing to protect
+  if (!(await ctx.fs.stat(up(lock)).then(() => true, () => false))) return fn();
+  return withLock(ctx, lock, fn);
+}
+
+const notManaged = (name: string): MultiAccountError =>
+  new MultiAccountError("HOME_NOT_MANAGED", `${name} is not a managed home: its name is its directory`);
+
+/** Refuses to take a name away that `~/.claude` goes through. */
+async function throughSlot(ctx: Ctx, name: string): Promise<void> {
+  const link = ctx.P.join(ctx.home, ".claude");
+  const target = await ctx.fs.readlink(link).catch(() => null);
+  if (target !== null && ctx.linkTarget(target) === ctx.entryPath(name)) {
+    throw new MultiAccountError("SLOT_STATE", `~/.claude goes through ${JSON.stringify(name)}: activate it again first`, link);
+  }
+}
+
+async function result(inputs: Inputs, home: string): Promise<AliasResult> {
+  return { home, aliases: await new Ctx(inputs).namesOfHome(home) };
+}
+
+/**
+ * `addAlias(ref, alias, {link})`: gives a managed home another name (A2). A home that is not managed is
+ * `HOME_NOT_MANAGED`, and a name that is in use `ACCOUNT_EXISTS`. On macOS, `link` also adds the link to an alias that
+ * the home already has.
+ */
+export function addAlias(inputs: Inputs, ref: string, alias: string, opts: AliasOptions = {}): Promise<AliasResult> {
+  return guarded(async () => {
+    const ctx = new Ctx(inputs);
+    const a = await ctx.gate(ref);
+    if (a.home === null) throw notManaged(a.name);
+    await checkNewName(ctx, alias);
+    const link = opts.link === true && ctx.usesAliasFiles();
+    const dir = await ctx.realDir(a);
+    const makeLink = (): Promise<void> => ctx.fs.symlink(dir, ctx.entryPath(alias), "dir");
+    await aliasLock(ctx, dir, async () => {
+      const have = await ctx.entry(alias);
+      if (link && have?.home === a.home && have.file && !(await hasEntryLink(ctx, alias))) return makeLink();
+      await checkFree(ctx, alias);
+      await writeAlias(ctx, a.home as string, dir, alias);
+      if (link) await makeLink();
+    });
+    return result(inputs, a.home);
+  });
+}
+
+/**
+ * `renameAlias(alias, to)`: gives an alias another name (A2). The new one is made first, so an interrupted rename leaves
+ * both and never none. On macOS a link of the alias is renamed with it, which is a new login for whoever uses it. The
+ * caller makes sure that nothing runs with the old link as `CLAUDE_CONFIG_DIR`.
+ */
+export function renameAlias(inputs: Inputs, alias: string, to: string): Promise<AliasResult> {
+  return guarded(async () => {
+    const ctx = new Ctx(inputs);
+    if (!isValidName(alias)) throw new MultiAccountError("INVALID_NAME", `invalid alias: ${JSON.stringify(alias)}`);
+    const a = await ctx.gate(alias);
+    if (a.home === null || a.name === "default") throw notManaged(alias);
+    await checkNewName(ctx, to);
+    await aliasLock(ctx, a.dir, async () => {
+      await checkFree(ctx, to);
+      await throughSlot(ctx, alias);
+      const link = ctx.usesAliasFiles() && (await hasEntryLink(ctx, alias));
+      await writeAlias(ctx, a.home as string, a.dir, to);
+      if (link) await ctx.fs.symlink(a.dir, ctx.entryPath(to), "dir");
+      await dropAlias(ctx, a);
+    });
+    return result(inputs, a.home);
+  });
+}
+
+/**
+ * `removeAlias(alias, {link})`: takes a name away from a managed home, never the home (A2). The last name of a home that
+ * exists is `LAST_ALIAS`. A name whose home is gone can be removed. With `link` (macOS) only the link goes.
+ */
+export function removeAlias(inputs: Inputs, alias: string, opts: AliasOptions = {}): Promise<AliasResult> {
+  return guarded(async () => {
+    const ctx = new Ctx(inputs);
+    if (!isValidName(alias)) throw new MultiAccountError("INVALID_NAME", `invalid alias: ${JSON.stringify(alias)}`);
+    const a = await ctx.entry(alias);
+    if (!a || a.home === null || a.state === "unreadable") {
+      await ctx.gate(alias);
+      throw notManaged(alias);
+    }
+    if (a.name === "default") throw notManaged(alias);
+    await aliasLock(ctx, a.dir, async () => {
+      await throughSlot(ctx, alias);
+      if (opts.link === true && a.file) return dropLink(ctx, alias);
+      if (a.state === "ok" && (await ctx.namesOfHome(a.home as string)).length < 2) {
+        throw new MultiAccountError("LAST_ALIAS", `${JSON.stringify(alias)} is the only name of its home`);
+      }
+      return dropAlias(ctx, a);
+    });
+    return result(inputs, a.home);
+  });
+}
+
+// ---- the login a home is meant for (A3)
+
+/** What a home's recorded login says about the current one. */
+export type LoginCheck = "fine" | "unclear" | "other";
+
+/** The login recorded with `confirmLogin`, null when none or the spec file is invalid. */
+export async function expectedLogin(ctx: Ctx, e: Entry): Promise<Login | null> {
+  const spec = await ctx.specFor(e);
+  return spec.status === "ok" ? loginOf(spec.data["login"]) : null;
+}
+
+/**
+ * Compares the login a home is meant for with the one in the global config `gc`. Nothing recorded, signed out and
+ * replaced by settings are all fine: no other account is billed.
+ */
+export async function checkLogin(ctx: Ctx, e: Entry, gc: string): Promise<LoginCheck> {
+  const want = await expectedLogin(ctx, e);
+  if (want === null || (await settingsReplaceLogin(ctx, e.dir))) return "fine";
+  const d = await ctx.readJson(gc);
+  if (!isObject(d)) {
+    const missing = await ctx.fs.stat(gc).then(() => false, (err) => ["ENOENT", "ENOTDIR"].includes(fsCode(err) ?? ""));
+    return missing ? "fine" : "unclear";
+  }
+  const have = loginOf(d["oauthAccount"]);
+  return have !== null && !sameLogin(have, want) ? "other" : "fine";
+}
+
+/** Whether another account is signed in at a home than the one it is meant for. */
+export async function isOtherLogin(ctx: Ctx, e: Entry): Promise<boolean> {
+  return (await checkLogin(ctx, e, await ctx.globalConfigPath(e.name))) === "other";
+}
+
+/**
+ * `confirmLogin(ref)`: records who is signed in at a home as the login it is meant for, in its spec file (A3). A claim or
+ * marker then refuses the home when someone else is signed in (`LOGIN_MISMATCH`). `LOGIN_UNKNOWN` when nobody is signed
+ * in or the global config cannot be read.
+ */
+export function confirmLogin(inputs: Inputs, ref: string): Promise<ConfirmLoginResult> {
+  return guarded(async () => {
+    const ctx = new Ctx(inputs);
+    const a = await ctx.gate(ref);
+    const gc = await ctx.globalConfigPath(a.name);
+    const login = await loginAt(ctx, gc);
+    if (login === null) throw new MultiAccountError("LOGIN_UNKNOWN", `nobody is signed in to ${JSON.stringify(a.name)}`, gc);
+    await updateSpecFile(inputs, a.name, { login: { accountUuid: login.accountUuid, organizationUuid: login.organizationUuid } });
+    return { login };
+  });
+}

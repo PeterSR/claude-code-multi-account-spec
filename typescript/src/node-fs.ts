@@ -84,7 +84,8 @@ class NodeHandle implements FsHandle {
 
 /**
  * The real filesystem through node:fs/promises. Errors are Node's own system errors, whose `code`
- * matches what the library expects. On Windows `lstat` reports a junction as `symlink`.
+ * matches what the library expects. On Windows `lstat` reports a junction as `symlink`, and `NOFOLLOW` is an `lstat`
+ * check, since the OS has no such flag.
  */
 export class NodeFs implements Fs {
   readonly caseInsensitive: boolean;
@@ -116,6 +117,10 @@ export class NodeFs implements Fs {
   }
 
   async open(path: string, flags: readonly OpenFlag[], mode = 0o666): Promise<FsHandle> {
+    // Windows has no O_NOFOLLOW, so the last component is checked first (a small race, as in the Go library)
+    if (flags.includes("NOFOLLOW") && constants.O_NOFOLLOW === undefined && typeOf(await fsp.lstat(path)) === "symlink") {
+      throw Object.assign(new Error(`ELOOP: too many symbolic links encountered, open '${path}'`), { code: "ELOOP", syscall: "open", path });
+    }
     return new NodeHandle(await fsp.open(path, numericFlags(flags), mode));
   }
 

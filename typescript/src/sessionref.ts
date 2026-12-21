@@ -1,4 +1,4 @@
-import { isValidName } from "./ctx.js";
+import { validReference } from "./ctx.js";
 import { MultiAccountError } from "./errors.js";
 
 /** The session id grammar of B4 (and A6): Claude Code ids are UUIDs. */
@@ -11,14 +11,14 @@ export interface SessionRef {
 }
 
 function check(account: unknown, sessionId: unknown): void {
-  if (typeof account !== "string" || typeof sessionId !== "string" || !isValidName(account) || !SESSION_ID.test(sessionId)) {
+  if (typeof account !== "string" || typeof sessionId !== "string" || !validReference(account) || !SESSION_ID.test(sessionId)) {
     throw new MultiAccountError("INVALID_SESSION_REF", "invalid session reference");
   }
 }
 
 /**
  * `parseSessionRef("<account>:<session-id>")` (A6): splits at the first `:`. A string without one, or whose parts
- * fail the name grammar (`default` included, reservation not applied) or the session id grammar, is
+ * are not an account reference (reservation not applied) or fail the session id grammar, is
  * `INVALID_SESSION_REF`. Nothing is trimmed or case folded. Pure.
  */
 export function parseSessionRef(s: string): SessionRef {

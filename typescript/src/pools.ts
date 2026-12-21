@@ -1,7 +1,9 @@
 import { byteCompare } from "./bytes.js";
-import { Ctx, isValidName } from "./ctx.js";
+import { Ctx, isValidName, validReference } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
+import { isOtherLogin } from "./homes.js";
 import { isAvailable, otherLoginsFirst } from "./state.js";
+import type { Entry } from "./ctx.js";
 import type { Inputs } from "./types.js";
 
 async function members(ctx: Ctx, pool: string): Promise<string[]> {
@@ -23,8 +25,20 @@ async function members(ctx: Ctx, pool: string): Promise<string[]> {
   return out.sort((a, b) => b.prio - a.prio || byteCompare(a.name, b.name)).map((m) => m.name);
 }
 
+/** The first member that is available and not signed in to another login than the one it is meant for. */
 async function firstAvailable(ctx: Ctx, names: readonly string[], now: Date, model: string | null): Promise<string | null> {
-  for (const n of names) if (await isAvailable(ctx, n, now, model)) return n;
+  for (const n of names) {
+    if (!(await isOtherLogin(ctx, (await ctx.entry(n)) as Entry)) && (await isAvailable(ctx, n, now, model))) return n;
+  }
+  return null;
+}
+
+/** The first candidate that is a usable home and available. Candidates are given back as they were given. */
+async function firstUsableAvailable(ctx: Ctx, cands: readonly string[], now: Date, model: string | null): Promise<string | null> {
+  for (const n of cands) {
+    const e = await ctx.tryGate(n);
+    if (e && !(await isOtherLogin(ctx, e)) && (await isAvailable(ctx, e.name, now, model))) return n;
+  }
   return null;
 }
 
@@ -57,27 +71,26 @@ export function next(
 ): Promise<string | null> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    const order = await otherLoginsFirst(ctx, afterCurrent(await members(ctx, pool), current), current);
+    const list = await members(ctx, pool);
+    // a reference to a member's home, such as its id, counts as the member's name
+    const home = await ctx.tryGate(current);
+    if (home?.rep && !list.includes(current) && current !== home.name) current = home.rep.name;
+    const order = await otherLoginsFirst(ctx, afterCurrent(list, current), current);
     return firstAvailable(ctx, order, now, opts.model ?? null);
   });
 }
 
-/** Validates every name, then keeps those that are usable accounts (`default` or `ok`); others are skipped. */
-async function usable(ctx: Ctx, candidates: readonly string[]): Promise<string[]> {
+/** Validates every candidate: INVALID_NAME for what is not a reference. Unusable ones are skipped later, with no error. */
+function checkNames(candidates: readonly string[]): void {
   for (const c of candidates) {
-    if (!isValidName(c)) throw new MultiAccountError("INVALID_NAME", `invalid account name: ${JSON.stringify(c)}`);
+    if (!validReference(c)) throw new MultiAccountError("INVALID_NAME", `invalid account reference: ${JSON.stringify(c)}`);
   }
-  const out: string[] = [];
-  for (const c of candidates) {
-    const e = await ctx.entry(c);
-    if (e && e.state === "ok") out.push(c);
-  }
-  return out;
 }
 
 /**
  * `pickFrom(candidates, now, {model})`: the first available account of an ordered list, normally the
- * `candidates` of a resolution (B6). Names are validated; candidates that are not usable accounts are skipped.
+ * `candidates` of a resolution (B6). Candidates are references and are validated; those that are not usable accounts are
+ * skipped, and so is a home where another account is signed in than the one it is meant for.
  */
 export function pickFrom(
   inputs: Inputs,
@@ -86,8 +99,8 @@ export function pickFrom(
   opts: { model?: string | null } = {},
 ): Promise<string | null> {
   return guarded(async () => {
-    const ctx = new Ctx(inputs);
-    return firstAvailable(ctx, await usable(ctx, candidates), now, opts.model ?? null);
+    checkNames(candidates);
+    return firstUsableAvailable(new Ctx(inputs), candidates, now, opts.model ?? null);
   });
 }
 
@@ -104,11 +117,12 @@ export function nextFrom(
   opts: { model?: string | null } = {},
 ): Promise<string | null> {
   return guarded(async () => {
+    checkNames(candidates);
     const ctx = new Ctx(inputs);
-    const ok = new Set(await usable(ctx, candidates));
+    const same = async (c: string): Promise<boolean> => c === current || ctx.sameAccount(await ctx.known(c), await ctx.known(current));
     let pos = -1;
     for (const [i, c] of candidates.entries()) {
-      if (await ctx.sameAccount(c, current)) {
+      if (await same(c)) {
         pos = i;
         break;
       }
@@ -118,11 +132,10 @@ export function nextFrom(
     else {
       order = [];
       for (const c of [...candidates.slice(pos + 1), ...candidates.slice(0, pos)]) {
-        if (!(await ctx.sameAccount(c, current))) order.push(c);
+        if (!(await same(c))) order.push(c);
       }
       order.push(candidates[pos] as string);
     }
-    order = [...(await otherLoginsFirst(ctx, order.filter((c) => ok.has(c)), current))];
-    return firstAvailable(ctx, order, now, opts.model ?? null);
+    return firstUsableAvailable(ctx, await otherLoginsFirst(ctx, order, current), now, opts.model ?? null);
   });
 }

@@ -57,6 +57,8 @@ export interface Inputs {
   usageSource?: UsageSource;
   /** Returns the `<pid>.<12 hex>` part of temp file names. Default: pid 0 and random hex. */
   tempId?: () => string;
+  /** Returns the id of a new managed home (`h.` and 12 hex digits). Default: random. Tests can set it. */
+  homeId?: () => string;
 }
 
 /** Options of `resolve` (A4). */
@@ -69,11 +71,14 @@ export interface ResolveOptions {
   ceilingDirs?: readonly string[];
 }
 
-export type AccountState = "ok" | "dangling" | "unreadable";
+/** `conflict` is a name that means two different directories (macOS, A2). */
+export type AccountState = "ok" | "dangling" | "unreadable" | "conflict";
 
 /** One account as reported by `list`. */
 export interface Account {
   name: string;
+  /** The id of a managed home, null for another. */
+  home: string | null;
   configDir: string;
   state: AccountState;
   hasSpecFile: boolean;
@@ -97,6 +102,7 @@ export interface ListResult {
 
 export type MapReason =
   | "not-normalized"
+  | "alias-path"
   | "case-mismatch"
   | "default-via-config-dir"
   | "resolved-target"
@@ -128,7 +134,10 @@ export interface LaunchEnv {
 export type ResolveSource = "env" | "config-dir" | "marker-file" | "claim" | "default";
 
 export interface ResolveResult {
+  /** A name, or the id of a managed home that has none, whatever form the reference had. */
   account: string | null;
+  /** The id of a managed home, null for another. */
+  home: string | null;
   pool: string | null;
   configDir: string | null;
   canonical: boolean;
@@ -151,6 +160,8 @@ export interface ResolveResult {
 
 export interface CreateResult {
   name: string;
+  /** The id of the new managed home. */
+  home: string;
   configDir: string;
 }
 

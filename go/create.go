@@ -33,10 +33,11 @@ func Create(in Inputs, name string) (res *CreateResult, err error) {
 		return nil, err
 	}
 	doc, _ := json.Marshal(map[string]any{"version": 1, "createdAt": w.now.UTC().Format("2006-01-02T15:04:05Z")})
-	if err := w.atomicWrite(w.p.join(p, SpecFileName), doc); err != nil {
-		return nil, err
+	err = w.atomicWrite(w.p.join(p, SpecFileName), doc)
+	if err == nil {
+		err = w.writeAlias(id, p, name)
 	}
-	if err := w.writeAlias(id, p, name); err != nil {
+	if err != nil {
 		_ = w.removeAll(p) // made above, and nothing leads to it
 		return nil, err
 	}

@@ -1,14 +1,8 @@
 import { createHash } from "node:crypto";
 import { byteCompare } from "./bytes.js";
-import { Ctx, isObject, isValidName } from "./ctx.js";
-import { guarded, MultiAccountError } from "./errors.js";
+import { Ctx, isObject } from "./ctx.js";
+import { guarded } from "./errors.js";
 import type { CredentialLocation, EnvOptions, EnvResult, Inputs, LaunchEnv } from "./types.js";
-
-function requireName(name: string): void {
-  if (name !== "default" && !isValidName(name)) {
-    throw new MultiAccountError("INVALID_NAME", `invalid account name: ${JSON.stringify(name)}`);
-  }
-}
 
 /** Variables that replace the login and that `clearAuthOverrides` unsets. */
 const AUTH_CLEARABLE = [
@@ -23,12 +17,19 @@ const AUTH_CLEARABLE = [
 const TRUTHY_VARS = new Set(["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"]);
 const TRUTHY = new Set(["1", "true", "yes", "on"]);
 
-/** The B1 launch delta for an account (internal, pure). */
-export function launchEnv(ctx: Ctx, name: string, clearAuthOverrides = false): LaunchEnv {
+/** The B1 launch delta for an account (internal). */
+export async function launchEnv(ctx: Ctx, name: string, clearAuthOverrides = false): Promise<LaunchEnv> {
   const set: Record<string, string> = { CLAUDE_CODE_MULTI_ACCOUNT: name };
   const unset = new Set(["CLAUDE_CODE_MULTI_ACCOUNT_SOURCE", "CLAUDE_SECURESTORAGE_CONFIG_DIR"]);
   if (name === "default") unset.add("CLAUDE_CONFIG_DIR");
-  else set["CLAUDE_CONFIG_DIR"] = ctx.canonical(name);
+  else {
+    set["CLAUDE_CONFIG_DIR"] = await ctx.configHome(name);
+    if (ctx.managedHome(set["CLAUDE_CONFIG_DIR"]) !== null) {
+      // the path already says which home, and an alias would be wrong after a rename
+      delete set["CLAUDE_CODE_MULTI_ACCOUNT"];
+      unset.add("CLAUDE_CODE_MULTI_ACCOUNT");
+    }
+  }
   if (clearAuthOverrides) for (const k of AUTH_CLEARABLE) unset.add(k);
   return { set, unset: [...unset].sort(byteCompare) };
 }
@@ -77,14 +78,15 @@ export async function overriddenBy(ctx: Ctx, configDir: string | null, clearAuth
 
 /**
  * `env(name)`: the environment delta to launch as an account (B1). Launch with this, never with
- * `CLAUDE_CONFIG_DIR=$HOME/.claude` for default. Also reports `overriddenBy`.
+ * `CLAUDE_CONFIG_DIR=$HOME/.claude` for default. Also reports `overriddenBy`. It looks up where a name leads, but
+ * does not need a name or home id to exist.
  */
 export function env(inputs: Inputs, name: string, opts: EnvOptions = {}): Promise<EnvResult> {
   return guarded(async () => {
-    requireName(name);
     const ctx = new Ctx(inputs);
+    const account = await ctx.nameFor(name);
     const clear = opts.clearAuthOverrides === true;
-    return { ...launchEnv(ctx, name, clear), overriddenBy: await overriddenBy(ctx, ctx.configHome(name), clear) };
+    return { ...(await launchEnv(ctx, account, clear)), overriddenBy: await overriddenBy(ctx, await ctx.configHome(account), clear) };
   });
 }
 
@@ -94,9 +96,9 @@ export function credentialLocations(inputs: Inputs, name: string): Promise<Crede
 }
 
 async function credentialLocationsImpl(inputs: Inputs, name: string): Promise<CredentialLocation[]> {
-  requireName(name);
   const ctx = new Ctx(inputs);
-  const home = ctx.configHome(name);
+  name = await ctx.nameFor(name);
+  const home = await ctx.configHome(name);
   const file: CredentialLocation = { file: ctx.P.join(home, ".credentials.json") };
   switch (inputs.platform) {
     case "linux":

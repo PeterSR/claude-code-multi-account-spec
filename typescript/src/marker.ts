@@ -1,5 +1,5 @@
 import { decodeUtf8 } from "./bytes.js";
-import { isValidName } from "./ctx.js";
+import { isValidName, validReference } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import type { Fs } from "./fs.js";
 import type { MarkerResult } from "./types.js";
@@ -65,7 +65,7 @@ async function parseMarkerImpl(fs: Fs, path: string): Promise<MarkerResult> {
     if (line === "" || line.startsWith("#")) continue;
     if (line.includes(",")) {
       const parts = line.split(",").map(trimAscii);
-      if (!parts.every((x) => x === "default" || isValidName(x)) || new Set(parts).size !== parts.length) {
+      if (!parts.every(validReference) || new Set(parts).size !== parts.length) {
         throw invalid("invalid list");
       }
       return { kind: "list", name: parts[0] as string, pool: null, candidates: parts };
@@ -74,7 +74,7 @@ async function parseMarkerImpl(fs: Fs, path: string): Promise<MarkerResult> {
     if (line.startsWith("@") && isValidName(line.slice(1))) {
       return { kind: "pool", name: null, pool: line.slice(1), candidates: [] };
     }
-    if (isValidName(line)) return { kind: "account", name: line, pool: null, candidates: [line] };
+    if (validReference(line)) return { kind: "account", name: line, pool: null, candidates: [line] };
     throw invalid("invalid target");
   }
   throw invalid("no target");

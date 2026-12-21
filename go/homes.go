@@ -81,8 +81,8 @@ func (w *world) aliasFiles() []*acct {
 			continue
 		}
 		a := &acct{name: n, dir: w.canon(n), state: StateUnreadable, file: true}
-		if b, ok := w.readFile(path); ok && ValidHomeID(strings.TrimSpace(string(b))) {
-			a.home = strings.TrimSpace(string(b))
+		if b, ok := w.readFile(path); ok && ValidHomeID(trimASCII(b)) {
+			a.home = trimASCII(b)
 			a.dir = w.p.join(w.homesDir(), a.home)
 			a.state = w.dirState(a.dir)
 		}
@@ -710,3 +710,5 @@ func ConfirmLogin(in Inputs, ref string) (res *ConfirmLoginResult, err error) {
 	}
 	return &ConfirmLoginResult{Login: *l}, nil
 }
+
+func trimASCII(b []byte) string { return strings.Trim(string(b), " \t\n\v\f\r") }

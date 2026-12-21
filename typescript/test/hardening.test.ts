@@ -55,17 +55,19 @@ describe("handover on the real filesystem", () => {
     await assert.rejects(stat(join(home, ".claude-b", ".credentials.json")));
   });
 
+  // Windows has no FIFOs: its mkfifo only imitates one with a regular file
+  const fifo = process.platform !== "win32";
   test("a FIFO and links are skipped, not opened, and the copy does not hang", { timeout: 20000 }, async () => {
     const home = join(root, "fifo");
     const dir = join(home, ".claude-a", "session-env", "s1");
     await mkdir(dir, { recursive: true });
     await mkdir(join(home, ".claude-b"));
     await writeFile(join(dir, "real.txt"), "data");
-    execFileSync("mkfifo", [join(dir, "pipe")]);
+    if (fifo) execFileSync("mkfifo", [join(dir, "pipe")]);
     await symlink(join(root, "outside"), join(dir, "link"));
     const r = await handoverSession(real(home), "s1", "a", "b");
     assert.deepEqual(r.copied, ["session-env/s1/real.txt"]);
-    assert.deepEqual(r.skipped, ["session-env/s1/link", "session-env/s1/pipe"]);
+    assert.deepEqual(r.skipped, fifo ? ["session-env/s1/link", "session-env/s1/pipe"] : ["session-env/s1/link"]);
     assert.equal(await readFile(join(home, ".claude-b", "session-env", "s1", "real.txt"), "utf8"), "data");
   });
 });

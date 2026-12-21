@@ -1,10 +1,12 @@
 import { fold } from "./bytes.js";
-import { Ctx, isValidName } from "./ctx.js";
+import { Ctx, isValidName, validReference } from "./ctx.js";
 import type { Entry } from "./ctx.js";
 import { launchEnv, overriddenBy } from "./env.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import type { Warning } from "./errors.js";
 import { identityKey } from "./fs.js";
+import { checkLogin } from "./homes.js";
+import type { LoginCheck } from "./homes.js";
 import { parseMarker } from "./marker.js";
 import type {
   Inputs,
@@ -28,28 +30,50 @@ async function mapping(ctx: Ctx, v: string): Promise<Mapping> {
   const { P, fs } = ctx;
   const d = await ctx.accounts();
   const named = d.entries.filter((e) => e.name !== "default" && e.state === "ok");
-  for (const e of named) if (v === e.dir) return { account: e.name, canonical: true, reason: null };
-  if (P.isAbsolute(v)) {
-    const n = P.normalize(v).normalize("NFC");
-    for (const e of named) if (n === e.dir) return { account: e.name, canonical: false, reason: "not-normalized" };
-    if (fs.caseInsensitive) {
-      for (const e of named) if (fold(n) === fold(e.dir)) return { account: e.name, canonical: false, reason: "case-mismatch" };
-    }
-    if (n === ctx.configHome("default")) return { account: "default", canonical: false, reason: "default-via-config-dir" };
-    try {
-      const rv = await fs.realpath(v);
-      for (const e of [...named, d.entries[0] as Entry]) {
-        try {
-          if ((await fs.realpath(e.dir)) === rv) return { account: e.name, canonical: false, reason: "resolved-target" };
-        } catch {
-          /* candidate has no real path */
-        }
-      }
-    } catch {
-      /* value has no real path */
+  const found = (account: string | null, canonical: boolean, reason: MapReason | null): Mapping => ({ account, canonical, reason });
+  for (const e of named) if (v === e.dir) return found(e.name, true, null);
+  if (!P.isAbsolute(v)) return found(null, false, "foreign");
+  const n = P.normalize(v).normalize("NFC");
+  const ci = fs.caseInsensitive;
+  // the path of an alias of a managed home, which is not where the home is
+  for (const e of named) {
+    if (e.home !== null && (n === ctx.canonical(e.name) || (ci && fold(n) === fold(ctx.canonical(e.name))))) {
+      return found(e.name, false, "alias-path");
     }
   }
-  return { account: null, canonical: false, reason: "foreign" };
+  for (const e of named) if (n === e.dir) return found(e.name, false, "not-normalized");
+  if (ci) for (const e of named) if (fold(n) === fold(e.dir)) return found(e.name, false, "case-mismatch");
+  if (n === (await ctx.configHome("default"))) return found("default", false, "default-via-config-dir");
+  try {
+    const rv = await fs.realpath(v);
+    for (const e of [...named, d.entries[0] as Entry]) {
+      try {
+        if ((await fs.realpath(e.dir)) === rv) return found(e.name, false, "resolved-target");
+      } catch {
+        /* candidate has no real path */
+      }
+    }
+  } catch {
+    /* value has no real path */
+  }
+  // a managed home that no name leads to goes by its id
+  const id = ctx.managedHome(n);
+  if (id !== null && (await ctx.dirState(n)) === "ok") {
+    await ctx.extra(id, n);
+    return v === n ? found(id, true, null) : found(id, false, "not-normalized");
+  }
+  return found(null, false, "foreign");
+}
+
+/** Whether a reference leads to the account of that name. */
+async function means(ctx: Ctx, ref: string, name: string): Promise<boolean> {
+  if (ref === name) return true;
+  try {
+    for (const e of await ctx.lookup(ref)) if (await ctx.sameAccount(e.name, name)) return true;
+  } catch (e) {
+    if (!(e instanceof MultiAccountError)) throw e;
+  }
+  return false;
 }
 
 /** Maps a `CLAUDE_CONFIG_DIR` value to an account (the A4 step 1 table). */
@@ -65,42 +89,60 @@ async function mapConfigDirImpl(inputs: Inputs, value: string): Promise<MapConfi
   };
 }
 
+const loginWarnings = (check: LoginCheck, path?: string): Warning[] =>
+  check === "other"
+    ? [warn("LOGIN_MISMATCH", "another account is signed in than the one this home is meant for", path)]
+    : check === "unclear"
+      ? [warn("LOGIN_UNKNOWN", "who is signed in cannot be checked: the global config cannot be read", path)]
+      : [];
+
 /** Result for a bound account. `bindPath` is the ACCOUNT_NOT_FOUND path (marker file or claimed directory). */
 async function bindAccount(
   ctx: Ctx,
-  name: string,
+  ref: string,
   source: ResolveSource,
   matchedPath: string | null,
   warnings: Warning[],
   ignored: string[],
   bindPath: string | null,
-  candidates: readonly string[] = [name],
+  candidates?: readonly string[],
 ): Promise<ResolveResult> {
-  const entry = await ctx.lookup(name, bindPath ?? ctx.P.join(ctx.home, `.claude-${name}`));
-  const configDir = ctx.configHome(name);
+  const entry = await ctx.gate(ref, bindPath);
+  const { name } = entry;
   const w = [...warnings];
-  if (name !== "default" && ctx.reserved.includes(name)) w.push(warn("RESERVED_NAME", `${name} is a reserved name`, configDir));
+  if (name !== "default" && ctx.reserved.includes(name)) w.push(warn("RESERVED_NAME", `${name} is a reserved name`, entry.dir));
+  const globalConfig = await ctx.globalConfigPath(name);
+  if (source !== "config-dir") {
+    // config-dir has its own global config, checked by the caller
+    const check = await checkLogin(ctx, entry, globalConfig);
+    if (check === "other" && (source === "marker-file" || source === "claim")) {
+      const path = ctx.P.join(entry.dir, ".claude-code-multi-account.json");
+      throw new MultiAccountError("LOGIN_MISMATCH", `another account is signed in to ${name} than the one it is meant for`, path);
+    }
+    w.push(...loginWarnings(check));
+  }
   return {
     account: name,
+    home: entry.home,
     pool: null,
-    configDir,
+    configDir: entry.dir,
     canonical: true,
     reason: null,
     source,
     matchedPath,
     exists: true,
     aliasOf: entry.aliasOf,
-    candidates: [...candidates],
+    candidates: [...(candidates ?? [name])],
     applied: true,
-    globalConfig: await ctx.globalConfigPath(name),
-    launchEnv: launchEnv(ctx, name),
-    overriddenBy: await overriddenBy(ctx, configDir),
+    globalConfig,
+    launchEnv: await launchEnv(ctx, name),
+    overriddenBy: await overriddenBy(ctx, entry.dir),
     ignoredMarkers: ignored,
     warnings: w,
   };
 }
 
-/** Binds a marker's entries: every one must exist, in list order; the first is the account. */
+/** Binds a marker's entries: the first must exist, in list order; later ones that are not usable only warn. */
 async function bindList(
   ctx: Ctx,
   names: readonly string[],
@@ -110,11 +152,12 @@ async function bindList(
   ignored: string[],
   bindPath: string,
 ): Promise<ResolveResult> {
-  await ctx.lookup(names[0] as string, bindPath);
+  await ctx.gate(names[0] as string, bindPath);
   const w = [...warnings];
   for (const n of names.slice(1)) {
-    const e = await ctx.entry(n);
-    if (!e || e.state !== "ok") w.push(warn("CANDIDATE_UNAVAILABLE", `${n} is not an available account`, matchedPath));
+    const e = await ctx.tryGate(n);
+    if (e) w.push(...loginWarnings(await checkLogin(ctx, e, await ctx.globalConfigPath(e.name)), e.dir));
+    else w.push(warn("CANDIDATE_UNAVAILABLE", `${n} is not an available account`, isValidName(n) ? ctx.entryPath(n) : undefined));
   }
   return bindAccount(ctx, names[0] as string, source, matchedPath, w, ignored, bindPath, names);
 }
@@ -144,14 +187,14 @@ async function resolveImpl(inputs: Inputs, opts: ResolveOptions): Promise<Resolv
   }
   const M = env["CLAUDE_CODE_MULTI_ACCOUNT"];
   const V = env["CLAUDE_CONFIG_DIR"];
-  if (M !== undefined && !isValidName(M)) {
+  if (M !== undefined && !validReference(M)) {
     throw new MultiAccountError("INVALID_NAME", `invalid CLAUDE_CODE_MULTI_ACCOUNT: ${JSON.stringify(M)}`);
   }
 
   if (V !== undefined) {
     const m = await mapping(ctx, V);
-    if (M !== undefined && !(m.account !== null && (await ctx.sameAccount(m.account, M)))) {
-      if (M !== "default" && P.isAbsolute(V) && P.normalize(V).normalize("NFC") === ctx.canonical(M)) await ctx.gate(M);
+    if (M !== undefined && !(m.account !== null && (await means(ctx, M, m.account)))) {
+      if (M !== "default" && P.isAbsolute(V) && P.normalize(V).normalize("NFC") === (await ctx.configHome(M))) await ctx.gate(M);
       throw new MultiAccountError("ENV_CONFLICT", `CLAUDE_CODE_MULTI_ACCOUNT=${M} disagrees with CLAUDE_CONFIG_DIR=${V}`);
     }
     const w = [...warnings];
@@ -166,6 +209,7 @@ async function resolveImpl(inputs: Inputs, opts: ResolveOptions): Promise<Resolv
     if (m.account === null) {
       return {
         account: null,
+        home: null,
         pool: null,
         configDir: V,
         canonical: false,
@@ -184,6 +228,7 @@ async function resolveImpl(inputs: Inputs, opts: ResolveOptions): Promise<Resolv
       };
     }
     const r = await bindAccount(ctx, m.account, "config-dir", null, [], [], null);
+    const check = globalConfig === null ? "fine" : await checkLogin(ctx, (await ctx.entry(m.account)) as Entry, globalConfig);
     return {
       ...r,
       configDir: V,
@@ -192,12 +237,12 @@ async function resolveImpl(inputs: Inputs, opts: ResolveOptions): Promise<Resolv
       exists,
       globalConfig,
       overriddenBy: await overriddenBy(ctx, V),
-      warnings: [...w, ...r.warnings],
+      warnings: [...w, ...r.warnings, ...loginWarnings(check)],
     };
   }
   if (M !== undefined) {
     const r = await bindAccount(ctx, M, "env", null, warnings, [], null);
-    if (await ctx.sameAccount(M, "default")) return r;
+    if (await ctx.sameAccount(r.account as string, "default")) return r;
     if (env["CLAUDECODE"] === "1") {
       throw new MultiAccountError("ENV_CONFLICT", `CLAUDE_CODE_MULTI_ACCOUNT=${M} was never applied: claude ignores it`);
     }
@@ -257,6 +302,7 @@ async function walk(ctx: Ctx, opts: ResolveOptions, warnings: Warning[]): Promis
       if (m.kind === "pool") {
         return {
           account: null,
+          home: null,
           pool: m.pool,
           configDir: null,
           canonical: false,

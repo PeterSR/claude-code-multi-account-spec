@@ -29,7 +29,7 @@ export interface ProjectSession {
 /** `(id, mtime ms)` of the transcripts of `cwd` in an account, newest first then id bytewise (no account gate). */
 async function sessionsIn(ctx: Ctx, name: string, cwd: string): Promise<{ id: string; ms: number }[]> {
   const { P, fs } = ctx;
-  const projects = P.join(ctx.configHome(name), "projects");
+  const projects = P.join(await ctx.configHome(name), "projects");
   const dir = P.join(projects, projectSlug(cwd));
   const out: { id: string; ms: number }[] = [];
   try {
@@ -58,14 +58,16 @@ async function sessionsIn(ctx: Ctx, name: string, cwd: string): Promise<{ id: st
 export function sessionsFor(inputs: Inputs, name: string, cwd: string): Promise<{ sessions: ProjectSession[] }> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    await ctx.gate(name);
-    return { sessions: (await sessionsIn(ctx, name, cwd)).map((s) => ({ id: s.id, mtime: new Date(s.ms).toISOString() })) };
+    const account = (await ctx.gate(name)).name;
+    return { sessions: (await sessionsIn(ctx, account, cwd)).map((s) => ({ id: s.id, mtime: new Date(s.ms).toISOString() })) };
   });
 }
 
 /** One transcript of a project in one account (`sessionsForAll`). */
 export interface AccountSession {
   account: string;
+  /** The id of a managed home, null for another. */
+  home: string | null;
   id: string;
   mtime: string;
 }
@@ -77,11 +79,11 @@ export interface AccountSession {
 export function sessionsForAll(inputs: Inputs, cwd: string): Promise<AccountSession[]> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    const rows: { account: string; id: string; ms: number }[] = [];
+    const rows: { account: string; home: string | null; id: string; ms: number }[] = [];
     for (const e of await ctx.primaries()) {
-      for (const s of await sessionsIn(ctx, e.name, cwd)) rows.push({ account: e.name, id: s.id, ms: s.ms });
+      for (const s of await sessionsIn(ctx, e.name, cwd)) rows.push({ account: e.name, home: e.home, id: s.id, ms: s.ms });
     }
     rows.sort((a, b) => b.ms - a.ms || byteCompare(a.account, b.account) || byteCompare(a.id, b.id));
-    return rows.map((r) => ({ account: r.account, id: r.id, mtime: new Date(r.ms).toISOString() }));
+    return rows.map((r) => ({ account: r.account, home: r.home, id: r.id, mtime: new Date(r.ms).toISOString() }));
   });
 }

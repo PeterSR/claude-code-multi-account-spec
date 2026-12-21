@@ -23,6 +23,12 @@ export type ErrorCode =
   | "INVALID_ENTRY"
   | "SESSION_DIVERGED"
   | "INVALID_SESSION_REF"
+  | "REFERENCE_AMBIGUOUS"
+  | "ALIAS_CONFLICT"
+  | "HOME_NOT_MANAGED"
+  | "LAST_ALIAS"
+  | "LOGIN_MISMATCH"
+  | "LOGIN_UNKNOWN"
   | "LOCK_BUSY"
   | "IO_ERROR";
 
@@ -47,6 +53,8 @@ export type WarningCode =
   | "NOT_A_DIRECTORY"
   | "MARKER_IGNORED_IN_REPO"
   | "CANDIDATE_UNAVAILABLE"
+  | "LOGIN_MISMATCH"
+  | "LOGIN_UNKNOWN"
   | "RESERVED_NAME";
 
 /** A non-fatal finding. `path` is set when it concerns one file or directory. */

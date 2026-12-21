@@ -2,9 +2,9 @@
 
 TypeScript library for version 0.4.0 of the
 [Claude Code multi account spec](https://github.com/PeterSR/claude-code-multi-account-spec): where
-several Claude Code accounts live on one machine (`~/.claude-<name>`), which one applies in a
-directory, and building blocks such as session lookup, handover between accounts and limit
-records. Requires Node.js 22 or newer.
+several Claude Code accounts live on one machine (managed homes with any number of names, or plain
+`~/.claude-<name>` directories), which one applies in a directory, and building blocks such as
+session lookup, handover between accounts and limit records. Requires Node.js 22 or newer.
 
 ```sh
 npm install claude-code-multi-account-core
@@ -16,9 +16,28 @@ Which account applies here, and the environment to launch it with:
 import { fromProcess, resolve } from "claude-code-multi-account-core";
 
 const res = await resolve(fromProcess());
-console.log(res.account, res.configDir);   // e.g. "personal" "/home/me/.claude-personal"
+console.log(res.account, res.configDir);   // e.g. "personal" and the path of its home
 console.log(res.launchEnv);                // { set: {...}, unset: [...] }
 ```
+
+Every operation that takes an account takes a reference: a name, a home id (`h.7f3a9c2e41b0`), or the ids of a
+login (`<accountUuid>.<organizationUuid>`). `create` makes a managed home, and names are aliases of it that can change
+without moving anything (on macOS an alias is a small file, not a link):
+
+```ts
+import { addAlias, create, fromProcess, homes, removeAlias, renameAlias, resolveReference } from "claude-code-multi-account-core";
+
+const inputs = fromProcess();
+const { home } = await create(inputs, "work");               // home is the id, "work" its first alias
+await addAlias(inputs, home, "caterflow");
+await renameAlias(inputs, "caterflow", "cf");
+console.log(await resolveReference(inputs, home));           // { homes: ["cf"], login: ... }
+console.log(await homes(inputs));                            // every home once, with its aliases and login
+await removeAlias(inputs, "cf");
+```
+
+`confirmLogin(inputs, ref)` records who is signed in as the login a home is meant for, so that a marker or claim
+refuses the home when someone else is signed in there.
 
 Find a session in every account, and the accounts that hold one:
 

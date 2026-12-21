@@ -1,19 +1,17 @@
 import { Ctx, isObject } from "./ctx.js";
+import type { Entry } from "./ctx.js";
 import { guarded } from "./errors.js";
 import { isLink } from "./fs.js";
-import { usageFrom } from "./usage.js";
+import { usageFrom, usageOf } from "./usage.js";
 import type { Credentials, Identity, Inputs, ResolveResult, Usage } from "./types.js";
 
 /** Global config of a name (gated) or of a resolution (its `globalConfig`, null gives no data). */
 async function globalConfig(ctx: Ctx, target: string | Pick<ResolveResult, "globalConfig">): Promise<Record<string, unknown> | null> {
-  let path: string | null;
-  if (typeof target === "string") {
-    await ctx.gate(target);
-    path = await ctx.globalConfigPath(target);
-  } else {
-    path = target.globalConfig;
-  }
-  if (path === null) return null;
+  const path = typeof target === "string" ? await ctx.globalConfigPath((await ctx.gate(target)).name) : target.globalConfig;
+  return path === null ? null : readConfig(ctx, path);
+}
+
+async function readConfig(ctx: Ctx, path: string): Promise<Record<string, unknown> | null> {
   const d = await ctx.readJson(path);
   return isObject(d) ? d : null;
 }
@@ -60,7 +58,10 @@ function identityOf(inputs: Inputs, target: string | Pick<ResolveResult, "global
 export function usage(inputs: Inputs, name: string): Promise<Usage | null> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    return usageFrom(ctx, await globalConfig(ctx, name), name);
+    const homes = await ctx.lookup(name);
+    if (homes.length > 1) return usageOf(ctx, homes);
+    const home = homes[0] as Entry;
+    return usageFrom(ctx, await readConfig(ctx, await ctx.globalConfigPath(home.name)), home.name);
   });
 }
 
@@ -88,8 +89,8 @@ function isoMillis(ms: number): string | null {
 export function credentials(inputs: Inputs, name: string): Promise<Credentials | null> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    await ctx.gate(name);
-    const path = ctx.P.join(ctx.configHome(name), ".credentials.json");
+    const account = (await ctx.gate(name)).name;
+    const path = ctx.P.join(await ctx.configHome(account), ".credentials.json");
     try {
       if (isLink((await ctx.fs.lstat(path)).type)) return null;
     } catch {

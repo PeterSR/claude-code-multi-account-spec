@@ -18,6 +18,8 @@ export interface SessionOwner {
 export interface SessionLocation {
   /** The alias group's representative. */
   account: string;
+  /** The id of a managed home, null for another. */
+  home: string | null;
   /** The project folder name. */
   slug: string;
   transcriptPath: string;
@@ -110,10 +112,12 @@ export interface LocatedSession {
 export async function locateIn(ctx: Ctx, id: string, only?: string): Promise<LocatedSession[]> {
   const { P, fs } = ctx;
   const rows: { ms: number; entry: LocatedSession }[] = [];
-  for (const acct of await ctx.primaries()) {
+  // a home that no name leads to is found only when asked for
+  const search = [...(await ctx.primaries()), ...(only === undefined ? [] : ctx.unnamedHomes())];
+  for (const acct of search) {
     const name = acct.name;
     if (only !== undefined && name !== only) continue;
-    const projects = P.join(ctx.configHome(name), "projects");
+    const projects = P.join(await ctx.configHome(name), "projects");
     const hits: { slug: string; path: string; ms: number }[] = [];
     try {
       if ((await fs.lstat(projects)).type !== "dir") continue;
@@ -139,7 +143,7 @@ export async function locateIn(ctx: Ctx, id: string, only?: string): Promise<Loc
       rows.push({
         ms: h.ms,
         entry: {
-          loc: { account: name, slug: h.slug, transcriptPath: h.path, mtime: new Date(h.ms).toISOString(), cwd, status, owner, orgsSeen: orgs },
+          loc: { account: name, home: acct.home, slug: h.slug, transcriptPath: h.path, mtime: new Date(h.ms).toISOString(), cwd, status, owner, orgsSeen: orgs },
           derived,
         },
       });

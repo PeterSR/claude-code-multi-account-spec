@@ -22,6 +22,8 @@ export function canonicalPath(home: string, name: string, platform: Platform): s
 /** One account to look in. */
 export interface AccountDir {
   name: string;
+  /** The id of a managed home, null for another. */
+  home: string | null;
   /** Its config home. */
   configDir: string;
   /**
@@ -35,22 +37,22 @@ export interface AccountDir {
 
 /**
  * `selectAccounts(names)` (B1): the accounts a tool should look in, each directory once. Without `names` it is every
- * `ok` account, `default` first, then by name. Otherwise it is the named ones in the order given; one that does not
- * exist is an error, never skipped. An alias is given under the name of its group's representative.
+ * `ok` account, `default` first, then by name. Otherwise it is the references given, in that order. A reference to
+ * an account means every home signed in to it. One that does not exist is an error, never skipped. An alias is given
+ * under the name of its group's representative.
  */
 export function selectAccounts(inputs: Inputs, names?: readonly string[] | null): Promise<AccountDir[]> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
     let entries = names == null ? await ctx.primaries() : [];
     for (const n of names ?? []) {
-      const e = await ctx.gate(n);
-      entries.push(e.rep ?? e);
+      for (const e of await ctx.lookup(n)) entries.push(e.rep ?? e);
     }
     entries = entries.filter((e, i) => entries.findIndex((x) => x.name === e.name) === i);
     const out: AccountDir[] = [];
     for (const e of entries) {
       const globalConfig = await ctx.globalConfigPath(e.name);
-      out.push({ name: e.name, configDir: ctx.configHome(e.name), globalConfig, login: await loginAt(ctx, globalConfig) });
+      out.push({ name: e.name, home: e.home, configDir: await ctx.configHome(e.name), globalConfig, login: await loginAt(ctx, globalConfig) });
     }
     return out;
   });
@@ -82,6 +84,7 @@ async function listImpl(inputs: Inputs): Promise<ListResult> {
     }
     accounts.push({
       name: e.name,
+      home: e.home,
       configDir: e.dir,
       state: e.state,
       hasSpecFile,

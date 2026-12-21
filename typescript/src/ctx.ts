@@ -1,18 +1,41 @@
 import { randomBytes } from "node:crypto";
-import { decodeUtf8 } from "./bytes.js";
+import { byteCompare, decodeUtf8 } from "./bytes.js";
+import { settingsReplaceLogin } from "./env.js";
 import { MultiAccountError } from "./errors.js";
 import { fsCode, identityKey, isLink } from "./fs.js";
 import type { Fs } from "./fs.js";
+import { loginAt, loginOf, sameLogin } from "./login.js";
+import { osDirs } from "./osdirs.js";
 import { pathOps } from "./paths.js";
 import type { PathOps } from "./paths.js";
 import { RESERVED_NAMES } from "./reserved-data.js";
-import type { AccountState, Clock, Inputs } from "./types.js";
+import type { AccountState, Clock, Inputs, Login } from "./types.js";
 
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+const HOME_ID_RE = /^h\.[0-9a-f]{12}$/;
+const UUID_RE = /^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/;
 
 /** Full match of the account (and pool) name grammar `[a-z0-9][a-z0-9_-]{0,31}`. */
 export function isValidName(name: string): boolean {
   return NAME_RE.test(name);
+}
+
+/** Whether `s` has the form of a managed home's id: `h.` and 12 lower-case hex digits (A2). */
+export function validHomeId(s: string): boolean {
+  return HOME_ID_RE.test(s);
+}
+
+/** The two account forms of a reference, `<accountUuid>.<organizationUuid>` and `<accountUuid>`; null for any other. */
+export function accountRef(s: string): { account: string; org: string | null } | null {
+  const dot = s.indexOf(".");
+  const account = dot < 0 ? s : s.slice(0, dot);
+  const org = dot < 0 ? null : s.slice(dot + 1);
+  return UUID_RE.test(account) && (org === null || UUID_RE.test(org)) ? { account, org } : null;
+}
+
+/** Whether `s` has one of the forms of a reference (A2): a name or `default`, a home id, or an account. Pure. */
+export function validReference(s: string): boolean {
+  return typeof s === "string" && (isValidName(s) || validHomeId(s) || accountRef(s) !== null);
 }
 
 /** Names that may not be created, from `spec/reserved.json` (embedded at build). */
@@ -23,9 +46,13 @@ export function reservedNames(): readonly string[] {
 /** One account directory found by discovery, plus the facts every operation needs. */
 export interface Entry {
   name: string;
-  /** Canonical path (`$HOME/.claude` for default). */
+  /** Config dir: canonical path, `$HOME/.claude` for default, the path of a managed home. */
   dir: string;
   state: AccountState;
+  /** Id of a managed home. */
+  home: string | null;
+  /** The alias is a file (macOS). */
+  file: boolean;
   /** `(dev, ino)` of the config home when state is ok. */
   ident: string | null;
   aliasOf: string | null;
@@ -52,6 +79,8 @@ export class Ctx {
   readonly fs: Fs;
   private discovery: Promise<Discovery> | undefined;
   private readonly specs = new Map<Entry, Promise<SpecState>>();
+  /** Managed homes without a name, found by id. */
+  private readonly extras: Entry[] = [];
 
   constructor(readonly inputs: Inputs) {
     this.P = pathOps(inputs.platform);
@@ -80,9 +109,84 @@ export class Ctx {
     return this.P.join(this.home, `.claude-${name}`).normalize("NFC");
   }
 
-  /** `$HOME/.claude` for default, else the canonical path. */
-  configHome(name: string): string {
-    return name === "default" ? this.P.join(this.home, ".claude").normalize("NFC") : this.canonical(name);
+  /** The (not NFC) path of an account entry under home, used in error paths. */
+  entryPath(name: string): string {
+    return this.P.join(this.home, `.claude-${name}`);
+  }
+
+  private defaultHome(): string {
+    return this.P.join(this.home, ".claude").normalize("NFC");
+  }
+
+  /** `$HOME/.claude` for default, the path of a managed home, else the canonical path. */
+  async configHome(name: string): Promise<string> {
+    if (name === "default") return this.defaultHome();
+    const e = await this.entry(name);
+    if (e) return e.dir;
+    return validHomeId(name) ? this.P.join(this.homesDir(), name) : this.canonical(name);
+  }
+
+  // ---- managed homes (A2)
+
+  /** The id when `path` is that of a managed home: absolute, ending in `claude-code-multi-account/homes/<id>`. */
+  managedHome(path: string): string | null {
+    const { root, parts } = this.P.split(path);
+    const n = parts.length;
+    const id = parts[n - 1] ?? "";
+    return root !== null && parts[n - 3] === "claude-code-multi-account" && parts[n - 2] === "homes" && validHomeId(id) ? id : null;
+  }
+
+  homesDir(): string {
+    return this.P.join(osDirs(this.inputs).data, "homes");
+  }
+
+  /** Where macOS keeps an alias, since a link in the home directory would be another login there. */
+  aliasFile(name: string): string {
+    return this.P.join(osDirs(this.inputs).data, "aliases", name);
+  }
+
+  usesAliasFiles(): boolean {
+    return this.inputs.platform === "darwin";
+  }
+
+  async dirState(dir: string): Promise<AccountState> {
+    try {
+      return (await this.fs.stat(dir)).type === "dir" ? "ok" : "dangling";
+    } catch (e) {
+      return fsCode(e) === "EACCES" ? "unreadable" : "dangling";
+    }
+  }
+
+  /** A new entry, before groups are known. */
+  private newEntry(name: string, dir: string, state: AccountState, home: string | null = null): Entry {
+    return { name, dir, state, home, file: false, ident: null, aliasOf: null, group: null, rep: null };
+  }
+
+  /** The names of a managed home, in the order of `accounts()`; never `default`. */
+  async namesOfHome(id: string): Promise<string[]> {
+    return (await this.accounts()).entries.filter((e) => e.home === id && e.name !== "default").map((e) => e.name);
+  }
+
+  /** The first alias of a managed home, else its id: what a record or the slot calls it. */
+  async firstName(id: string): Promise<string> {
+    return (await this.namesOfHome(id))[0] ?? id;
+  }
+
+  /** The path of a managed home, also when the account is `default` because the slot holds it. */
+  async realDir(e: Entry): Promise<string> {
+    if (e.name !== "default" || e.home === null) return e.dir;
+    const named = e.group?.find((m) => m.name !== "default");
+    if (named) return named.dir;
+    try {
+      return this.linkTarget(await this.fs.readlink(this.P.join(this.home, ".claude")));
+    } catch {
+      return e.dir;
+    }
+  }
+
+  /** A link's stored target: absolute as is, relative against home. */
+  linkTarget(target: string): string {
+    return this.P.isAbsolute(target) ? this.P.normalize(target) : this.P.join(this.home, target);
   }
 
   /** `-custom-oauth` when `CLAUDE_CODE_CUSTOM_OAUTH_URL` is set and non-empty, else empty. */
@@ -135,7 +239,7 @@ export class Ctx {
 
   /** Effective global config file of an account (A1): legacy `.config.json`, else `.claude<suffix>.json`. */
   async globalConfigPath(name: string): Promise<string> {
-    const home = this.configHome(name);
+    const home = await this.configHome(name);
     const legacy = this.P.join(home, ".config.json");
     if (await this.isRegular(legacy)) return legacy;
     const file = `.claude${this.oauthSuffix()}.json`;
@@ -169,9 +273,7 @@ export class Ctx {
 
   private async discover(): Promise<Discovery> {
     const { P, fs } = this;
-    const entries: Entry[] = [
-      { name: "default", dir: this.configHome("default"), state: "ok", ident: null, aliasOf: null, group: null, rep: null },
-    ];
+    const entries: Entry[] = [this.newEntry("default", this.defaultHome(), "ok")];
     const notADirectory: string[] = [];
     let names: string[] = [];
     try {
@@ -184,13 +286,20 @@ export class Ctx {
       const name = n.slice(".claude-".length);
       if (!isValidName(name)) continue;
       const path = P.join(this.home, n);
-      const dir = this.canonical(name);
       let linkish = false;
       try {
         linkish = isLink((await fs.lstat(path)).type);
       } catch {
-        entries.push({ name, dir, state: "unreadable", ident: null, aliasOf: null, group: null, rep: null });
+        entries.push(this.newEntry(name, this.canonical(name), "unreadable"));
         continue;
+      }
+      // a link straight to a managed home is an alias of it (A2)
+      let home: string | null = null;
+      let dir = this.canonical(name);
+      if (linkish) {
+        const target = await fs.readlink(path).catch(() => "");
+        const id = P.isAbsolute(target) ? this.managedHome(P.normalize(target)) : null;
+        if (id !== null) [home, dir] = [id, P.normalize(target)];
       }
       try {
         const st = await fs.stat(path);
@@ -198,13 +307,12 @@ export class Ctx {
           notADirectory.push(path);
           continue;
         }
-        entries.push({ name, dir, state: "ok", ident: null, aliasOf: null, group: null, rep: null });
+        entries.push(this.newEntry(name, dir, "ok", home));
       } catch (e) {
-        if (linkish) {
-          entries.push({ name, dir, state: fsCode(e) === "EACCES" ? "unreadable" : "dangling", ident: null, aliasOf: null, group: null, rep: null });
-        }
+        if (linkish) entries.push(this.newEntry(name, dir, fsCode(e) === "EACCES" ? "unreadable" : "dangling", home));
       }
     }
+    await this.mergeAliasFiles(entries);
     const groups = new Map<string, Entry[]>();
     for (const e of entries) {
       if (e.state !== "ok") continue;
@@ -219,17 +327,61 @@ export class Ctx {
     }
     for (const g of groups.values()) {
       const rep = g.find((m) => m.name !== "default") ?? (g[0] as Entry);
+      // one link to a managed home makes the group managed, whatever the others go through
+      const managed = g.find((m) => m.home !== null);
       for (const m of g) {
         m.group = g;
         m.rep = rep;
         if (m !== rep) m.aliasOf = rep.name;
+        if (managed) {
+          m.home = managed.home;
+          if (m.name !== "default") m.dir = managed.dir;
+        }
       }
     }
     return { entries, notADirectory };
   }
 
+  /** The aliases kept as files (macOS), each with the state of the home it names. */
+  private async aliasFiles(): Promise<Entry[]> {
+    if (!this.usesAliasFiles()) return [];
+    const names = await this.fs.readdir(this.P.join(osDirs(this.inputs).data, "aliases")).catch(() => []);
+    const out: Entry[] = [];
+    for (const n of names) {
+      const path = this.aliasFile(n);
+      const st = await this.fs.lstat(path).catch(() => null);
+      if (!isValidName(n) || n === "default" || st?.type !== "file") continue;
+      const e = this.newEntry(n, this.canonical(n), "unreadable");
+      e.file = true;
+      // ASCII space around the id is ignored; anything else makes the file unreadable
+      const id = decodeUtf8(await this.readBytes(path).catch(() => new Uint8Array())).replace(/^[ \t\n\v\f\r]+|[ \t\n\v\f\r]+$/g, "");
+      if (validHomeId(id)) {
+        e.home = id;
+        e.dir = this.P.join(this.homesDir(), id);
+        e.state = await this.dirState(e.dir);
+      }
+      out.push(e);
+    }
+    return out;
+  }
+
+  /** Adds the alias files to the entries of the home directory. One name for two different directories is a conflict. */
+  private async mergeAliasFiles(entries: Entry[]): Promise<void> {
+    const files = await this.aliasFiles();
+    if (files.length === 0) return;
+    for (const f of files) {
+      const same = entries.filter((e) => e.name === f.name);
+      for (const e of same) {
+        e.file = true;
+        if (e.home === null || e.home !== f.home) Object.assign(e, { home: null, dir: this.canonical(e.name), state: "conflict" });
+      }
+      if (same.length === 0) entries.push(f);
+    }
+    entries.push(...entries.splice(1).sort((a, b) => byteCompare(a.name, b.name)));
+  }
+
   async entry(name: string): Promise<Entry | undefined> {
-    return (await this.accounts()).entries.find((e) => e.name === name);
+    return (await this.accounts()).entries.find((e) => e.name === name) ?? this.extras.find((e) => e.name === name);
   }
 
   /** Accounts that count once: ok ones, with only the representative of each alias group. */
@@ -237,31 +389,140 @@ export class Ctx {
     return (await this.accounts()).entries.filter((e) => e.state === "ok" && (e.rep === null || e.rep === e));
   }
 
+  /** The managed homes that no name leads to, as far as they have been looked up. */
+  unnamedHomes(): readonly Entry[] {
+    return this.extras;
+  }
+
   /** True for the same name, or two members of one alias group. */
   async sameAccount(a: string, b: string): Promise<boolean> {
     if (a === b) return true;
     const x = await this.entry(a);
     const y = await this.entry(b);
-    return x !== undefined && y !== undefined && x.group !== null && x.group === y.group;
+    return x !== undefined && y !== undefined && x.group !== null && y.group !== null && x.rep === y.rep;
+  }
+
+  // ---- references (A2)
+
+  /** Gives the managed home at `dir` an entry for when no name leads to it. It goes by its id. */
+  async extra(id: string, dir: string): Promise<Entry> {
+    const have = this.extras.find((e) => e.name === id);
+    if (have) return have;
+    const e = this.newEntry(id, dir, "ok", id);
+    e.rep = e;
+    e.group = [e];
+    const d = (await this.accounts()).entries[0] as Entry;
+    if (d.home === id && d.rep && d.group) {
+      e.rep = d.rep;
+      e.group = [...d.group, e];
+      e.aliasOf = d.rep.name;
+    }
+    this.extras.push(e);
+    return e;
+  }
+
+  /** Finds a managed home by id: through its names, else in the homes directory. */
+  private async byHome(id: string, bindPath: string | null): Promise<Entry> {
+    const have = this.extras.find((e) => e.name === id);
+    if (have) return have;
+    for (const a of (await this.accounts()).entries) {
+      if (a.home !== id || a.name === "default") continue;
+      if (a.state !== "ok") throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `home ${id} is ${a.state}`, a.dir);
+      return a.rep ?? a;
+    }
+    const dir = this.P.join(this.homesDir(), id);
+    const state = await this.dirState(dir);
+    if (state === "ok") return this.extra(id, dir);
+    if (state === "unreadable") throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `home ${id} is unreadable`, dir);
+    throw new MultiAccountError("ACCOUNT_NOT_FOUND", `home ${id} not found`, bindPath ?? dir);
+  }
+
+  private async byName(name: string, bindPath: string | null): Promise<Entry> {
+    const p = this.entryPath(name);
+    const a = await this.entry(name);
+    if (!a) throw new MultiAccountError("ACCOUNT_NOT_FOUND", `account not found: ${name}`, bindPath ?? p);
+    if (a.state === "conflict") throw new MultiAccountError("ALIAS_CONFLICT", `${name} is both an alias and another entry in the home directory`, p);
+    if (a.state !== "ok") throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `account is ${a.state}: ${name}`, p);
+    return a;
+  }
+
+  /** Every home once: those with a name first, then the managed homes that no name leads to. */
+  async allHomes(): Promise<Entry[]> {
+    const out = await this.primaries();
+    const known = new Set((await this.accounts()).entries.map((e) => e.home));
+    for (const id of await this.fs.readdir(this.homesDir()).catch(() => [])) {
+      const dir = this.P.join(this.homesDir(), id);
+      if (validHomeId(id) && !known.has(id) && (await this.dirState(dir)) === "ok") out.push(await this.extra(id, dir));
+    }
+    return out;
   }
 
   /**
-   * Account gate (FORMAT.md section 4): grammar, then `default` is always present, else the account must
-   * be discovered and usable.
+   * The homes a reference means (A2): one for a name or a home id, and every home signed in to it for an account.
+   * A home whose settings replace the login is not found by account.
    */
-  async gate(name: string): Promise<Entry> {
-    if (!isValidName(name)) throw new MultiAccountError("INVALID_NAME", `invalid account name: ${JSON.stringify(name)}`);
-    return this.lookup(name, this.P.join(this.home, `.claude-${name}`));
+  async lookup(ref: string, bindPath: string | null = null): Promise<Entry[]> {
+    if (typeof ref !== "string") throw new MultiAccountError("INVALID_NAME", `invalid account reference: ${JSON.stringify(ref)}`);
+    if (isValidName(ref)) return [await this.byName(ref, bindPath)];
+    if (validHomeId(ref)) return [await this.byHome(ref, bindPath)];
+    const want = accountRef(ref);
+    if (want === null) throw new MultiAccountError("INVALID_NAME", `invalid account reference: ${JSON.stringify(ref)}`);
+    const out: Entry[] = [];
+    let found: Login | null = null;
+    for (const e of await this.allHomes()) {
+      const l = await loginAt(this, await this.globalConfigPath(e.name));
+      if (l === null || l.accountUuid !== want.account || (want.org !== null && l.organizationUuid !== want.org)) continue;
+      if (await settingsReplaceLogin(this, e.dir)) continue;
+      if (found !== null && !sameLogin(l, found)) {
+        throw new MultiAccountError("REFERENCE_AMBIGUOUS", `account ${want.account} is signed in to several organizations here: add the organization`, bindPath);
+      }
+      found = l;
+      out.push(e);
+    }
+    if (out.length === 0) throw new MultiAccountError("ACCOUNT_NOT_FOUND", `nothing is signed in to account ${ref} here`, bindPath);
+    return out;
   }
 
-  /** Finds a (valid) account name, failing with ACCOUNT_NOT_FOUND at `notFoundPath` or ACCOUNT_UNAVAILABLE. */
-  async lookup(name: string, notFoundPath: string): Promise<Entry> {
-    const e = await this.entry(name);
-    if (!e) throw new MultiAccountError("ACCOUNT_NOT_FOUND", `account not found: ${name}`, notFoundPath);
-    if (e.state !== "ok") {
-      throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `account is ${e.state}: ${name}`, this.P.join(this.home, `.claude-${name}`));
+  /**
+   * Account gate (FORMAT.md section 4): finds the one home a reference means, for operations that read or write
+   * inside it. Callers go on with the name of the result, not with the reference. `bindPath` is the path of
+   * ACCOUNT_NOT_FOUND (a marker file or claimed directory).
+   */
+  async gate(ref: string, bindPath: string | null = null): Promise<Entry> {
+    const homes = await this.lookup(ref, bindPath);
+    if (homes.length > 1) {
+      throw new MultiAccountError("REFERENCE_AMBIGUOUS", `account ${ref} is signed in at several homes: ${homes.map((e) => e.name).join(", ")}`, bindPath);
     }
-    return e;
+    return homes[0] as Entry;
+  }
+
+  /** `gate`, or null when the reference leads to no single usable home. */
+  async tryGate(ref: string): Promise<Entry | null> {
+    try {
+      return await this.gate(ref);
+    } catch (e) {
+      if (e instanceof MultiAccountError) return null;
+      throw e;
+    }
+  }
+
+  /** The name a reference stands for, or the reference itself when it leads to no single home. */
+  async known(ref: string): Promise<string> {
+    return (await this.tryGate(ref))?.name ?? ref;
+  }
+
+  /** Turns a reference into a name for an operation that does not need the account to exist. */
+  async nameFor(ref: string): Promise<string> {
+    if (typeof ref === "string" && isValidName(ref)) {
+      if ((await this.entry(ref))?.state === "conflict") await this.byName(ref, null);
+      return ref;
+    }
+    try {
+      return (await this.gate(ref)).name;
+    } catch (e) {
+      if (e instanceof MultiAccountError && e.code === "ACCOUNT_NOT_FOUND" && validHomeId(ref)) return ref;
+      throw e;
+    }
   }
 
   // ---- spec file (A3)
@@ -307,6 +568,7 @@ export class Ctx {
   /** Applies the A3 validity rules to parsed spec file content. */
   validateSpec(data: unknown, p: string): SpecState {
     if (!isObject(data) || jsonDepth(data) > MAX_DEPTH || data["version"] !== 1) return { status: "invalid", path: p };
+    if ("login" in data && loginOf(data["login"]) === null) return { status: "invalid", path: p };
     if ("priority" in data) {
       const pr = data["priority"];
       if (typeof pr !== "number" || !Number.isInteger(pr) || Math.abs(pr) > Number.MAX_SAFE_INTEGER) {

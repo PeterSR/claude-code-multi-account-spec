@@ -124,3 +124,29 @@ export async function mkdirState(ctx: Ctx, path: string, state: string, dir: str
     if (fsCode(e) !== "EEXIST") throw e;
   }
 }
+
+/** Removes a link: a junction needs rmdir, a symlink unlink. Never its target. */
+export async function removeLink(ctx: Ctx, p: string): Promise<void> {
+  const st = await ctx.fs.lstat(p);
+  if (st.type === "junction") return ctx.fs.rmdir(p);
+  try {
+    await ctx.fs.unlink(p);
+  } catch (e) {
+    if (ctx.inputs.platform !== "win32") throw e;
+    await ctx.fs.rmdir(p);
+  }
+}
+
+/** Removes a file, a link or a whole directory tree. A link is removed, never followed. */
+export async function removeAll(ctx: Ctx, p: string): Promise<void> {
+  const { fs, P } = ctx;
+  const st = await fs.lstat(p);
+  if (st.type === "dir") {
+    for (const c of await fs.readdir(p)) await removeAll(ctx, P.join(p, c));
+    await fs.rmdir(p);
+  } else if (st.type === "junction") {
+    await fs.rmdir(p);
+  } else {
+    await fs.unlink(p);
+  }
+}

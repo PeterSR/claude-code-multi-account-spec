@@ -55,7 +55,12 @@ import {
   reservedNames,
   resolve,
   usage,
-  accountsWithLogin,
+  addAlias,
+  confirmLogin,
+  homes,
+  removeAlias,
+  renameAlias,
+  resolveReference,
   login,
   loginFor,
 } from "./index.js";
@@ -76,7 +81,7 @@ interface Case {
   op: { name: string; args?: Record<string, unknown> };
 }
 
-const WRITE_OPS = new Set(["publish_usage", "move_session", "create", "handover_session", "mark_limited", "clear_limited", "adopt", "activate", "update_spec_file", "claim", "unclaim"]);
+const WRITE_OPS = new Set(["publish_usage", "move_session", "create", "add_alias", "rename_alias", "remove_alias", "confirm_login", "handover_session", "mark_limited", "clear_limited", "adopt", "activate", "update_spec_file", "claim", "unclaim"]);
 
 function readStdin(): string {
   return readFileSync(0, "utf8");
@@ -119,8 +124,18 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
       return a["resolve"] === true ? identityFor(inputs, await resolve(inputs, c.options ?? {})) : identity(inputs, name);
     case "login":
       return a["resolve"] === true ? loginFor(inputs, await resolve(inputs, c.options ?? {})) : login(inputs, name);
-    case "accounts_with_login":
-      return { accounts: await accountsWithLogin(inputs, a["login"] as Login) };
+    case "resolve_reference":
+      return resolveReference(inputs, a["ref"] as string);
+    case "homes":
+      return { homes: await homes(inputs) };
+    case "add_alias":
+      return addAlias(inputs, a["ref"] as string, a["alias"] as string, { link: a["link"] === true });
+    case "rename_alias":
+      return renameAlias(inputs, a["alias"] as string, a["to"] as string);
+    case "remove_alias":
+      return removeAlias(inputs, a["alias"] as string, { link: a["link"] === true });
+    case "confirm_login":
+      return confirmLogin(inputs, a["ref"] as string);
     case "usage":
       if (a["source"] !== undefined) {
         const reports = a["source"] as Record<string, UsageReport | null>;
@@ -252,6 +267,7 @@ async function main(): Promise<void> {
     pidDomain: c.callerPidDomain ?? "host-1",
     canCreateSymlinks: c.options?.canCreateSymlinks ?? true,
     reserved: reservedFor(c),
+    homeId: () => "h.0123456789ab",
     tempId: () => `1234.${(n++).toString(16).padStart(12, "0")}`,
   };
   if (c.options?.userName !== undefined) inputs.userName = c.options.userName;

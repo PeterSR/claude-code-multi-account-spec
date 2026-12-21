@@ -1,6 +1,7 @@
 import { mkdirState, withFileLock, writeFileAtomic } from "./atomic.js";
 import { decodeUtf8 } from "./bytes.js";
 import { Ctx, isObject, jsonDepth, MAX_DEPTH, parseRfc3339 } from "./ctx.js";
+import type { Entry } from "./ctx.js";
 import { settingsReplaceLogin } from "./env.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { fsCode } from "./fs.js";
@@ -40,7 +41,12 @@ const limitsDir = (ctx: Ctx): string => ctx.P.join(osDirs(ctx.inputs).state, "li
 
 /** A file of the login, so that limits follow it and not the directory, or one in the account when it has none. */
 async function limitsFile(ctx: Ctx, name: string): Promise<LimitsFile> {
-  return limitsFileAt(ctx, ctx.configHome(name), await ctx.globalConfigPath(name));
+  return limitsFileAt(ctx, await ctx.configHome(name), await ctx.globalConfigPath(name));
+}
+
+/** A home whose limits file is that of the reference. Every home of an account has the same, so any one will do. */
+async function sharedLimits(ctx: Ctx, ref: string): Promise<string> {
+  return ((await ctx.lookup(ref))[0] as Entry).name;
 }
 
 async function limitsFileAt(ctx: Ctx, configDir: string, globalConfig: string): Promise<LimitsFile> {
@@ -73,11 +79,12 @@ function checkClear({ unclear }: LimitsFile): void {
  * the login, so they are no way around one.
  */
 export async function otherLoginsFirst(ctx: Ctx, candidates: readonly string[], current: string): Promise<readonly string[]> {
-  const mine = (await ctx.entry(current)) ? (await limitsFile(ctx, current)).login : null;
+  if ((await ctx.tryGate(current)) === null) return candidates;
+  const mine = (await limitsFile(ctx, await ctx.known(current))).login;
   if (!mine) return candidates;
   const [others, same]: [string[], string[]] = [[], []];
   for (const c of candidates) {
-    const l = (await limitsFile(ctx, c)).login;
+    const l = (await limitsFile(ctx, await ctx.known(c))).login;
     (l && sameLogin(l, mine) ? same : others).push(c);
   }
   return [...others, ...same];
@@ -158,8 +165,7 @@ const nowUs = (now: Date): number => now.getTime() * 1000;
 export function markLimited(inputs: Inputs, name: string, entry: LimitInput): Promise<LimitsResult> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    await ctx.gate(name);
-    return mark(ctx, await limitsFile(ctx, name), entry);
+    return mark(ctx, await limitsFile(ctx, await sharedLimits(ctx, name)), entry);
   });
 }
 
@@ -214,8 +220,7 @@ async function mark(ctx: Ctx, file: LimitsFile, entry: LimitInput): Promise<Limi
 export function clearLimited(inputs: Inputs, name: string, window: string, model: string | null = null): Promise<LimitsResult> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    await ctx.gate(name);
-    const file = await limitsFile(ctx, name);
+    const file = await limitsFile(ctx, await sharedLimits(ctx, name));
     checkClear(file);
     const path = file.path;
     try {
@@ -261,8 +266,7 @@ export function available(
 ): Promise<boolean> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    await ctx.gate(name);
-    return isAvailable(ctx, name, now, opts.model ?? null);
+    return isAvailable(ctx, await sharedLimits(ctx, name), now, opts.model ?? null);
   });
 }
 
@@ -284,10 +288,9 @@ export interface LimitView {
 export function limits(inputs: Inputs, name: string): Promise<{ limits: LimitView[] }> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    await ctx.gate(name);
     const out: LimitView[] = [];
     const s = (x: unknown): string | null => (typeof x === "string" ? x : null);
-    for (const x of await readState(ctx, name)) {
+    for (const x of await readState(ctx, await sharedLimits(ctx, name))) {
       if (!isObject(x) || typeof x["window"] !== "string" || untilOf(x) === null) continue;
       out.push({
         window: x["window"],
@@ -320,10 +323,9 @@ export function availableAt(
 ): Promise<string | null> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    await ctx.gate(name);
     const model = opts.model ?? null;
     let latest: number | null = null;
-    for (const x of await readState(ctx, name)) {
+    for (const x of await readState(ctx, await sharedLimits(ctx, name))) {
       if (!isObject(x)) continue;
       const m = x["model"];
       if (!(m === undefined || m === null || (model !== null && m === model))) continue;

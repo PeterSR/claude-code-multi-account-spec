@@ -1,3 +1,4 @@
+import { removeAll } from "./atomic.js";
 import { byteCompare } from "./bytes.js";
 import { Ctx } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
@@ -55,8 +56,8 @@ export interface HandoverSurvey {
 
 export async function surveyHandover(ctx: Ctx, id: string, from: string, to: string): Promise<HandoverSurvey> {
   const { P, fs } = ctx;
-  const src = ctx.configHome(from);
-  const dst = ctx.configHome(to);
+  const src = await ctx.configHome(from);
+  const dst = await ctx.configHome(to);
 
   const at = (root: string, rel: string): string => {
     const p = P.join(root, ...rel.split("/"));
@@ -152,14 +153,14 @@ export async function fastForwardState(ctx: Ctx, id: string, sv: HandoverSurvey)
   return { holds: pairs > 0 ? "prefix" : "other", path: null };
 }
 
-async function handover(inputs: Inputs, id: string, from: string, to: string, opts: HandoverOptions): Promise<HandoverResult> {
+async function handover(inputs: Inputs, id: string, source: string, target: string, opts: HandoverOptions): Promise<HandoverResult> {
   const ctx = new Ctx(inputs);
   const { P, fs } = ctx;
   if (typeof id !== "string" || !SESSION_ID.test(id)) {
     throw new MultiAccountError("INVALID_SESSION_ID", `invalid session id: ${JSON.stringify(id)}`);
   }
-  await ctx.gate(from);
-  await ctx.gate(to);
+  const from = (await ctx.gate(source)).name;
+  const to = (await ctx.gate(target)).name;
   if (await ctx.sameAccount(from, to)) throw new MultiAccountError("SAME_ACCOUNT", `${from} and ${to} are the same account`);
   const sv = await surveyHandover(ctx, id, from, to);
   const { src, dst, at, parentKind, skippedParents, srcLocs, dstLocs } = sv;
@@ -209,17 +210,6 @@ async function handover(inputs: Inputs, id: string, from: string, to: string, op
     await fs.mkdir(p, 0o700);
     madeDirs.push(p);
   };
-  const remove = async (p: string): Promise<void> => {
-    const st = await fs.lstat(p);
-    if (st.type === "dir") {
-      for (const c of await fs.readdir(p)) await remove(P.join(p, c));
-      await fs.rmdir(p);
-    } else if (st.type === "junction") {
-      await fs.rmdir(p);
-    } else {
-      await fs.unlink(p);
-    }
-  };
 
   const copied: string[] = [];
   const skipped: string[] = [...skippedParents];
@@ -268,7 +258,7 @@ async function handover(inputs: Inputs, id: string, from: string, to: string, op
   // Build every location under a temporary sibling name first.
   const built: { rel: string; tmp: string; final: string }[] = [];
   const cleanup = async (): Promise<void> => {
-    for (const b of built) await remove(b.tmp).catch(() => undefined);
+    for (const b of built) await removeAll(ctx, b.tmp).catch(() => undefined);
     for (const d of madeDirs.reverse()) await fs.rmdir(d).catch(() => undefined);
   };
   try {
@@ -292,7 +282,7 @@ async function handover(inputs: Inputs, id: string, from: string, to: string, op
 
   // Swap in: the old destination is removed only now that every replacement is complete.
   try {
-    for (const d of dstLocs) await remove(at(dst, d.rel));
+    for (const d of dstLocs) await removeAll(ctx, at(dst, d.rel));
     for (const b of built) await fs.rename(b.tmp, b.final);
   } catch (e) {
     await cleanup();

@@ -1,6 +1,7 @@
 import { mkdirState } from "./atomic.js";
 import { byteCompare, decodeUtf8, encodeUtf8 } from "./bytes.js";
-import { Ctx, isObject } from "./ctx.js";
+import { Ctx, isObject, validHomeId } from "./ctx.js";
+import type { Entry } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { fsCode } from "./fs.js";
 import { fastForwardState, handoverSession, surveyHandover } from "./handover.js";
@@ -12,6 +13,7 @@ import { locateIn } from "./locate.js";
 import type { LocatedSession, SessionLocation } from "./locate.js";
 import { osDirs } from "./osdirs.js";
 import { parseSessionRef, SESSION_ID } from "./sessionref.js";
+import type { SessionRef } from "./sessionref.js";
 import type { Identity, Inputs } from "./types.js";
 
 /** Where and how to resume a session: run `claude` with `args` in `cwd` (null when unknown). */
@@ -36,6 +38,8 @@ export interface HopEnd {
   sessionId: string;
   accountUuid: string | null;
   organizationUuid: string | null;
+  /** The id of a managed home, left out for another. */
+  home?: string;
 }
 
 /** A hop record as written (B8). The property order is the key order of the file. */
@@ -79,6 +83,40 @@ async function representative(ctx: Ctx, name: string): Promise<string> {
   return e?.rep?.name ?? name;
 }
 
+/**
+ * Turns the account of a session reference into a name. An account that is signed in at several homes means the one
+ * that holds the session.
+ */
+async function homeOfSession(ctx: Ctx, r: SessionRef): Promise<SessionRef> {
+  let homes = await ctx.lookup(r.account);
+  if (homes.length > 1) {
+    const holding: Entry[] = [];
+    for (const e of homes) if ((await locateIn(ctx, r.sessionId, e.name)).length > 0) holding.push(e);
+    if (holding.length === 0) throw new MultiAccountError("SESSION_NOT_FOUND", `session ${r.sessionId} not found in ${r.account}`);
+    if (holding.length > 1) {
+      throw new MultiAccountError("REFERENCE_AMBIGUOUS", `session ${r.sessionId} is in several homes of ${r.account}: ${holding.map((e) => e.name).join(", ")}`);
+    }
+    homes = holding;
+  }
+  return { account: (homes[0] as Entry).name, sessionId: r.sessionId };
+}
+
+/** The name records of a managed home are compared by: its first one, since any of them may have been written. */
+async function recordName(ctx: Ctx, name: string): Promise<string> {
+  const e = await ctx.entry(name);
+  return e && e.home !== null && e.name !== "default" ? representative(ctx, name) : name;
+}
+
+/** `homeOfSession` for reading records, whose accounts may be gone: then it is the reference as given. */
+async function recordRef(ctx: Ctx, r: SessionRef): Promise<SessionRef> {
+  try {
+    return { account: await recordName(ctx, (await homeOfSession(ctx, r)).account), sessionId: r.sessionId };
+  } catch (e) {
+    if (e instanceof MultiAccountError && e.code !== "REFERENCE_AMBIGUOUS" && e.code !== "IO_ERROR") return r;
+    throw e;
+  }
+}
+
 interface Planned {
   plan: MovePlan;
   account: string;
@@ -89,9 +127,8 @@ interface Planned {
 }
 
 async function checkMove(ctx: Ctx, inputs: Inputs, ref: string, to: string): Promise<Planned> {
-  const { account, sessionId } = parseSessionRef(ref);
-  await ctx.gate(account);
-  await ctx.gate(to);
+  const { account, sessionId } = await homeOfSession(ctx, parseSessionRef(ref));
+  to = (await ctx.gate(to)).name;
   if (await ctx.sameAccount(account, to)) throw new MultiAccountError("SAME_ACCOUNT", `${account} and ${to} are the same account`);
   const entries = await locateIn(ctx, sessionId, await representative(ctx, account));
   const first = entries[0];
@@ -165,19 +202,34 @@ export function moveSession(inputs: Inputs, ref: string, to: string, opts: MoveO
     const ctx = new Ctx(inputs);
     const p = await checkMove(ctx, inputs, ref, to);
     const at = ctx.requireClock().now().toISOString().slice(0, 19) + "Z";
-    const moved = await handoverSession(inputs, p.sessionId, p.account, to, { fastForward: true, force: opts.force === true });
+    const moved = await handoverSession(inputs, p.sessionId, p.account, p.toRep, { fastForward: true, force: opts.force === true });
     const owner = p.source.owner;
     const hop: HopRecord = {
       version: 1,
       via: "switch",
       at,
-      from: { account: p.source.account, sessionId: p.sessionId, accountUuid: owner?.accountUuid ?? null, organizationUuid: owner?.organizationUuid ?? null },
-      to: { account: p.toRep, sessionId: p.sessionId, accountUuid: p.ident?.accountUuid ?? null, organizationUuid: p.ident?.organizationUuid ?? null },
+      from: {
+        account: p.source.account,
+        sessionId: p.sessionId,
+        accountUuid: owner?.accountUuid ?? null,
+        organizationUuid: owner?.organizationUuid ?? null,
+        ...homeKey(p.source.home),
+      },
+      to: {
+        account: p.toRep,
+        sessionId: p.sessionId,
+        accountUuid: p.ident?.accountUuid ?? null,
+        organizationUuid: p.ident?.organizationUuid ?? null,
+        ...homeKey((await ctx.entry(p.toRep))?.home ?? null),
+      },
     };
     await writeHop(ctx, inputs, hop);
     return { hop, copied: moved.copied, skipped: moved.skipped, resume: p.plan.resume };
   });
 }
+
+/** The `home` key of a hop end: only for a managed home, and last. */
+const homeKey = (home: string | null): { home?: string } => (home === null ? {} : { home });
 
 const isEnd = (x: unknown): boolean => isObject(x) && typeof x["account"] === "string" && typeof x["sessionId"] === "string";
 
@@ -213,10 +265,16 @@ async function allHops(ctx: Ctx, inputs: Inputs): Promise<StoredHop[]> {
   return out;
 }
 
-const end = (h: StoredHop, side: "from" | "to"): { account: string; sessionId: string } => {
-  const e = h[side] as { account: string; sessionId: string };
-  return { account: e.account, sessionId: e.sessionId };
-};
+/**
+ * One side of a record. A recorded home finds the account under its present name, so that a rename loses nothing;
+ * without one it goes by its name, and for a managed home every present alias matches.
+ */
+async function end(ctx: Ctx, h: StoredHop, side: "from" | "to"): Promise<{ account: string; sessionId: string }> {
+  const e = h[side] as { account: string; sessionId: string; home?: unknown };
+  const { sessionId } = e;
+  if (typeof e.home === "string" && validHomeId(e.home)) return { account: await ctx.firstName(e.home), sessionId };
+  return { account: await recordName(ctx, e.account), sessionId };
+}
 
 /**
  * `hopsOf(ref)`: the hop records that start or end at `ref`, sorted by file name, each with `file` added (B8).
@@ -224,9 +282,14 @@ const end = (h: StoredHop, side: "from" | "to"): { account: string; sessionId: s
  */
 export function hopsOf(inputs: Inputs, ref: string): Promise<StoredHop[]> {
   return guarded(async () => {
-    const r = parseSessionRef(ref);
+    const ctx = new Ctx(inputs);
+    const r = await recordRef(ctx, parseSessionRef(ref));
     const matches = (e: { account: string; sessionId: string }): boolean => e.account === r.account && e.sessionId === r.sessionId;
-    return (await allHops(new Ctx(inputs), inputs)).filter((h) => matches(end(h, "from")) || matches(end(h, "to")));
+    const out: StoredHop[] = [];
+    for (const h of await allHops(ctx, inputs)) {
+      if (matches(await end(ctx, h, "from")) || matches(await end(ctx, h, "to"))) out.push(h);
+    }
+    return out;
   });
 }
 
@@ -239,16 +302,16 @@ export function hopsOf(inputs: Inputs, ref: string): Promise<StoredHop[]> {
  */
 export function ancestors(inputs: Inputs, ref: string): Promise<Ancestor[]> {
   return guarded(async () => {
-    const r = parseSessionRef(ref);
     const ctx = new Ctx(inputs);
+    const r = await recordRef(ctx, parseSessionRef(ref));
     const id = (a: string, s: string): string => JSON.stringify([a, s]);
     // per session, the from of every hop that ends at it with the hop's file name, in file name order
     const hopsInto = new Map<string, { file: string; from: { account: string; sessionId: string } }[]>();
     for (const h of await allHops(ctx, inputs)) {
-      const t = end(h, "to");
+      const t = await end(ctx, h, "to");
       const k = id(t.account, t.sessionId);
       const list = hopsInto.get(k) ?? [];
-      list.push({ file: h.file, from: end(h, "from") });
+      list.push({ file: h.file, from: await end(ctx, h, "from") });
       hopsInto.set(k, list);
     }
     const cache = new Map<string, LocatedSession[]>();
