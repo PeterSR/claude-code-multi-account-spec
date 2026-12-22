@@ -51,7 +51,8 @@ The words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 A name says where something is. A login says who it is. Two accounts can have the same login, and another person can sign in to an
 account later. To see whether two accounts are the same person, compare logins, never names or email addresses.
 
-There are four kinds of account. Most tools never look at the kind.
+There are four kinds of account. Most tools never look at the kind. With several names the main name decides, but a managed
+directory is always managed.
 
 | Kind | What it is |
 |---|---|
@@ -70,8 +71,7 @@ There are four kinds of account. Most tools never look at the kind.
 - When `CLAUDE_CODE_CUSTOM_OAUTH_URL` is set and not empty, the name is `.claude-custom-oauth.json`.
 - A Claude Code that was started with `CLAUDE_CONFIG_DIR` set uses the file in that directory, whatever the directory is. With
   `CLAUDE_CONFIG_DIR=$HOME/.claude` that is `~/.claude/.claude.json` and not `~/.claude.json`.
-- `~/.claude` can be a link to a named account. When that account has none of these three files, it uses those of `default`. This
-  does not hold in a managed slot (section 9).
+- When `~/.claude` is a link, or another name leads to it, see the [table in section 2](#what-is-at-claude).
 
 **The login** is in the object `oauthAccount` of the global config:
 
@@ -87,8 +87,8 @@ equal. An unknown login equals nothing. The **login key** is `<accountUuid>.<org
 - a variable that is not empty: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_PROFILE`;
 - `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` or `CLAUDE_CODE_USE_FOUNDRY` with the value `1`, `true`, `yes` or `on`, in
   upper or lower case;
-- one of these in the object `env` of `settings.json` in the config directory, or a setting `apiKeyHelper` there that is not
-  empty.
+- one of these in the object `env` of `settings.json` in the config directory, or a setting `apiKeyHelper` there that is a text
+  and not empty. A `settings.json` that cannot be read replaces nothing.
 
 When that `env` sets `CLAUDE_CONFIG_DIR`, Claude Code keeps the sessions of this account in that other directory. Do not follow
 it, but warn.
@@ -101,7 +101,8 @@ a directory, is the account `<name>`. There is no registry.
 A name matches `^[a-z0-9][a-z0-9_-]{0,31}$` as a whole, with exactly this case, also where the file system ignores case. Other
 names give no account name. When Claude Code has run on such a directory (see below), it is one of two things:
 
-- `~/.claude-Work`, which fits but for its upper case, and `~/.claude-default`: list it as a custom account.
+- `~/.claude-Work`, which fits but for its upper case, and `~/.claude-default`: list it as a custom account, also when it is a
+  link that leads nowhere.
 - Any other, such as `~/.claude-work.bak`: probably a copy. Do not list it, but a tool can warn.
 
 ### Which ones to list
@@ -113,8 +114,8 @@ this spec has used it. That is when its directory has
   followed counts too; or
 - any entry with the name `.claude-code-multi-account.json`.
 
-List `default` when `~/.claude` is a directory, or when `~/.claude.json` or `~/.claude-custom-oauth.json` is there by the same
-rule. A managed account is always listed. So is a directory that `~/.claude` leads to.
+A managed account is always listed. For `default`, and any directory that `~/.claude` leads to, see the
+[table below](#what-is-at-claude). A list has no fixed order.
 
 ```
 ~/.claude/            listed as default
@@ -124,10 +125,11 @@ rule. A managed account is always listed. So is a directory that `~/.claude` lea
 ```
 
 - **An account that somebody names is not checked for this.** `mkdir ~/.claude-new` and a first start by that name have to work.
-- An entry that is a file is no account. Neither is a link to one.
-- A link that leads nowhere, or a directory that cannot be looked into, is an account that is **not usable**. Choosing it is an
-  error. Its files are not read, so it cannot stop another account from working.
-- `default` can always be addressed, also when `~/.claude` does not exist.
+- An entry that is a file is no account. Neither is a link to one. `~/.claude-code-multi-account` is a marker (section 4) unless
+  it is a directory.
+- A link that leads nowhere, or a directory without search permission, is an account that is **not usable**. Choosing it is an
+  error, except for `default`. It is listed under each of its names. Its files are not read, so it cannot stop another account
+  from working.
 
 ### Managed accounts
 
@@ -151,7 +153,7 @@ A name is a link in the home directory, a junction on Windows, with an absolute 
 ```
 
 - Read the link once. The account is managed when the normalised target ends in `claude-code-multi-account/homes/h.<id>`. No other
-  file is needed.
+  file is needed. With a relative target it is a plain account.
 - **On macOS a name is also a regular file** `<data>/aliases/<name>` with the id in it, `h.7f3a9c2e41b0`. ASCII whitespace around
   it is ignored. With other content the account is not usable. Look for names in both places. A link is a trap there (section 3),
   so make one only when the user asks.
@@ -161,12 +163,32 @@ A name is a link in the home directory, a junction on Windows, with an absolute 
 ### Several names for one directory
 
 Two entries are one account when they lead to the same directory, by device and inode. Give it once in a list, under its **main
-name**: the first name in byte order, `default` only when there is no other. Claims, pools and records use the main name. When one
-of the names links straight to a managed directory, all of them are names of that managed account.
+name**: the first name in byte order, `default` only when there is no other. Claims, pools, login keys and records use the main
+name. When one of the names links straight to a managed directory, all of them are names of that managed account.
 
-**A name that follows `~/.claude`.** Some people keep a link such as `~/.claude-current` to `~/.claude`. When `~/.claude` is
-itself a link or is missing, a name whose link leads over that entry changes its meaning with it. So it is never the main name. A
-tool that is given it uses the account that `~/.claude` leads to, under its main name.
+**A name that follows `~/.claude`.** Some people keep a link such as `~/.claude-current` to `~/.claude`. While `~/.claude` is a
+directory, that is a name like any other. While it is itself a link, a name whose link leads over that entry, however it is
+spelled, is never the main name, and means the account that `~/.claude` leads to. When there is no such account that can be used,
+the name is not usable.
+
+### What is at `~/.claude`
+
+Usually a directory: the first row. "Like `default`" means the first row in section 3.
+
+| `~/.claude` is | Main name | Global config | Start it |
+|---|---|---|---|
+| A directory | `default` | `~/.claude.json` | like `default` |
+| Missing, or a file | `default`. Listed only when `~/.claude.json` or `~/.claude-custom-oauth.json` is there | the same | like `default` |
+| A directory, and `~/.claude-work` is a link to it | `work` | as `default`: `~/.claude.json`. As `work`: its own, else the same | as `default`: like `default`. As `work`: like `work` when it has its own, else like `default` |
+| A link to the directory of `work`, plain or managed, but no managed slot | `work` | as in the row above | as in the row above |
+| A link to a managed directory without a name, but no managed slot | `default` | the same, with the id in place of `work` | the same |
+| A link to any other directory, such as one with dotfiles | `default` | `~/.claude.json` | like `default` |
+| A link that leads nowhere, or a directory without search permission | `default`, not usable | `~/.claude.json` | like `default` |
+| A managed slot (section 9) | that of the account there, `default` when it has no name | `.claude.json` in its directory | by its own row in section 3, also as `default` |
+
+- "Its own" is one of the three files of section 1 in the directory. **Without one, setting `CLAUDE_CONFIG_DIR` to
+  `~/.claude-work` makes the account look signed out.**
+- The last column is for an account that something chose. When nothing did, see step 3 in section 4.
 
 ### References
 
@@ -176,7 +198,7 @@ Where a user or a file names an account, any of these can stand:
 |---|---|---|
 | Name | `work`, `default` | That account |
 | Id | `h.7f3a9c2e41b0` | That managed account |
-| Login key | `<uuid>.<uuid>` | Every account with that login |
+| Login key | `<uuid>.<uuid>` | Every usable account with that login, but no custom one |
 | Account uuid | `<uuid>` | The same, when they are all in one organization. Else it is an error |
 
 A UUID is written with 8-4-4-4-12 hex digits and compared exactly. An account whose `settings.json` replaces the login is not
@@ -200,12 +222,13 @@ at the first start.
 ### What cannot be read is not missing
 
 The home directory, `homes` or `aliases` can be there and not be listable. A link on the way to it can lead nowhere, as with a
-drive that is not mounted. A tool that does not find an account then says that it could not look, and not that the account does
-not exist.
+drive that is not mounted. A list is then not complete, and says so. A tool that does not find an account says that it could not
+look, and not that the account does not exist. A reference by login is an error, since it could fit an account that was not seen.
 
 ## 3. Starting Claude Code as an account
 
-Change the environment of the new process like this:
+Change the environment of the new process like this. For an account that `~/.claude` leads to, see the
+[table in section 2](#what-is-at-claude) first.
 
 | Account | `CLAUDE_CONFIG_DIR` | `CLAUDE_CODE_MULTI_ACCOUNT` |
 |---|---|---|
@@ -227,7 +250,6 @@ env -u CLAUDE_CODE_MULTI_ACCOUNT_SOURCE -u CLAUDE_SECURESTORAGE_CONFIG_DIR \
   it also uses another keychain item. When the user has set it to that already, leave it.
 - Always make the whole change. Claude Code does not read `CLAUDE_CODE_MULTI_ACCOUNT`, which only tells other tools what was
   chosen.
-- When `~/.claude` is a link to an account that has no global config of its own (section 1), start that account like `default`.
 - **On macOS the login belongs to the text of the path.** The keychain item is named by a hash of `CLAUDE_CONFIG_DIR`, so
   `~/.claude-work`, `~/.claude-work/` and the path that a link leads to are three logins. That is why the path has one spelling:
 
@@ -236,8 +258,8 @@ plain     join(home, ".claude-" + name), normalised as text, no "/" at the end, 
 managed   the target of the link, normalised in the same way
 ```
 
-Never replace the path of a plain account by its real path. When it has several names, use the one that was asked for. For NFC an
-implementation MUST bring its own tables of Unicode 16.0, since those of the language can be older.
+Never replace the path of a plain account by its real path. When it has several names, use the one that was asked for, in both
+variables. For NFC an implementation MUST bring its own tables of Unicode 16.0, since those of the language can be older. 
 
 ## 4. Which account applies
 
@@ -274,17 +296,18 @@ account, normalise the value as text and to NFC, and take the first that fits:
 4. It is a managed directory without a name: its id.
 5. Else, and always for a relative path, it is a custom directory without a name.
 
-Read the global config from the value (section 1). Warn when the value is not spelled as in section 3: on macOS that is another
-login.
+A path `~/.claude-<name>` gives that name, unless it follows `~/.claude`. Any other gives the main name. Read the global config
+from the value (section 1). Warn when the value is not spelled as in section 3: on macOS that is another login.
 
-**Both are set.** They have to mean the same account. If they do not, it is an error.
+**Both are set.** They have to mean the same account, or one of those that a login key fits. If they do not, it is an error.
 
 **Only `CLAUDE_CODE_MULTI_ACCOUNT` is set.** It is a reference to one account, which has to exist and be usable. But no Claude
 Code has been told about it:
 
-- When the account is `default`, or `~/.claude` leads to it, there is nothing to say.
-- When `CLAUDECODE` is `1`, this process runs inside a Claude Code that runs as `default`. That is an error.
-- Otherwise a launcher makes the change of section 3. A tool that only shows the account says that it is not applied yet.
+- When `CLAUDECODE` is `1`, this process runs inside a Claude Code that runs as `default`. That is an error, but not when
+  `~/.claude` is the directory of the account.
+- Otherwise a launcher makes the change of section 3. A tool that only shows the account says that it is not applied yet, with
+  the same exception.
 
 **A shell hook** that makes the change of section 3 when the user changes directory also sets
 `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE=hook`. When it runs again, it ignores what it set itself, and unsets what it does not set anew.
@@ -300,37 +323,41 @@ says which account applies:
 | Line | Meaning |
 |---|---|
 | `work` | That account. Any reference will do. `default` undoes a marker or claim further up |
-| `work, personal` | Two or more references in order of preference, none of them twice. The first one applies, and a tool may offer the others |
+| `work, personal` | Two or more references in order of preference, none written twice. The first one applies, and a tool may offer the others |
 | `@team` | An account of the pool `team` (section 7) |
 
 - The file is UTF-8 and at most 1024 bytes long. A byte order mark at the start, `\r` at the end of a line, and spaces, tabs, `\v`
-  and `\f` around a line or an entry are ignored. Later lines are ignored too.
-- Any other content is an error, as are a file that cannot be read and an entry that is neither a file nor a directory.
+  and `\f` around a line or an entry are taken away first. Later lines are ignored.
+- Any other content is an error, also in one entry of a list, and so is a file without such a line. So are a file that cannot be
+  read and an entry that is neither a file nor a directory.
 - A directory with that name, and a link that leads nowhere, are no marker.
 - An account that does not exist or is not usable is an error. In a list this is only so for the first entry.
-- **A marker in a git working tree is ignored**, with a warning, unless the user trusts such markers. A cloned repository must not
-  choose who pays. A level is in a working tree when it, or a level above it, has an entry `.git`.
+- **A marker in a git working tree is ignored**, whatever it is, with a warning, unless the user trusts such markers. A cloned
+  repository must not choose who pays. A level is in a working tree when it, or a level above it, has an entry `.git`. So a
+  repository in the home directory, as some have for their dotfiles, switches off every marker below it. Claims still work there.
 
 **A claim** is a directory in the list `directories` in the spec file of an account (section 7). It applies to that directory and
 all below it, also in a git working tree.
 
 - Compare directories by device and inode, so links and other spellings match. Ignore a claim on a directory that does not exist.
 - Two accounts that claim the directory of the same level are an error.
-- When claims are looked at, a spec file that is not valid is an error, in any usable account. It could change the answer.
-- A launcher that cannot list the home directory cannot know the claims. That is an error.
+- When claims are looked at, a spec file that is not valid is an error, in any usable account with a name. It could change the
+  answer.
+- A launcher that cannot list the home directory, or `aliases` on macOS, cannot know the claims. That is an error.
 
 **The login has to be the expected one.** When the spec file of the account that a marker or claim gives has a `login`, compare it
 with who is signed in. Somebody else is an error. Nobody is fine, and so is a login that `settings.json` replaces. Warn when the
 global config cannot be read. When the environment or step 3 gave the account, somebody else is only a warning, but a launcher
 SHOULD ask first, or refuse when it cannot ask.
 
-**The working directory is gone, or cannot be looked into.** That is an error when more than one usable account is listed, else a
-warning. For a level further up it is a warning at most.
+**The working directory is gone, or cannot be looked into.** That is an error when more than one usable account is listed, or the
+home directory cannot be listed. Else it is a warning, and the levels above still count. For a level further up it is a warning at
+most.
 
 ### Step 3: `default`
 
-A launcher sets nothing here, so a machine with one account is left as it is. In a managed slot, see section 9. When some account
-is not usable, warn: its claims could not be read.
+A launcher only unsets `CLAUDE_SECURESTORAGE_CONFIG_DIR` here, so a machine with one account is left as it is. In a managed slot,
+see section 9. When some account is not usable, warn: its claims could not be read.
 
 ## 5. What to store about an account
 
@@ -360,14 +387,14 @@ is not usable, warn: its claims could not be read.
 | Marker | `.claude-code-multi-account` in any directory | 4 |
 | Name on macOS | `<data>/aliases/<name>` | 2 |
 
-All but the last two hold one JSON object in strict UTF-8. For these:
+All but the last two hold one JSON object in strict UTF-8, without a byte order mark or comments. For these:
 
 - Ignore keys that you do not know, and **keep them when you write**.
-- A file with another `version` than the one below is not valid.
+- A file with another `version` than the number below is not valid. `1.0` is `1`, but `"1"` is not. 
 - A file of more than 64 MiB (67108864 bytes) is not valid. Neither is a spec or limits file nested more than 100 levels deep,
   where the outer object is level 1.
-- A time is RFC 3339 with an upper-case `T`, and `Z` or an offset such as `+02:00`. Fractions of a second are allowed. Compare
-  times as moments and not as text.
+- A time is RFC 3339 with an upper-case `T`, and `Z` or an offset such as `+02:00`. Fractions of a second are allowed, a second
+  `60` is not. Compare times as moments and not as text.
 
 What to do with a file that is not valid:
 
@@ -436,23 +463,25 @@ A limit says that a login has used up its share until some time.
 - **The file belongs to the login and not to the directory.** All accounts with that login have the limit.
 - `window` is Claude Code's name for the period, such as `five_hour` or `seven_day`. `model` is its key for a model, such as
   `opus`. `null`, or no `model`, means all models. `reason` and `updatedBy` are text for people.
-- An account is available for a model when no entry with that `model` or `null` has an `until` later than now. An account without
-  a file is available.
+- An account is available for a model when no entry with that `model` or `null` has an `until` later than now. A launcher that
+  knows no model counts only the entries for all models. An account without a file is available.
+- A usage report is never a limit by itself. Only an entry in this file is.
 - An entry without a `window` or with an `until` that cannot be read is ignored when reading, and kept when writing.
 - An account without a login uses the file in its own directory, without the two ids. So does one whose own `settings.json`
-  replaces the login (section 1). When the global config is there but cannot be read, nobody knows whose limit it is: do not
-  write.
+  replaces the login (section 1). When the global config is there but cannot be read, nobody knows whose limit it is: read that
+  file too, but do not write.
 - The file is not valid when the two ids are not those of the login, or `limits` is no list. Without `limits` it has no entries.
 
-To add an entry, look for one with the same `window` and `model`. Keep the one with the later `until`, and the new one when they
-are equal. Then drop the entries that are over. Leave everything else as it is. Write `updatedAt` in UTC with whole seconds.
+To add an entry, look for the first one with the same `window` and `model`. Keep the one with the later `until`, and the new one
+when they are equal. Nothing of the other stays. Then drop the entries that are over. Leave everything else as it is. Write
+`updatedAt` in UTC with whole seconds.
 
 **When something else than the login was used**, a limit is not that of the login. It depends on what replaced the login (section
 1):
 
 - A variable in the environment of the session: a tool MUST NOT record the limit anywhere. This goes first when both are so.
-- The account's own `settings.json`: record it in the file in the account's directory, never in that of the login. What a usage
-  report says of the login is no limit of this account.
+- The account's own `settings.json`: record it in the file in the account's directory, never in that of the login. Do not
+  record there what a usage report says.
 
 ### Usage reports
 
@@ -501,6 +530,8 @@ Two tools can write at the same time. So write the spec file and the limits in t
 3. **Write a new file beside it**, `<file>.tmp.<pid>.<12 random hex digits>` such as `….json.tmp.4711.9f2c61d07be4`, created
    exclusively with mode 0600. Flush it to disk and rename it over the old one. When something fails, remove it.
 4. **Remove the lock**, also after an error.
+
+Hold a lock only for a moment, far less than 10 seconds. Do slow work before you take it.
 
 - The lock has the name of the file as this document gives it, also when the file is a link.
 - When a limits file is a link, read the link once and write to its target. Do not replace the link.
@@ -553,16 +584,15 @@ when Claude Code uses the Credential Manager.
 
 **Every tool:**
 
-- In a managed slot `default` is one more name of the account that is there. Use that account's main name in records.
-- When section 4 ends at `default` in a managed slot, start the account by its own path, as in section 3. A later switch then does
-  not move the conversation to another account.
+- In a managed slot, start the account by its own path, also when section 4 ends at `default`. A later switch then does not move
+  the conversation to another account.
 - A switch replaces two links, one after the other. A look in between sees two that do not fit together, and is right the next
   time. Read what you need, decide, and do not wait in between.
 - A broken slot is repaired by the user. Do not switch it.
 
 **A tool that switches:**
 
-- It holds `~/.claude-slot.lock` all the time, and looks at everything again once it has it.
+- It holds `~/.claude-slot.lock` during the switch, and looks at everything again once it has it.
 - It MUST NOT switch while a session that follows the slot runs in the account that is there: the session would go on in the other
   account. One that was started by the account's own path does not follow it. When it cannot be told whether a session runs, the
   user has to insist. B3 in the reference says how to find running sessions.

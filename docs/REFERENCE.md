@@ -195,7 +195,8 @@ The exceptions, which a conforming tool MUST know about, follow.
 
 #### Global config file
 
-The `.claude.json` that holds the login and per-project trust. [SPEC.md, 1](../SPEC.md#1-terms) says where it is for each account.
+The `.claude.json` that holds the login and per-project trust. [SPEC.md, 1](../SPEC.md#1-terms) says where it is for each account,
+and the [table in SPEC.md, 2](../SPEC.md#what-is-at-claude) which one counts when `~/.claude` is a link or has another name.
 Details:
 
 - "Global" is Claude Code's word. It means not per project: every account has its own, and none is shared between accounts. It is
@@ -297,7 +298,8 @@ running `claude`.
 
 - The grammar matches the whole string, with no allowance for a trailing newline. It is lowercase only, so names behave the same
   on case-insensitive filesystems. A pool name has the same grammar.
-- When `$HOME/.claude-<name>` is a link to a managed home, one `readlink` gives the path to launch with.
+- When `$HOME/.claude-<name>` is a link to a managed home, one `readlink` gives the path to launch with. A relative target is not
+  taken for one, so such a name is a `plain` account.
 - **Reserved names** are in `spec/reserved.json` with the reason for each, so every implementation reads the same data. `account`
   is reserved because `~/.claude-account` was the marker of the home directory before v0.3.0. `code-multi-account` is, because
   `~/.claude-code-multi-account` is that marker now (A4). `default` names `~/.claude`. The rest are known siblings left by other
