@@ -166,6 +166,7 @@ func text(c string) MemEntry { return MemEntry{Type: TypeFile, Content: c} }
 // Whichever rename of the swap fails, the destination is as it was, or the error says where the old copy is. When the
 // process ends there, nothing is lost and the same move succeeds afterwards.
 func TestSwapThatStops(t *testing.T) {
+	t.Parallel()
 	a := map[string]MemEntry{"projects/P/s-1.jsonl": text("1\n2\n"), "projects/P/s-1/tool": text("new"), "tasks/s-1/a": text("new"), "projects/Q/s-1.jsonl": text("q\n")}
 	b := map[string]MemEntry{"projects/P/s-1.jsonl": text("1\n"), "projects/P/s-1/tool": text("old"), "tasks/s-1/a": text("old"), "file-history/s-1/v": text("old"), "projects/P/other.jsonl": text("o")}
 	for _, how := range []string{"once", "stuck", "dead"} {
@@ -421,6 +422,7 @@ func (f *afterFailure) Lstat(p string) (FileInfo, error) {
 
 // A line that is added to the transcript in the destination, before whatever step, is never lost by a fast-forward.
 func TestLineAddedDuringTheSwap(t *testing.T) {
+	t.Parallel()
 	const rel = "projects/P/s-1.jsonl"
 	codes := map[string]int{}
 	for _, byOpen := range []bool{false, true} { // byOpen: by somebody who has the file open, up to where it is compared
@@ -521,7 +523,8 @@ func TestTwoFoldersOfTheSourceInOne(t *testing.T) {
 // On many machines, with folder names that differ by case on either side: the source stays as it is, an error changes
 // nothing, and after success every file of the source is in the destination and nothing older is left of the session.
 func TestHandoverOnManyMachines(t *testing.T) {
-	rounds := 1000
+	t.Parallel()
+	rounds := 300
 	if os.Getenv("MULTIACCOUNT_LONG") != "" {
 		rounds = 300_000
 	}

@@ -1,5 +1,5 @@
 {
-  "id": "b4-sessions-for-all-skips-linked-parents-and-transcripts",
+  "id": "b4-sessions-for-all-linked-parents",
   "description": "linked folders are followed, linked transcripts are not listed",
   "spec": [
     "B4"

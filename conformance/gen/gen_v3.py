@@ -347,9 +347,9 @@ loc('b4-locate-unreadable-account-skipped', 'an unreadable account is skipped ev
     {HOMEP + '/.claude-un': LNK('/data/un', unreadable=True), '/data/un/projects/%s/%s.jsonl' % (PSLUG, SID): F('x\n'), **tfile('a', 'x\n')}, [ent('a')])
 loc('b4-locate-not-a-directory-entry-skipped', 'an entry that is a file is not an account', {HOMEP + '/.claude-file': F('x'), **tfile('a', 'x\n')}, [ent('a')])
 # parents and transcripts that are links are skipped
-loc('b4-locate-linked-projects-dir-skipped', 'a linked projects directory is followed',
+loc('b4-locate-linked-projects-dir', 'a linked projects directory is followed',
     {cfgdir('a') + '/projects': LNK('/data/pp'), '/data/pp/%s/%s.jsonl' % (PSLUG, SID): F('x\n'), **tfile('b', 'x\n')}, [ent('a', mtime='2026-10-06T12:00:00.000Z'), ent('b')])
-loc('b4-locate-linked-slug-dir-skipped', 'a linked project folder is followed',
+loc('b4-locate-linked-slug-dir', 'a linked project folder is followed',
     {cfgdir('a') + '/projects/' + PSLUG: LNK('/data/p'), '/data/p/%s.jsonl' % SID: F('x\n'), **tfile('a', 'y\n', slug='-other')}, [ent('a', mtime='2026-10-06T12:00:00.000Z'), ent('a', slug='-other')])
 loc('b4-locate-symlinked-transcript-skipped', 'a symlinked transcript is not a regular file',
     {tpath('a'): LNK('/data/t.jsonl'), '/data/t.jsonl': F('x\n'), **tfile('b', 'x\n')}, [ent('b')])
@@ -473,7 +473,7 @@ allc('b4-sessions-for-all-symlink-alias-listed-once', 'two names for one directo
 allc('b4-sessions-for-all-skips-accounts-that-are-not-ok', 'dangling and unreadable accounts are skipped',
      {HOMEP + '/.claude-gone': LNK('/mnt/gone'), HOMEP + '/.claude-un': LNK('/data/un', unreadable=True), '/data/un/projects/%s/hid.jsonl' % PSLUG: F('x'),
       **tf2('a', 'one', '2026-10-01T10:00:00Z')}, [sa('a', 'one', '2026-10-01T10:00:00.000Z')])
-allc('b4-sessions-for-all-skips-linked-parents-and-transcripts', 'linked folders are followed, linked transcripts are not listed',
+allc('b4-sessions-for-all-linked-parents', 'linked folders are followed, linked transcripts are not listed',
      {cfgdir('a') + '/projects': LNK('/data/pp'), '/data/pp/%s/x1.jsonl' % PSLUG: F('x'), cfgdir('b') + '/projects/' + PSLUG: LNK('/data/p'), '/data/p/x2.jsonl': F('x'),
       tpath('c', id_='x3'): LNK('/data/t.jsonl'), '/data/t.jsonl': F('x'), **tf2('d', 'ok-1', '2026-10-01T10:00:00Z')},
      [sa('a', 'x1', '2026-10-06T12:00:00.000Z'), sa('b', 'x2', '2026-10-06T12:00:00.000Z'), sa('d', 'ok-1', '2026-10-01T10:00:00.000Z')])

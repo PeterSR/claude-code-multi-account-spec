@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 
 from . import errors as E
 from .context import Context
@@ -15,7 +15,7 @@ from .ioerr import io_errors
 from .jsonio import parse_json
 from .models import SessionLocation, SessionOwner
 from .place import AccountPlace, require_place
-from .projects import is_plain_dir, leads_to_dir, project_slug
+from .projects import folders_first, is_plain_dir, leads_to_dir, project_slug
 from .sessionref import SESSION_ID_RE
 from .sessions import live_sessions_in
 from .timeutil import format_millis
@@ -73,14 +73,16 @@ def locate_in(ctx: Context, session_id: str, only: str) -> list[tuple[SessionLoc
     search: list[Searched] = [(e.name, e.home, ctx.config_home(e.name)) for e in ctx.primaries() + ctx.extras if e.name == only]
     if not search:  # it may be there
         ctx.require_listed(ctx.name_dirs())
-    return locate_among(ctx, session_id, search, is_folder=is_plain_dir)
+    return locate_among(ctx, session_id, search, links=False)
 
 
 def locate_among(
-    ctx: Context, session_id: str, search: list[Searched], scan: bool = True,
-    is_folder: Callable[[Context, str], bool] = leads_to_dir,
+    ctx: Context, session_id: str, search: list[Searched], scan: bool = True, links: bool = True
 ) -> list[tuple[SessionLocation, list[object] | None]]:
-    """`locate_session` on a prepared context, with the first `derived-from` sessions of each transcript (B8)."""
+    """`locate_session` on a prepared context, with the first `derived-from` sessions of each transcript (B8). With
+    `links` it goes through a `projects` and project folders that are links, and gives a folder that an account has
+    under several names once, as `all_sessions` does."""
+    is_folder = leads_to_dir if links else is_plain_dir
     P, fs = ctx.P, ctx.fs
     rows: list[tuple[tuple[int, bool, str, str, str], tuple[SessionLocation, list[object] | None]]] = []
     for name, home, root in search:
@@ -92,11 +94,22 @@ def locate_among(
             slugs = fs.readdir(projects)
         except FsError:
             continue
+        seen: set[tuple[int, int]] = set()
+        if links:
+            slugs = folders_first(ctx, projects, slugs)
         for slug in slugs:
             folder = P.join(projects, slug)
             path = P.join(folder, session_id + ".jsonl")
             if not is_folder(ctx, folder):
                 continue
+            if links:
+                try:
+                    there = fs.stat(folder)
+                except FsError:
+                    continue
+                if (there.dev, there.ino) in seen:
+                    continue
+                seen.add((there.dev, there.ino))
             try:
                 st = fs.lstat(path)
             except FsError:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -441,11 +443,32 @@ def test_a_writer_goes_on_without_the_slot_lock(code: str) -> None:
 
 def test_a_slot_lock_that_fails_otherwise_and_a_switch_need_it() -> None:
     mem = memory(_default_alone())
-    assert said(lambda: claim(side(NoSlotLock(mem, "ENOSPC")), "default", "/x")) == "IO_ERROR"
+    for code in ("EIO", "ENOENT"):
+        assert said(lambda: claim(side(NoSlotLock(mem, code)), "default", "/x")) == "IO_ERROR"
     assert f"{HP}/.claude/{SPEC}" not in mem.dump()
     assert said(lambda: adopt(side(NoSlotLock(mem, "EACCES")), "one")) == "IO_ERROR"
     in_slot = memory(slotted(three_homes()))
     assert said(lambda: activate(side(NoSlotLock(in_slot, "EACCES")), "two")) == "IO_ERROR"
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="needs a directory that cannot be written")
+def test_writers_where_home_is_not_writable(tmp_path: Path) -> None:
+    """As in a container that mounts only `~/.claude`."""
+    home = tmp_path.resolve() / "home"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude" / "settings.json").write_text("{}")
+    (home / ".claude.json").write_text(signed_in(7)["content"])
+    inp = Inputs(env={}, cwd=str(home), home=str(home), platform="linux", fs=OsFs(), clock=SystemClock())
+    home.chmod(0o555)
+    try:
+        claim(inp, "default", "/x")
+        confirm_login(inp, "default")
+        unclaim(inp, "default", "/x")
+        with pytest.raises(MultiAccountError) as e:
+            adopt(inp, "new")
+    finally:
+        home.chmod(0o755)
+    assert (e.value.code, e.value.path) == ("IO_ERROR", str(home / ".claude-slot.lock"))
 
 
 def test_the_slot_that_is_the_home_directory() -> None:

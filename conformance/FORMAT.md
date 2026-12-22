@@ -306,7 +306,8 @@ given value, key order irrelevant). Paths not listed are not checked, except for
   old, and fail with `LOCK_BUSY` either way. Any other
   `EEXIST`, including a lost race on that second `mkdir`, fails with error code `LOCK_BUSY` (path =
   the lock, never the takeover directory). When the lock is in `join(home, ".claude")` or in a directory with the same `dev` and `ino`, first
-  `lock(join(home, ".claude-slot"))`, released last. With the lock held, the operation makes all its checks again on a fresh look (A3), and what this file calls "under the
+  `lock(join(home, ".claude-slot"))`, released last. When a step of that fails with EACCES, EPERM or EROFS, go on without it. This is not for `adopt` and
+  `activate`, whose lock it is, also when `join(home, ".claude")` is a link to `home`. With the lock held, the operation makes all its checks again on a fresh look (A3), and what this file calls "under the
   lock" follows. When the first checks of `adopt` or `activate` fail with anything but `SLOT_UNSUPPORTED`, `INVALID_NAME` or `RESERVED_NAME`, they go on
   to the lock and check again, so a fresh lock is `LOCK_BUSY` and comes before those errors. A lock that cannot be made for another reason
   gives the error of the first checks. A case cannot show the difference, since nothing changes meanwhile.
@@ -743,10 +744,12 @@ the absent-pid test, before any marker comparison). A missing `sessions` dir giv
    (for `from` only; a destination parent that is a link is handled in step 6). Source slugs: the
    plain-dir slugs of `from`. Source locations in `from`, by `lstat` (any type): `projects/<slug>/<id>.jsonl`
    and `projects/<slug>/<id>` for each source slug, `file-history/<id>`, `session-env/<id>`, `tasks/<id>`
-   under plain-dir parents. When no `projects/<slug>/<id>.jsonl` among them is a regular file, look behind links: when `projects` is a link,
-   each entry of it, else each entry that is a link, bytewise. The first for which `stat` of `projects/<slug>` is a dir and `lstat` of
-   `<id>.jsonl` in it is a regular file gives `SOURCE_BLOCKED`, path = `projects` or `projects/<slug>` in `from`. What cannot be looked at
-   there is passed over. Else, if no source location is a regular file or a dir: `SESSION_NOT_FOUND`.
+   under plain-dir parents. Then look behind links: when `projects` is a link,
+   each entry of it, else each entry that is a link, bytewise. The first where `lstat` of `projects/<slug>/<id>.jsonl` is a regular file that
+   has a later `mtime` (whole milliseconds) than each `projects/<slug>/<id>.jsonl` among the locations that is a regular file, and the `dev` and `ino` of none
+   of these, gives `SOURCE_BLOCKED`, path = `projects` or `projects/<slug>` in `from`. Without such a location any regular file there does.
+   Else, when there is no such location: the first failure of these looks (`readdir` of a linked `projects`, `lstat`) other than ENOENT and ENOTDIR is
+   `IO_ERROR`, path = what was looked at. Else, if no source location is a regular file or a dir: `SESSION_NOT_FOUND`.
 5. `SESSION_LIVE` if `live_sessions(from)` has a session with `sessionId == id` that blocks (section
    4). Here, in 5a, `adopt` and `activate`: when `readdir` of `sessions` fails other than with ENOENT or ENOTDIR it is `IO_ERROR` (path =
    the directory), with `force` too. A file with a canonical name that `stat` shows as a regular file and that cannot be opened or read,
@@ -927,7 +930,8 @@ reference, or `{"detect": ...}` or `{"at": ...}`, for which the runner gives an 
 account is `ACCOUNT_NOT_FOUND` (path null). In each
 account `projects` must be a dir by `stat` (else the account has no entry; so if `readdir` fails) and
 each `projects/<slug>` must be a dir by `stat`; a slug whose `<id>.jsonl` is a regular file by `lstat`
-(not a link, not a dir) gives one entry. Result `{"entries": [...]}`, each
+(not a link, not a dir) gives one entry. Within one account the slugs that are dirs by `lstat` go first, then the others, each bytewise, and one
+with the `dev` and `ino` of an earlier one is passed over. Result `{"entries": [...]}`, each
 `{"account", "home", "configDir", "slug", "transcriptPath", "mtime", "cwd", "status", "owner", "orgsSeen"}`:
 
 - `account`, `home` and `configDir`: `name` (null for `custom`), `home` and `configDir` of the account object. `slug`: the folder name.
@@ -961,15 +965,17 @@ folder with the `dev` and `ino` of one that is listed already is not listed agai
 `sessions_for_all`. No error for what cannot be read, and none for a machine where Claude Code has not been used. For each account in the
 order just given, `stat` of `projects`: ENOENT or ENOTDIR with nothing there by `lstat` is passed over, another failure goes into `unread`, and
 so does a failure of `readdir` other than ENOENT and ENOTDIR. A non-dir, and a dir with the `dev` and `ino` of a `projects` already read, are
-passed over. Then its entries, those that are dirs by `lstat` first, then the others, each bytewise, by the same rules. In each of these
+passed over. Then its entries, those that are dirs by `lstat` first, then the others, each bytewise, by the same rules, with the `dev` and `ino`
+of the entries already read (not those of `projects`). In each of these
 dirs, `lstat` of every `<id>.jsonl` with a valid id: a regular file is an entry, a failure other than ENOENT goes into `unread`.
 
 **`plan_move`** args `{ref, to}`. Read only (no `fs` dump). `ref` is a string `<account>:<session-id>`. Checks in order:
 `INVALID_SESSION_REF` (as `parse_session_ref`); the account gate for the ref's account, then for `to`; `SAME_ACCOUNT`
 (as `handover_session`, step 3); `IO_ERROR` and `DESTINATION_BLOCKED` of its steps 3a and 3b; `SESSION_NOT_FOUND` when `locate_session` has no entry for the id whose `account` is the
-representative of the ref's account (the ref may name any member of an alias group), entries behind a link not counted, or
-`SOURCE_BLOCKED` when there is one behind a link (`handover_session`, step 4). It never fails on liveness. The source
-is the first (newest) such entry. Result `{"sourceStatus", "targetStatus", "targetHolds", "loginsDiffer", "crossesOrg", "resume"}`:
+representative of the ref's account (the ref may name any member of an alias group), entries behind a link not counted, but first
+`SOURCE_BLOCKED` and `IO_ERROR` of `handover_session`, step 4; then `DESTINATION_BLOCKED` of its step 6, unless its step 5a would give
+`SESSION_EXISTS`; then, with `targetHolds` `prefix`, `IO_ERROR` for the first dir in an existing location that cannot be listed, as in
+`handover_session`. It never fails on liveness, `SESSION_DIVERGED` or `SESSION_EXISTS`. The source is the first (newest) such entry. Result `{"sourceStatus", "targetStatus", "targetHolds", "loginsDiffer", "crossesOrg", "resume"}`:
 
 - `sourceStatus`: the source entry's `status`, but `unknown` instead of `dead` or `none` when `readdir` of `sessions` fails other than
   with ENOENT or ENOTDIR or a record cannot be read (`handover_session`, step 5).
@@ -977,12 +983,12 @@ is the first (newest) such entry. Result `{"sourceStatus", "targetStatus", "targ
   one already done) with `sessionId == id`, `live` if any is live, else `unknown` if any is, else `dead` if any is, else
   `none` (the aggregation `locate_session` uses for `status`), with the same exception as `sourceStatus`. Never fails.
 - `targetHolds`: from the `handover_session` survey of the ref's account (source) and `to` (destination), with its
-  locations and slug rules: `none` when the destination holds no location of the id; else compare, for each
+  locations and slug rules: `none` when the destination holds no location of the id; `other` when step 5a would give
+  `SESSION_EXISTS`; else compare, for each
   source slug in bytewise order whose `projects/<slug>/<id>.jsonl` is a regular file in both (by `lstat`), the destination
   transcript with the source one: the first one that is not a byte prefix gives `diverged` (comparison stops there); if
   every pair is, and there is at least one pair, `prefix`; with no pair, `other`. A transcript that cannot be read is
-  `IO_ERROR`. Nothing else of `handover_session` (liveness, `DESTINATION_BLOCKED`, the unpaired target transcript
-  check of step 5a) is checked: `prefix` means a fast-forward would replace the copy, liveness aside.
+  `IO_ERROR`. `prefix` means a fast-forward would replace the copy, liveness aside.
 - `loginsDiffer`: `"unknown"` when the source `owner` is not a known login (`login` above) or `login(to)` is null; else
   `true` when either id differs and `false` when both are equal.
 - `crossesOrg`: `orgs` is the source entry's `orgsSeen` plus its `owner.organizationUuid` when that is a string. `"unknown"` when

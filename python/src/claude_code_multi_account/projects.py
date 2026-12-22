@@ -114,6 +114,11 @@ def sessions_for(inp: Inputs, name: AccountArg, cwd: str) -> list[ProjectSession
     return [ProjectSession(sid, format_millis(ms) or "") for ms, sid in found]
 
 
+def folders_first(ctx: Context, projects: str, slugs: list[str]) -> list[str]:
+    """The entries of a `projects` directory sorted: a folder goes by its own name before that of a link to it."""
+    return sorted(sorted(slugs), key=lambda s: not is_plain_dir(ctx, ctx.P.join(projects, s)))
+
+
 class _Lister:
     """Collects the sessions of project folders, each folder once."""
 
@@ -201,13 +206,11 @@ def all_sessions(inp: Inputs) -> AllSessions:
         if not roots.first(projects):
             continue
         try:
-            slugs = sorted(ctx.fs.readdir(projects))
+            slugs = ctx.fs.readdir(projects)
         except FsError as e:
             if e.code not in _MISSING:
                 lister.unread.append(projects)
             continue
-        # a folder goes by its own name before that of a link to it
-        slugs.sort(key=lambda s: not is_plain_dir(ctx, ctx.P.join(projects, s)))
-        for slug in slugs:
+        for slug in folders_first(ctx, projects, slugs):
             lister.add(account, slug)
     return AllSessions(lister.sorted(), sorted(set(lister.unread + roots.unread)))

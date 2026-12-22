@@ -64,7 +64,6 @@ def _home_of_file(ctx: Context, path: str, found: Detected) -> str | None:
         below = _transcript_home(P, p)
         if below is None or not P.below(below, P.dirname(shared.projects_dir)):
             return shared.config_dir
-        break
     return form
 
 

@@ -441,7 +441,10 @@ class AccountSession:
 @dataclass(frozen=True)
 class AllSessions:
     """B4: the result of `all_sessions`. `unread` are the paths that may hold more sessions and cannot be read:
-    directories, links that lead nowhere, and transcripts. When it is empty nothing was left out."""
+    directories, links that lead nowhere, and transcripts. When it is empty, everything that can hold sessions of an
+    account was read. Two things are not in it: a transcript that is a link itself, which is never listed, and an
+    account whose settings send its sessions to another directory, which `detect` has the warning
+    `CONFIG_DIR_REDIRECTED` for."""
 
     sessions: list[AccountSession]
     unread: list[str]

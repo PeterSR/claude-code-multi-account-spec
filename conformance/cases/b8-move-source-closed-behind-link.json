@@ -1,0 +1,54 @@
+{
+  "id": "b8-move-source-closed-behind-link",
+  "description": "cannot be looked at is not the same as not there",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-p": {
+      "type": "symlink",
+      "target": "/far/-p"
+    },
+    "/far/-p": {
+      "type": "dir",
+      "unsearchable": true
+    },
+    "/far/-p/sess-1.jsonl": {
+      "type": "file",
+      "content": ""
+    }
+  },
+  "op": {
+    "name": "move_session",
+    "args": {
+      "ref": "a:sess-1",
+      "to": "b"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "IO_ERROR",
+      "path": "/home/p/.claude-a/projects/-p/sess-1.jsonl"
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-b/projects": null,
+    "/home/p/.local": null
+  }
+}

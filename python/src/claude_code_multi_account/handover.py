@@ -411,6 +411,8 @@ def fast_forward_state(ctx: Context, session_id: str, sv: Survey) -> tuple[str, 
     but no slug has a transcript in both."""
     if not sv.dst.locs:
         return "none", None
+    if unpaired(sv, session_id) is not None:
+        return "other", None
     pairs = 0
     for slug in sv.src.transcripts(session_id):
         rel = _transcript(slug, session_id)
@@ -429,34 +431,6 @@ def _parents_of(rel: str) -> list[str]:
     return ["projects", parent] if rel.startswith("projects/") else [parent]
 
 
-def _behind_link(ctx: Context, root: str, session_id: str) -> tuple[str, str] | None:
-    """A transcript that is only reachable through a link in one config home: the first such link and the path of the
-    transcript, both relative. It only looks, and is for saying why a session is not moved."""
-    projects = _abs(ctx, root, "projects")
-    try:
-        linked = ctx.fs.lstat(projects).type in LINK_TYPES
-    except FsError:
-        return None
-    try:
-        names = sorted(ctx.fs.readdir(projects))
-    except FsError:
-        return None
-    for name in names:
-        folder = f"projects/{name}"
-        link = "projects"
-        transcript = _transcript(name, session_id)
-        try:
-            if not linked:
-                link = folder
-                if ctx.fs.lstat(_abs(ctx, root, folder)).type not in LINK_TYPES:
-                    continue
-            if ctx.fs.lstat(_abs(ctx, root, transcript)).type == FILE:
-                return link, transcript
-        except FsError:
-            continue
-    return None
-
-
 def _same_file(ctx: Context, a: str, b: str, rel: str) -> bool:
     """Whether the config homes have one and the same file at `rel`, whichever links lead to it."""
     try:
@@ -470,19 +444,101 @@ def _already_has(path: str, to: str, session_id: str) -> str:
     return f"{path} is a link, and {to!r} already has session {session_id!r}: both accounts use the same folder, so there is nothing to move"
 
 
-def not_moved(
-    ctx: Context, session_id: str, from_name: str, src: str, to: str = "", dst: str | None = None
-) -> MultiAccountError:
-    """The error for a session without a transcript to copy in the config home `src`."""
-    found = _behind_link(ctx, src, session_id)
-    if found is None:
-        return MultiAccountError(E.SESSION_NOT_FOUND, f"no session {session_id!r} in {from_name!r}")
-    link, rel = found
-    path = _abs(ctx, src, link)
-    if dst is not None and _same_file(ctx, src, dst, rel):
-        return MultiAccountError(E.SOURCE_BLOCKED, _already_has(path, to, session_id), path)
-    message = f"session {session_id!r} of {from_name!r} is behind the link {path}, and this library does not move sessions through links"
-    return MultiAccountError(E.SOURCE_BLOCKED, message, path)
+def looks_at(ctx: Context, paths: list[str]) -> list[Stat]:
+    """What is at each path, without those that are gone."""
+    out: list[Stat] = []
+    for path in paths:
+        try:
+            out.append(ctx.fs.lstat(path))
+        except FsError:
+            pass
+    return out
+
+
+def transcript_paths(ctx: Context, home: _Home, session_id: str) -> list[str]:
+    return [_abs(ctx, home.root, _transcript(slug, session_id)) for slug in home.transcripts(session_id)]
+
+
+def session_not_found(session_id: str, from_name: str) -> MultiAccountError:
+    return MultiAccountError(E.SESSION_NOT_FOUND, f"no session {session_id!r} in {from_name!r}")
+
+
+def source_blocked(
+    ctx: Context, session_id: str, from_name: str, src: str, have: list[Stat], to: str = "", dst: str | None = None
+) -> None:
+    """Raises `SOURCE_BLOCKED` for a session whose newest transcript in the config home `src` is behind a link: none of
+    `have`, the transcripts that are not, is as new, and it is none of them. When there are none and it cannot be seen
+    whether there is one behind a link, that is an `IO_ERROR`."""
+    projects = _abs(ctx, src, "projects")
+    try:
+        linked = ctx.fs.lstat(projects).type in LINK_TYPES
+    except FsError:
+        return
+    closed: MultiAccountError | None = None
+
+    def cannot(error: FsError, path: str, link: str) -> None:
+        nonlocal closed
+        if closed is None and error.code not in ("ENOENT", "ENOTDIR"):
+            message = f"it cannot be seen whether session {session_id!r} is behind the link {link}: {error}"
+            closed = MultiAccountError(E.IO_ERROR, message, path)
+
+    try:
+        names = sorted(ctx.fs.readdir(projects))
+    except FsError as e:
+        names = []
+        if linked:
+            cannot(e, projects, projects)
+    for name in names:
+        link = projects
+        if not linked:
+            link = ctx.P.join(projects, name)
+            try:
+                if ctx.fs.lstat(link).type not in LINK_TYPES:
+                    continue
+            except FsError:
+                continue
+        transcript = _abs(ctx, src, _transcript(name, session_id))
+        try:
+            found = ctx.fs.lstat(transcript)
+        except FsError as e:
+            cannot(e, transcript, link)
+            continue
+        # the same file can be newer too, when somebody has written to it since `have` was looked at
+        ms = round(found.mtime * 1000)
+        if found.type != FILE or any((h.dev, h.ino) == (found.dev, found.ino) or round(h.mtime * 1000) >= ms for h in have):
+            continue
+        if dst is not None and _same_file(ctx, src, dst, _transcript(name, session_id)):
+            raise MultiAccountError(E.SOURCE_BLOCKED, _already_has(link, to, session_id), link)
+        what = f"a newer copy of session {session_id!r} of {from_name!r}" if have else f"session {session_id!r} of {from_name!r}"
+        message = f"{what} is behind the link {link}, and this library does not move sessions through links"
+        raise MultiAccountError(E.SOURCE_BLOCKED, message, link)
+    if closed is not None and not have:
+        raise closed
+
+
+def unpaired(sv: Survey, session_id: str) -> str | None:
+    """A project folder in which only the destination has a transcript. A fast-forward would delete it without
+    comparing it with anything."""
+    source = sv.src.transcripts(session_id)
+    return next((slug for slug in sv.dst.transcripts(session_id) if slug not in source), None)
+
+
+def target_blocked(ctx: Context, session_id: str, to: str, sv: Survey) -> None:
+    """Raises for a destination parent that is no plain directory and would receive a location."""
+    for rel, _ in sv.src.locs:
+        for parent in _parents_of(rel):
+            if not sv.dst.blocked.get(parent):
+                continue
+            path = _abs(ctx, sv.dst.root, parent)
+            if any(_same_file(ctx, sv.src.root, sv.dst.root, _transcript(slug, session_id)) for slug in sv.src.transcripts(session_id)):
+                raise MultiAccountError(E.DESTINATION_BLOCKED, _already_has(path, to, session_id), path)
+            raise _blocked_parent(path)
+
+
+def can_replace(ctx: Context, sv: Survey) -> None:
+    """Fails when a location in the destination cannot be taken away or replaced as a whole."""
+    for rel, _ in sv.dst.locs:
+        _can_list(ctx, _abs(ctx, sv.dst.root, rel))
 
 
 @io_errors
@@ -498,9 +554,9 @@ def handover_session(
     """Copy session `session_id` from one account to another (never moves).
 
     Errors in order: `INVALID_SESSION_ID`, the account gates, `SAME_ACCOUNT`, `IO_ERROR` when it cannot be seen what
-    there is to copy or to replace, `SOURCE_BLOCKED` for a session that is only reachable through a link (path),
+    there is to copy or to replace, `SOURCE_BLOCKED` for a session whose newest transcript is behind a link (path),
     `SESSION_NOT_FOUND`, `SESSION_LIVE` (a live session in the source, or an unknown one
-    unless `force`), `SESSION_EXISTS` (unless `overwrite`). Only regular files and directories are
+    unless `force`), `DESTINATION_BLOCKED`, `SESSION_EXISTS` (unless `overwrite`). Only regular files and directories are
     copied; links, FIFOs and devices are reported in `skipped`. A failure leaves the destination
     as it was. An old copy that cannot be removed afterwards stays as `<location>.old.<suffix>`, and the
     handover has succeeded. So does, with `fast_forward`, an old transcript that somebody has added to meanwhile, and
@@ -523,26 +579,18 @@ def handover_session(
         raise MultiAccountError(E.SAME_ACCOUNT, f"{from_name!r} and {to_name!r} are the same account")
     sv = survey(ctx, session_id, ctx.config_home(from_name), ctx.config_home(to_name))
     src, dst = sv.src.root, sv.dst.root
-    if not sv.src.transcripts(session_id):
-        error = not_moved(ctx, session_id, from_name, src, to_name, dst)
-        if error.code == E.SOURCE_BLOCKED or not any(kind in (FILE, DIR) for _, kind in sv.src.locs):
-            raise error
+    source_blocked(ctx, session_id, from_name, src, looks_at(ctx, transcript_paths(ctx, sv.src, session_id)), to_name, dst)
+    if not any(kind in (FILE, DIR) for _, kind in sv.src.locs):
+        raise session_not_found(session_id, from_name)
     not_in_use(ctx, src, force, session_id)
     if fast_forward and not overwrite:
         # the target's copy is about to be replaced: refuse while it is in use, and refuse a transcript
         # under a slug where the source has none (it would be deleted without being compared)
         not_in_use(ctx, dst, force, session_id)
-        for slug in sv.dst.transcripts(session_id):
-            if slug not in sv.src.transcripts(session_id):
-                rel = _transcript(slug, session_id)
-                raise MultiAccountError(E.SESSION_EXISTS, f"{to_name!r} holds {rel!r} and {from_name!r} has no such transcript")
-    for rel, _ in sv.src.locs:
-        for parent in _parents_of(rel):
-            if sv.dst.blocked.get(parent):
-                path = _abs(ctx, dst, parent)
-                if any(_same_file(ctx, src, dst, _transcript(slug, session_id)) for slug in sv.src.transcripts(session_id)):
-                    raise MultiAccountError(E.DESTINATION_BLOCKED, _already_has(path, to_name, session_id), path)
-                raise _blocked_parent(path)
+        if (slug := unpaired(sv, session_id)) is not None:
+            rel = _transcript(slug, session_id)
+            raise MultiAccountError(E.SESSION_EXISTS, f"{to_name!r} holds {rel!r} and {from_name!r} has no such transcript")
+    target_blocked(ctx, session_id, to_name, sv)
     existing = [rel for rel, _ in sv.dst.locs]
     compare = frozenset[str]()  # the old transcripts that a fast-forward looks at again after they have stepped aside
     if fast_forward and not overwrite:
@@ -557,8 +605,7 @@ def handover_session(
             f"session {session_id!r} already exists in {to_name!r}: fast_forward goes on when the source continues it, "
             "also after an interrupted handover, and overwrite replaces it"
         ))
-    for rel in existing:  # each is taken away or replaced: all of it or nothing
-        _can_list(ctx, _abs(ctx, dst, rel))
+    can_replace(ctx, sv)  # each is taken away or replaced: all of it or nothing
 
     plan = _Plan()
     plan.skipped.extend(rel for rel, is_blocked in sv.src.blocked.items() if is_blocked)

@@ -80,3 +80,14 @@ for id, desc, o, expect in [('activate-invalid-name', 'an error that is the same
     mk('b7-first-look-' + id, desc, 'B7', o, expect, fs={**M2, SLOT: HELD}, expectFs={SLOT: THERE})
 for id, o, fs, expect in [('activate', AC('nope'), M2, err('ACCOUNT_NOT_FOUND', wl('.claude-nope'))), ('adopt', AD(), managed(wl), err('SLOT_STATE', None))]:
     mk('b7-first-look-' + id + '-unwritable', 'without a lock the error of the first look counts', 'B7', o, expect, fs={**fs, wl.h: D(unwritable=True)}, expectFs={SLOT: None})
+
+# ----- a home directory that is not writable (A3)
+SEALED = {wl.h: D(unwritable=True), wl('.claude'): D()}
+for id, (o, fs, file, done) in WRITERS.items():
+    lock('a3-slot-lock-' + id + '-home-unwritable', 'only ~/.claude can be written, as in a container', o, done, {**fs, **SEALED}, {SLOT: None, file + '.lock': None})
+lock('a3-slot-lock-home-unwritable-stale', 'a slot lock that was left there cannot be taken over', CLAIM, ok({'directories': ['/srv/b']}), {**DEF, **SEALED, SLOT: OLD_LOCK}, {SLOT: THERE, SPEC + '.lock': None})
+lock('a3-slot-lock-home-unwritable-held', 'a slot lock that somebody holds counts there too', CLAIM, BUSY, {**DEF, **SEALED, SLOT: HELD}, {SLOT: THERE, SPEC: None})
+lock('a3-slot-lock-home-unwritable-file-busy', 'and so does the lock of the file', CLAIM, err('LOCK_BUSY', SPEC + '.lock'), {**DEF, **SEALED, SPEC + '.lock': HELD}, {SPEC: None, SPEC + '.lock': THERE})
+for id, o in [('adopt', AD()), ('activate', AC('work'))]:
+    mk('b7-' + id + '-home-unwritable', 'the slot is not changed without its lock', 'B7', o, err('IO_ERROR', SLOT), fs={**(unmanaged(wl) if id == 'adopt' else M2), wl.h: D(unwritable=True)}, expectFs={SLOT: None})
+mk('b7-adopt-claude-is-home', '~/.claude leads to the home directory, and the slot lock is taken once', 'B7', AD(), err('SLOT_STATE', None), fs={wl('.claude'): L(wl.h), wl('.claude.json'): F('{}')}, expectFs={SLOT: None})

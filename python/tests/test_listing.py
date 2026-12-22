@@ -55,8 +55,7 @@ def test_shared_projects(tmp_path: Path, how: str) -> None:
         assert error.code == code and error.path is not None and error.path.endswith("projects"), error
         assert error.path in error.message and ("'b' already has" in error.message) == both, error
 
-    if how != "target linked":  # which a plan does not look at
-        check(lambda: plan_move(inp, "a:s-1", "b"))
+    check(lambda: plan_move(inp, "a:s-1", "b"))
     check(lambda: move_session(inp, "a:s-1", "b", force=True))
     check(lambda: handover_session(inp, "s-1", "a", "b", overwrite=True, force=True))
     folder = Path(inp.home, root, "-p")

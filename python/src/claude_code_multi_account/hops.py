@@ -8,10 +8,21 @@ from typing import Any
 
 from . import errors as E
 from .statedir import mkdir_state
-from .context import Context
+from .context import Context, Entry
 from .errors import MultiAccountError
 from .fs import FsError
-from .handover import fast_forward_state, handover_session, not_moved, survey
+from .handover import (
+    can_replace,
+    fast_forward_state,
+    handover_session,
+    looks_at,
+    session_not_found,
+    source_blocked,
+    survey,
+    target_blocked,
+    transcript_paths,
+    unpaired,
+)
 from .homes import names_of_home
 from .identity import identity
 from .loginid import login_of
@@ -35,23 +46,42 @@ def _representative(ctx: Context, name: str) -> str:
     return e.representative.name if e is not None and e.representative is not None else name
 
 
-def _home_of_session(ctx: Context, r: SessionRef) -> SessionRef:
+def _home_of_session(ctx: Context, r: SessionRef, move: bool) -> SessionRef:
     """The account of a session reference as a name. An account that is signed in at several homes means the one
-    that holds the session."""
+    that holds the session. With `move` it must not have a newer one behind a link in another home."""
     homes = ctx.lookup(r.account)
     if len(homes) > 1:
-        holding = [e for e in homes if locate_in(ctx, r.session_id, only=e.name)]
-        if not holding:
-            for e in homes:
-                error = not_moved(ctx, r.session_id, e.name, e.dir)
-                if error.code == E.SOURCE_BLOCKED:
-                    raise error
-            raise MultiAccountError(E.SESSION_NOT_FOUND, f"no session {r.session_id!r} in {r.account!r}")
+        holding: list[Entry] = []
+        have: list[str] = []
+        for e in homes:
+            entries = locate_in(ctx, r.session_id, only=e.name)
+            if entries:
+                holding.append(e)
+            have += [location.transcript_path for location, _ in entries]
         if len(holding) > 1:
             names = ", ".join(e.name for e in holding)
             raise MultiAccountError(E.REFERENCE_AMBIGUOUS, f"session {r.session_id!r} is in several homes of {r.account}: {names}")
+        if move:
+            _any_blocked(ctx, r.session_id, homes, have)
+        if not holding:
+            raise session_not_found(r.session_id, r.account)
         homes = holding
     return SessionRef(homes[0].name, r.session_id)
+
+
+def _any_blocked(ctx: Context, session_id: str, homes: list[Entry], have: list[str]) -> None:
+    """`source_blocked` for several homes: a session behind a link before a home where that cannot be seen."""
+    closed: MultiAccountError | None = None
+    looks = looks_at(ctx, have)
+    for e in homes:
+        try:
+            source_blocked(ctx, session_id, e.name, e.dir, looks)
+        except MultiAccountError as error:
+            if error.code == E.SOURCE_BLOCKED:
+                raise
+            closed = closed or error
+    if closed is not None:
+        raise closed
 
 
 def _record_name(ctx: Context, name: str) -> str:
@@ -66,9 +96,9 @@ def _record_name(ctx: Context, name: str) -> str:
 def _record_ref(ctx: Context, r: SessionRef) -> SessionRef:
     """`_home_of_session` for reading records, whose accounts may be gone: then it is the reference as given."""
     try:
-        named = _home_of_session(ctx, r)
+        named = _home_of_session(ctx, r, False)
     except MultiAccountError as e:
-        if e.code == E.REFERENCE_AMBIGUOUS:
+        if e.code in (E.REFERENCE_AMBIGUOUS, E.IO_ERROR):
             raise
         return r
     return SessionRef(_record_name(ctx, named.account), r.session_id)
@@ -77,17 +107,23 @@ def _record_ref(ctx: Context, r: SessionRef) -> SessionRef:
 def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[MovePlan, SessionRef, SessionLocation, str, Any]:
     """The checks shared by `plan_move` and `move_session`: (plan, the reference with its account as a name, source
     entry, representative of `to`, identity of `to`)."""
-    r = _home_of_session(ctx, parse_session_ref(ref))
+    r = _home_of_session(ctx, parse_session_ref(ref), True)
     to = ctx.gate(to).name
     if ctx.same_account(r.account, to):
         raise MultiAccountError(E.SAME_ACCOUNT, f"{r.account!r} and {to!r} are the same account")
     sv = survey(ctx, r.session_id, ctx.config_home(r.account), ctx.config_home(to))
     entries = locate_in(ctx, r.session_id, only=_representative(ctx, r.account))
+    looks = looks_at(ctx, transcript_paths(ctx, sv.src, r.session_id))
+    source_blocked(ctx, r.session_id, r.account, sv.src.root, looks, to, sv.dst.root)
     if not entries:
-        raise not_moved(ctx, r.session_id, r.account, ctx.config_home(r.account), to, ctx.config_home(to))
+        raise session_not_found(r.session_id, r.account)
     source = entries[0][0]
     dst = ctx.config_home(to)
+    if unpaired(sv, r.session_id) is None:  # else that comes first, and `target_holds` says it
+        target_blocked(ctx, r.session_id, to, sv)
     holds, _ = fast_forward_state(ctx, r.session_id, sv)
+    if holds == "prefix":
+        can_replace(ctx, sv)
     ident = identity(inp, to)
     from_login = login_of(source.owner.account_uuid, source.owner.organization_uuid) if source.owner is not None else None
     to_login = login_of(ident.account_uuid, ident.organization_uuid) if ident is not None else None
@@ -128,8 +164,9 @@ def plan_move(inp: Inputs, ref: str, to: str) -> MovePlan:
     """Describe a hop of `ref` to account `to` without changing anything (B8).
 
     Errors in order: `INVALID_SESSION_REF`, the account gate for the ref's account then `to`,
-    `SAME_ACCOUNT`, `SOURCE_BLOCKED` (it is only behind a link), `SESSION_NOT_FOUND` (the source account holds no `<id>.jsonl`). Liveness is
-    reported in `source_status`, never refused.
+    `SAME_ACCOUNT`, then every error that `move_session` would give before it writes. Only what the plan can say itself
+    is no error: `SESSION_LIVE` is in `source_status` and `target_status`, `SESSION_DIVERGED` and `SESSION_EXISTS` are
+    in `target_holds`.
     """
     return _plan(Context(inp), inp, ref, to)[0]
 

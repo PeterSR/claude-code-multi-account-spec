@@ -43,9 +43,8 @@ func TestSharedProjects(t *testing.T) {
 				t.Errorf("%s: %s = %v", how, what, err)
 			}
 		}
-		if _, err = PlanMove(in, "a:s-1", "b"); how != "target linked" { // which a plan does not look at
-			check("PlanMove", err)
-		}
+		_, err = PlanMove(in, "a:s-1", "b")
+		check("PlanMove", err)
 		_, err = MoveSession(in, "a:s-1", "b", MoveOptions{Force: true})
 		check("MoveSession", err)
 		_, err = HandoverSession(in, "s-1", "a", "b", HandoverOptions{Overwrite: true, Force: true})
