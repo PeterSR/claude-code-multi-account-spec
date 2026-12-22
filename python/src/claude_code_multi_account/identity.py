@@ -5,21 +5,22 @@ from __future__ import annotations
 from typing import Any
 
 from .context import Context
-from .env import credential_locations
 from .fs import LINK_TYPES, FsError
 from .inputs import Inputs
 from .ioerr import io_errors
 from .jsonio import parse_json
-from .models import Credentials, Identity, Resolution, Usage
+from .models import Credentials, Identity, Usage
+from .place import AccountArg, AccountPlace, place_of
 from .timeutil import format_millis
 from .usage import usage_from, usage_of
 
 
-def _global_config_data(ctx: Context, target: str | Resolution) -> Any:
-    """Parsed global config for a name (account gate applies) or a resolution (its `globalConfig`)."""
-    if isinstance(target, Resolution):
-        return ctx.read_json(target.global_config) if target.global_config is not None else None
-    return ctx.read_json(ctx.global_config_path(ctx.gate(target).name))
+def _global_config_data(ctx: Context, target: AccountArg) -> Any:
+    """Parsed global config for a reference (account gate applies) or an account (its `global_config`)."""
+    if isinstance(target, str):
+        return ctx.read_json(ctx.global_config_path(ctx.gate(target).name))
+    place = place_of(target)
+    return None if place is None else ctx.read_json(place.global_config)
 
 
 def _identity_of(data: Any) -> Identity | None:
@@ -44,25 +45,29 @@ def _identity_of(data: Any) -> Identity | None:
 
 
 @io_errors
-def identity(inp: Inputs, name: str) -> Identity | None:
-    """`oauthAccount` from the global config of the account `name` (account gate applies)."""
+def identity(inp: Inputs, name: AccountArg) -> Identity | None:
+    """`oauthAccount` from the global config of the account `name`, a reference (account gate applies) or an
+    account."""
     return _identity_of(_global_config_data(Context(inp), name))
 
 
 @io_errors
-def identity_for(inp: Inputs, resolution: Resolution) -> Identity | None:
-    """Like `identity` but for a `resolve()` result, reading its `global_config`.
+def identity_for(inp: Inputs, resolution: AccountPlace | None) -> Identity | None:
+    """Like `identity` for a `resolve()` result or an account, reading its `global_config`.
 
-    A status line should use this: for `CLAUDE_CONFIG_DIR=$HOME/.claude` Claude Code uses
+    A status line should use this or `detect(...).current`: for `CLAUDE_CONFIG_DIR=$HOME/.claude` Claude Code uses
     `~/.claude/.claude.json`, which the name `default` would not read.
     """
-    return _identity_of(_global_config_data(Context(inp), resolution))
+    place = place_of(resolution)
+    return None if place is None else _identity_of(Context(inp).read_json(place.global_config))
 
 
 @io_errors
-def usage(inp: Inputs, name: str) -> Usage | None:
+def usage(inp: Inputs, name: AccountArg) -> Usage | None:
     """How much of its limits the account `name` has used, from the best source there is (B2):
     `inp.usage_source`, a report published with `publish_usage`, or the usage Claude Code cached."""
+    if not isinstance(name, str):
+        return _usage_at(inp, name)
     ctx = Context(inp)
     homes = ctx.lookup(name)
     if len(homes) > 1:
@@ -70,17 +75,22 @@ def usage(inp: Inputs, name: str) -> Usage | None:
     return usage_from(ctx, inp, ctx.read_json(ctx.global_config_path(homes[0].name)), homes[0].name)
 
 
-@io_errors
-def usage_for(inp: Inputs, resolution: Resolution) -> Usage | None:
-    """Like `usage` but for a `resolve()` result, reading its `global_config`."""
-    if resolution.global_config is None:
+def _usage_at(inp: Inputs, account: object) -> Usage | None:
+    place = place_of(account)
+    if place is None:
         return None
     ctx = Context(inp)
-    return usage_from(ctx, inp, _global_config_data(ctx, resolution), resolution.account)
+    return usage_from(ctx, inp, ctx.read_json(place.global_config), place.name)
 
 
 @io_errors
-def credentials(inp: Inputs, name: str) -> Credentials | None:
+def usage_for(inp: Inputs, resolution: AccountPlace | None) -> Usage | None:
+    """Like `usage` for a `resolve()` result or an account, reading its `global_config`."""
+    return _usage_at(inp, resolution)
+
+
+@io_errors
+def credentials(inp: Inputs, name: AccountArg) -> Credentials | None:
     """The stored OAuth token from `<config home>/.credentials.json`, read-only; None when absent.
 
     A link there counts as unreadable (Claude Code opens it with O_NOFOLLOW). An expired token is
@@ -89,14 +99,20 @@ def credentials(inp: Inputs, name: str) -> Credentials | None:
     read.
     """
     ctx = Context(inp)
-    name = ctx.gate(name).name
-    path = next((loc.file for loc in credential_locations(inp, name) if loc.file), None)
-    if path is None:
+    if isinstance(name, str):
+        config_dir = ctx.config_home(ctx.gate(name).name)
+    elif (place := place_of(name)) is not None:
+        config_dir = place.config_dir
+    else:
         return None
+    path = ctx.P.join(config_dir, ".credentials.json")
     try:
         if ctx.fs.lstat(path).type in LINK_TYPES:
             return None
-        raw = parse_json(ctx.fs.read_file(path, nofollow=True))
+        data = ctx.read_capped(path, nofollow=True)
+        if data is None:
+            return None
+        raw = parse_json(data)
     except (FsError, ValueError):
         return None
     oauth = raw.get("claudeAiOauth") if isinstance(raw, dict) else None

@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from . import errors as E
-from .atomic import lock_dir, write_file_atomic
+from .atomic import Planned, locked, write_file_atomic
 from .authvars import settings_replace_login
 from .context import Context
 from .errors import MultiAccountError
@@ -19,8 +19,9 @@ from .inputs import Inputs
 from .ioerr import io_errors
 from .jsonio import MAX_DEPTH, parse_json
 from .loginid import config_login, login_key, login_of
-from .models import LimitEntry, Limits, Login, Resolution
+from .models import LimitEntry, Limits, Login
 from .osdirs import os_dirs
+from .place import AccountArg, AccountPlace, require_place
 from .statedir import mkdir_state
 from .timeutil import Instant, format_time, instant_of, parse_instant
 
@@ -68,9 +69,12 @@ def _check_clear(file: _File) -> None:
         raise MultiAccountError(E.STATE_FILE_INVALID, "the global config cannot be read, so whose limit this is is not known", file.unclear)
 
 
-def _shared(ctx: Context, ref: str) -> str:
-    """A home whose limits are those of the reference: every home of an account has the same."""
-    return ctx.lookup(ref)[0].name
+def _file_for(ctx: Context, target: AccountArg) -> _File:
+    """The limits file of a reference, the same for every home of an account, or of an account object."""
+    if isinstance(target, str):
+        return _limits_file(ctx, ctx.lookup(target)[0].name)
+    place = require_place(target)
+    return _limits_file_at(ctx, place.config_dir, place.global_config)
 
 
 def other_logins_first(ctx: Context, candidates: list[str], current: str) -> list[str]:
@@ -99,7 +103,10 @@ def _load_state(ctx: Context, file: _File) -> dict[str, Any]:
     try:
         if ctx.fs.stat(path).type != FILE:
             raise _Invalid
-        data = parse_json(ctx.fs.read_file(path), MAX_DEPTH)
+        raw = ctx.read_capped(path)
+        if raw is None:
+            raise _Invalid
+        data = parse_json(raw, MAX_DEPTH)
     except FsError as e:
         if e.code in ("ENOENT", "ENOTDIR"):
             ids = {"accountUuid": login.account_uuid, "organizationUuid": login.organization_uuid} if login else {}
@@ -128,22 +135,18 @@ def _key(entry: object) -> tuple[str, Any] | None:
     return entry["window"], entry.get("model")
 
 
-def _modify(
-    ctx: Context, file: _File, change: Callable[[list[Any]], list[Any]]
-) -> Limits:
-    """Read, change and write the state file with the lock held across all three."""
+def _write_state(ctx: Context, file: _File, change: Callable[[list[Any]], list[Any]]) -> Limits:
+    """Read, change and write the state file, whose lock is held."""
     path = file.path
     now = instant_of(ctx.now())
-    assert ctx.inp.clock is not None
-    with lock_dir(ctx.fs, path + ".lock", ctx.inp.clock, ctx.inp.lock_wait):
-        try:
-            state = _load_state(ctx, file)
-        except _Invalid as e:
-            raise MultiAccountError(E.STATE_FILE_INVALID, "state file is not understood", path) from e
-        limits = change(list(state["limits"]))
-        state["limits"] = [e for e in limits if (u := _until(e)) is None or u > now]
-        state["version"] = 1
-        write_file_atomic(ctx.fs, ctx.P, path, json.dumps(state, indent=2).encode("utf-8"))
+    try:
+        state = _load_state(ctx, file)
+    except _Invalid as e:
+        raise MultiAccountError(E.STATE_FILE_INVALID, "state file is not understood", path) from e
+    limits = change(list(state["limits"]))
+    state["limits"] = [e for e in limits if (u := _until(e)) is None or u > now]
+    state["version"] = 1
+    write_file_atomic(ctx.fs, ctx.P, path, json.dumps(state, indent=2).encode("utf-8"))
     return Limits(state["limits"])
 
 
@@ -160,76 +163,85 @@ def _validate(entry: LimitEntry) -> None:
 
 
 @io_errors
-def mark_limited(inp: Inputs, name: str, entry: LimitEntry) -> Limits:
-    """Record a limit. The later `until` wins per `(window, model)`; past entries are dropped.
+def mark_limited(inp: Inputs, name: AccountArg, entry: LimitEntry) -> Limits:
+    """Record a limit for a reference or an account. The later `until` wins per `(window, model)`; past entries are
+    dropped.
 
     Other tools' entries and keys are preserved verbatim. An unreadable or non-version-1 state
     file is never overwritten (`STATE_FILE_INVALID`); a bad `entry` is `INVALID_ENTRY`.
     """
-    ctx = Context(inp)
-    return _mark(ctx, _limits_file(ctx, _shared(ctx, name)), entry)
+    return _mark(inp, lambda ctx: _file_for(ctx, name), entry)
 
 
 @io_errors
-def mark_limited_for(inp: Inputs, resolution: Resolution, entry: LimitEntry) -> Limits:
-    """Like `mark_limited` but for a `resolve()` result, for a program that runs inside a session, such as a
-    status line or a hook.
+def mark_limited_for(inp: Inputs, resolution: AccountPlace | None, entry: LimitEntry) -> Limits:
+    """Like `mark_limited` for a `resolve()` result or an account, for a program that runs inside a session, such as
+    a status line or a hook.
 
-    A limit seen while the resolution has `overridden_by` is not the login's and must not be recorded. A
-    resolution without a directory (a pool) is `ACCOUNT_NOT_FOUND`.
+    A limit seen while a variable of the session's environment replaces the login (`ANTHROPIC_API_KEY` and such) is
+    not the login's and must not be recorded. When the account's own `settings.json` replaces it, which the
+    `overridden_by` of an account object says too, the limit is recorded in the account's directory, and that is right.
+    A resolution without a directory (a pool) is `ACCOUNT_NOT_FOUND`.
     """
-    if resolution.config_dir is None or resolution.global_config is None:
-        raise MultiAccountError(E.ACCOUNT_NOT_FOUND, "the resolution has no account directory")
-    ctx = Context(inp)
-    return _mark(ctx, _limits_file_at(ctx, resolution.config_dir, resolution.global_config), entry)
+    place = require_place(resolution)
+    return _mark(inp, lambda ctx: _limits_file_at(ctx, place.config_dir, place.global_config), entry)
 
 
-def _mark(ctx: Context, file: _File, entry: LimitEntry) -> Limits:
-    _validate(entry)
-    _check_clear(file)
-    new: dict[str, Any] = {"window": entry.window, "model": entry.model, "until": entry.until}
-    if entry.reason is not None:
-        new["reason"] = entry.reason
-    if entry.updated_by is not None:
-        new["updatedBy"] = entry.updated_by
-    new["updatedAt"] = format_time(ctx.now())
-    new_until = parse_instant(entry.until)
-    assert new_until is not None
+def _mark(inp: Inputs, find: Callable[[Context], _File], entry: LimitEntry) -> Limits:
+    def plan(ctx: Context) -> Planned[Limits]:
+        file = find(ctx)
+        _validate(entry)
+        _check_clear(file)
+        new: dict[str, Any] = {"window": entry.window, "model": entry.model, "until": entry.until}
+        if entry.reason is not None:
+            new["reason"] = entry.reason
+        if entry.updated_by is not None:
+            new["updatedBy"] = entry.updated_by
+        new["updatedAt"] = format_time(ctx.now())
+        new_until = parse_instant(entry.until)
+        assert new_until is not None
 
-    def change(limits: list[Any]) -> list[Any]:
-        for i, old in enumerate(limits):
-            if _key(old) == (entry.window, entry.model):
-                old_until = _until(old)
-                if old_until is None or new_until >= old_until:
-                    limits[i] = new
-                return limits
-        limits.append(new)
-        return limits
+        def change(limits: list[Any]) -> list[Any]:
+            for i, old in enumerate(limits):
+                if _key(old) == (entry.window, entry.model):
+                    old_until = _until(old)
+                    if old_until is None or new_until >= old_until:
+                        limits[i] = new
+                    return limits
+            limits.append(new)
+            return limits
 
-    if file.login is not None:
-        directory = ctx.P.dirname(file.path)
-        mkdir_state(ctx, directory, ctx.P.dirname(directory), directory)
-    return _modify(ctx, file, change)
+        if file.login is not None:  # the lock is in there
+            directory = ctx.P.dirname(file.path)
+            mkdir_state(ctx, directory, ctx.P.dirname(directory), directory)
+        return Planned(file.path + ".lock", lambda: _write_state(ctx, file, change))
+
+    return locked(inp, plan)
 
 
 @io_errors
-def clear_limited(inp: Inputs, name: str, window: str, model: str | None = None) -> Limits:
+def clear_limited(inp: Inputs, name: AccountArg, window: str, model: str | None = None) -> Limits:
     """Remove the `(window, model)` entries and drop past ones. No state file means no write."""
-    ctx = Context(inp)
-    file = _limits_file(ctx, _shared(ctx, name))
-    _check_clear(file)
-    try:
-        ctx.fs.lstat(file.path)
-    except FsError:
-        return Limits([])
-    return _modify(ctx, file, lambda ls: [e for e in ls if _key(e) != (window, model)])
+
+    def plan(ctx: Context) -> Planned[Limits]:
+        file = _file_for(ctx, name)
+        _check_clear(file)
+        if ctx.lstat_type(file.path) is None:
+            return Planned(None, lambda: Limits([]))
+        return Planned(file.path + ".lock", lambda: _write_state(ctx, file, lambda ls: [e for e in ls if _key(e) != (window, model)]))
+
+    return locked(inp, plan)
 
 
 def is_available(ctx: Context, name: str, model: str | None) -> bool:
+    return _free(ctx, _limits_file(ctx, name), model)
+
+
+def _free(ctx: Context, file: _File, model: str | None) -> bool:
     """True when no entry applying to `model` has `until > now` (no gate). Unreadable state
     counts as empty."""
     try:
-        state = _load_state(ctx, _limits_file(ctx, name))
+        state = _load_state(ctx, file)
     except _Invalid:
         return True
     now = instant_of(ctx.now())
@@ -244,16 +256,16 @@ def is_available(ctx: Context, name: str, model: str | None) -> bool:
 
 
 @io_errors
-def available(inp: Inputs, name: str, model: str | None = None) -> bool:
+def available(inp: Inputs, name: AccountArg, model: str | None = None) -> bool:
     """Whether `name` is free of limits applying to `model` at the clock's now."""
     ctx = Context(inp)
-    return is_available(ctx, _shared(ctx, name), model)
+    return _free(ctx, _file_for(ctx, name), model)
 
 
-def _applying(ctx: Context, name: str, model: str | None) -> list[tuple[Instant, Any]]:
+def _applying(ctx: Context, file: _File, model: str | None) -> list[tuple[Instant, Any]]:
     """Readable entries that apply to `model` (null model, or equal), with their instants."""
     try:
-        state = _load_state(ctx, _limits_file(ctx, name))
+        state = _load_state(ctx, file)
     except _Invalid:
         return []
     out: list[tuple[Instant, Any]] = []
@@ -268,11 +280,11 @@ def _applying(ctx: Context, name: str, model: str | None) -> list[tuple[Instant,
 
 
 @io_errors
-def limits(inp: Inputs, name: str) -> Limits:
+def limits(inp: Inputs, name: AccountArg) -> Limits:
     """The state file's limit entries in file order (past ones included); unreadable state is empty."""
     ctx = Context(inp)
     try:
-        state = _load_state(ctx, _limits_file(ctx, _shared(ctx, name)))
+        state = _load_state(ctx, _file_for(ctx, name))
     except _Invalid:
         return Limits([])
     out: list[Any] = []
@@ -292,12 +304,12 @@ def limits(inp: Inputs, name: str) -> Limits:
 
 
 @io_errors
-def available_at(inp: Inputs, name: str, model: str | None = None) -> str | None:
+def available_at(inp: Inputs, name: AccountArg, model: str | None = None) -> str | None:
     """When `name` is next available for `model`: None if now, else the latest applying `until` in UTC."""
     ctx = Context(inp)
-    name = _shared(ctx, name)
+    file = _file_for(ctx, name)
     now = instant_of(ctx.now())
-    later = [u for u, _ in _applying(ctx, name, model) if u > now]
+    later = [u for u, _ in _applying(ctx, file, model) if u > now]
     if not later:
         return None
     secs, nanos = max(later)

@@ -27,13 +27,19 @@ def parse_marker(fs: Fs, path: str) -> Marker:
     """Parse the marker at `path`. Returns kind `none` when there is nothing to read; a comma list gives kind `list`.
 
     Raises `MARKER_INVALID` for a FIFO or device, an unreadable or oversized file, an empty
-    file or an invalid first line. A directory or a dangling link is ignored.
+    file or an invalid first line. A directory or a dangling link is ignored, and a link that
+    cannot be followed for another reason is `MARKER_INVALID`.
     """
     try:
         fs.lstat(path)
-        st = fs.stat(path)
     except FsError:
         return _NONE
+    try:
+        st = fs.stat(path)
+    except FsError as e:
+        if e.code in ("ENOENT", "ENOTDIR", "ELOOP"):  # dangling
+            return _NONE
+        raise MultiAccountError(E.MARKER_INVALID, f"cannot follow marker: {e.code}", path) from e
     if st.type == DIR:
         return _NONE
     if st.type != FILE:

@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 MAX_DEPTH = 100
+# The longest file that is read as JSON; a longer one is not valid JSON (A3). Read it through this module, since
+# the tests of the rule lower it.
+MAX_JSON_BYTES = 64 << 20
 
 
 def _reject_constant(name: str) -> Any:
@@ -27,10 +31,10 @@ def depth(value: Any) -> int:
     return best
 
 
-def parse_json(data: bytes, max_depth: int | None = None) -> Any:
+def parse_json(data: bytes, max_depth: int | None = None, parse_int: Callable[[str], Any] | None = None) -> Any:
     """Parse strictly. Raises `ValueError` for invalid UTF-8, bad JSON or excessive nesting."""
     try:
-        value = json.loads(data.decode("utf-8"), parse_constant=_reject_constant)
+        value = json.loads(data.decode("utf-8"), parse_constant=_reject_constant, parse_int=parse_int)
     except (RecursionError, OverflowError) as e:
         raise ValueError("JSON too deeply nested or out of range") from e
     if max_depth is not None and depth(value) > max_depth:

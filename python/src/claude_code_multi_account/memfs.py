@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import io
 from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Any
@@ -15,7 +16,7 @@ _MAX_HOPS = 40
 
 
 class _Node:
-    __slots__ = ("type", "children", "content", "target", "dev", "ino", "mode", "mtime", "unreadable")
+    __slots__ = ("type", "children", "content", "target", "dev", "ino", "mode", "mtime", "unreadable", "unlistable", "unsearchable", "denied", "unwritable")
 
     def __init__(self, type_: str, dev: int, ino: int, mode: int, mtime: float) -> None:
         self.type = type_
@@ -27,6 +28,10 @@ class _Node:
         self.mode = mode
         self.mtime = mtime
         self.unreadable = False
+        self.unlistable = False
+        self.unsearchable = False
+        self.denied = False  # every look at the entry itself fails, while what is beside it can be reached
+        self.unwritable = False  # its entries cannot be added, renamed or removed
 
 
 class _Root:
@@ -123,6 +128,10 @@ class MemoryFs:
         ino = int(e["inode"]) if "inode" in e else self._new_ino()
         node = _Node(type_, dev, ino, mode, mtime)
         node.unreadable = bool(e.get("unreadable", False))
+        node.unlistable = bool(e.get("unlistable", False))
+        node.unsearchable = bool(e.get("unsearchable", False))
+        node.denied = bool(e.get("denied", False))
+        node.unwritable = bool(e.get("unwritable", False))
         if "inode" in e:
             self._by_inode[(dev, ino)] = node
         if type_ == FILE:
@@ -160,12 +169,14 @@ class MemoryFs:
             cur = stack[-1][1]
             if cur.type != DIR:
                 raise FsError("ENOTDIR", path)
-            if cur.unreadable:
+            if cur.unreadable or cur.unsearchable:
                 raise FsError("EACCES", path)
             hit = self._find(cur, comp)
             if hit is None:
                 raise FsError("ENOENT", path)
             name, child = hit
+            if child.denied:
+                raise FsError("EACCES", path)
             if child.type in LINK_TYPES and (queue or follow_last):
                 hops += 1
                 if hops > _MAX_HOPS:
@@ -194,6 +205,8 @@ class MemoryFs:
         pn = self._node(parent)
         if pn.type != DIR:
             raise FsError("ENOTDIR", path)
+        if pn.unsearchable or pn.unwritable:  # only what changes a directory comes here
+            raise FsError("EACCES", path)
         return pn, self.P.split(norm)[1][-1]
 
     def _must_not_exist(self, path: str) -> None:
@@ -228,7 +241,7 @@ class MemoryFs:
         n = self._node(path, True)
         if n.type != DIR:
             raise FsError("ENOTDIR", path)
-        if n.unreadable:
+        if n.unreadable or n.unlistable:
             raise FsError("EACCES", path)
         return sorted(n.children)
 
@@ -247,6 +260,9 @@ class MemoryFs:
         if n.type in (FIFO, DEVICE):
             return b""
         return n.content if cap is None else n.content[:cap]
+
+    def open_read(self, path: str, *, nofollow: bool = False) -> io.BytesIO:
+        return io.BytesIO(self.read_file(path, nofollow=nofollow))
 
     def mkdir(self, path: str, mode: int) -> None:
         self._must_not_exist(path)

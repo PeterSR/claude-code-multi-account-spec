@@ -7,14 +7,15 @@ from .context import Context
 from .errors import MultiAccountError
 from .inputs import Inputs
 from .ioerr import io_errors
-from .homes import is_other_login, known
+from .homes import known, refused
 from .limits import is_available, other_logins_first
 from .paths import is_valid_name
 
 
-def _members(ctx: Context, pool: str) -> list[str]:
+def members(ctx: Context, pool: str) -> list[str]:
     if not is_valid_name(pool):
         raise MultiAccountError(E.INVALID_NAME, f"invalid pool name {pool!r}")
+    ctx.require_listed(ctx.name_dirs())  # a list of members cannot say that one is missing
     for e in ctx.entries():
         if e.state == "ok":
             sf = ctx.spec_file(e)
@@ -28,16 +29,16 @@ def _members(ctx: Context, pool: str) -> list[str]:
     return [n for _, n in sorted(found)]
 
 
-def _first_available(ctx: Context, names: list[str], model: str | None) -> str | None:
-    """The first member that is free of limits and is not signed in to another login than it is meant for."""
-    return next((n for n in names if not is_other_login(ctx, ctx.gate(n)) and is_available(ctx, n, model)), None)
+def first_available(ctx: Context, names: list[str], model: str | None) -> str | None:
+    """The first member that is free of limits and is not refused (see `refused`)."""
+    return next((n for n in names if not refused(ctx, ctx.gate(n)) and is_available(ctx, n, model)), None)
 
 
 def _usable(ctx: Context, ref: str) -> bool:
-    """Whether a reference leads to one home that can be used now: it exists, and the login it is meant for has
-    not been replaced by another."""
+    """Whether a reference leads to one home that can be used now: it exists, its spec file is not invalid, and the
+    login it is meant for has not been replaced by another."""
     try:
-        return not is_other_login(ctx, ctx.gate(ref))
+        return not refused(ctx, ctx.gate(ref))
     except MultiAccountError:
         return False
 
@@ -58,22 +59,22 @@ def _rotation(order: list[str], current: str) -> list[str]:
 def pick(inp: Inputs, pool: str, model: str | None = None) -> str | None:
     """The available member with the highest priority (ties by name), or None."""
     ctx = Context(inp)
-    return _first_available(ctx, _members(ctx, pool), model)
+    return first_available(ctx, members(ctx, pool), model)
 
 
 @io_errors
 def next_in_pool(inp: Inputs, pool: str, current: str, model: str | None = None) -> str | None:
     """The next available member after `current` in pick order, wrapping; None if none."""
     ctx = Context(inp)
-    members = _members(ctx, pool)
+    order = members(ctx, pool)
     try:
         entry = ctx.gate(current)
     except MultiAccountError:
         pass
     else:
-        if entry.representative is not None and current not in members:
+        if entry.representative is not None and current not in order:
             current = entry.representative.name
-    return _first_available(ctx, other_logins_first(ctx, _rotation(members, current), current), model)
+    return first_available(ctx, other_logins_first(ctx, _rotation(order, current), current), model)
 
 
 def _check_all(ctx: Context, candidates: list[str]) -> None:
@@ -87,7 +88,8 @@ def pick_from(inp: Inputs, candidates: list[str], model: str | None = None) -> s
     """The first available account of an ordered list (normally `Resolution.candidates`).
 
     Candidates that are not usable accounts are skipped, not errors, and so is a home where another account
-    is signed in than the one it is meant for; one that is not a reference is `INVALID_NAME`.
+    is signed in than the one it is meant for, or whose spec file is invalid; one that is not a reference is
+    `INVALID_NAME`.
     """
     ctx = Context(inp)
     _check_all(ctx, candidates)
@@ -103,6 +105,11 @@ def next_from(inp: Inputs, candidates: list[str], current: str, model: str | Non
     """
     ctx = Context(inp)
     _check_all(ctx, candidates)
+    for ref in (current, *candidates):  # every one is compared with current, so none may be left unknown
+        try:
+            ctx.gate(ref)  # one that cannot be followed is IO_ERROR, any other failure is found again below
+        except MultiAccountError:
+            pass
 
     def same(c: str) -> bool:
         return c == current or ctx.same_account(known(ctx, c), known(ctx, current))
@@ -118,4 +125,4 @@ def next_from(inp: Inputs, candidates: list[str], current: str, model: str | Non
 @io_errors
 def pool_members(inp: Inputs, pool: str) -> list[str]:
     """Members of `pool` in `pick` order, without looking at availability."""
-    return _members(Context(inp), pool)
+    return members(Context(inp), pool)

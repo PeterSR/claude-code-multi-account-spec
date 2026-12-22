@@ -72,7 +72,7 @@ def test_create_add_rename_list_and_remove_aliases(tmp_path: Path) -> None:
 
     assert add_alias(inp, "work", "caterflow").aliases == ["caterflow", "work"]
     accounts = {a.name: a for a in list_accounts(inp).accounts}
-    assert sorted(accounts) == ["caterflow", "default", "work"]
+    assert sorted(accounts) == ["caterflow", "work"]  # plain claude has not been used here
     assert {accounts[n].home for n in ("caterflow", "work")} == {created.home}
     assert {accounts[n].config_dir for n in ("caterflow", "work")} == {created.config_dir}
     assert accounts["work"].state == "ok"
@@ -97,7 +97,7 @@ def test_create_add_rename_list_and_remove_aliases(tmp_path: Path) -> None:
     assert resolve_reference(inp, created.home).homes == ["bigco"]
 
     assert remove_alias(inp, "work").aliases == ["bigco"]
-    assert [a.name for a in list_accounts(inp).accounts] == ["default", "bigco"]
+    assert [a.name for a in list_accounts(inp).accounts] == ["bigco"]
     assert _code(lambda: remove_alias(inp, "bigco")) == "LAST_ALIAS"  # the home is never removed with its last name
     assert Path(created.config_dir).is_dir()
     assert not (data / "aliases.lock").exists()
@@ -113,7 +113,7 @@ def test_a_link_next_to_an_alias_file_is_only_made_when_asked_for(tmp_path: Path
     assert add_alias(inp, "work", "linked", link=True).aliases == ["linked", "work"]
     assert os.readlink(home / ".claude-linked") == created.config_dir
     assert (data / "aliases" / "linked").read_text().strip() == created.home  # the file is there as well
-    assert [a.name for a in list_accounts(inp).accounts] == ["default", "linked", "work"]
+    assert [a.name for a in list_accounts(inp).accounts] == ["linked", "work"]
 
     assert rename_alias(inp, "linked", "moved").aliases == ["moved", "work"]
     assert os.readlink(home / ".claude-moved") == created.config_dir  # the link moves with its alias

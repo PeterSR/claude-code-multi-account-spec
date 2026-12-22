@@ -8,7 +8,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
-from .fs import Fs
+from .fs import Fs, FsError
+from .paths import fold
 from .timeutil import Clock
 
 if TYPE_CHECKING:
@@ -56,7 +57,7 @@ class ResolveOptions:
 class Inputs:
     """Everything an operation may look at. Nothing is read from process globals.
 
-    `platform` is `linux`, `darwin` or `win32`. `clock` is needed by write operations,
+    `cwd` is the physical working directory, None when it is gone. `platform` is `linux`, `darwin` or `win32`. `clock` is needed by write operations,
     `processes` by B3. `case_insensitive` says whether the filesystem folds case.
     `user_name` (B1) and `can_create_symlinks` (B7) stand for the OS user database and a symlink
     probe, which `from_process` fills. `lock_wait` bounds, in seconds, how long a write waits for
@@ -66,7 +67,7 @@ class Inputs:
     """
 
     env: Mapping[str, str]
-    cwd: str
+    cwd: str | None
     home: str
     platform: str
     fs: Fs
@@ -80,6 +81,7 @@ class Inputs:
     lock_wait: float = 0.0
     usage_source: Callable[[UsageLogin], UsageReport | None] | None = None
     home_id: Callable[[], str] | None = None
+    temp_suffix: Callable[[], str] | None = None  # "<pid>.<12 hex>" of the names beside a destination, for tests
 
 
 def platform_name() -> str:
@@ -91,17 +93,44 @@ def platform_name() -> str:
     return "linux"
 
 
+# The variables that the library reads, as they are usually spelled.
+_READ_VARIABLES = (
+    "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "APPDATA", "CLAUDECODE",
+    "CLAUDE_CODE_CUSTOM_OAUTH_URL", "CLAUDE_CODE_FORCE_WINDOWS_CREDMAN", "CLAUDE_CODE_MULTI_ACCOUNT",
+    "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+    "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_FOUNDRY",
+    "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR",
+    "LOCALAPPDATA", "USER", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
+)
+
+
+def _usual_spelling(env: Mapping[str, str]) -> dict[str, str]:
+    """Windows finds a variable whatever its case, and a copy of the environment does not. Gives the variables that
+    the library reads their usual spelling. Of several spellings the usual one wins, then the first. Case is that of
+    ASCII letters, so `key.upper()` would be too much."""
+    out = dict(env)
+    usual = {fold(name): name for name in _READ_VARIABLES}
+    for key, value in env.items():
+        name = usual.get(fold(key))
+        if name is not None and name != key:
+            out.setdefault(name, value)
+            del out[key]
+    return out
+
+
 def from_process(env: Mapping[str, str] | None = None) -> Inputs:
     """Build `Inputs` from the running process: environment, physical cwd, home, real FS and clock.
 
-    The working directory is `realpath(".")`, never `$PWD`. The process table and the caller's
-    pid domain follow Claude Code's formulas (SPEC B3), `can_create_symlinks` is found by creating
-    and removing a file symlink in `$HOME`, and `user_name` comes from the OS user database.
+    The working directory is the physical one, never `$PWD`, and None when it has been deleted. The process table and
+    the caller's pid domain follow Claude Code's formulas (SPEC B3), `can_create_symlinks` is found on Windows by
+    creating and removing a file symlink in `$HOME` (elsewhere it is True), and `user_name` comes from the OS user
+    database.
     """
     from .osfs import OsFs
     from .process import (
         OsProcessTable,
         os_pid_domain,
+        os_user_home,
         os_user_name,
         probe_symlinks,
     )
@@ -109,13 +138,25 @@ def from_process(env: Mapping[str, str] | None = None) -> Inputs:
 
     environ = dict(os.environ if env is None else env)
     platform = platform_name()
-    home = environ.get("USERPROFILE") if platform == "win32" else environ.get("HOME")
+    if platform == "win32":
+        environ = _usual_spelling(environ)
+    home = environ.get("USERPROFILE" if platform == "win32" else "HOME")
     if not home:
-        home = os.path.expanduser("~")
+        home = os_user_home()
     fs = OsFs()
+    cwd: str | None
+    try:
+        cwd = os.getcwd()
+    except OSError:
+        cwd = None
+    else:
+        try:
+            cwd = fs.realpath(cwd)
+        except FsError:
+            pass
     return Inputs(
         env=environ,
-        cwd=os.path.realpath("."),
+        cwd=cwd,
         home=home,
         platform=platform,
         fs=fs,
@@ -123,7 +164,7 @@ def from_process(env: Mapping[str, str] | None = None) -> Inputs:
         processes=OsProcessTable(platform),
         caller_pid_domain=os_pid_domain(platform),
         user_name=os_user_name(),
-        can_create_symlinks=probe_symlinks(fs, home),
+        can_create_symlinks=probe_symlinks(fs, home) if platform == "win32" else True,
         case_insensitive=platform in ("win32", "darwin"),
         lock_wait=2.0,
     )

@@ -5,20 +5,53 @@ from __future__ import annotations
 from dataclasses import dataclass, field, fields, is_dataclass
 from typing import Any, ClassVar
 
+_WARNING_MESSAGES = {
+    "EMPTY_ENV": "an empty environment variable is treated as unset",
+    "ENV_NOT_APPLIED": "CLAUDE_CODE_MULTI_ACCOUNT was not applied: claude ignores it",
+    "NON_CANONICAL_CONFIG_DIR": "CLAUDE_CONFIG_DIR is not the canonical path of its account",
+    "NOT_A_DIRECTORY": "an account entry is not a directory",
+    "MARKER_IGNORED_IN_REPO": "a marker file in a git repository was ignored",
+    "RESERVED_NAME": "this account name is reserved",
+    "CANDIDATE_UNAVAILABLE": "a later marker list entry is not a usable account",
+    "LOGIN_MISMATCH": "another account is signed in than the one this home is meant for",
+    "LOGIN_UNKNOWN": "who is signed in cannot be checked: the global config cannot be read",
+    "CWD_UNAVAILABLE": "the working directory is gone, so which account it belongs to is not known",
+    "ACCOUNT_UNAVAILABLE": "this account cannot be looked into, so whether it claims the working directory is not known",
+    "NAME_NOT_USABLE": "Claude Code has run on this directory, but its name cannot be the name of an account",
+    "LISTING_FAILED": "this directory cannot be listed, so accounts may be missing",
+    "CONFIG_DIR_MISSING": "CLAUDE_CONFIG_DIR does not name a directory that is there",
+    "CONFIG_DIR_REDIRECTED": "the settings of this account set CLAUDE_CONFIG_DIR, so its sessions are elsewhere",
+    "DEFAULT_UNUSED": "no account applies and ~/.claude is not in use: Claude Code will ask for a sign-in",
+}
+
 
 @dataclass(frozen=True)
 class SpecWarning:
-    """A non-fatal finding `{code, message, path?}`; `message` defaults to the code."""
+    """A non-fatal finding `{code, message, path?, target?}`. Only `CONFIG_DIR_REDIRECTED` has a `target`: where the
+    sessions of the account are, as its settings say."""
 
     _omit_none: ClassVar[bool] = True
 
     code: str
     path: str | None = None
     message: str | None = None
+    target: str | None = None
 
     def __post_init__(self) -> None:
         if self.message is None:
-            object.__setattr__(self, "message", self.code)
+            object.__setattr__(self, "message", _WARNING_MESSAGES.get(self.code, self.code))
+
+
+def sort_warnings(warnings: list[SpecWarning]) -> list[SpecWarning]:
+    """The order of every result: those without a path first, as they were found, then by path and code."""
+
+    def key(w: SpecWarning) -> tuple[bool, bytes, str]:
+        if not w.path:
+            return False, b"", ""
+        # bytewise; a path can hold what the file system gave and UTF-8 does not
+        return True, w.path.encode("utf-8", "surrogatepass"), w.code
+
+    return sorted(warnings, key=key)
 
 
 @dataclass(frozen=True)
@@ -57,7 +90,8 @@ class AccountList:
 
 @dataclass(frozen=True)
 class LaunchEnv:
-    """Environment delta to launch an account: variables to set and to unset."""
+    """A change to the environment that starts Claude Code on an account: variables to set and to unset. Apply all
+    of it, with `apply_env`."""
 
     set: dict[str, str]
     unset: list[str]
@@ -159,16 +193,97 @@ class Login:
 
 
 @dataclass(frozen=True)
-class AccountDir:
-    """B1: one account to look in: its name, its config home and its global config file (A1), which
-    for `default` is outside the config home. Every account has its own; "global" is Claude Code's
-    word for "not per project". The file may not exist."""
+class DetectedAccount:
+    """An account as `detect`, `select_accounts` and `account_at` describe it. Give it to an operation in place of a
+    name (`login`, `usage`, `sessions_for`, ...) to read its data, and its `launch_env` to `apply_env` to start
+    Claude Code on it.
 
-    name: str
+    `name` is None for the kind `custom`. `label` is what to show to a person: the name, or the directory of an account
+    without one; it is not a reference. `projects_dir` is where its transcripts are, links followed: two accounts can
+    share one, it may not exist, and a path found by walking it goes to `account_of_file`. `overridden_by` names what
+    still replaces the login when Claude Code is started with `launch_env`, such as an API key in the environment;
+    empty when nothing does, and None when it was not read, which is so only with `logins=False`. `home` is the id of a managed home. `kind` is
+    `managed`, `plain`, `default` or `custom`; most programs do not need it. `config_dir` holds its sessions and
+    settings: do not export it as `CLAUDE_CONFIG_DIR`, use `launch_env`. `global_config` is the path of its
+    `.claude.json`, which may not exist. Store data about the account under `key`.
+    """
+
+    name: str | None
     home: str | None
+    kind: str
+    aliases: list[str]
     config_dir: str
     global_config: str
     login: Login | None  # who is signed in there; two accounts can have the same one
+    launch_env: LaunchEnv
+    key: str
+    # about the directory: "ok", "unreadable", or "missing" when nothing is there, or a file, or a link that leads
+    # nowhere. Missing is normal for `default` and a new account. Only `account_at` gives it
+    state: str | None = None
+    label: str = ""
+    projects_dir: str = ""
+    overridden_by: list[str] | None = None
+    _omit_if_none: ClassVar[tuple[str, ...]] = ("state",)
+
+
+@dataclass(frozen=True)
+class UnavailableAccount:
+    """A directory or link that is there and cannot be looked into, for example because its drive is not mounted.
+    `state` is `dangling`, `unreadable` or `conflict`. A program that deletes data about accounts it no longer
+    finds has to keep that of these."""
+
+    name: str | None
+    home: str | None
+    kind: str
+    config_dir: str
+    state: str
+    key: str
+    label: str = ""  # what to show to a person, as in `DetectedAccount`
+
+
+@dataclass(frozen=True)
+class Detected:
+    """The result of `detect` (A2).
+
+    `accounts` are the accounts to read, each directory once. `current` is the account this process runs on, None
+    when it is on none; its directory is in `accounts` too, or in `unavailable`, and its `global_config`, `login`
+    and `launch_env` are the ones in use now. `complete` says that everything could be listed, `unavailable` is empty
+    and `CLAUDE_CONFIG_DIR` does not name a missing directory. It says nothing about custom directories, except the
+    one this process runs on.
+
+    Delete a record you have stored when you have just read the directory it came from and the record is not in it.
+    An account that is not in `accounts` is no reason to delete, since the empty mount point of a drive that is not
+    mounted cannot be told from a directory that has not been used. For data you cannot tie to a directory you read,
+    `complete` must be True as well.
+    """
+
+    accounts: list[DetectedAccount]
+    current: DetectedAccount | None
+    default: DetectedAccount | None
+    unavailable: list[UnavailableAccount]
+    complete: bool
+    warnings: list[SpecWarning]
+
+
+@dataclass(frozen=True)
+class LaunchResult:
+    """The result of `launch_env` (B1): the change to the environment (`set`, `unset`, for `apply_env`) and what it
+    is about.
+
+    `account` is the name of the account, None when `CLAUDE_CONFIG_DIR` names a directory without one. When what
+    applies is `default` and `~/.claude` leads to a named account, it is that name, and the login that runs can be
+    another: take it from `detect(...).current`. `source` is `env`, `config-dir`, `marker-file`, `claim` or
+    `default`. `candidates` are the accounts there were to choose from when a marker names several or a pool.
+    `overridden_by` lists what replaces the login of the account and is still there after the change.
+    """
+
+    set: dict[str, str]
+    unset: list[str]
+    account: str | None
+    source: str
+    candidates: list[str]
+    warnings: list[SpecWarning]
+    overridden_by: list[str]
 
 
 @dataclass(frozen=True)
@@ -298,25 +413,41 @@ class SessionOwner:
 class SessionLocation:
     """B4: one transcript of a session id (`locate_session`)."""
 
-    account: str
+    account: str | None  # None for a directory without a name: show `config_dir` then
     home: str | None
+    config_dir: str
     slug: str
     transcript_path: str
     mtime: str
     cwd: str | None
     status: str  # "live" | "unknown" | "dead" | "none"
     owner: SessionOwner | None
-    orgs_seen: list[str]
+    orgs_seen: list[str] | None  # None when the transcript was not read (`scan=False`), as `cwd` and `owner` are
 
 
 @dataclass(frozen=True)
 class AccountSession:
-    """B4: one entry of `sessions_for_all`."""
+    """B4: one entry of `sessions_for_all` and `all_sessions`."""
 
-    account: str
+    account: str | None  # None for a directory without a name: show `config_dir` then
     home: str | None
+    config_dir: str
     id: str
     mtime: str
+    slug: str = ""  # the project folder name
+    transcript_path: str = ""
+
+
+@dataclass(frozen=True)
+class AllSessions:
+    """B4: the result of `all_sessions`. `unread` are the paths that may hold more sessions and cannot be read:
+    directories, links that lead nowhere, and transcripts. When it is empty, everything that can hold sessions of an
+    account was read. Two things are not in it: a transcript that is a link itself, which is never listed, and an
+    account whose settings send its sessions to another directory, which `detect` has the warning
+    `CONFIG_DIR_REDIRECTED` for."""
+
+    sessions: list[AccountSession]
+    unread: list[str]
 
 
 @dataclass(frozen=True)
@@ -347,6 +478,11 @@ class MoveResult:
     copied: list[str]
     skipped: list[str]
     resume: Resume
+    # Old transcripts in the destination that somebody added to while they were replaced, which only happens with a
+    # fast-forward: full paths, and the files stay beside the new ones. Tell the user where they are: lines in them may
+    # be missing from the session, and they can be deleted once the user has seen to that. Empty otherwise.
+    kept: list[str] = field(default_factory=list)
+    _omit_if_empty: ClassVar[tuple[str, ...]] = ("kept",)
 
 
 @dataclass(frozen=True)
@@ -373,6 +509,10 @@ class Session:
     pid: int
     session_id: str | None
     status: str  # "live" | "dead" | "unknown"
+    # the record as Claude Code wrote it, only with `records=True`. Its fields are Claude Code's and may change or
+    # be missing. Do not pass it on unread
+    record: dict[str, Any] | None = None
+    _omit_if_none: ClassVar[tuple[str, ...]] = ("record",)
 
 
 @dataclass(frozen=True)
@@ -399,6 +539,11 @@ class HandoverResult:
 
     copied: list[str]
     skipped: list[str]
+    # Old transcripts in the destination that somebody added to while they were replaced, which only happens with a
+    # fast-forward: full paths, and the files stay beside the new ones. Tell the user where they are: lines in them may
+    # be missing from the session, and they can be deleted once the user has seen to that. Empty otherwise.
+    kept: list[str] = field(default_factory=list)
+    _omit_if_empty: ClassVar[tuple[str, ...]] = ("kept",)
 
 
 @dataclass(frozen=True)
@@ -420,12 +565,15 @@ def jsonable(value: Any) -> Any:
     """
     if is_dataclass(value) and not isinstance(value, type):
         omit = getattr(type(value), "_omit_none", False)
+        omitted = getattr(type(value), "_omit_if_none", ())
+        unset = getattr(type(value), "_omit_if_empty", ())
         out: dict[str, Any] = {}
         for f in fields(value):
             v = getattr(value, f.name)
-            if omit and v is None:
+            if v is None and (omit or f.name in omitted) or f.name in unset and not v:
                 continue
-            out[_camel(f.name)] = jsonable(v)
+            # a session record is JSON already, and can be nested deeper than this can follow
+            out[_camel(f.name)] = v if f.name == "record" else jsonable(v)
         return out
     if isinstance(value, dict):
         return {k: jsonable(v) for k, v in value.items()}

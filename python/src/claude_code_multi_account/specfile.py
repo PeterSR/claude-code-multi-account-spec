@@ -7,10 +7,10 @@ from collections.abc import Callable
 from typing import Any
 
 from . import errors as E
-from .atomic import lock_dir, write_file_atomic
+from . import jsonio
+from .atomic import Planned, locked, write_file_atomic
 from .context import SPEC_FILE, Context, Entry
 from .errors import MultiAccountError
-from .fs import FsError
 from .inputs import Inputs
 from .ioerr import io_errors
 from .models import Claims
@@ -31,63 +31,56 @@ def spec_file(inp: Inputs, name: str) -> dict[str, Any] | None:
     return sf.data
 
 
-def _modify(
+def spec_lock(ctx: Context, entry: Entry) -> str:
+    return ctx.P.join(entry.dir, SPEC_FILE) + ".lock"
+
+
+def merge_spec(
     ctx: Context, entry: Entry, change: Callable[[dict[str, Any], bool], dict[str, Any] | None]
-) -> dict[str, Any] | None:
-    """Under the lock read the file (absent: `{"version": 1}`), apply `change(data, existed)`.
+) -> dict[str, Any]:
+    """With the lock held, read the file (absent: `{"version": 1}`) and apply `change(data, existed)`.
 
     `change` returns the new object to write, or None to write nothing. The result is the object
     written, or the unchanged one.
     """
     path = ctx.P.join(entry.dir, SPEC_FILE)
-    clock = ctx.inp.clock
-    if clock is None:
-        raise ValueError("this operation needs Inputs.clock")
-    with lock_dir(ctx.fs, path + ".lock", clock, ctx.inp.lock_wait):
-        sf = ctx.read_spec_fresh(entry)
-        if sf.kind == "invalid":
-            raise _invalid(path)
-        existed = sf.kind == "ok"
-        data: dict[str, Any] = dict(sf.data) if sf.data is not None else {"version": 1}
-        new = change(json.loads(json.dumps(data)), existed)
-        if new is None:
-            return data
-        if not ctx.valid_spec_data(new):
-            raise MultiAccountError(E.INVALID_ENTRY, "result is not a valid spec file")
-        write_file_atomic(ctx.fs, ctx.P, path, json.dumps(new, indent=2).encode("utf-8"))
-        return new
+    sf = ctx.read_spec_fresh(entry)
+    if sf.kind == "invalid":
+        raise _invalid(path)
+    existed = sf.kind == "ok"
+    data: dict[str, Any] = dict(sf.data) if sf.data is not None else {"version": 1}
+    new = change(json.loads(json.dumps(data)), existed)
+    if new is None:
+        return data
+    if not ctx.valid_spec_data(new):
+        raise MultiAccountError(E.INVALID_ENTRY, "result is not a valid spec file")
+    encoded = json.dumps(new, indent=2).encode("utf-8")
+    if len(encoded) > jsonio.MAX_JSON_BYTES:  # it would not be read again
+        raise MultiAccountError(E.INVALID_ENTRY, "the result is not a valid spec file")
+    write_file_atomic(ctx.fs, ctx.P, path, encoded)
+    return new
 
 
 @io_errors
 def update_spec_file(inp: Inputs, name: str, patch: dict[str, Any]) -> dict[str, Any]:
     """Merge `patch` into the spec file: a None value deletes the key. Unknown keys are kept."""
-    ctx = Context(inp)
-    entry = ctx.gate(name)
-    if not isinstance(patch, dict):
-        raise MultiAccountError(E.INVALID_ENTRY, "patch must be an object")
 
-    def change(data: dict[str, Any], existed: bool) -> dict[str, Any] | None:
-        for k, v in patch.items():
-            if v is None:
-                data.pop(k, None)
-            else:
-                data[k] = v
-        return data
+    def plan(ctx: Context) -> Planned[dict[str, Any]]:
+        entry = ctx.gate(name)
+        if not isinstance(patch, dict):
+            raise MultiAccountError(E.INVALID_ENTRY, "patch must be an object")
 
-    result = _modify(ctx, entry, change)
-    assert result is not None
-    return result
+        def change(data: dict[str, Any], existed: bool) -> dict[str, Any] | None:
+            for k, v in patch.items():
+                if v is None:
+                    data.pop(k, None)
+                else:
+                    data[k] = v
+            return data
 
+        return Planned(spec_lock(ctx, entry), lambda: merge_spec(ctx, entry, change))
 
-def _same_dir(ctx: Context, a: str, b: str) -> bool:
-    """Same directory by `(dev, ino)`; when either cannot be stat'ed, equal normalised paths."""
-    try:
-        sa, sb = ctx.fs.stat(a), ctx.fs.stat(b)
-        return (sa.dev, sa.ino) == (sb.dev, sb.ino)
-    except FsError:
-        pass
-    na, nb = ctx.P.normalize(a), ctx.P.normalize(b)
-    return fold(na) == fold(nb) if ctx.case_insensitive else na == nb
+    return locked(inp, plan)
 
 
 def _expand(ctx: Context, directory: str) -> str:
@@ -115,15 +108,9 @@ def _directories(data: dict[str, Any]) -> list[str]:
     return list(d) if isinstance(d, list) else []
 
 
-@io_errors
-def claim(inp: Inputs, name: str, directory: str) -> Claims:
-    """Add `directory` to the account's claims (stored as `~/...` below home).
-
-    `CLAIM_CONFLICT` when another account already claims the same directory.
-    """
-    ctx = Context(inp)
-    entry = ctx.gate(name)
-    expanded = _expand(ctx, directory)
+def _unclaimed_by_others(ctx: Context, entry: Entry, expanded: str) -> None:
+    """Fails when another account claims the directory, or when that cannot be found out."""
+    ctx.require_listed(ctx.name_dirs())
     for other in ctx.primaries():
         if other is entry or other is entry.representative:
             continue
@@ -131,45 +118,55 @@ def claim(inp: Inputs, name: str, directory: str) -> Claims:
         if sf.kind == "invalid":
             raise _invalid(sf.path)
         for c in ctx.claims(other):
-            if _same_dir(ctx, c, expanded):
+            if ctx.same_dir(c, expanded):
                 raise MultiAccountError(E.CLAIM_CONFLICT, f"{other.name!r} already claims {expanded}", expanded)
-    stored = _stored_form(ctx, expanded)
 
-    def change(data: dict[str, Any], existed: bool) -> dict[str, Any] | None:
-        for d in _directories(data):
-            e = ctx.expand_claim(d)
-            if e is not None and _same_dir(ctx, e, expanded):
-                return None
-        data["directories"] = _directories(data) + [stored]
-        return data
 
-    result = _modify(ctx, entry, change)
-    return Claims(_directories(result) if result is not None else [])
+@io_errors
+def claim(inp: Inputs, name: str, directory: str) -> Claims:
+    """Add `directory` to the account's claims (stored as `~/...` below home).
+
+    `CLAIM_CONFLICT` when another account already claims the same directory.
+    """
+
+    def plan(ctx: Context) -> Planned[Claims]:
+        entry = ctx.gate(name)
+        expanded = _expand(ctx, directory)
+        _unclaimed_by_others(ctx, entry, expanded)
+
+        def change(data: dict[str, Any], existed: bool) -> dict[str, Any] | None:
+            for d in _directories(data):
+                e = ctx.expand_claim(d)
+                if e is not None and ctx.same_dir(e, expanded):
+                    return None
+            data["directories"] = _directories(data) + [_stored_form(ctx, expanded)]
+            return data
+
+        return Planned(spec_lock(ctx, entry), lambda: Claims(_directories(merge_spec(ctx, entry, change))))
+
+    return locked(inp, plan)
 
 
 @io_errors
 def unclaim(inp: Inputs, name: str, directory: str) -> Claims:
     """Remove every claim of the account that is the same directory as `directory`."""
-    ctx = Context(inp)
-    entry = ctx.gate(name)
-    expanded = _expand(ctx, directory)
-    pre = ctx.read_spec_fresh(entry)
-    if pre.kind == "invalid":
-        raise _invalid(pre.path)
-    if pre.kind == "none":
-        return Claims([])
 
-    def change(data: dict[str, Any], existed: bool) -> dict[str, Any] | None:
-        kept = [d for d in _directories(data) if not _same_claim(ctx, d, expanded)]
-        if len(kept) == len(_directories(data)):
-            return None
-        data["directories"] = kept
-        return data
+    def plan(ctx: Context) -> Planned[Claims]:
+        entry = ctx.gate(name)
+        expanded = _expand(ctx, directory)
 
-    result = _modify(ctx, entry, change)
-    return Claims(_directories(result) if result is not None else [])
+        def change(data: dict[str, Any], existed: bool) -> dict[str, Any] | None:
+            kept = [d for d in _directories(data) if not _same_claim(ctx, d, expanded)]
+            if len(kept) == len(_directories(data)):
+                return None
+            data["directories"] = kept
+            return data
+
+        return Planned(spec_lock(ctx, entry), lambda: Claims(_directories(merge_spec(ctx, entry, change))))
+
+    return locked(inp, plan)
 
 
 def _same_claim(ctx: Context, stored: str, expanded: str) -> bool:
     e = ctx.expand_claim(stored)
-    return e is not None and _same_dir(ctx, e, expanded)
+    return e is not None and ctx.same_dir(e, expanded)

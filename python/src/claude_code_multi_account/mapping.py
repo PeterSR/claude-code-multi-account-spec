@@ -15,7 +15,8 @@ _Mapped = tuple[str | None, bool, str | None]
 
 
 def map_config_dir_in(ctx: Context, value: str) -> _Mapped:
-    """The mapping table. Rows 1 to 4 range over ok named accounts, 5 and 6 add `default`."""
+    """The mapping table. Rows 1 to 4 range over ok named accounts, 5 and 6 add `default`. The account is None for
+    `foreign`."""
     entries = ctx.entries()
     named = [e for e in entries if e.name != "default" and e.state == "ok"]
     for e in named:
@@ -42,7 +43,7 @@ def map_config_dir_in(ctx: Context, value: str) -> _Mapped:
     except FsError:
         target = None
     if target is not None:
-        for e in [*named, entries[0]]:
+        for e in [*named, *(d for d in entries[:1] if d.state == "ok")]:
             try:
                 if ctx.fs.realpath(e.dir) == target:
                     return e.name, False, "resolved-target"
