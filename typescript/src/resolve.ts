@@ -105,7 +105,9 @@ export const loginWarnings = (ctx: Ctx, check: LoginCheck, entry: Entry, globalC
     ? [warn("LOGIN_MISMATCH", "another account is signed in than the one this home is meant for", specPath(ctx, entry))]
     : check === "unclear"
       ? [warn("LOGIN_UNKNOWN", "who is signed in cannot be checked: the global config cannot be read", globalConfig)]
-      : [];
+      : check === "spec-invalid"
+        ? [warn("LOGIN_UNKNOWN", "whether the right account is signed in cannot be checked: the spec file of this home is invalid", specPath(ctx, entry))]
+        : [];
 
 /** Result for a bound account. `bindPath` is the ACCOUNT_NOT_FOUND path (marker file or claimed directory). */
 async function bindAccount(
@@ -126,9 +128,12 @@ async function bindAccount(
     const globalConfig = await ctx.globalConfigPath(name);
     // config-dir has its own global config, checked by the caller
     const check = await checkLogin(ctx, entry, globalConfig);
-    if (check === "other" && (source === "marker-file" || source === "claim")) {
+    if (source === "marker-file" || source === "claim") {
       const path = specPath(ctx, entry);
-      throw new MultiAccountError("LOGIN_MISMATCH", `another account is signed in to ${name} than the one it is meant for`, path);
+      if (check === "other") throw new MultiAccountError("LOGIN_MISMATCH", `another account is signed in to ${name} than the one it is meant for`, path);
+      if (check === "spec-invalid") {
+        throw new MultiAccountError("SPEC_FILE_INVALID", `invalid spec file, so whether the right account is signed in to ${name} cannot be checked`, path);
+      }
     }
     w.push(...loginWarnings(ctx, check, entry, globalConfig));
   }

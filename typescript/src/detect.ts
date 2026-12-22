@@ -1,7 +1,7 @@
 import { byteCompare, fold } from "./bytes.js";
 import { Ctx, isValidName } from "./ctx.js";
 import type { Entry } from "./ctx.js";
-import { envDelta, keptDelta, launchDelta, overriddenBy, readSettings } from "./env.js";
+import { envDelta, keptDelta, launchDelta, readSettings, settingsText, stillOverriddenBy } from "./env.js";
 import { guarded, MultiAccountError, sortWarnings } from "./errors.js";
 import type { Warning } from "./errors.js";
 import { fsCode, identityKey } from "./fs.js";
@@ -80,8 +80,7 @@ export class Describer {
 
   /** What replaces the login of an account that is started with its `launchEnv`, null without logins. */
   private async stillOverriddenBy(configDir: string): Promise<string[] | null> {
-    if (!this.logins) return null;
-    return (await overriddenBy(this.ctx, configDir)).filter((k) => k !== "CLAUDE_SECURESTORAGE_CONFIG_DIR");
+    return this.logins ? stillOverriddenBy(this.ctx, configDir) : null;
   }
 
   private async describe(e: Entry, configDir: string, globalConfig: string, launchEnv: LaunchEnv): Promise<DetectedAccount> {
@@ -389,14 +388,18 @@ export function notADirectory(paths: readonly string[]): Warning[] {
 
 /** Says that the settings of an account set `CLAUDE_CONFIG_DIR`, so that its sessions are elsewhere (A1). */
 export async function redirectWarnings(ctx: Ctx, configDir: string): Promise<Warning[]> {
-  const to = (await readSettings(ctx, configDir)).settingsEnv["CLAUDE_CONFIG_DIR"] ?? "";
+  const { settingsEnv } = await readSettings(ctx, configDir);
+  if (!Object.hasOwn(settingsEnv, "CLAUDE_CONFIG_DIR")) return [];
+  const value = settingsEnv["CLAUDE_CONFIG_DIR"];
+  const to = settingsText(value);
   if (to === "" || (ctx.P.isAbsolute(to) && (await ctx.key(to)) === (await ctx.key(configDir)))) return [];
+  const where = typeof value === "string" ? `in ${value}` : "somewhere else";
   return [
     {
       code: "CONFIG_DIR_REDIRECTED",
-      message: `the settings of this account set CLAUDE_CONFIG_DIR, so its sessions are in ${to}`,
+      message: `the settings of this account set CLAUDE_CONFIG_DIR, so its sessions are ${where}`,
       path: ctx.P.join(configDir, "settings.json"),
-      target: to,
+      ...(typeof value === "string" ? { target: value } : {}),
     },
   ];
 }
@@ -476,7 +479,8 @@ export async function chosen(ctx: Ctx, refs: readonly string[]): Promise<Entry[]
 /**
  * `selectAccounts(names, {logins})` (B1): the accounts a tool should look in, each directory once, as `detect` describes
  * them. Without `names` it is every account that is in use, has a name and can be read, `default` first, then by name,
- * and `IO_ERROR` when which there are cannot be found out. Otherwise it is the references given, in that order. One
+ * and `IO_ERROR` when which there are cannot be found out. A managed directory without a name is only in `detect`, which
+ * is the one to use for everything on this machine. Otherwise it is the references given, in that order. One
  * that does not exist is an error, never skipped. An alias is given under the name of its group's representative.
  */
 export function selectAccounts(inputs: Inputs, names?: readonly string[] | null, opts: DetectOptions = {}): Promise<NamedAccount[]> {

@@ -190,6 +190,12 @@ describe("login warnings", () => {
       assert.deepEqual(logins((await resolve(at)).warnings), [["LOGIN_MISMATCH", spec(wrong)]]);
       assert.deepEqual(logins((await launchEnv(at)).warnings), [["LOGIN_MISMATCH", spec(wrong)]]);
     }
+    // an invalid spec file: which login was recorded is not known, and the warning names that file
+    await writeFile(spec(wrong), '{"version":1,"directories":5}');
+    await writeFile(join(project, ".claude-code-multi-account"), "work,wrong\n");
+    assert.deepEqual(logins((await resolve(inp, { ceilingDirs: [home] })).warnings), [["LOGIN_UNKNOWN", spec(wrong)]]);
+    await writeFile(join(project, ".claude-code-multi-account"), "wrong\n");
+    await assert.rejects(resolve(inp, { ceilingDirs: [home] }), (e: unknown) => e instanceof MultiAccountError && e.code === "SPEC_FILE_INVALID" && e.path === spec(wrong));
   });
 });
 

@@ -354,7 +354,7 @@ export function removeAlias(inputs: Inputs, alias: string, opts: AliasOptions = 
 // ---- the login a home is meant for (A3)
 
 /** What a home's recorded login says about the current one. */
-export type LoginCheck = "fine" | "unclear" | "other";
+export type LoginCheck = "fine" | "unclear" | "other" | "spec-invalid";
 
 /** The login recorded with `confirmLogin`, null when none or the spec file is invalid. */
 export async function expectedLogin(ctx: Ctx, e: Entry): Promise<Login | null> {
@@ -364,9 +364,11 @@ export async function expectedLogin(ctx: Ctx, e: Entry): Promise<Login | null> {
 
 /**
  * Compares the login a home is meant for with the one in the global config `gc`. Nothing recorded, signed out and
- * replaced by settings are all fine: no other account is billed.
+ * replaced by settings are all fine: no other account is billed. An invalid spec file is not: which login it recorded
+ * is not known.
  */
 export async function checkLogin(ctx: Ctx, e: Entry, gc: string): Promise<LoginCheck> {
+  if ((await ctx.specFor(e)).status === "invalid") return "spec-invalid";
   const want = await expectedLogin(ctx, e);
   if (want === null || (await settingsReplaceLogin(ctx, e.dir))) return "fine";
   const d = await ctx.readJson(gc);
@@ -378,9 +380,10 @@ export async function checkLogin(ctx: Ctx, e: Entry, gc: string): Promise<LoginC
   return have !== null && !sameLogin(have, want) ? "other" : "fine";
 }
 
-/** Whether another account is signed in at a home than the one it is meant for. */
-export async function isOtherLogin(ctx: Ctx, e: Entry): Promise<boolean> {
-  return (await checkLogin(ctx, e, await ctx.globalConfigPath(e.name))) === "other";
+/** Whether a marker or a claim would not start a home: another login than it is meant for, or an invalid spec file. */
+export async function refused(ctx: Ctx, e: Entry): Promise<boolean> {
+  const check = await checkLogin(ctx, e, await ctx.globalConfigPath(e.name));
+  return check === "other" || check === "spec-invalid";
 }
 
 /**

@@ -13,9 +13,20 @@ const AUTH_CLEARABLE = [
   "CLAUDE_CODE_USE_BEDROCK",
   "CLAUDE_CODE_USE_VERTEX",
   "CLAUDE_CODE_USE_FOUNDRY",
+  "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+  "CLAUDE_CODE_USE_MANTLE",
+  "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
   "ANTHROPIC_PROFILE",
 ] as const;
-const TRUTHY_VARS = new Set(["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"]);
+/** The switches for another provider, which need a word for yes. */
+const TRUTHY_VARS = new Set([
+  "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_VERTEX",
+  "CLAUDE_CODE_USE_FOUNDRY",
+  "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+  "CLAUDE_CODE_USE_MANTLE",
+  "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+]);
 const TRUTHY = new Set(["1", "true", "yes", "on"]);
 
 const sorted = (unset: Iterable<string>): string[] => [...new Set(unset)].sort(byteCompare);
@@ -58,31 +69,72 @@ export async function keptDelta(ctx: Ctx, mapped: string, v: string): Promise<La
   return launchDelta(ctx, e && e.home === null ? e.name : null, v);
 }
 
-function counts(src: Readonly<Record<string, string | undefined>>, k: string): boolean {
-  const v = src[k];
-  if (v === undefined) return false;
-  return TRUTHY_VARS.has(k) ? TRUTHY.has(v.trim().toLowerCase()) : v !== "";
+/** Whether a variable of the list with this value replaces the login. Blanks are what `trim` takes (A4, Trimming). */
+function counts(k: string, value: string): boolean {
+  const v = value.trim();
+  return TRUTHY_VARS.has(k) ? TRUTHY.has(v.toLowerCase()) : v !== "";
 }
 
-/** The string values of the `env` block of an account's `settings.json`, and whether it has an `apiKeyHelper`. */
-export function readSettings(ctx: Ctx, configDir: string | null): Promise<{ settingsEnv: Record<string, string>; helper: boolean }> {
+/**
+ * A value in the `env` object of a `settings.json` as Claude Code puts it in its environment, which is what JavaScript
+ * makes of it. Not by `String`, which calls a `toString` key of the file, and not by recursion, which a deeply nested
+ * list overflows.
+ */
+export function settingsText(value: unknown): string {
+  const parts: string[] = [];
+  const todo: unknown[] = [value];
+  while (todo.length > 0) {
+    const v = todo.pop();
+    if (Array.isArray(v)) {
+      if (v.length === 0) parts.push("");
+      for (let i = v.length - 1; i >= 0; i--) todo.push(v[i] ?? "");
+    } else parts.push(isObject(v) ? "[object Object]" : String(v));
+  }
+  return parts.join(",");
+}
+
+interface Settings {
+  /** The `env` object, with its values as in the file, see `settingsText`. */
+  settingsEnv: Record<string, unknown>;
+  helper: boolean;
+}
+
+/** The `env` object of an account's `settings.json`, and whether it has an `apiKeyHelper`. */
+export function readSettings(ctx: Ctx, configDir: string | null): Promise<Settings> {
   let s = ctx.settings.get(configDir ?? "");
   if (s === undefined) ctx.settings.set(configDir ?? "", (s = parseSettings(ctx, configDir)));
   return s;
 }
 
-async function parseSettings(ctx: Ctx, configDir: string | null): Promise<{ settingsEnv: Record<string, string>; helper: boolean }> {
-  // a relative directory would be read against the working directory of the process
-  const settings =
-    configDir === null || !ctx.P.isAbsolute(configDir) ? undefined : await ctx.readJson(ctx.P.join(configDir, "settings.json"));
-  if (!isObject(settings)) return { settingsEnv: {}, helper: false };
-  const e = isObject(settings["env"]) ? settings["env"] : {};
-  const h = settings["apiKeyHelper"];
-  return {
-    settingsEnv: Object.fromEntries(Object.entries(e).filter((kv): kv is [string, string] => typeof kv[1] === "string")),
-    helper: typeof h === "string" && h !== "",
-  };
+/** Reads it as Claude Code does: UTF-16LE or UTF-8 by its byte order mark, with a replacement for what is not valid. */
+async function readAsClaudeCode(ctx: Ctx, path: string): Promise<unknown> {
+  try {
+    if ((await ctx.fs.stat(path)).type !== "file") return undefined;
+    const bytes = await ctx.readJsonBytes(path);
+    const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe;
+    return JSON.parse(new TextDecoder(utf16 ? "utf-16le" : "utf-8").decode(bytes));
+  } catch {
+    return undefined;
+  }
 }
+
+async function parseSettings(ctx: Ctx, configDir: string | null): Promise<Settings> {
+  const nothing: Settings = { settingsEnv: {}, helper: false };
+  // a relative directory would be read against the working directory of the process
+  if (configDir === null || !ctx.P.isAbsolute(configDir)) return nothing;
+  const settings = await readAsClaudeCode(ctx, ctx.P.join(configDir, "settings.json"));
+  if (!isObject(settings)) return nothing;
+  // one of these with another type, null too, makes Claude Code ignore the whole file
+  const has = (k: string): boolean => Object.hasOwn(settings, k);
+  const e = settings["env"];
+  const h = settings["apiKeyHelper"];
+  if ((has("env") && !isObject(e)) || (has("apiKeyHelper") && typeof h !== "string")) return nothing;
+  return { settingsEnv: isObject(e) ? e : {}, helper: typeof h === "string" && h !== "" };
+}
+
+/** Whether `settings.json` has the variable with a value that replaces the login. */
+const setIn = (settingsEnv: Record<string, unknown>, k: string): boolean =>
+  Object.hasOwn(settingsEnv, k) && counts(k, settingsText(settingsEnv[k]));
 
 /**
  * Whether the account's own `settings.json` makes Claude Code use something else than the login. Unlike a variable,
@@ -90,7 +142,29 @@ async function parseSettings(ctx: Ctx, configDir: string | null): Promise<{ sett
  */
 export async function settingsReplaceLogin(ctx: Ctx, configDir: string): Promise<boolean> {
   const { settingsEnv, helper } = await readSettings(ctx, configDir);
-  return helper || AUTH_CLEARABLE.some((k) => counts(settingsEnv, k));
+  return helper || (await settingsMoveCredentials(ctx, configDir)) === true || AUTH_CLEARABLE.some((k) => setIn(settingsEnv, k));
+}
+
+/**
+ * Whether the settings of the config home `configDir` make Claude Code use the credentials of another directory, null
+ * when they say nothing about it. Empty means that of `default`, and only blanks count as not there.
+ */
+async function settingsMoveCredentials(ctx: Ctx, configDir: string | null): Promise<boolean | null> {
+  const { settingsEnv } = await readSettings(ctx, configDir);
+  if (configDir === null || !Object.hasOwn(settingsEnv, "CLAUDE_SECURESTORAGE_CONFIG_DIR")) return null;
+  let to = settingsText(settingsEnv["CLAUDE_SECURESTORAGE_CONFIG_DIR"]);
+  if (to === "") to = await ctx.configHome("default");
+  else if (to.trim() === "") return null;
+  return !ctx.P.isAbsolute(to) || (await ctx.key(to)) !== (await ctx.key(configDir));
+}
+
+/**
+ * What replaces the login of an account that is started with its `launchEnv`. That unsets
+ * `CLAUDE_SECURESTORAGE_CONFIG_DIR`, but not where the settings have it.
+ */
+export async function stillOverriddenBy(ctx: Ctx, configDir: string | null): Promise<string[]> {
+  const moved = (await settingsMoveCredentials(ctx, configDir)) === true;
+  return (await overriddenBy(ctx, configDir)).filter((k) => k !== "CLAUDE_SECURESTORAGE_CONFIG_DIR" || moved);
 }
 
 /**
@@ -101,8 +175,13 @@ export async function overriddenBy(ctx: Ctx, configDir: string | null, clearAuth
   const env = ctx.env;
   const { settingsEnv, helper } = await readSettings(ctx, configDir);
   const out: string[] = [];
-  for (const k of AUTH_CLEARABLE) if ((!clearAuthOverrides && counts(env, k)) || counts(settingsEnv, k)) out.push(k);
-  if (env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] !== undefined) out.push("CLAUDE_SECURESTORAGE_CONFIG_DIR");
+  for (const k of AUTH_CLEARABLE) {
+    // a variable that is set in `settings.json` has that value, whatever the process has
+    const set = Object.hasOwn(settingsEnv, k) ? setIn(settingsEnv, k) : !clearAuthOverrides && counts(k, env[k] ?? "");
+    if (set) out.push(k);
+  }
+  // when the settings have it, only they count; in the environment defined is enough
+  if ((await settingsMoveCredentials(ctx, configDir)) ?? env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] !== undefined) out.push("CLAUDE_SECURESTORAGE_CONFIG_DIR");
   if (env["CLAUDE_CODE_CUSTOM_OAUTH_URL"]) out.push("CLAUDE_CODE_CUSTOM_OAUTH_URL");
   if (helper) out.push("apiKeyHelper");
   return out;

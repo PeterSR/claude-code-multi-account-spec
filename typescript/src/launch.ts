@@ -1,10 +1,10 @@
 import { byteCompare, fold } from "./bytes.js";
 import { Ctx } from "./ctx.js";
 import { Describer, redirectWarnings } from "./detect.js";
-import { overriddenBy } from "./env.js";
+import { stillOverriddenBy } from "./env.js";
 import { guarded, MultiAccountError, sortWarnings } from "./errors.js";
 import type { Warning } from "./errors.js";
-import { checkLogin } from "./homes.js";
+import { checkLogin, refused } from "./homes.js";
 import { firstAvailable, members } from "./pools.js";
 import { loginWarnings, resolveIn } from "./resolve.js";
 import type { DetectedAccount, Env, Inputs, LaunchEnv, LaunchResult, Platform, ResolveOptions } from "./types.js";
@@ -18,7 +18,7 @@ async function fromPool(ctx: Ctx, describer: Describer, pool: string, marker: st
   if (picked === null) {
     for (const n of names) {
       const e = await ctx.entry(n);
-      if (e && (await checkLogin(ctx, e, await ctx.globalConfigPath(n))) !== "other") {
+      if (e && !(await refused(ctx, e))) {
         picked = n;
         break;
       }
@@ -28,7 +28,7 @@ async function fromPool(ctx: Ctx, describer: Describer, pool: string, marker: st
   const e = await ctx.entry(picked);
   const d = picked === "default" || !e ? await describer.plainClaude() : await describer.detected(e);
   use(res, d);
-  res.overriddenBy = await overriddenBy(ctx, d.configDir);
+  res.overriddenBy = await stillOverriddenBy(ctx, d.configDir);
   // the warnings that resolve gives an account it is told to use
   if (picked !== "default" && ctx.reserved.includes(picked)) {
     res.warnings.push({ code: "RESERVED_NAME", message: `${picked} is a reserved name` });
@@ -63,7 +63,7 @@ export function launchEnv(inputs: Inputs, opts: ResolveOptions = {}): Promise<La
       candidates: r.candidates,
       // the change applies what ENV_NOT_APPLIED is about
       warnings: r.warnings.filter((w) => w.code !== "ENV_NOT_APPLIED"),
-      overriddenBy: r.overriddenBy,
+      overriddenBy: [],
     };
     const describer = new Describer(ctx, false);
     if (r.source === "config-dir") {
@@ -96,7 +96,7 @@ export function launchEnv(inputs: Inputs, opts: ResolveOptions = {}): Promise<La
       }
       res.unset.sort(byteCompare);
     }
-    res.overriddenBy = res.overriddenBy.filter((k) => k !== "CLAUDE_SECURESTORAGE_CONFIG_DIR");
+    if (r.pool === null) res.overriddenBy = await stillOverriddenBy(ctx, r.configDir);
     sortWarnings(res.warnings as Warning[]);
     return res;
   });
