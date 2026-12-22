@@ -33,9 +33,11 @@ import {
   updateSpecFile,
   usage,
 } from "../src/index.js";
-import type { FakeEntry, Inputs, Warning } from "../src/index.js";
+import type { FakeEntry, Fs, Inputs, Platform, Warning } from "../src/index.js";
 
 const posix = process.platform !== "win32";
+// the host's own platform value: the paths of the temporary HOME are the host's
+const host: Platform = process.platform === "win32" ? "win32" : process.platform === "darwin" ? "darwin" : "linux";
 // permissions do not stop root
 const modes = posix && process.getuid?.() !== 0;
 const uuid = "11111111-1111-1111-1111-111111111111";
@@ -70,8 +72,8 @@ function inputs(home: string, extra: Partial<Inputs> = {}): Inputs {
     env: {},
     cwd: home,
     home,
-    platform: process.platform === "darwin" ? "darwin" : "linux",
-    fs: new NodeFs(),
+    platform: host,
+    fs: new NodeFs({ caseInsensitive: host !== "linux" }),
     clock: { now: () => new Date("2026-12-01T00:00:00Z") },
     ...extra,
   };
@@ -209,8 +211,11 @@ describe("files read as JSON", () => {
     const spec = join(work, ".claude-code-multi-account.json");
     await padded(spec, '{"version":1}', limit + 1);
     await assert.rejects(specFile(inputs(home), "work"), { code: "SPEC_FILE_INVALID", path: spec });
-    await truncate(spec, 2 ** 31);
-    await assert.rejects(specFile(inputs(home), "work"), { code: "SPEC_FILE_INVALID" });
+    if (posix) {
+      // sparse there, two real gigabytes on NTFS
+      await truncate(spec, 2 ** 31);
+      await assert.rejects(specFile(inputs(home), "work"), { code: "SPEC_FILE_INVALID" });
+    }
     await rm(spec);
   });
 
@@ -221,7 +226,7 @@ describe("files read as JSON", () => {
     await assert.rejects(updateSpecFile(inputs(home), "work", { label: "x".repeat(limit) }), { code: "INVALID_ENTRY" });
     await assert.rejects(lstat(spec), { code: "ENOENT" });
     await updateSpecFile(inputs(home), "work", { label: "x".repeat(limit - 60) });
-    await assert.rejects(claim(inputs(home), "work", `/${"d".repeat(100)}`), { code: "INVALID_ENTRY" });
+    await assert.rejects(claim(inputs(home), "work", join(home, "d".repeat(100))), { code: "INVALID_ENTRY" });
     assert.ok((await lstat(spec)).size <= limit);
   });
 });
@@ -325,7 +330,7 @@ describe("special files", () => {
     await mkfifo(join(work, "settings.json"));
     await mkfifo(join(home, ".claude.json"));
     await mkfifo(join(home, ".claude-pipe"));
-    await mkfifo(join(home, ".claude-Pipe"));
+    if (process.platform === "linux") await mkfifo(join(home, ".claude-Pipe"));
     const inp = inputs(home, { env: { CLAUDE_CONFIG_DIR: fifo } });
     await detect(inp);
     await list(inp);
@@ -462,5 +467,118 @@ describe("many entries", () => {
     await time(500); // warm up
     const [small, large] = [await time(1000), await time(8000)];
     assert.ok(large < small * 24, `1000 took ${small} ms and 8000 took ${large} ms`);
+  });
+});
+
+/** A machine made of `entries` below the home `/h`, the same on every host. */
+function fake(entries: Record<string, FakeEntry>, extra: Partial<Inputs> = {}): Inputs {
+  const fs = new FakeFs({ platform: "linux", now: new Date(0), entries });
+  return { env: {}, cwd: "/h", home: "/h", platform: "linux", fs, clock: { now: () => new Date("2026-12-01T00:00:00Z") }, ...extra };
+}
+
+const used = (dir: string): Record<string, FakeEntry> => ({ [`${dir}/.claude.json`]: { type: "file", content: signedIn } });
+const paths = (w: readonly Warning[]): unknown[] => w.map((x) => [x.code, x.path]);
+
+describe("rules that nothing else covers", () => {
+  const settings = (to: string): FakeEntry => ({ type: "file", content: JSON.stringify({ env: { CLAUDE_CONFIG_DIR: to } }) });
+
+  test("detect and launchEnv order their warnings by path, then code", async () => {
+    const inp = fake(
+      {
+        ...used("/h/.claude-work"),
+        "/h/.claude-zz": { type: "file" },
+        "/h/.claude-aa": { type: "file" },
+        "/h/.claude-work/settings.json": settings("/elsewhere"),
+      },
+      { env: { CLAUDE_CONFIG_DIR: "/nowhere", CLAUDE_CODE_MULTI_ACCOUNT: "work" } },
+    );
+    assert.deepEqual(paths((await detect(inp)).warnings), [
+      ["NOT_A_DIRECTORY", "/h/.claude-aa"],
+      ["CONFIG_DIR_REDIRECTED", "/h/.claude-work/settings.json"],
+      ["NOT_A_DIRECTORY", "/h/.claude-zz"],
+      ["CONFIG_DIR_MISSING", "/nowhere"],
+    ]);
+    const launched = await launchEnv({ ...inp, env: { CLAUDE_CODE_MULTI_ACCOUNT: "work" } });
+    assert.deepEqual(codes(launched.warnings), ["CONFIG_DIR_REDIRECTED"]);
+    const nothing = await launchEnv(
+      fake({ ...used("/h/.claude-work"), "/h/.claude-b": { type: "symlink", target: "/gone" }, "/h/.claude-a": { type: "symlink", target: "/gone" } }),
+    );
+    assert.deepEqual(paths(nothing.warnings), [
+      ["DEFAULT_UNUSED", undefined],
+      ["ACCOUNT_UNAVAILABLE", "/h/.claude-a"],
+      ["ACCOUNT_UNAVAILABLE", "/h/.claude-b"],
+    ]);
+  });
+
+  test("launchEnv names ~/.claude when default cannot be looked into", async () => {
+    const launched = await launchEnv(fake({ "/h/.claude": { type: "symlink", target: "/gone" }, "/h/.claude.json": { type: "file", content: "{}" }, ...used("/h/.claude-work") }));
+    assert.deepEqual(paths(launched.warnings), [["ACCOUNT_UNAVAILABLE", "/h/.claude"]]);
+  });
+
+  test("detect started on a directory that is unavailable", async () => {
+    const inp = fake({ "/h/.claude-work": { type: "dir", unreadable: true }, ...used("/h/.claude-other") }, { env: { CLAUDE_CONFIG_DIR: "/h/.claude-work" } });
+    const d = await detect(inp);
+    assert.deepEqual(d.accounts.map((a) => a.name), ["other"]);
+    assert.deepEqual(d.unavailable.map((a) => a.name), ["work"]);
+    assert.equal(d.current?.name, "work");
+    assert.equal(d.current?.key, d.unavailable[0]?.key);
+  });
+
+  test("CONFIG_DIR_REDIRECTED with a relative value", async () => {
+    const d = await detect(fake({ ...used("/h/.claude-work"), "/h/.claude-work/settings.json": settings(".") }));
+    assert.deepEqual(d.warnings.map((w) => [w.code, w.target]), [["CONFIG_DIR_REDIRECTED", "."]]);
+  });
+
+  test("liveSessions of no account", async () => {
+    await assert.rejects(liveSessions(fake({}), null), { code: "ACCOUNT_NOT_FOUND" });
+  });
+
+  test("usageSource is given the name from a resolution", async () => {
+    const asked: (string | null)[] = [];
+    const inp = fake(used("/h/.claude-work"), {
+      env: { CLAUDE_CODE_MULTI_ACCOUNT: "work" },
+      usageSource: ({ account }) => {
+        asked.push(account);
+        return null;
+      },
+    });
+    await usage(inp, await resolve(inp));
+    await usage(inp, await accountAt(inp, "/h/.claude-work"));
+    assert.deepEqual(asked, ["work", "work"]);
+  });
+
+  test("a home directory that is a file", async () => {
+    const inp = fake({ "/h": { type: "file" } });
+    await assert.rejects(detect(inp), { code: "IO_ERROR", path: "/h" });
+    await assert.rejects(launchEnv(inp), { code: "IO_ERROR", path: "/h" });
+  });
+
+  test("IO_ERROR says why a directory cannot be listed", async () => {
+    await assert.rejects(homes(fake({ "/h": { type: "dir", unlistable: true } })), { code: "IO_ERROR", message: /EACCES/ });
+  });
+
+  test("a file that becomes a FIFO between stat and open blocks nothing", { skip: !posix, timeout: 5_000 }, async () => {
+    const home = await newHome();
+    const config = join(await account(home, "work"), ".claude.json");
+    const real = new NodeFs();
+    let swapped = false;
+    const fs: Fs = new Proxy(real, {
+      get(target, key) {
+        if (key === "open") {
+          return async (...args: Parameters<Fs["open"]>) => {
+            if (args[0] === config && !swapped) {
+              swapped = true;
+              await rm(config);
+              await mkfifo(config);
+            }
+            return target.open(...args);
+          };
+        }
+        const v = Reflect.get(target, key) as unknown;
+        return typeof v === "function" ? (v.bind(target) as unknown) : v;
+      },
+    });
+    assert.equal(await login(inputs(home, { fs }), "work"), null);
+    assert.ok(swapped);
   });
 });

@@ -13,6 +13,7 @@ import type {
   DetectOptions,
   Inputs,
   LaunchEnv,
+  NamedAccount,
   UnavailableAccount,
 } from "./types.js";
 
@@ -122,11 +123,6 @@ export class Describer {
     return { ...(await this.asDefault(e)), configDir: this.ctx.defaultHome() };
   }
 
-  /** Says that the settings of an account set `CLAUDE_CONFIG_DIR`, so that its sessions are elsewhere (A1). */
-  async redirectWarnings(configDir: string): Promise<Warning[]> {
-    return redirectWarnings(this.ctx, configDir);
-  }
-
   /**
    * The directories `~/.claude-<x>` whose `x` is not a name but that Claude Code has run on. Those that only have upper
    * case letters too many can be used as they are; for the others, most often copies, there is a warning.
@@ -213,7 +209,7 @@ export class Describer {
       kept.push(w);
     }
     warnings = kept;
-    if (this.logins) for (const a of accounts) warnings.push(...(await this.redirectWarnings(a.configDir)));
+    if (this.logins) for (const a of accounts) warnings.push(...(await redirectWarnings(this.ctx, a.configDir)));
     sortWarnings(warnings);
     const complete =
       unavailable.length === 0 &&
@@ -248,15 +244,24 @@ export class Describer {
       const e = entry as Entry;
       Object.assign(c, { name: e.name, home: e.home, kind: ctx.kindOf(e), aliases: ctx.aliasesOf(e), launchEnv: await keptDelta(ctx, mapped, v) });
     }
+    // the key of the account that v means, which can be another spelling of its directory than v
+    const key = entry ? await ctx.key((entry.rep ?? entry).dir) : c.key;
     for (const a of accounts) {
-      if (a.key !== c.key && !(await ctx.sameDir(a.configDir, v))) continue;
+      if (a.key !== c.key && a.key !== key && !(await ctx.sameDir(a.configDir, v))) continue;
       c.key = a.key;
       if (mapped === null) Object.assign(c, { name: a.name, home: a.home, kind: a.kind, aliases: [...a.aliases] });
       return c;
     }
-    const u = unavailableAt(unavailable, c.key);
+    let u = unavailableAt(unavailable, c.key);
+    if (!u.found) u = unavailableAt(unavailable, key);
+    // one that is not ok is not mapped to, so it is looked for under the NFC form of v, which Claude Code reads
+    if (!u.found && mapped === null) {
+      const nfc = unavailableAt(unavailable, await ctx.key(ctx.P.normalize(v).normalize("NFC")));
+      if (nfc.found && nfc.found.name !== null) u = nfc;
+    }
     if (u.found) {
       const f = u.found;
+      c.key = f.key;
       if (mapped === null) Object.assign(c, { name: f.name, home: f.home, kind: f.kind, aliases: u.aliases });
       return c;
     }
@@ -409,14 +414,15 @@ export async function chosen(ctx: Ctx, refs: readonly string[]): Promise<Entry[]
  * and `IO_ERROR` when which there are cannot be found out. Otherwise it is the references given, in that order. One
  * that does not exist is an error, never skipped. An alias is given under the name of its group's representative.
  */
-export function selectAccounts(inputs: Inputs, names?: readonly string[] | null, opts: DetectOptions = {}): Promise<DetectedAccount[]> {
+export function selectAccounts(inputs: Inputs, names?: readonly string[] | null, opts: DetectOptions = {}): Promise<NamedAccount[]> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
     if (names == null) await ctx.requireListed(ctx.nameDirs());
     const entries = names == null ? await ctx.counted() : await chosen(ctx, names);
     const describer = new Describer(ctx, opts.logins !== false);
-    const out: DetectedAccount[] = [];
-    for (const e of entries) out.push(await describer.detected(e));
+    const out: NamedAccount[] = [];
+    // every one of them was found by a name
+    for (const e of entries) out.push((await describer.detected(e)) as NamedAccount);
     return out;
   });
 }

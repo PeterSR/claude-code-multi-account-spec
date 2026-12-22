@@ -297,7 +297,9 @@ export class Ctx {
     if (d === undefined) return;
     const { error } = await this.listing(d);
     // ours says more than that: it names the link that leads nowhere
-    throw error instanceof MultiAccountError ? error : new MultiAccountError("IO_ERROR", `cannot list ${d}`, d);
+    if (error instanceof MultiAccountError) throw error;
+    const why = error instanceof Error ? error.message : String(error);
+    throw new MultiAccountError("IO_ERROR", `cannot list ${d}: ${why}`, d);
   }
 
   /** `requireListed` of the name directories, when the caller must not take that for a machine without claims. */
@@ -620,6 +622,8 @@ export class Ctx {
         if (id !== null) [home, dir] = [id, P.normalize(target)];
       }
       const { state, isDir } = await this.entryState(path);
+      // the marker file of the home directory, on a drive that is not there
+      if (n === ".claude-code-multi-account" && state === "dangling") continue;
       if (!isDir) {
         // the marker file of the home directory is not an entry someone meant as an account
         if (state === "ok" && n !== ".claude-code-multi-account") notADirectory.push(path);

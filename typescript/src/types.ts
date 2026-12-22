@@ -55,7 +55,7 @@ export interface Inputs {
   reserved?: readonly string[];
   /** This program's own usage provider (B2), asked first by `usage`. */
   usageSource?: UsageSource;
-  /** Returns the `<pid>.<12 hex>` part of temp file names. Default: pid 0 and random hex. */
+  /** Returns the `<pid>.<12 hex>` part of temp file names. Default: pid 0 and random hex; `fromProcess` has the real pid. */
   tempId?: () => string;
   /** Returns the id of a new managed home (`h.` and 12 hex digits). Default: random. Tests can set it. */
   homeId?: () => string;
@@ -186,6 +186,9 @@ export interface DetectedAccount {
   key: string;
 }
 
+/** A `DetectedAccount` that has a name, which every one of `selectAccounts` has. */
+export type NamedAccount = DetectedAccount & { name: string };
+
 /**
  * A directory or link that is there but cannot be looked into, for example because its drive is not mounted. A program
  * that deletes data about accounts it no longer finds has to keep that of these.
@@ -269,7 +272,10 @@ export interface CreateResult {
 }
 
 export interface EnvOptions {
-  /** Also unset `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_API_KEY`. */
+  /**
+   * Also unset `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`,
+   * `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` and `ANTHROPIC_PROFILE`.
+   */
   clearAuthOverrides?: boolean;
 }
 
