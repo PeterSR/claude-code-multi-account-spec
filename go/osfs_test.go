@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -252,6 +253,9 @@ func TestOSFSHiddenNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	incomplete("data directory that leads nowhere")
+	if _, err := Homes(in); err == nil || !strings.Contains(err.Error(), "the link "+data+" on the way leads nowhere") {
+		t.Errorf("Homes = %v", err)
+	}
 
 	if os.Getuid() == 0 {
 		return

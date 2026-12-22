@@ -83,7 +83,7 @@ mk('a2-discover-link-to-file', 'link to a non-directory gives NOT_A_DIRECTORY', 
    op('discover'), disc([dacc(wl), nacc(wl, 'real')], warnings=['NOT_A_DIRECTORY']),
    fs={'/home/p/.claude-odd': L('/data/file.txt'), '/data/file.txt': F('x'), **acct(wl, 'real')})
 mk('a2-discover-marker-file-in-home', '~/.claude-code-multi-account as a file is a marker, not an account', ['A2 Discovery', 'A4 Marker parsing'],
-   op('discover'), disc([dacc(wl)], warnings=['NOT_A_DIRECTORY']),
+   op('discover'), disc([dacc(wl)]),
    fs={'/home/p/.claude-code-multi-account': F('work\n')})
 mk('a2-discover-ignores-non-matching', 'entries not matching the name grammar exactly are ignored silently', 'A2 Discovery',
    op('discover'), disc([dacc(wl, hg=True), nacc(wl, 'work')]),

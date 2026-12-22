@@ -164,10 +164,10 @@ func (w *world) byHome(id, bindPath string) (*acct, error) {
 		return a.representative(), nil
 	}
 	dir := w.p.join(w.homesDir(), id)
-	switch st := w.dirState(dir); {
-	case st == StateOK:
+	switch st, isDir := w.entryState(dir); {
+	case st == StateOK && isDir:
 		return w.extra(id, dir), nil
-	case st == StateUnreadable || w.isLink(dir):
+	case st == StateUnreadable || st == StateDangling && w.isLink(dir):
 		return nil, newError(CodeAccountUnavailable, dir, "home %s is %s", id, st)
 	}
 	if err := w.unlisted(w.accountDirs()...); err != nil {
@@ -318,7 +318,12 @@ func namesOf(accts []*acct) []string {
 // nameFor turns a reference into a name for an operation that does not need the account to exist.
 func (w *world) nameFor(ref string) (string, error) {
 	if ValidName(ref) {
-		if a := w.account(ref); a != nil && a.state == StateConflict {
+		switch a := w.account(ref); {
+		case a == nil: // it may be there
+			if err := w.unlisted(w.nameDirs()...); err != nil {
+				return "", err
+			}
+		case a.state == StateConflict:
 			_, err := w.byName(ref, "")
 			return "", err
 		}
@@ -616,6 +621,9 @@ func AddAlias(in Inputs, ref, alias string, opts AliasOptions) (res *AliasResult
 	if err := w.checkNewName(alias); err != nil {
 		return nil, err
 	}
+	if err := w.unlisted(w.nameDirs()...); err != nil { // the result names them all
+		return nil, err
+	}
 	link := opts.Link && w.usesAliasFiles()
 	err = w.aliasLock(w.realDir(a), func() error {
 		have := w.account(alias)
@@ -675,6 +683,9 @@ func RenameAlias(in Inputs, old, name string) (res *AliasResult, err error) {
 	if err := w.checkNewName(name); err != nil {
 		return nil, err
 	}
+	if err := w.unlisted(w.nameDirs()...); err != nil { // another name may go through this one
+		return nil, err
+	}
 	err = w.aliasLock(a.dir, func() error {
 		if p := w.taken(name); p != "" {
 			return newError(CodeAccountExists, p, "%q is in use", name)
@@ -719,6 +730,9 @@ func RemoveAlias(in Inputs, alias string, opts AliasOptions) (res *AliasResult, 
 	}
 	if a.name == DefaultName {
 		return nil, notManaged(alias)
+	}
+	if err := w.unlisted(w.nameDirs()...); err != nil { // another name may go through this one
+		return nil, err
 	}
 	err = w.aliasLock(a.dir, func() error {
 		if err := w.throughSlot(alias); err != nil {

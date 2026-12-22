@@ -1,0 +1,42 @@
+{
+  "id": "a2-ref-name-aliases-unlistable",
+  "description": "and so may a name",
+  "spec": [
+    "A2 References"
+  ],
+  "platform": "darwin",
+  "caseInsensitive": true,
+  "home": "/Users/p",
+  "cwd": "/Users/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/Users/p": {
+      "type": "dir"
+    },
+    "/Users/p/.claude": {
+      "type": "dir"
+    },
+    "/Users/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/aliases": {
+      "type": "dir",
+      "unlistable": true
+    }
+  },
+  "op": {
+    "name": "resolve_reference",
+    "args": {
+      "ref": "work"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "IO_ERROR",
+      "path": "/Users/p/.local/share/claude-code-multi-account/aliases"
+    }
+  }
+}

@@ -151,7 +151,7 @@ func (w *world) probeSymlinks() error {
 	p := w.p.join(w.in.Home, ".claude-slot-probe.tmp."+w.tempSuffix())
 	if err := w.fs.Symlink("probe-target", p, LinkFile); err != nil {
 		if w.p.win {
-			return newError(CodeSlotUnsupported, p, "cannot create symlinks: %v", err)
+			return newError(CodeSlotUnsupported, "", "cannot create symlinks: %v", err)
 		}
 		return &Error{Code: CodeIOError, Path: p, Message: "cannot create symlinks: " + err.Error(), cause: err}
 	}

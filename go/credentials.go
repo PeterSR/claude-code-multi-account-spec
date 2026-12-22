@@ -62,7 +62,8 @@ func (w *world) credmanInUse(globalConfig string) bool {
 }
 
 // CredentialLocations returns the ordered places Claude Code looks for an account's login (B1).
-// It is pure apart from reading the global config on Windows to detect Credential Manager.
+// It is pure apart from reading the global config on Windows to detect Credential Manager. A name that is not found
+// while the home directory cannot be listed is IO_ERROR, as for [Env].
 func CredentialLocations(in Inputs, name string) (res *CredentialLocationsResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)

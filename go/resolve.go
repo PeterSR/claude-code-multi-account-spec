@@ -158,7 +158,7 @@ func (w *world) resolveConfigDir(v string, mp mapping, warnings []Warning) (*Res
 		r.LaunchEnv = &kept
 	}
 	if a := w.account(mp.account); gc != nil {
-		r.Warnings = append(r.Warnings, loginWarnings(w.checkLogin(a, *gc), "")...)
+		r.Warnings = append(r.Warnings, w.loginWarnings(a, *gc)...)
 	}
 	return r, nil
 }
@@ -185,12 +185,13 @@ func ioOnly(err error) error {
 	return nil
 }
 
-func loginWarnings(result int, path string) []Warning {
-	switch result {
+// loginWarnings says what is wrong with the login of a, which is read from the global config gc.
+func (w *world) loginWarnings(a *acct, gc string) []Warning {
+	switch w.checkLogin(a, gc) {
 	case loginOther:
-		return []Warning{warn(WarnLoginMismatch, path)}
+		return []Warning{warn(WarnLoginMismatch, w.p.join(a.dir, SpecFileName))}
 	case loginUnclear:
-		return []Warning{warn(WarnLoginUnknown, path)}
+		return []Warning{warn(WarnLoginUnknown, gc)}
 	}
 	return nil
 }
@@ -221,11 +222,10 @@ func (w *world) resolveAccount(name, source, matched string, warnings []Warning,
 	}
 	if source != SourceConfigDir { // which has its own global config
 		gc := w.globalConfigPath(name)
-		check := w.checkLogin(a, gc)
-		if check == loginOther && (source == SourceMarkerFile || source == SourceClaim) {
+		if (source == SourceMarkerFile || source == SourceClaim) && w.checkLogin(a, gc) == loginOther {
 			return nil, newError(CodeLoginMismatch, w.p.join(a.dir, SpecFileName), "another account is signed in to %q than the one it is meant for", name)
 		}
-		ws = append(ws, loginWarnings(check, "")...)
+		ws = append(ws, w.loginWarnings(a, gc)...)
 	}
 	ws = append(ws, w.redirectWarnings(cfg)...)
 	le := w.launchEnv(name, false)
@@ -246,7 +246,7 @@ func (w *world) bind(names []string, source, matched string, warnings []Warning,
 	ws := append([]Warning{}, warnings...)
 	for _, n := range names[1:] {
 		if a, err := w.gate(n); err == nil {
-			ws = append(ws, loginWarnings(w.checkLogin(a, w.globalConfigPath(a.name)), a.dir)...)
+			ws = append(ws, w.loginWarnings(a, w.globalConfigPath(a.name))...)
 		} else {
 			path := ""
 			if ValidName(n) {
