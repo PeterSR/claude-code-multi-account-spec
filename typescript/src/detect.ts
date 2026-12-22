@@ -215,7 +215,10 @@ export class Describer {
     warnings = kept;
     if (this.logins) for (const a of accounts) warnings.push(...(await this.redirectWarnings(a.configDir)));
     sortWarnings(warnings);
-    const complete = unavailable.length === 0 && (await ctx.unlisted(ctx.accountDirs())).length === 0;
+    const complete =
+      unavailable.length === 0 &&
+      (await ctx.unlisted(ctx.accountDirs())).length === 0 &&
+      !warnings.some((w) => w.code === "CONFIG_DIR_MISSING");
     seen ||= accounts.length > 0 || (current !== null && (await isThere(current.configDir)));
     return { detected: { accounts, current, unavailable, complete, warnings }, seen };
   }
@@ -342,9 +345,11 @@ export function detect(inputs: Inputs, opts: DetectOptions = {}): Promise<Detect
     if (!seen) {
       await ctx.requireListed(ctx.accountDirs());
       if (detected.unavailable.length === 0) {
+        const v = inputs.env["CLAUDE_CONFIG_DIR"];
+        const also = v ? `, and CLAUDE_CONFIG_DIR, ${JSON.stringify(v)}, is no directory` : "";
         throw new MultiAccountError(
           "CLAUDE_NOT_FOUND",
-          "Claude Code has not been used here: there is no ~/.claude and no other account",
+          `Claude Code has not been used here: there is no ~/.claude and no other account${also}`,
           ctx.defaultHome(),
         );
       }
@@ -385,8 +390,11 @@ export function configDirKey(inputs: Inputs, dir: string): Promise<string> {
 /** The entries that references mean, each directory once. One that cannot be reached is an error (B1). */
 export async function chosen(ctx: Ctx, refs: readonly string[]): Promise<Entry[]> {
   const out = new Set<Entry>();
+  // a login means the one the account object shows, which follows the environment where an operation by name does not
+  const describer = new Describer(ctx, true);
+  const shown = async (e: Entry): Promise<DetectedAccount["login"]> => (await describer.detected(e)).login;
   for (const ref of refs) {
-    for (const e of await ctx.lookup(ref)) {
+    for (const e of await ctx.lookup(ref, null, shown)) {
       // only default gets this far
       if (e.state !== "ok") throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `account ${e.name} is ${e.state}`, e.dir);
       out.add(e.rep ?? e);

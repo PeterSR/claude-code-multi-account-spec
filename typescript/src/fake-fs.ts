@@ -19,6 +19,8 @@ export interface FakeEntry {
   unreadable?: boolean;
   /** Only `readdir` of it fails. */
   unlistable?: boolean;
+  /** `readdir` of it works and every lookup inside fails. */
+  unsearchable?: boolean;
   /** RFC 3339 UTC. Defaults to the fake clock's now. */
   mtime?: string;
 }
@@ -55,6 +57,7 @@ interface Node {
   mtimeMs: number;
   unreadable: boolean;
   unlistable: boolean;
+  unsearchable: boolean;
 }
 
 interface Frame {
@@ -108,6 +111,7 @@ export class FakeFs implements Fs {
       mtimeMs: this.nowMs,
       unreadable: false,
       unlistable: false,
+      unsearchable: false,
       ...init,
     };
   }
@@ -164,7 +168,7 @@ export class FakeFs implements Fs {
         return;
       }
     }
-    const init: Partial<Node> = { dev, unreadable: e.unreadable === true, unlistable: e.unlistable === true };
+    const init: Partial<Node> = { dev, unreadable: e.unreadable === true, unlistable: e.unlistable === true, unsearchable: e.unsearchable === true };
     if (e.mode !== undefined) init.mode = parseInt(e.mode, 8);
     if (e.mtime !== undefined) init.mtimeMs = Date.parse(e.mtime);
     if (e.inode !== undefined) init.ino = e.inode;
@@ -198,7 +202,7 @@ export class FakeFs implements Fs {
       }
       const cur = (stack[stack.length - 1] as Frame).node;
       if (cur.type !== "dir") throw new FsError("ENOTDIR", path);
-      if (cur.unreadable) throw new FsError("EACCES", path);
+      if (cur.unreadable || cur.unsearchable) throw new FsError("EACCES", path);
       const child = this.lookupChild(cur, c);
       if (!child) throw new FsError("ENOENT", path);
       const n = child.node;

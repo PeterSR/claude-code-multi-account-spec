@@ -216,17 +216,43 @@ export class Ctx {
   private listing(dir: string): Promise<Listing> {
     let l = this.listings.get(dir);
     if (!l) {
-      l = this.fs.readdir(dir).then(
-        (names) => ({ names, error: null }),
-        (error: unknown) => {
-          const c = fsCode(error);
-          const absent = c === "ENOENT" || (c === "ENOTDIR" && dir !== this.home);
-          return { names: [], error: absent ? null : error };
-        },
-      );
+      l = this.readListing(dir);
       this.listings.set(dir, l);
     }
     return l;
+  }
+
+  private async readListing(dir: string): Promise<Listing> {
+    let names: string[] = [];
+    try {
+      names = await this.fs.readdir(dir);
+    } catch (error) {
+      const c = fsCode(error);
+      const absent = c === "ENOENT" || (c === "ENOTDIR" && dir !== this.home);
+      return { names, error: absent && !(await this.behindDeadLink(dir)) ? null : error };
+    }
+    // alias files that are listed and cannot be reached must not be passed over
+    if (names.length > 0 && this.usesAliasFiles() && dir === this.aliasesDir() && (await this.closed(dir))) {
+      return { names: [], error: new Error(`cannot search ${dir}`) };
+    }
+    return { names, error: null };
+  }
+
+  /** Whether a part of `path` is a link that leads nowhere. What is behind it may well be there. */
+  private async behindDeadLink(path: string): Promise<boolean> {
+    const { root, parts } = this.P.split(path);
+    let at = root ?? "";
+    for (const part of parts) {
+      at = this.P.join(at, part);
+      let link: boolean;
+      try {
+        link = isLink((await this.fs.lstat(at)).type);
+      } catch {
+        return false;
+      }
+      if (link && !(await this.fs.stat(at).then(() => true, () => false))) return true;
+    }
+    return false;
   }
 
   /** The entries of a directory that says which accounts there are, read once so that every part sees the same. */
@@ -236,7 +262,11 @@ export class Ctx {
 
   /** The directories that hold the names of accounts. */
   nameDirs(): string[] {
-    return this.usesAliasFiles() ? [this.home, this.P.join(osDirs(this.inputs).data, "aliases")] : [this.home];
+    return this.usesAliasFiles() ? [this.home, this.aliasesDir()] : [this.home];
+  }
+
+  private aliasesDir(): string {
+    return this.P.join(osDirs(this.inputs).data, "aliases");
   }
 
   /** The directories that have to be listed to know every account. */
@@ -629,7 +659,7 @@ export class Ctx {
   /** The aliases kept as files (macOS), each with the state of the home it names. */
   private async aliasFiles(): Promise<Entry[]> {
     if (!this.usesAliasFiles()) return [];
-    const names = await this.listDir(this.P.join(osDirs(this.inputs).data, "aliases"));
+    const names = await this.listDir(this.aliasesDir());
     const out: Entry[] = [];
     for (const n of names) {
       const path = this.aliasFile(n);
@@ -719,7 +749,10 @@ export class Ctx {
     const dir = this.P.join(this.homesDir(), id);
     const state = await this.dirState(dir);
     if (state === "ok") return this.extra(id, dir);
-    if (state === "unreadable") throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `home ${id} is unreadable`, dir);
+    if (state === "unreadable" || (await this.isLinkAt(dir))) {
+      throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `home ${id} is ${state}`, dir);
+    }
+    await this.requireListed(this.accountDirs());
     throw new MultiAccountError("ACCOUNT_NOT_FOUND", `home ${id} not found`, bindPath ?? dir);
   }
 
@@ -728,6 +761,7 @@ export class Ctx {
     if (name === "default") return (await this.accounts()).entries[0] as Entry;
     const p = this.entryPath(name);
     const a = await this.entry(name);
+    if (!a) await this.requireListed(this.nameDirs());
     if (!a) throw new MultiAccountError("ACCOUNT_NOT_FOUND", `account not found: ${name}`, bindPath ?? p);
     if (a.state === "conflict") throw new MultiAccountError("ALIAS_CONFLICT", `${name} is both an alias and another entry in the home directory`, p);
     if (a.state !== "ok") throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `account is ${a.state}: ${name}`, p);
@@ -752,13 +786,27 @@ export class Ctx {
     const out: Entry[] = [];
     for (const id of await this.listDir(this.homesDir())) {
       const dir = this.P.join(this.homesDir(), id);
-      if (!validHomeId(id) || known.has(id) || (await this.dirState(dir)) === "dangling") continue;
+      if (!validHomeId(id) || known.has(id) || !(await this.isHomeEntry(dir))) continue;
       const i = await identity(dir);
       if (i !== null && seen.has(i)) continue;
       if (i !== null) seen.add(i);
       out.push(await this.extra(id, dir));
     }
     return out;
+  }
+
+  private async isLinkAt(path: string): Promise<boolean> {
+    return this.fs.lstat(path).then((s) => isLink(s.type), () => false);
+  }
+
+  /**
+   * Whether an entry of the homes directory is a home: a directory, one that cannot be looked at, or a link that leads
+   * nowhere. A file there is not.
+   */
+  private async isHomeEntry(dir: string): Promise<boolean> {
+    const { state, isDir } = await this.entryState(dir);
+    if (state === "ok") return isDir;
+    return state !== "dangling" || this.isLinkAt(dir);
   }
 
   /** Every home that can be read, once: those with a name first, then the managed homes that no name leads to. */
@@ -770,7 +818,11 @@ export class Ctx {
    * The homes a reference means (A2): one for a name or a home id, and every home signed in to it for an account.
    * A home whose settings replace the login is not found by account.
    */
-  async lookup(ref: string, bindPath: string | null = null): Promise<Entry[]> {
+  async lookup(
+    ref: string,
+    bindPath: string | null = null,
+    loginFor: (e: Entry) => Promise<Login | null> = async (e) => loginAt(this, await this.globalConfigPath(e.name)),
+  ): Promise<Entry[]> {
     if (typeof ref !== "string") throw new MultiAccountError("INVALID_NAME", `invalid account reference: ${JSON.stringify(ref)}`);
     if (isValidName(ref)) return [await this.byName(ref, bindPath)];
     if (validHomeId(ref)) return [await this.byHome(ref, bindPath)];
@@ -778,8 +830,10 @@ export class Ctx {
     if (want === null) throw new MultiAccountError("INVALID_NAME", `invalid account reference: ${JSON.stringify(ref)}`);
     const out: Entry[] = [];
     let found: Login | null = null;
+    // also when one is found: there may be another
+    await this.requireListed(this.accountDirs());
     for (const e of await this.allHomes()) {
-      const l = await loginAt(this, await this.globalConfigPath(e.name));
+      const l = await loginFor(e);
       if (l === null || l.accountUuid !== want.account || (want.org !== null && l.organizationUuid !== want.org)) continue;
       if (await settingsReplaceLogin(this, e.dir)) continue;
       if (found !== null && !sameLogin(l, found)) {
@@ -805,12 +859,15 @@ export class Ctx {
     return homes[0] as Entry;
   }
 
-  /** `gate`, or null when the reference leads to no single usable home. */
+  /**
+   * `gate`, or null when the reference leads to no single usable home. A reference that cannot be followed because
+   * something cannot be listed is still IO_ERROR (A2).
+   */
   async tryGate(ref: string): Promise<Entry | null> {
     try {
       return await this.gate(ref);
     } catch (e) {
-      if (e instanceof MultiAccountError) return null;
+      if (e instanceof MultiAccountError && e.code !== "IO_ERROR") return null;
       throw e;
     }
   }

@@ -119,6 +119,8 @@ export function nextFrom(
   return guarded(async () => {
     checkNames(candidates);
     const ctx = new Ctx(inputs);
+    // every one of them is compared with current, so none may be left unknown
+    for (const c of [current, ...candidates]) await ctx.tryGate(c);
     const same = async (c: string): Promise<boolean> => c === current || ctx.sameAccount(await ctx.known(c), await ctx.known(current));
     let pos = -1;
     for (const [i, c] of candidates.entries()) {

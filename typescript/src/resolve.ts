@@ -68,13 +68,17 @@ export async function mapping(ctx: Ctx, v: string): Promise<Mapping> {
   return found(null, false, "foreign");
 }
 
-/** Whether a reference leads to the account of that name. */
-async function means(ctx: Ctx, ref: string, name: string): Promise<boolean> {
+/**
+ * Whether a reference leads to the account of that name, null for none. IO_ERROR when the reference cannot be followed
+ * because something cannot be listed.
+ */
+async function means(ctx: Ctx, ref: string, name: string | null): Promise<boolean> {
   if (ref === name) return true;
   try {
-    for (const e of await ctx.lookup(ref)) if (await ctx.sameAccount(e.name, name)) return true;
+    const homes = await ctx.lookup(ref);
+    if (name !== null) for (const e of homes) if (await ctx.sameAccount(e.name, name)) return true;
   } catch (e) {
-    if (!(e instanceof MultiAccountError)) throw e;
+    if (!(e instanceof MultiAccountError) || e.code === "IO_ERROR") throw e;
   }
   return false;
 }
@@ -160,7 +164,11 @@ async function bindList(
   await ctx.gate(names[0] as string, bindPath);
   const w = [...warnings];
   for (const n of names.slice(1)) {
-    const e = await ctx.tryGate(n);
+    // a later entry stays a warning, also when it cannot be followed
+    const e = await ctx.gate(n).catch((err: unknown) => {
+      if (err instanceof MultiAccountError) return null;
+      throw err;
+    });
     if (e) w.push(...loginWarnings(await checkLogin(ctx, e, await ctx.globalConfigPath(e.name)), e.dir));
     else w.push(warn("CANDIDATE_UNAVAILABLE", `${n} is not an available account`, isValidName(n) ? ctx.entryPath(n) : undefined));
   }
@@ -206,7 +214,7 @@ async function decide(ctx: Ctx, opts: ResolveOptions): Promise<ResolveResult> {
 
   if (V !== undefined) {
     const m = await mapping(ctx, V);
-    if (M !== undefined && !(m.account !== null && (await means(ctx, M, m.account)))) {
+    if (M !== undefined && !(await means(ctx, M, m.account))) {
       if (M !== "default" && P.isAbsolute(V) && P.normalize(V).normalize("NFC") === (await ctx.configHome(M))) await ctx.gate(M);
       throw new MultiAccountError("ENV_CONFLICT", `CLAUDE_CODE_MULTI_ACCOUNT=${M} disagrees with CLAUDE_CONFIG_DIR=${V}`);
     }

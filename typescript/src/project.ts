@@ -75,12 +75,14 @@ export interface AccountSession {
 
 /**
  * `sessionsForAll(cwd)`: `sessionsFor` of every `ok` account that is in use, one per alias group (named after its representative),
- * newest first, then account, then id (bytewise). The same id in two accounts is listed twice.
+ * newest first, then account, then id (bytewise). The same id in two accounts is listed twice. A home directory that
+ * cannot be listed is `IO_ERROR`.
  */
 export function sessionsForAll(inputs: Inputs, cwd: string): Promise<AccountSession[]> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
     const rows: { account: string; home: string | null; id: string; ms: number }[] = [];
+    await ctx.requireListed(ctx.nameDirs());
     for (const e of await ctx.counted()) {
       for (const s of await sessionsIn(ctx, await ctx.configHome(e.name), cwd)) rows.push({ account: e.name, home: e.home, id: s.id, ms: s.ms });
     }

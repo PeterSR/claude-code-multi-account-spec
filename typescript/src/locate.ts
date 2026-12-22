@@ -98,6 +98,7 @@ export function locateSession(inputs: Inputs, id: string, accounts?: readonly st
       throw new MultiAccountError("INVALID_SESSION_ID", `invalid session id: ${JSON.stringify(id)}`);
     }
     const ctx = new Ctx(inputs);
+    if (accounts == null) await ctx.requireListed(ctx.nameDirs());
     const search = accounts == null ? await ctx.counted() : await chosen(ctx, accounts);
     return (await locateAmong(ctx, id, search)).map((l) => l.loc);
   });
