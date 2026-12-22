@@ -8,7 +8,7 @@ from dataclasses import replace
 from . import errors as E
 from .authvars import redirect_warnings
 from .context import Context, Entry
-from .env import dir_delta, kept_delta, name_delta, overridden_by
+from .env import dir_delta, kept_delta, name_delta, still_overridden_by
 from .errors import MultiAccountError
 from .fs import DIR, FsError
 from .homes import unnamed_homes
@@ -54,7 +54,7 @@ def _still_overridden_by(ctx: Context, config_dir: str) -> list[str] | None:
     """What replaces the login of an account that is started with its `launch_env`, None without logins."""
     if ctx.no_logins:
         return None
-    return [k for k in overridden_by(ctx, config_dir) if k != "CLAUDE_SECURESTORAGE_CONFIG_DIR"]
+    return still_overridden_by(ctx, config_dir)
 
 
 def _describe(ctx: Context, e: Entry, directory: str, global_config: str, delta: LaunchEnv) -> DetectedAccount:

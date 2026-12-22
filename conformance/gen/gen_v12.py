@@ -60,8 +60,8 @@ def settings(id, desc, text, over, env=None, clear=False):
 
 
 for i, v, over in (('one', '1', [KEY_, FLAG]), ('one-float', '1.0', [KEY_, FLAG]), ('one-exponent', '10e-1', [KEY_, FLAG]), ('zero', '0', [KEY_]), ('exponent', '1e3', [KEY_]), ('fraction', '0.5', [KEY_]),
-                   ('huge', '1e400', [KEY_]), ('true', 'true', [KEY_, FLAG]), ('false', 'false', [KEY_]), ('null', 'null', [KEY_]), ('empty', '""', []), ('space', '" "', [KEY_]), ('list-empty', '[]', []),
-                   ('object', '{}', [KEY_]), ('list-one', '[1]', [KEY_, FLAG]), ('list-true', '["", true]', [KEY_]), ('list-null', '[null]', []), ('list-nulls', '[null, null]', [KEY_]),
+                   ('huge', '1e400', [KEY_]), ('true', 'true', [KEY_, FLAG]), ('false', 'false', [KEY_]), ('null', 'null', [KEY_]), ('empty', '""', []), ('space', '" "', []), ('list-empty', '[]', []),
+                   ('object', '{}', [KEY_]), ('list-one', '[1]', [KEY_, FLAG]), ('list-true', '["", true]', [KEY_]), ('list-null', '[null]', []), ('list-space', '[" "]', []), ('list-nulls', '[null, null]', [KEY_]),
                    ('list-nested', '[[["yes"]]]', [KEY_, FLAG]), ('list-nested-empty', '[[]]', [])):
     settings('value-' + i, 'the value ' + v + ' for a key and for a switch', '{"env": {"' + KEY_ + '": ' + v + ', "' + FLAG + '": ' + v + '}}', over)
 K1 = '"env": {"' + KEY_ + '": "k"}'
@@ -120,4 +120,42 @@ AWS_ON = F(jd({'env': {AWS: '1'}}))
 h4.res('a4-login-replaced-by-provider', 'the login is not compared', {**MEANT, SETW: AWS_ON}, 'work', 'marker-file', cwd=P4, over={**MK4, 'overriddenBy': [AWS]})
 start('provider', 'the caller is told', 'work', 'env', GO_WORK, {**DOCS, SETW: AWS_ON}, env=env(name='work'), over=[AWS])
 h3.lmark('b5-login-replaced-provider', 'the limit is not the login\'s', {**h3.lf('work'), h3.SET: AWS_ON},
+         expectFs={h3.OWN: {'contentJson': {'version': 1, 'limits': [h3.LS]}}, h3.LFILE: None})
+
+# ----- blanks: what trim() of JavaScript takes away, and only that (A4)
+TOKEN, AUTH, PROFILE = 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_PROFILE'
+BLANKS = '\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'
+for i, c, blank in (('ascii', '\t\n\v\f\r ', True), ('no-break-space', '\u00a0', True), ('byte-order-mark', '\ufeff', True), ('unicode-spaces', BLANKS[7:-1], True), ('separators', '\x1c\x1d\x1e\x1f', False),
+                    ('next-line', '\u0085', False), ('zero-width-space', '\u200b', False), ('mongolian-separator', '\u180e', False)):
+    vals = {TOKEN: c, KEY_: c, AUTH: c, FLAG: c + '1' + c, PROFILE: c}
+    over = [FLAG] if blank else [TOKEN, KEY_, AUTH, PROFILE]
+    why = 'is a blank' if blank else 'is no blank, though some languages say so'
+    settings('trim-' + i, why, jd({'env': vals}), over)
+    settings('trim-' + i + '-variable', why + ', the same from the environment', '{}', over, env=vals)
+settings('trim-wins', 'a blank in the settings takes the key of the environment away', jd({'env': {KEY_: ' '}}), [], env={KEY_: 'k'})
+settings('helper-no-break-space', 'the helper is not trimmed', jd({'apiKeyHelper': '\u00a0\ufeff'}), [HELP])
+h4.rerr('a4-login-blank-token', 'a blank token replaces nothing, so the login is compared', {**MEANT, SETW: F(jd({'env': {TOKEN: ' '}}))}, 'LOGIN_MISMATCH', SFW, cwd=P4)
+h3.lmark('b5-login-replaced-blank', 'the limit is that of the login', {**h3.lf('work'), h3.SET: F(jd({'env': {AUTH: ' '}}))}, expectFs={h3.LFILE: {'contentJson': h3.ldoc(h3.LS)}, h3.OWN: None})
+
+# ----- CLAUDE_SECURESTORAGE_CONFIG_DIR in the settings: the credentials of another directory (A1, A4)
+SECURE = 'CLAUDE_SECURESTORAGE_CONFIG_DIR'
+OWN_ = wl('.claude-work')
+stored_at = lambda v: jd({'env': {SECURE: v}})
+for i, v, over in (('other', '/srv/s', [SECURE]), ('default', wl('.claude'), [SECURE]), ('empty', '', [SECURE]), ('relative', 'work', [SECURE]), ('null', None, [SECURE]), ('list-empty', [], [SECURE]),
+                   ('own', OWN_, []), ('own-slash', OWN_ + '/', []), ('blank', ' ', [])):
+    settings('credentials-' + i, 'the credentials are those of ' + ('another directory' if over else 'the account'), stored_at(v), over)
+settings('credentials-wins', 'the settings go before the environment here too', stored_at(OWN_), [], env={SECURE: '/srv/s'})
+settings('credentials-blank-variable', 'a blank does not', stored_at(' '), [SECURE], env={SECURE: '/srv/s'})
+settings('credentials-clear', 'no change to the environment takes it away', stored_at('/srv/s'), [SECURE], env={SECURE: '/srv/x'}, clear=True)
+mk('b1-env-settings-credentials-empty-of-default', 'empty means ~/.claude, which is that of default', 'B1', op('env', name='default'), ok({**go_plain(), 'overriddenBy': []}),
+   fs={**DEF, wl('.claude', 'settings.json'): F(stored_at(''))})
+STORED = F(stored_at('/srv/s'))
+h4.res('a4-login-replaced-by-credentials', 'the login is not compared', {**MEANT, SETW: STORED}, 'work', 'marker-file', cwd=P4, over={**MK4, 'overriddenBy': [SECURE]})
+h4.rerr('a4-login-credentials-own', 'with its own credentials it is', {**MEANT, SETW: F(stored_at(OWN_))}, 'LOGIN_MISMATCH', SFW, cwd=P4)
+start('credentials', 'it is still there after the change', 'work', 'env', GO_WORK, {**DOCS, SETW: STORED}, env=env(name='work', CLAUDE_SECURESTORAGE_CONFIG_DIR='/x'), over=[SECURE])
+start('credentials-config-dir', 'also when nothing changes', 'work', 'config-dir', NONE, {**DOCS, SETW: STORED}, env=env(dir=OWN_), over=[SECURE])
+start('credentials-pool', 'and for a member of a pool', 'work', 'marker-file', GO_WORK, {**POOL, SETW: STORED}, ['work', 'job'], over=[SECURE], cwd=CW)
+detect('settings-credentials', 'what the account shows', {**DOCS, SETW: STORED}, SEEN(BOTH[0], [BOTH[0], {**BOTH[1], 'overriddenBy': [SECURE]}]))
+h4.ref('a2-ref-account-replaced-by-credentials', 'the only home with this login uses others', h4.A2, err('ACCOUNT_NOT_FOUND', None), {**plain('personal', LG3), wl('.claude-personal', 'settings.json'): STORED})
+h3.lmark('b5-login-replaced-credentials', 'the limit is not the login\'s', {**h3.lf('work'), h3.SET: STORED},
          expectFs={h3.OWN: {'contentJson': {'version': 1, 'limits': [h3.LS]}}, h3.LFILE: None})

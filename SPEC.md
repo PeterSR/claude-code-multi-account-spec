@@ -145,7 +145,8 @@ exceptions a conforming tool MUST know about:
   the global config). `CLAUDE_SECURESTORAGE_CONFIG_DIR` (undocumented, used for teammates) moves
   the credential store elsewhere and is inherited by child processes. When it is defined, even as
   the empty string, Claude Code uses it (an empty value means `~/.claude`), so every account then
-  reads the default login. The spec does not use it, and reports it as an override.
+  reads the default login. The `env` of the account's own `settings.json` can set it as well, and then no change to the environment takes it
+  away. The spec does not use it, and reports it as an override.
 - **Paths hard-coded to `homedir()/.claude`** regardless of `CLAUDE_CONFIG_DIR`:
   `.device-keys.json`, `state/settings-review.json`, `state/unattended-serving-consent.json`,
   `state/served-calls`, `bridge-spawn/`. With `CLAUDE_CONFIG_DIR` set, IDE lockfile scanning also
@@ -479,7 +480,7 @@ Two directories are the same when their `key` is equal or their device and inode
 - `launchEnv`: the `{set, unset}` that starts Claude Code on it (B1). `configDir` MUST NOT be exported in its place.
 - `overriddenBy`: what still replaces the login once `launchEnv` is applied to the environment of this process, such as an API key. It is
   what `launchEnv()` (B1) returns under that name, for this `configDir`: from the environment and from the `settings.json` in it, in the
-  same order, and never `CLAUDE_SECURESTORAGE_CONFIG_DIR`. `[]` means that nothing does. `null` means that it was not read, which is so
+  same order. `CLAUDE_SECURESTORAGE_CONFIG_DIR` is in it only when the settings have it, since `launchEnv` unsets the other. `[]` means that nothing does. `null` means that it was not read, which is so
   with `logins: false` and only then.
 - `key`: what to store data about it under (below).
 
@@ -987,7 +988,7 @@ For each of `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_MULTI_ACCOUNT`, `CLAUDE_CODE_MULTI
 order, a value that is the empty string is treated as unset, with one `EMPTY_ENV` warning per
 variable. Claude Code also treats an empty `CLAUDE_CONFIG_DIR` as unset (seen with 2.1.355).
 No other variable gets this treatment: the login-override variables (below) count as set only when
-non-empty, without a warning, except `CLAUDE_SECURESTORAGE_CONFIG_DIR`, which counts when defined
+something is left after trimming, without a warning, except `CLAUDE_SECURESTORAGE_CONFIG_DIR`, which counts when defined
 (A1). If `ignoreHookEnv` is set and `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE=hook`, both `CLAUDE_CODE_MULTI_ACCOUNT`
 and `CLAUDE_CONFIG_DIR` are treated as unset, without a warning. This lets a shell hook recompute the
 binding on `cd` without being stuck on its own earlier export.
@@ -1208,12 +1209,14 @@ with a named account (the slot, B7) it carries `aliasOf: <that account>`.
   `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
   `CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_CODE_USE_MANTLE`,
   `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD`, `ANTHROPIC_PROFILE`, `CLAUDE_SECURESTORAGE_CONFIG_DIR`,
-  `CLAUDE_CODE_CUSTOM_OAUTH_URL`, `apiKeyHelper`. A variable applies when it is set to a non-empty
-  value in `env`, or in the `env` object of `<config home>/settings.json`, each listed once. The value in the settings
+  `CLAUDE_CODE_CUSTOM_OAUTH_URL`, `apiKeyHelper`. A variable applies when its value in `env`, or in the `env` object of
+  `<config home>/settings.json`, is not empty after trimming (below), each listed once. The value in the settings
   goes first, also when it is empty: Claude Code puts it in place of the other. The six `CLAUDE_CODE_USE_*` variables
-  count only when truthy (trimmed, case-insensitive `1`, `true`, `yes`, `on`). `CLAUDE_SECURESTORAGE_CONFIG_DIR` counts when
-  defined, even empty, and `CLAUDE_CODE_CUSTOM_OAUTH_URL` when non-empty, in `env` only.
-  `apiKeyHelper` applies when `settings.json` sets a non-empty string. How the file is read is below. For a foreign
+  count only when truthy (trimmed, case-insensitive `1`, `true`, `yes`, `on`).
+  `CLAUDE_SECURESTORAGE_CONFIG_DIR` counts in `env` when defined, even empty. When the settings have it, only they count: it applies when it
+  leads to another directory than `<config home>` (by `configDirKey`, A2). There an empty value means `~/.claude`, only blanks count
+  as not there, and a relative path is always another one. `CLAUDE_CODE_CUSTOM_OAUTH_URL` counts when non-empty, in `env` only.
+  `apiKeyHelper` applies when `settings.json` sets a non-empty string, which is not trimmed. How the file is read is below. For a foreign
   directory the settings file is inside the given value; for a pool nothing is read.
 - `warnings` holds codes; for a resolved named account whose name is reserved it includes
   `RESERVED_NAME`, and `CONFIG_DIR_REDIRECTED` when the settings in `configDir` say so (A1).
@@ -1231,7 +1234,11 @@ whether the settings replace the login (A2 references, B2, B5):
   | `false`, `null` | `false`, `null` | yes | no |
   | An object | not empty | yes | no |
   | `[]` | empty | no | no |
-  | Another list | the texts of its entries with `,` between them, `null` as empty | when that is not empty | when that is a word for yes, as for `[1]` |
+  | Another list | the texts of its entries with `,` between them, `null` as empty | when that is not blank | when that is a word for yes, as for `[1]` |
+
+- **Trimming** takes these characters from both ends, and no others, as `trim()` of JavaScript does: U+0009 to U+000D, U+0020, U+00A0, U+1680,
+  U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF. So not U+001C to U+001F, U+0085, U+180E or U+200B, which the trim functions of some other
+  languages take. It is the same for a value from the environment.
 
 - The whole file counts as not there when it is not a JSON object, when `env` is there and is not an object, or when `apiKeyHelper` is there and
   is not a string. `null` is neither. Some other settings with a wrong type have the same effect in Claude Code, `permissions` and `model`
@@ -1427,7 +1434,7 @@ that matches decides:
   `candidates` is that of `resolve`, and for a pool its members in pick order. A marker list gives its first entry, and `candidates`
   shows the caller that there was a choice.
 - `warnings` are those of `resolve` without `ENV_NOT_APPLIED`, since the change applies it, and those below. `overriddenBy` is what still
-  replaces the login once the change is made, so never `CLAUDE_SECURESTORAGE_CONFIG_DIR`.
+  replaces the login once the change is made, so `CLAUDE_SECURESTORAGE_CONFIG_DIR` only when the settings have it.
 - When `ignoreHookEnv` dropped the variables of a hook, every row also unsets `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_MULTI_ACCOUNT` and
   `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE`, unless it sets them. The child would inherit them otherwise.
 - **Nothing runs on the wrong login without a word.** A caller MUST NOT start Claude Code after an error. A home directory that is
@@ -2317,6 +2324,9 @@ Verified on 2.1.353 (Linux x86-64, 2026-12-20 and 2026-12-21), from the bundle a
 Verified on 2.1.356 (Linux x86-64, 2026-12-22), with `claude auth status` in an empty home directory:
 
 - What A4 says under "Reading `settings.json`", and that a value in its `env` goes before that of the environment.
+- A key or token of only blanks (A4, Trimming) leaves the login in use, one of the characters that are not blanks replaces it. The same for a switch
+  with them around it. A helper of only blanks replaces the login.
+- `CLAUDE_SECURESTORAGE_CONFIG_DIR` in the settings: which credentials are read, with three directories signed in.
 - The six `CLAUDE_CODE_USE_*` of A1, each from the environment and from the settings, on and off, and with a login there. The program was
   searched for others: `CLAUDE_CODE_USE_GATEWAY` and `CLAUDE_CODE_USE_GATEWAY_AUTH` alone, or with `ANTHROPIC_BASE_URL`, leave the login in use.
 - With `CLAUDE_CONFIG_DIR` in that `env`, the credentials are read from that directory, while the account that is shown comes from the
@@ -2409,6 +2419,8 @@ elsewhere are not looked for. A program that is started on one still finds it, a
   config there, no longer its config dir.
 - A2: `default` is refused as a new name also when the list of reserved names does not hold it.
 - A4: the order of `warnings`.
+- A1, A4: a key or token of only blanks replaces no login. Which characters are blanks is fixed. `CLAUDE_SECURESTORAGE_CONFIG_DIR` in the settings of
+  an account replaces its login when it leads to another directory, and is then in every `overriddenBy`.
 - A1, A4, B1: `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_CODE_USE_MANTLE`, `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD`
   replace the login too. `overriddenBy` lists them and `clearAuthOverrides` unsets them.
 - A4: breaking: `settings.json` is read as Claude Code reads it, which `overriddenBy`, the check of the login, references by login and

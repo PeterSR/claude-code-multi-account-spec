@@ -18,13 +18,15 @@ USE_VARS = (  # the switches for another provider
 )
 AUTH_VARS = PLAIN_AUTH_VARS + USE_VARS + ("ANTHROPIC_PROFILE",)
 TRUTHY = ("1", "true", "yes", "on")
+# what JavaScript trims; `str.strip()` also takes U+001C to U+001F and U+0085, and leaves U+FEFF
+BLANKS = "\t\n\v\f\r \u00a0\u1680" + "".join(map(chr, range(0x2000, 0x200B))) + "\u2028\u2029\u202f\u205f\u3000\ufeff"
+MOVES_CREDENTIALS = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
 
 
 def applies(key: str, value: str | None) -> bool:
-    """A non-empty value, and for the `CLAUDE_CODE_USE_*` variables also a word for yes."""
-    if not value:
-        return False
-    return value.strip().lower() in TRUTHY if key in USE_VARS else True
+    """A value that is not only blanks, and for the `CLAUDE_CODE_USE_*` variables a word for yes."""
+    trimmed = (value or "").strip(BLANKS)
+    return trimmed.lower() in TRUTHY if key in USE_VARS else trimmed != ""
 
 
 def settings_text(value: object) -> str:
@@ -91,7 +93,23 @@ def settings_replace_login(ctx: Context, config_home: str) -> bool:
     """Whether the account's own `settings.json` makes Claude Code use something else than the login. Unlike
     a variable, that holds for every program that asks."""
     env, helper = settings_env(ctx, config_home)
-    return helper or any(k in env and applies(k, settings_text(env[k])) for k in AUTH_VARS)
+    if helper or settings_move_credentials(ctx, config_home)[0]:
+        return True
+    return any(k in env and applies(k, settings_text(env[k])) for k in AUTH_VARS)
+
+
+def settings_move_credentials(ctx: Context, config_home: str | None) -> tuple[bool, bool]:
+    """Whether the settings of a config home make Claude Code use the credentials of another directory, and whether
+    they say anything about it. Empty means that of `default`, and only blanks count as not there."""
+    env = settings_env(ctx, config_home)[0]
+    if not config_home or MOVES_CREDENTIALS not in env:
+        return False, False
+    to = settings_text(env[MOVES_CREDENTIALS])
+    if to == "":
+        to = ctx.config_home("default")
+    elif not to.strip(BLANKS):
+        return False, False
+    return not ctx.P.is_abs(to) or ctx.key(to) != ctx.key(config_home), True
 
 
 def redirect_warnings(ctx: Context, config_dir: str) -> list[SpecWarning]:

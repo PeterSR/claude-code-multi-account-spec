@@ -9,7 +9,7 @@ from . import errors as E
 from .authvars import redirect_warnings
 from .context import Context
 from .detect import detected, plain_claude
-from .env import overridden_by
+from .env import still_overridden_by
 from .errors import MultiAccountError
 from .homes import login_warnings, refused
 from .inputs import Inputs, ResolveOptions, platform_name
@@ -38,7 +38,8 @@ def launch_env(inp: Inputs, options: ResolveOptions | None = None) -> LaunchResu
     set_: dict[str, str] = {}
     unset = list(_UNCHANGED)
     candidates = list(r.candidates)
-    overridden = list(r.overridden_by)
+    # of the member, for a pool
+    overridden = still_overridden_by(ctx, r.config_dir)
     warnings = [w for w in r.warnings if w.code != E.ENV_NOT_APPLIED]  # the change applies it
 
     def use(d: DetectedAccount) -> None:
@@ -52,7 +53,7 @@ def launch_env(inp: Inputs, options: ResolveOptions | None = None) -> LaunchResu
         assert r.matched_path is not None
         candidates, d, warned = _from_pool(ctx, r.pool, r.matched_path)
         use(d)
-        overridden = overridden_by(ctx, d.config_dir)
+        overridden = still_overridden_by(ctx, d.config_dir)
         warnings += warned
     elif account == "default":
         use(plain_claude(ctx))
@@ -75,7 +76,6 @@ def launch_env(inp: Inputs, options: ResolveOptions | None = None) -> LaunchResu
             if key not in set_ and key not in unset:
                 unset.append(key)
         unset.sort()
-    overridden = [k for k in overridden if k != "CLAUDE_SECURESTORAGE_CONFIG_DIR"]
     return LaunchResult(set_, unset, account, r.source, candidates, sort_warnings(warnings), overridden)
 
 

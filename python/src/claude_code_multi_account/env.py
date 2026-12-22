@@ -5,7 +5,14 @@ from __future__ import annotations
 import hashlib
 import re
 
-from .authvars import AUTH_VARS, applies, settings_env, settings_text
+from .authvars import (
+    AUTH_VARS,
+    MOVES_CREDENTIALS,
+    applies,
+    settings_env,
+    settings_move_credentials,
+    settings_text,
+)
 from .context import Context
 from .homes import name_for
 from .inputs import Inputs
@@ -77,13 +84,21 @@ def overridden_by(ctx: Context, config_home: str | None, cleared: bool = False) 
             value = None if cleared else ctx.env.get(key)
         if applies(key, value):
             out.append(key)
-    if "CLAUDE_SECURESTORAGE_CONFIG_DIR" in ctx.env:
-        out.append("CLAUDE_SECURESTORAGE_CONFIG_DIR")
+    moved, said = settings_move_credentials(ctx, config_home)
+    if moved if said else MOVES_CREDENTIALS in ctx.env:
+        out.append(MOVES_CREDENTIALS)
     if ctx.env_set("CLAUDE_CODE_CUSTOM_OAUTH_URL"):
         out.append("CLAUDE_CODE_CUSTOM_OAUTH_URL")
     if helper:
         out.append("apiKeyHelper")
     return out
+
+
+def still_overridden_by(ctx: Context, config_dir: str | None) -> list[str]:
+    """What replaces the login of an account that is started with its `launch_env`. That unsets
+    `CLAUDE_SECURESTORAGE_CONFIG_DIR`, but not where the settings have it."""
+    moved = settings_move_credentials(ctx, config_dir)[0]
+    return [k for k in overridden_by(ctx, config_dir) if k != MOVES_CREDENTIALS or moved]
 
 
 @io_errors
