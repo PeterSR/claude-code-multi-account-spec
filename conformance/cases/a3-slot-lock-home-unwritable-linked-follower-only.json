@@ -1,0 +1,49 @@
+{
+  "id": "a3-slot-lock-home-unwritable-linked-follower-only",
+  "description": "and default when the account has no other name",
+  "spec": [
+    "A3"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir",
+      "unwritable": true
+    },
+    "/home/p/.claude": {
+      "type": "symlink",
+      "target": "/srv/cc"
+    },
+    "/home/p/.claude-cur": {
+      "type": "symlink",
+      "target": "/home/p/.claude"
+    },
+    "/srv/cc/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    }
+  },
+  "op": {
+    "name": "claim",
+    "args": {
+      "name": "cur",
+      "dir": "/srv/b"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "IO_ERROR",
+      "path": "/home/p/.claude-slot.lock"
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-slot.lock": null,
+    "/srv/cc/.claude-code-multi-account.json": null
+  }
+}

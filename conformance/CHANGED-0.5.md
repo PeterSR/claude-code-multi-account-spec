@@ -1,6 +1,6 @@
 # Cases changed for 0.5
 
-2844 cases, 1063 of them new. 211 of the 1781 earlier ones changed: 201 of `discover`, `homes`, `locate_session`, `select_accounts` and
+2850 cases, 1069 of them new. 211 of the 1781 earlier ones changed: 201 of `discover`, `homes`, `locate_session`, `select_accounts` and
 `sessions_for_all`, five of `resolve`, and five of `sessions_for` and `handover_session` (all below). None was removed, and seven have a new name. The cases of the other operations still use empty directories as accounts, which shows that an account that is named is not
 checked.
 
@@ -137,7 +137,7 @@ The new tables are in `conformance/gen/gen_v5.py`. A `*` stands for the rest of 
 | Locks (`conformance/gen/gen_v10.py`) | Cases |
 |---|---|
 | The slot lock for what is written in `~/.claude` | `a3-slot-lock-*`. That it helps is by hand: `TestWritersOfDefaultDuringASwitch` in `go/meanwhile_test.go` |
-| A home directory that is not writable | `a3-slot-lock-*home-unwritable*`, `b7-adopt-home-unwritable`, `b7-activate-home-unwritable`, by hand `TestNoSlotLock` |
+| A home directory that is not writable | `a3-slot-lock-*home-unwritable*`, `b7-adopt-home-unwritable`, `b7-activate-home-unwritable`, by hand `TestNoSlotLock`, `TestSwitchOutsideASandbox` |
 | Taking over a stale lock | `a3-takeover-*`, by hand `TestTakeoverTwiceAtOnce` |
 | A first look that fails | `b7-first-look-*`, by hand `TestActivateManyAtOnce` |
 | What `adopt` has moved, a name taken meanwhile, one bound for all locks | By hand `TestAdoptThatStandsStill`, `TestNameTakenMeanwhile`, `TestLinkOfAnAliasTakenMeanwhile`, `TestLockWaitIsForAll` |

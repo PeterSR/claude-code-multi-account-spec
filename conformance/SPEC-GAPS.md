@@ -36,8 +36,9 @@ Section ids are those of the reference. What is left:
 9. Not run on other platforms: the project folder rule and the cache and session fields were read from the
    Linux 2.1.292 bundle and live Linux files. `CLAUDE_CODE_PROJECT_DIR_NAME` overrides the project
    folder; `projectSlug` ignores it.
-10. `usage` reads the cache only. Claude Code's status line payload carries live `rate_limits`, which this
-    spec does not read (the library sees no status line payload).
+10. `usage` has three sources: the program's own, a published report and Claude Code's cache (B2). Claude Code's status line payload
+    carries live `rate_limits`, which is none of them. A program that sees a payload can publish it as a report, or give it to
+    `limitFromStatusLine` (B5).
 11. `claim` compares a missing directory by normalised path only; two different spellings that become the
     same directory later are not seen as a conflict until both exist.
 
@@ -114,3 +115,8 @@ The interface and the rules of 0.5 are fixed. These were seen and left.
 - `confirmLogin` of `default` in the middle of an `adopt` can say `LOGIN_UNKNOWN`. Nothing is changed, and the next call is right.
 - A takeover of a stale lock that was itself killed, or stood still for more than 10 seconds, leaves the race that it is there to prevent.
 - `detect` makes about twice as many file system calls as there are different ones, since each part looks for itself.
+- A plan can succeed where the move fails with `IO_ERROR`: when a directory inside `<id>/` of the source cannot be listed. The move changes nothing
+  then. Looking into the locations of the source would find it.
+- `overriddenBy` does not say whether a variable or the account's `settings.json` replaced the login. A limit is recorded only in the second case
+  (B5), so a caller has to look in the environment of the session itself.
+- The Go tests of `unclaim` and `updateSpecFile` during a switch run only with `MULTIACCOUNT_LONG=1`, and no CI job sets it. Run it once before a release.

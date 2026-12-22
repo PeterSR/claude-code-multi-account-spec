@@ -520,8 +520,10 @@ could both do it:
 **A file in `~/.claude` needs a second lock.** Somebody could make `~/.claude` lead to another account while you write. When the
 lock of step 1 would be in the directory that is `~/.claude`, by this or another path to the same directory, take
 `~/.claude-slot.lock` first and the lock of the file second. Release them in the other order. The first one can fail because the
-home directory is not writable (`EACCES`, `EPERM`, `EROFS`). Go on without it only when `~/.claude` is a real directory, as in a
-container that mounts only that. When `~/.claude` is a link, it is an error.
+home directory is not writable (`EACCES`, `EPERM`, `EROFS`). Go on without it when `~/.claude` is a real directory, as in a
+container that mounts only that. When `~/.claude` is a link, or cannot be looked at, writing by a path through it is an error:
+somebody outside a sandbox may still switch the link. The account can be written by its own path, which does not go through the
+link.
 
 **Without a lock.** A usage report is written as in step 3 only, and the last one wins. A hop record is created exclusively. When
 its name is taken, use the next number.
