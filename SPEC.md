@@ -153,7 +153,9 @@ exceptions a conforming tool MUST know about:
 - **An account can send its sessions elsewhere.** When the `env` object of the account's own `settings.json` sets
   `CLAUDE_CONFIG_DIR`, Claude Code keeps its sessions in that other directory, and its global config where it was. This spec does
   not follow it. It is reported with the warning `CONFIG_DIR_REDIRECTED` (path: the settings file, `target`: the value as it is there),
-  when the value is a non-empty string and does not lead to the account's own config dir.
+  when the value is not empty and does not lead to the account's own config dir. A value that is no string counts as A4 says
+  (`overriddenBy`), and then there is no `target`. The credentials are read from that other directory too (seen on Linux, 2.1.356), so
+  the login of such an account can be another than the one that is billed.
 - **Variables and settings that replace the login entirely:** `CLAUDE_CODE_OAUTH_TOKEN`,
   `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
   `CLAUDE_CODE_USE_FOUNDRY`, `ANTHROPIC_PROFILE` (a federation profile read from
@@ -1203,15 +1205,35 @@ with a named account (the slot, B7) it carries `aliasOf: <that account>`.
   `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
   `CLAUDE_CODE_USE_FOUNDRY`, `ANTHROPIC_PROFILE`, `CLAUDE_SECURESTORAGE_CONFIG_DIR`,
   `CLAUDE_CODE_CUSTOM_OAUTH_URL`, `apiKeyHelper`. A variable applies when it is set to a non-empty
-  value in `env`, or in the `env` object of `<config home>/settings.json` (string values), each
-  listed once. The three `CLAUDE_CODE_USE_*` variables count only when truthy (trimmed,
-  case-insensitive `1`, `true`, `yes`, `on`). `CLAUDE_SECURESTORAGE_CONFIG_DIR` counts when
+  value in `env`, or in the `env` object of `<config home>/settings.json`, each listed once. The value in the settings
+  goes first, also when it is empty: Claude Code puts it in place of the other. The three `CLAUDE_CODE_USE_*` variables
+  count only when truthy (trimmed, case-insensitive `1`, `true`, `yes`, `on`). `CLAUDE_SECURESTORAGE_CONFIG_DIR` counts when
   defined, even empty, and `CLAUDE_CODE_CUSTOM_OAUTH_URL` when non-empty, in `env` only.
-  `apiKeyHelper` applies when `settings.json` sets a non-empty string. An unparseable
-  `settings.json` is ignored. For a foreign directory the settings file is inside the given value;
-  for a pool nothing is read.
+  `apiKeyHelper` applies when `settings.json` sets a non-empty string. How the file is read is below. For a foreign
+  directory the settings file is inside the given value; for a pool nothing is read.
 - `warnings` holds codes; for a resolved named account whose name is reserved it includes
   `RESERVED_NAME`, and `CONFIG_DIR_REDIRECTED` when the settings in `configDir` say so (A1).
+
+**Reading `settings.json`.** What replaces a login is read as Claude Code reads it (seen with 2.1.356), here and wherever this spec asks
+whether the settings replace the login (A2 references, B2, B5):
+
+- A value in `env` that is no string counts as the text that JavaScript makes of it:
+
+  | Value | Text | A key or token applies | A switch (`CLAUDE_CODE_USE_*`) is on |
+  |---|---|---|---|
+  | `1`, `1.0` | `1` | yes | yes |
+  | Any other number, `0` too | not empty | yes | no |
+  | `true` | `true` | yes | yes |
+  | `false`, `null` | `false`, `null` | yes | no |
+  | An object | not empty | yes | no |
+  | `[]` | empty | no | no |
+  | Another list | the texts of its entries with `,` between them, `null` as empty | when that is not empty | when that is a word for yes, as for `[1]` |
+
+- The whole file counts as not there when it is not a JSON object, when `env` is there and is not an object, or when `apiKeyHelper` is there and
+  is not a string. `null` is neither. Some other settings with a wrong type have the same effect in Claude Code, `permissions` and `model`
+  for example. This spec does not follow those.
+- One byte order mark at the start is dropped. With that of UTF-16LE (`FF FE`) the file is UTF-16LE, else it is UTF-8. A byte that is not valid is
+  replaced and is no error. This is only for this file.
 
 ### Error and warning codes
 
@@ -2287,6 +2309,12 @@ Verified on 2.1.353 (Linux x86-64, 2026-12-20 and 2026-12-21), from the bundle a
   name}}`: Claude Code too treats one account as having several organizations. A tool can use it to describe a
   login that is not the current one. The usage cache names only the `accountUuid`.
 
+Verified on 2.1.356 (Linux x86-64, 2026-12-22), with `claude auth status` in an empty home directory:
+
+- What A4 says under "Reading `settings.json`", and that a value in its `env` goes before that of the environment.
+- With `CLAUDE_CONFIG_DIR` in that `env`, the credentials are read from that directory, while the account that is shown comes from the
+  global config that stayed where it was. A number, `true`, `null` or an object gives a directory with that name in the working directory.
+
 Verified on 2.1.355 (Linux x86-64, 2026-12-22):
 
 - An empty `CLAUDE_CONFIG_DIR` is treated as unset.
@@ -2374,6 +2402,10 @@ elsewhere are not looked for. A program that is started on one still finds it, a
   config there, no longer its config dir.
 - A2: `default` is refused as a new name also when the list of reserved names does not hold it.
 - A4: the order of `warnings`.
+- A4: breaking: `settings.json` is read as Claude Code reads it, which `overriddenBy`, the check of the login, references by login and
+  limits depend on. Numbers, `true`, `null` and others in its `env` count. A value there goes before that of the environment, also when it switches
+  something off. With an `env` or `apiKeyHelper` of a wrong type the file counts as not there. A byte order mark, UTF-16LE and bytes that are not UTF-8
+  no longer hide it. `CONFIG_DIR_REDIRECTED` has no `target` for a value that is no string.
 - A3, A4, B6: breaking: an invalid spec file of the account that a marker names is `SPEC_FILE_INVALID`, as for a claim. Before, it counted as
   none, and the login was not checked. For the variables and for default it is the warning `LOGIN_UNKNOWN`. `pickFrom` and `nextFrom` skip such an account.
 - A2: breaking: a name that follows `~/.claude`, such as a link `~/.claude-current` to it, is only one more name when `~/.claude` is itself a
