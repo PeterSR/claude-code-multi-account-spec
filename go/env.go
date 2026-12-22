@@ -158,8 +158,9 @@ func (w *world) overriddenBy(cfg string, clear bool) []string {
 	return out
 }
 
-// Env returns the launch delta for an account (B1). It reads where the account is and
-// its settings.json, for what still overrides the login, and does not gate on a named account existing. A name that
+// Env returns the launch delta for an account (B1). It does not check that the account exists: with a mistyped name,
+// Claude Code starts signed out in a new directory. To start an account that exists, use [SelectAccounts] and the
+// LaunchEnv of what it returns. Env reads where the account is and its settings.json, for what still overrides the login. A name that
 // is not found while the home directory cannot be listed is IO_ERROR, since it may be there.
 func Env(in Inputs, name string, opts EnvOptions) (res *EnvResult, err error) {
 	defer func() { err = ioErr(err) }()

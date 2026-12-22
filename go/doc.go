@@ -2,7 +2,15 @@
 // accounts live on disk (Part A) and optional building blocks for tools (Part B).
 //
 // A program that has to work with one account and with several needs [FromProcess], [Detect], [LaunchEnv] and
-// [ApplyEnv], and nothing else. The other operations are for tools that manage accounts.
+// [ApplyEnv], and nothing else:
+//
+//   - which accounts there are: the Accounts of [Detect];
+//   - start Claude Code on the account that applies in the working directory: [LaunchEnv];
+//   - start it on an account that the user has chosen: the LaunchEnv of the account that [SelectAccounts] gives for its
+//     name. Not [Env], which takes any name, so that a mistyped one starts Claude Code signed out in a new directory;
+//   - find the sessions of a project in every account: [SessionsForAll].
+//
+// The other operations are for tools that manage accounts.
 //
 // The library takes everything as explicit inputs ([Inputs]): the environment, the working
 // directory, the home directory, the platform and a filesystem. It never reads process globals;
