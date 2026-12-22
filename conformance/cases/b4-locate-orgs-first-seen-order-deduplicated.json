@@ -19,6 +19,10 @@
       "type": "file",
       "content": "{\"type\": \"credential_org\", \"organizationUuid\": \"org-b\"}\n{\"type\": \"session-owner\", \"accountUuid\": \"a\", \"organizationUuid\": \"org-a\"}\n{\"type\": \"credential_org\", \"organizationUuid\": \"org-b\"}\n{\"type\": \"session-owner\", \"accountUuid\": \"a\", \"organizationUuid\": \"org-a\"}\n{\"type\": \"credential_org\", \"organizationUuid\": \"org-c\"}\n",
       "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a/.claude.json": {
+      "type": "file",
+      "content": "{}"
     }
   },
   "op": {

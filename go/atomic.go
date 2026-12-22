@@ -71,6 +71,22 @@ func (w *world) lock(path string) error {
 	}
 }
 
+// inAccountDir runs fn, which writes in an account's directory. ~/.claude is made first when it is missing and
+// only ~/.claude.json exists, and removed again when nothing was written.
+func (w *world) inAccountDir(dir string, fn func() error) error {
+	if d := w.listAccounts()[0]; dir == d.dir && w.counts(d) {
+		if _, err := w.fs.Lstat(dir); isErrno(err, ENOENT) {
+			switch err := w.fs.Mkdir(dir, 0o700); {
+			case err == nil:
+				defer func() { _ = w.fs.Rmdir(dir) }() // fails when it is not empty
+			case !isErrno(err, EEXIST):
+				return err
+			}
+		}
+	}
+	return fn()
+}
+
 func (w *world) unlock(path string) { _ = w.fs.Rmdir(path) }
 
 // atomicWrite writes data to path under <path>.lock following the A3 file safety rules.

@@ -25,6 +25,10 @@
     "/home/p/.claude-abc": {
       "type": "symlink",
       "target": "/home/p/.claude-zed"
+    },
+    "/home/p/.claude-zed/.claude.json": {
+      "type": "file",
+      "content": "{}"
     }
   },
   "op": {
@@ -50,7 +54,7 @@
           "configDir": "/home/p/.claude-abc",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
           "warnings": [],
@@ -61,7 +65,7 @@
           "configDir": "/home/p/.claude-zed",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": "abc",
           "specError": null,
           "warnings": [],

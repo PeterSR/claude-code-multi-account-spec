@@ -1,0 +1,34 @@
+{
+  "id": "a3-claim-default-not-used",
+  "description": "it is not made where Claude Code has not run",
+  "spec": [
+    "A3"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "claim",
+    "args": {
+      "name": "default",
+      "dir": "/srv/a"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "IO_ERROR"
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude": null
+  }
+}

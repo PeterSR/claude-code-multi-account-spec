@@ -1,0 +1,63 @@
+{
+  "id": "b1-account-mark-limited-signed-out",
+  "description": "without a login the limit is kept in the directory",
+  "spec": [
+    "B1 Accounts as arguments"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {
+    "CLAUDE_CONFIG_DIR": "/srv/cc"
+  },
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/srv/cc": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "mark_limited",
+    "args": {
+      "detect": "current",
+      "entry": {
+        "window": "five_hour",
+        "model": null,
+        "until": "2026-10-06T15:00:00Z"
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "limits": [
+        {
+          "window": "five_hour",
+          "model": null,
+          "until": "2026-10-06T15:00:00Z",
+          "updatedAt": "2026-10-06T12:00:00Z"
+        }
+      ]
+    }
+  },
+  "expectFs": {
+    "/srv/cc/.claude-code-multi-account-state.json": {
+      "mode": "0600",
+      "contentJson": {
+        "version": 1,
+        "limits": [
+          {
+            "window": "five_hour",
+            "model": null,
+            "until": "2026-10-06T15:00:00Z",
+            "updatedAt": "2026-10-06T12:00:00Z"
+          }
+        ]
+      }
+    }
+  }
+}

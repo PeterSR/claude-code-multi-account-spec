@@ -19,14 +19,13 @@ import (
 // directory, home directory (Node's os.homedir rules: $HOME if set and non-empty, else the
 // password database; %USERPROFILE% on Windows), platform, user name from the OS user database,
 // the real filesystem, clock and process table. On Windows it also probes whether file symlinks
-// can be created. It also sets a short lock retry. It is the only place the library reads process
-// globals.
+// can be created. It also sets a short lock retry. A working directory that has been deleted is an empty Cwd. It is
+// the only place the library reads process globals.
 func FromProcess() (Inputs, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
-		return Inputs{}, err
-	}
-	if real, err := filepath.EvalSymlinks(cwd); err == nil {
+		cwd = ""
+	} else if real, err := filepath.EvalSymlinks(cwd); err == nil {
 		cwd = real
 	}
 	platform := PlatformLinux

@@ -25,8 +25,9 @@ type SlotInfo struct {
 type SlotOptions struct {
 	// Force proceeds although B3 reports an unknown session. It never overrides a live one.
 	Force bool
-	// ExemptPids lists pids whose session records the live-session check skips. The caller asserts that
-	// those processes run with CLAUDE_CONFIG_DIR set to an account directory, so they do not follow the slot.
+	// ExemptPids lists pids whose session records the live-session check skips. The caller asserts that those
+	// processes run with CLAUDE_CONFIG_DIR set to an account directory, or otherwise do not follow the slot,
+	// such as a helper that only receives messages and keeps a session record for that.
 	ExemptPids []int
 }
 
@@ -220,7 +221,7 @@ func Adopt(in Inputs, name string, opts SlotOptions) (res *SlotInfo, err error) 
 		return nil, err
 	}
 	defer w.unlock(lock)
-	if err := blockedBy(withoutPids(w.sessions(DefaultName), opts.ExemptPids), opts.Force, nil); err != nil {
+	if err := blockedBy(withoutPids(w.sessions(w.configHome(DefaultName)), opts.ExemptPids), opts.Force, nil); err != nil {
 		return nil, err
 	}
 	if err := w.probeSymlinks(); err != nil {
@@ -319,7 +320,7 @@ func Activate(in Inputs, name string, opts SlotOptions) (res *SlotInfo, err erro
 		return nil, err
 	}
 	defer w.unlock(lock)
-	if err := blockedBy(withoutPids(w.sessions(*s.Name), opts.ExemptPids), opts.Force, nil); err != nil {
+	if err := blockedBy(withoutPids(w.sessions(w.configHome(*s.Name)), opts.ExemptPids), opts.Force, nil); err != nil {
 		return nil, err
 	}
 	l, j := w.slotPaths()

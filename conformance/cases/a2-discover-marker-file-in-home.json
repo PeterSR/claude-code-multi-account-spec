@@ -19,6 +19,9 @@
     "/home/p/.claude-code-multi-account": {
       "type": "file",
       "content": "work\n"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

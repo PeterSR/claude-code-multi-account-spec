@@ -27,6 +27,10 @@
     "/home/p/.claude-a/sessions/202.json": {
       "type": "file",
       "content": "{\"pid\": 202, \"sessionId\": \"sess-1\", \"procStart\": \"T1\", \"pidDomain\": \"host-1\"}"
+    },
+    "/home/p/.claude-a/.claude.json": {
+      "type": "file",
+      "content": "{}"
     }
   },
   "processes": {

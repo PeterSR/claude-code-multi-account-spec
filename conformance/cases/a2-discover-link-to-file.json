@@ -25,6 +25,13 @@
     },
     "/home/p/.claude-real": {
       "type": "dir"
+    },
+    "/home/p/.claude-real/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {
@@ -50,7 +57,7 @@
           "configDir": "/home/p/.claude-real",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
           "warnings": [],

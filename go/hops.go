@@ -141,7 +141,7 @@ func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 	if err != nil {
 		return nil, err
 	}
-	targetStatus := w.statusOf(w.sessions(to), r.SessionID)
+	targetStatus := w.statusOf(w.sessions(w.configHome(to)), r.SessionID)
 	ident := w.identityAt(w.globalConfigPath(to))
 	var fromUUID, fromOrg, toUUID, toOrg *string
 	if source.Owner != nil {

@@ -19,6 +19,10 @@
       "type": "file",
       "content": "{\"type\": \"credential_org\", \"organizationUuid\": 5}\n{\"type\": \"credential_org\", \"organizationUuid\": null}\n{\"type\": \"credential_org\"}\n{\"type\": \"credential_org\", \"organizationUuid\": \"\"}\n",
       "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a/.claude.json": {
+      "type": "file",
+      "content": "{}"
     }
   },
   "op": {

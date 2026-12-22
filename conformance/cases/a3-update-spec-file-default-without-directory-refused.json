@@ -1,0 +1,41 @@
+{
+  "id": "a3-update-spec-file-default-without-directory-refused",
+  "description": "nothing is left when the change is refused",
+  "spec": [
+    "A3"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    }
+  },
+  "op": {
+    "name": "update_spec_file",
+    "args": {
+      "name": "default",
+      "patch": {
+        "version": 2
+      }
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "INVALID_ENTRY",
+      "path": null
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude": null
+  }
+}

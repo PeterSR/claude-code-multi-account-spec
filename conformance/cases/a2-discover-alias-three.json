@@ -25,6 +25,13 @@
     "/home/p/.claude-c": {
       "type": "symlink",
       "target": "/home/p/.claude-b"
+    },
+    "/home/p/.claude-a/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {
@@ -50,7 +57,7 @@
           "configDir": "/home/p/.claude-a",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
           "warnings": [],
@@ -61,7 +68,7 @@
           "configDir": "/home/p/.claude-b",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": "a",
           "specError": null,
           "warnings": [],
@@ -72,7 +79,7 @@
           "configDir": "/home/p/.claude-c",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": "a",
           "specError": null,
           "warnings": [],

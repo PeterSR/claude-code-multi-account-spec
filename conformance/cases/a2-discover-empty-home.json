@@ -1,6 +1,6 @@
 {
   "id": "a2-discover-empty-home",
-  "description": "no account dirs: only default is listed",
+  "description": "nothing there: nothing is listed",
   "spec": [
     "A2 Discovery"
   ],
@@ -22,19 +22,7 @@
   },
   "expect": {
     "result": {
-      "accounts": [
-        {
-          "name": "default",
-          "configDir": "/home/p/.claude",
-          "state": "ok",
-          "hasSpecFile": false,
-          "hasGlobalConfig": false,
-          "aliasOf": null,
-          "specError": null,
-          "warnings": [],
-          "home": null
-        }
-      ],
+      "accounts": [],
       "conflicts": [],
       "warnings": []
     }

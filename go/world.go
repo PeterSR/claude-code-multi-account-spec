@@ -42,6 +42,11 @@ type world struct {
 	extras []*acct // managed homes without a name
 	warns  []Warning
 	specs  map[string]*specResult
+
+	slotState   string
+	hookDropped bool // ignoreHookEnv had something to drop
+	noLogins    bool // leave out what takes reading a file of each account
+	needHome    bool // a home directory that cannot be read is an error when claims are searched
 }
 
 func newWorld(in Inputs) *world {
@@ -119,7 +124,9 @@ func (w *world) readFileFlags(path string, flags OpenFlag) ([]byte, bool) {
 	return b, true
 }
 
-func (w *world) readFile(path string) ([]byte, bool) { return w.readFileFlags(path, OpenRead) }
+func (w *world) readFile(path string) ([]byte, bool) {
+	return w.readFileFlags(path, OpenRead|OpenNonBlock)
+}
 
 // decodeJSON parses one strict UTF-8 JSON document. Numbers stay [json.Number].
 func decodeJSON(b []byte) (any, bool) {
@@ -216,8 +223,45 @@ func (w *world) globalConfigForHome(ch string) string {
 }
 
 // globalConfigPath is the effective global config file of an account: for default it sits in
-// $HOME (with the legacy file taking precedence inside ~/.claude), for others in the config home.
+// $HOME (with the legacy file taking precedence inside ~/.claude), for others in the config home, except for one
+// that only plain claude has used.
 func (w *world) globalConfigPath(name string) string {
+	if name != DefaultName {
+		if a := w.account(name); a != nil && w.usesDefaultConfig(a) {
+			name = DefaultName
+		}
+	}
+	return w.ownGlobalConfigPath(name)
+}
+
+// usesDefaultConfig says whether an account is a directory that ~/.claude leads to and that has no global config
+// file of its own: what is signed in there is in ~/.claude.json, and only plain claude finds it. In a managed
+// slot ~/.claude.json is a link into the account, which may not be there yet.
+func (w *world) usesDefaultConfig(a *acct) bool {
+	return w.leadsToDefault(a) && !w.hasOwnConfig(a.dir) && !w.slotManaged()
+}
+
+// homeReadable fails when the home directory is there but cannot be read, for operations that must not take
+// that for a machine without accounts.
+func (w *world) homeReadable() error {
+	if !w.needHome {
+		return nil
+	}
+	if _, err := w.fs.ReadDir(w.in.Home); err != nil && !isErrno(err, ENOENT) {
+		return err
+	}
+	return nil
+}
+
+func (w *world) slotManaged() bool {
+	if w.slotState == "" {
+		w.slotState = w.slot().State
+	}
+	return w.slotState == SlotManaged
+}
+
+// ownGlobalConfigPath is where Claude Code started as that account looks.
+func (w *world) ownGlobalConfigPath(name string) string {
 	ch := w.configHome(name)
 	legacy := w.p.join(ch, ".config.json")
 	if w.isRegular(legacy) {

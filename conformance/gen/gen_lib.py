@@ -5,6 +5,7 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'cases')
 NOW = '2026-10-06T12:00:00Z'
 CASES = {}
 UNSET = object()
+GONE = object()  # cwd of a process whose working directory has been deleted
 
 
 class W:
@@ -76,7 +77,7 @@ def mk(id, desc, spec, op, expect, plat='linux', ci=None, home=None, cwd=None, e
         f[home] = D()
     f.update(fs or {})
     c = {'id': id, 'description': desc, 'spec': spec if isinstance(spec, list) else [spec],
-         'platform': plat, 'caseInsensitive': ci, 'home': home, 'cwd': cwd or home,
+         'platform': plat, 'caseInsensitive': ci, 'home': home, 'cwd': None if cwd is GONE else cwd or home,
          'env': env or {}, 'options': opts or {}, 'now': now, 'fs': f}
     if reserved is not None:
         c['reserved'] = reserved

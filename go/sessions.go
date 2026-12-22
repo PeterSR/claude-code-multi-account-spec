@@ -43,8 +43,9 @@ func canonicalPidFile(name string) (int, bool) {
 	return pid, err == nil
 }
 
-func (w *world) sessions(name string) []Session {
-	dir := w.p.join(w.configHome(name), "sessions")
+// sessions reads the session records of a config home.
+func (w *world) sessions(configDir string) []Session {
+	dir := w.p.join(configDir, "sessions")
 	out := []Session{}
 	names, err := w.fs.ReadDir(dir)
 	if err != nil {
@@ -149,8 +150,17 @@ func LiveSessions(in Inputs, name string) (res *LiveSessionsResult, err error) {
 	if err != nil {
 		return nil, err
 	}
-	name = a.name
-	return &LiveSessionsResult{Sessions: w.sessions(name)}, nil
+	return &LiveSessionsResult{Sessions: w.sessions(a.dir)}, nil
+}
+
+// LiveSessionsFor is LiveSessions for an account from [Detect] or a resolution.
+func LiveSessionsFor(in Inputs, a AccountPlace) (res *LiveSessionsResult, err error) {
+	defer func() { err = ioErr(err) }()
+	p, err := mustPlace(a)
+	if err != nil {
+		return nil, err
+	}
+	return &LiveSessionsResult{Sessions: newWorld(in).sessions(p.configDir)}, nil
 }
 
 // SessionOfPidResult is the result of SessionOfPid.
@@ -229,9 +239,9 @@ type projectEntry struct {
 
 // projectSessions lists the transcripts of cwd in an account (no gate), newest first, then id bytewise.
 // projects and the project folder must be plain directories, else the list is empty.
-func (w *world) projectSessions(name, cwd string) []projectEntry {
+func (w *world) projectSessions(configDir, cwd string) []projectEntry {
 	var found []projectEntry
-	projects := w.p.join(w.configHome(name), "projects")
+	projects := w.p.join(configDir, "projects")
 	d := w.p.join(projects, ProjectSlug(cwd))
 	for _, p := range []string{projects, d} {
 		if fi, err := w.fs.Lstat(p); err != nil || fi.Type != TypeDir {
@@ -274,12 +284,25 @@ func SessionsFor(in Inputs, name, cwd string) (res *SessionsForResult, err error
 	if err != nil {
 		return nil, err
 	}
-	name = a.name
+	return w.sessionsFor(a.dir, cwd), nil
+}
+
+// SessionsForAccount is SessionsFor for an account from [Detect] or a resolution.
+func SessionsForAccount(in Inputs, a AccountPlace, cwd string) (res *SessionsForResult, err error) {
+	defer func() { err = ioErr(err) }()
+	p, err := mustPlace(a)
+	if err != nil {
+		return nil, err
+	}
+	return newWorld(in).sessionsFor(p.configDir, cwd), nil
+}
+
+func (w *world) sessionsFor(configDir, cwd string) *SessionsForResult {
 	out := &SessionsForResult{Sessions: []ProjectSession{}}
-	for _, e := range w.projectSessions(name, cwd) {
+	for _, e := range w.projectSessions(configDir, cwd) {
 		out.Sessions = append(out.Sessions, ProjectSession{ID: e.id, Mtime: formatMtime(e.t)})
 	}
-	return out, nil
+	return out
 }
 
 // AccountSession is one entry of SessionsForAll.
@@ -291,7 +314,7 @@ type AccountSession struct {
 	Mtime string  `json:"mtime"`
 }
 
-// SessionsForAll is SessionsFor for every ok account, one per alias group (named after its
+// SessionsForAll is SessionsFor for every account that is in use, one per alias group (named after its
 // representative), newest first, then account, then id (bytewise). The same id in two accounts is
 // listed twice. The list is never nil.
 func SessionsForAll(in Inputs, cwd string) (res []AccountSession, err error) {
@@ -304,8 +327,8 @@ func SessionsForAll(in Inputs, cwd string) (res []AccountSession, err error) {
 		id, mtime string
 	}
 	var rows []row
-	for _, a := range w.primaries() {
-		for _, e := range w.projectSessions(a.name, cwd) {
+	for _, a := range w.counted() {
+		for _, e := range w.projectSessions(a.dir, cwd) {
 			rows = append(rows, row{e.t.UnixMilli(), a.name, optStr(a.home), e.id, formatMtime(e.t)})
 		}
 	}

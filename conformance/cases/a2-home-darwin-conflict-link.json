@@ -29,6 +29,9 @@
     "/Users/p/.claude-work": {
       "type": "symlink",
       "target": "/Users/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb"
+    },
+    "/Users/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

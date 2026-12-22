@@ -1,6 +1,9 @@
 // Package multiaccount implements the claude-code-multi-account spec: where Claude Code
 // accounts live on disk (Part A) and optional building blocks for tools (Part B).
 //
+// A program that has to work with one account and with several needs [FromProcess], [Detect], [LaunchEnv] and
+// [ApplyEnv], and nothing else. The other operations are for tools that manage accounts.
+//
 // The library takes everything as explicit inputs ([Inputs]): the environment, the working
 // directory, the home directory, the platform and a filesystem. It never reads process globals;
 // [FromProcess] is the one convenience constructor that fills them from the running process.

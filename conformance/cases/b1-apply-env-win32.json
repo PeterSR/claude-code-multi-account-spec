@@ -1,0 +1,45 @@
+{
+  "id": "b1-apply-env-win32",
+  "description": "and without case on Windows",
+  "spec": [
+    "B1 applyEnv"
+  ],
+  "platform": "win32",
+  "caseInsensitive": true,
+  "home": "C:\\Users\\p",
+  "cwd": "C:\\Users\\p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "C:\\Users\\p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "apply_env",
+    "args": {
+      "env": {
+        "Path": "1",
+        "claude_config_dir": "x",
+        "Other": "3"
+      },
+      "change": {
+        "set": {
+          "PATH": "2"
+        },
+        "unset": [
+          "CLAUDE_CONFIG_DIR"
+        ]
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "env": {
+        "PATH": "2",
+        "Other": "3"
+      }
+    }
+  }
+}

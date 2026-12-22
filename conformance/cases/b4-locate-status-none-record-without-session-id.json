@@ -23,6 +23,10 @@
     "/home/p/.claude-a/sessions/200.json": {
       "type": "file",
       "content": "{\"pid\": 200, \"procStart\": \"T1\"}"
+    },
+    "/home/p/.claude-a/.claude.json": {
+      "type": "file",
+      "content": "{}"
     }
   },
   "processes": {

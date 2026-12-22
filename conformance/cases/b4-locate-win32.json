@@ -19,6 +19,10 @@
       "type": "file",
       "content": "{\"cwd\": \"C:\\\\src\\\\r\"}\n",
       "mtime": "2026-10-01T10:00:00Z"
+    },
+    "C:\\Users\\p\\.claude-a\\.claude.json": {
+      "type": "file",
+      "content": "{}"
     }
   },
   "op": {

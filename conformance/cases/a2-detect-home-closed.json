@@ -1,0 +1,30 @@
+{
+  "id": "a2-detect-home-closed",
+  "description": "the home directory cannot be read",
+  "spec": [
+    "A2 detect"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir",
+      "unreadable": true
+    }
+  },
+  "op": {
+    "name": "detect",
+    "args": {}
+  },
+  "expect": {
+    "error": {
+      "code": "IO_ERROR",
+      "path": "/home/p"
+    }
+  }
+}

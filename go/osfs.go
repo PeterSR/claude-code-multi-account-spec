@@ -5,7 +5,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"syscall"
@@ -131,13 +130,10 @@ func (OSFS) ReadDir(path string) ([]string, error) {
 	return names, nil
 }
 
-// Realpath implements [FS].
+// Realpath implements [FS]. Junctions are followed too, and on macOS and Windows every part is spelled as it is
+// stored.
 func (OSFS) Realpath(path string) (string, error) {
-	p, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return "", osErr("realpath", path, err)
-	}
-	p, err = filepath.Abs(p)
+	p, err := realpathOS(path)
 	return p, osErr("realpath", path, err)
 }
 

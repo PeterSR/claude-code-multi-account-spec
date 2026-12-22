@@ -3,6 +3,7 @@ package multiaccount
 import (
 	"io"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -91,7 +92,7 @@ func (w *world) listAccounts() []*acct {
 	}
 	w.listed = true
 	w.warns = []Warning{}
-	w.accts = []*acct{{name: DefaultName, dir: w.configHome(DefaultName), state: StateOK}}
+	w.accts = []*acct{w.defaultAccount()}
 	names, err := w.fs.ReadDir(w.in.Home)
 	if err != nil {
 		names = nil
@@ -118,22 +119,17 @@ func (w *world) listAccounts() []*acct {
 				}
 			}
 		}
-		s, err := w.fs.Stat(path)
-		if err != nil {
-			if l.Type.IsLink() {
-				st := StateDangling
-				if ErrnoOf(err) == EACCES {
-					st = StateUnreadable
-				}
+		st, isDir := w.entryState(path)
+		if !isDir {
+			if st == StateOK {
+				w.warns = append(w.warns, warn(WarnNotADirectory, path))
+			}
+			if st == StateUnreadable || st == StateDangling && l.Type.IsLink() {
 				w.accts = append(w.accts, &acct{name: nm, home: home, dir: dir, state: st})
 			}
 			continue
 		}
-		if s.Type != TypeDir {
-			w.warns = append(w.warns, warn(WarnNotADirectory, path))
-			continue
-		}
-		w.accts = append(w.accts, &acct{name: nm, home: home, dir: dir, state: StateOK})
+		w.accts = append(w.accts, &acct{name: nm, home: home, dir: dir, state: st})
 	}
 	w.mergeAliasFiles()
 	var groups [][]*acct
@@ -143,7 +139,7 @@ func (w *world) listAccounts() []*acct {
 			continue
 		}
 		s, err := w.fs.Stat(a.dir)
-		if err != nil {
+		if err != nil || s.Type != TypeDir {
 			continue // an identity that cannot be determined never forms an alias
 		}
 		a.ident, a.hasIdent = s, true
@@ -164,9 +160,6 @@ func (w *world) listAccounts() []*acct {
 				break
 			}
 		}
-		if g[0].name == DefaultName && len(g) == 1 {
-			g[0].home = w.slotHome() // the slot can hold a home that has no name
-		}
 		managed := g[0]
 		for _, m := range g {
 			m.group, m.rep = g, rep
@@ -184,7 +177,115 @@ func (w *world) listAccounts() []*acct {
 			}
 		}
 	}
+	if d := w.accts[0]; len(d.group) < 2 {
+		d.home = w.slotHome() // the slot can hold a home that has no name
+	}
 	return w.accts
+}
+
+// defaultAccount is ~/.claude, which discovery always has. It is ok when it does not exist yet.
+func (w *world) defaultAccount() *acct {
+	a := &acct{name: DefaultName, dir: w.configHome(DefaultName), state: StateOK}
+	l, err := w.fs.Lstat(a.dir)
+	if err != nil {
+		if !isErrno(err, ENOENT, ENOTDIR) {
+			a.state = StateUnreadable
+		}
+		return a
+	}
+	st, isDir := w.entryState(a.dir)
+	if isDir || st == StateUnreadable || l.Type.IsLink() {
+		a.state = st
+	}
+	if !isDir && st == StateOK {
+		w.warns = append(w.warns, warn(WarnNotADirectory, a.dir))
+	}
+	return a
+}
+
+// entryState is the state of an entry that exists, and whether it leads to a directory.
+func (w *world) entryState(path string) (state string, isDir bool) {
+	s, err := w.fs.Stat(path)
+	switch {
+	case isErrno(err, ENOENT, ENOTDIR, ELOOP):
+		return StateDangling, false
+	case err != nil:
+		return StateUnreadable, false
+	case s.Type != TypeDir:
+		return StateOK, false
+	case w.closed(path):
+		return StateUnreadable, true
+	}
+	return StateOK, true
+}
+
+// closed says whether a directory cannot be looked into: looking for a file in it fails, and not because the
+// file is missing.
+func (w *world) closed(dir string) bool {
+	_, err := w.fs.Lstat(w.p.join(dir, SpecFileName))
+	return err != nil && !isErrno(err, ENOENT, ENOTDIR)
+}
+
+// configFileNames are the names a global config file can have (A1). As evidence they all count, whatever the
+// environment of the caller says.
+var configFileNames = []string{".claude.json", ".claude-custom-oauth.json", ".config.json"}
+
+// hasFile says whether path is a regular file. A link that cannot be followed counts: Claude Code writes its
+// global config through one.
+func (w *world) hasFile(path string) bool {
+	l, err := w.fs.Lstat(path)
+	if err != nil {
+		return false
+	}
+	s, err := w.fs.Stat(path)
+	return err != nil && l.Type.IsLink() || err == nil && s.Type == TypeFile
+}
+
+// hasOwnConfig says whether a directory has a global config file of its own.
+func (w *world) hasOwnConfig(dir string) bool {
+	return slices.ContainsFunc(configFileNames, func(n string) bool { return w.hasFile(w.p.join(dir, n)) })
+}
+
+// hasEvidence says whether Claude Code or a tool of this spec has used a directory (A2).
+func (w *world) hasEvidence(dir string) bool {
+	_, err := w.fs.Lstat(w.p.join(dir, SpecFileName))
+	return err == nil || w.hasOwnConfig(dir)
+}
+
+// counts says whether an account belongs in a list (A2). The rule is applied to the directory and not to one of
+// its names. An entry that cannot be looked into always does, with its state.
+func (w *world) counts(a *acct) bool {
+	switch {
+	case a.home != "" || a.state != StateOK:
+		return true
+	case a.name != DefaultName:
+		return w.leadsToDefault(a) || w.hasEvidence(a.dir)
+	}
+	if fi, err := w.fs.Stat(a.dir); err == nil && fi.Type == TypeDir {
+		return true
+	}
+	return w.hasHomeConfig()
+}
+
+// hasHomeConfig says whether plain claude has a global config file.
+func (w *world) hasHomeConfig() bool {
+	return w.hasFile(w.p.join(w.in.Home, ".claude.json")) || w.hasFile(w.p.join(w.in.Home, ".claude-custom-oauth.json"))
+}
+
+// leadsToDefault says whether ~/.claude is the directory of a.
+func (w *world) leadsToDefault(a *acct) bool {
+	return slices.ContainsFunc(a.group, func(m *acct) bool { return m.name == DefaultName })
+}
+
+// counted are the primaries that belong in a list.
+func (w *world) counted() []*acct {
+	var out []*acct
+	for _, a := range w.primaries() {
+		if w.counts(a) {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 func (w *world) account(name string) *acct {
@@ -265,7 +366,7 @@ func (w *world) readSpec(a *acct) *specResult {
 	if err != nil || fi.Type != TypeFile {
 		return invalid
 	}
-	f, err := w.fs.Open(p, OpenRead, 0)
+	f, err := w.fs.Open(p, OpenRead|OpenNonBlock, 0)
 	if err != nil {
 		return invalid
 	}
@@ -342,13 +443,17 @@ func (w *world) claims(r *specResult) []string {
 	return out
 }
 
-// List discovers the accounts under home (A2) and reports claim conflicts.
+// List gives the accounts under home (A2), default first when it is used, and claim conflicts. A directory that
+// Claude Code has not run on is left out.
 func List(in Inputs) (res *ListResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
 	accts := w.listAccounts()
 	res = &ListResult{Accounts: []Account{}, Conflicts: []Conflict{}, Warnings: append([]Warning{}, w.warns...)}
 	for _, a := range accts {
+		if !w.counts(a) {
+			continue
+		}
 		acc := Account{Name: a.name, Home: optStr(a.home), ConfigDir: a.dir, State: a.state, AliasOf: optStr(a.aliasOf()), Warnings: []Warning{}}
 		if a.state == StateOK {
 			acc.HasSpecFile = w.isRegular(w.p.join(a.dir, SpecFileName))
@@ -356,12 +461,20 @@ func List(in Inputs) (res *ListResult, err error) {
 			if sp := w.spec(a); sp.invalid {
 				acc.SpecError = &SpecError{Code: CodeSpecFileInvalid, Path: sp.path}
 			}
+			acc.Warnings = append(acc.Warnings, w.redirectWarnings(a.dir)...)
 		}
 		if a.name != DefaultName && w.isReserved(a.name) {
 			acc.Warnings = append(acc.Warnings, warn(WarnReservedName, ""))
 		}
 		res.Accounts = append(res.Accounts, acc)
 	}
+	foreign, unusable := w.otherEntries()
+	for _, f := range foreign {
+		if f.state == StateOK {
+			res.Warnings = append(res.Warnings, warn(WarnNameNotUsable, f.dir))
+		}
+	}
+	res.Warnings = append(res.Warnings, unusable...)
 	type claim struct{ path, name string }
 	var order [][2]uint64
 	byIdent := map[[2]uint64][]claim{}
@@ -518,7 +631,7 @@ func (w *world) accountDir(a *acct) AccountDir {
 }
 
 // SelectAccounts gives the accounts a tool should look in, each directory once (B1). With nil names it is
-// every ok account, default first, then by name. Otherwise it is the named ones in the order given.
+// every account that is in use and can be read, default first, then by name. Otherwise it is the named ones in the order given.
 // Any reference does, and an account means every home signed in to it. One that does not exist is an error,
 // never skipped. An alias is given under the name of
 // its group's representative. The list is never nil.
@@ -527,24 +640,38 @@ func SelectAccounts(in Inputs, names []string) (res []AccountDir, err error) {
 	w := newWorld(in)
 	out := []AccountDir{}
 	if names == nil {
-		for _, a := range w.primaries() {
+		for _, a := range w.counted() {
 			out = append(out, w.accountDir(a))
 		}
 		return out, nil
 	}
-	seen := map[string]bool{}
-	for _, n := range names {
+	chosen, err := w.chosen(names)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range chosen {
+		out = append(out, w.accountDir(a))
+	}
+	return out, nil
+}
+
+// chosen gives the accounts that references mean, each directory once. One that cannot be reached is an error.
+func (w *world) chosen(refs []string) ([]*acct, error) {
+	var out []*acct
+	for _, n := range refs {
 		homes, err := w.lookup(n, "")
 		if err != nil {
 			return nil, err
 		}
 		for _, a := range homes {
+			if a.state != StateOK { // only default gets this far
+				return nil, newError(CodeAccountUnavailable, a.dir, "account %q is %s", a.name, a.state)
+			}
 			if a.rep != nil {
 				a = a.rep
 			}
-			if !seen[a.name] {
-				seen[a.name] = true
-				out = append(out, w.accountDir(a))
+			if !slices.Contains(out, a) {
+				out = append(out, a)
 			}
 		}
 	}

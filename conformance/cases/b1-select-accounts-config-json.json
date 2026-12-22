@@ -24,6 +24,10 @@
     "/home/p/.claude-work/.config.json": {
       "type": "file",
       "content": "{}"
+    },
+    "/home/p/.claude-personal/.claude.json": {
+      "type": "file",
+      "content": "{}"
     }
   },
   "op": {

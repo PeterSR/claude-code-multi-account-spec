@@ -1,0 +1,33 @@
+{
+  "id": "a2-detect-default-is-file",
+  "description": "a file named ~/.claude is no account",
+  "spec": [
+    "A2 detect"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "file",
+      "content": ""
+    }
+  },
+  "op": {
+    "name": "detect",
+    "args": {}
+  },
+  "expect": {
+    "error": {
+      "code": "CLAUDE_NOT_FOUND",
+      "path": "/home/p/.claude"
+    }
+  }
+}

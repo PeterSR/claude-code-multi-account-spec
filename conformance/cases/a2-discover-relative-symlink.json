@@ -21,6 +21,13 @@
     },
     "/home/data/work": {
       "type": "dir"
+    },
+    "/home/data/work/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {
@@ -46,7 +53,7 @@
           "configDir": "/home/p/.claude-work",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
           "warnings": [],

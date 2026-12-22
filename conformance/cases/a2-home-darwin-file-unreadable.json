@@ -23,6 +23,9 @@
       "type": "file",
       "content": "h.aaaaaaaaaaaa",
       "unreadable": true
+    },
+    "/Users/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

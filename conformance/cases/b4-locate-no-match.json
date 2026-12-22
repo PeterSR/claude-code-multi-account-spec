@@ -23,6 +23,14 @@
     "/home/p/.claude-b/tasks/sess-1/t.json": {
       "type": "file",
       "content": "{}"
+    },
+    "/home/p/.claude-a/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude-b/.claude.json": {
+      "type": "file",
+      "content": "{}"
     }
   },
   "op": {

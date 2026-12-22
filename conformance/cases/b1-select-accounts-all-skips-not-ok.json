@@ -32,6 +32,21 @@
     },
     "/data/un": {
       "type": "dir"
+    },
+    "/home/p/.claude-personal/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/data/un/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude-work/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

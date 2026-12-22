@@ -24,6 +24,13 @@
     "/home/p/.claude-work/.claude-code-multi-account.json": {
       "type": "file",
       "content": "{"
+    },
+    "/home/p/.claude-personal/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

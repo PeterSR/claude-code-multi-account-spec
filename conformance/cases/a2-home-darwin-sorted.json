@@ -28,6 +28,17 @@
     },
     "/Users/p/.claude-ccc": {
       "type": "dir"
+    },
+    "/Users/p/.claude-aaa/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/Users/p/.claude-ccc/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/Users/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {
@@ -54,7 +65,7 @@
           "configDir": "/Users/p/.claude-aaa",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
           "warnings": []
@@ -76,7 +87,7 @@
           "configDir": "/Users/p/.claude-ccc",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
           "warnings": []

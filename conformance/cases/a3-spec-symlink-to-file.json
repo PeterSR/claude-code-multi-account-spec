@@ -22,6 +22,9 @@
     "/data/spec.json": {
       "type": "file",
       "content": "{\"version\": 1}"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

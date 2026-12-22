@@ -6,8 +6,10 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"unicode/utf16"
+	"unsafe"
 )
 
 const (
@@ -59,6 +61,38 @@ func identityOf(_ os.FileInfo, path string, followed bool) (dev, ino uint64, err
 		return 0, 0, err
 	}
 	return uint64(fi.VolumeSerialNumber), uint64(fi.FileIndexHigh)<<32 | uint64(fi.FileIndexLow), nil
+}
+
+var getFinalPathName = syscall.NewLazyDLL("kernel32.dll").NewProc("GetFinalPathNameByHandleW")
+
+// realpathOS asks Windows for the path of what a path leads to, since filepath.EvalSymlinks does not follow
+// junctions.
+func realpathOS(path string) (string, error) {
+	p, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return "", err
+	}
+	h, err := syscall.CreateFile(p, 0, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, nil, syscall.OPEN_EXISTING, syscall.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return "", err
+	}
+	defer syscall.CloseHandle(h)
+	buf := make([]uint16, 512)
+	for {
+		n, _, err := getFinalPathName.Call(uintptr(h), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), 0)
+		switch {
+		case n == 0:
+			return "", err
+		case int(n) > len(buf):
+			buf = make([]uint16, n)
+			continue
+		}
+		out := syscall.UTF16ToString(buf[:n])
+		if rest, ok := strings.CutPrefix(out, `\\?\UNC\`); ok {
+			return `\\` + rest, nil
+		}
+		return strings.TrimPrefix(out, `\\?\`), nil
+	}
 }
 
 // symlinkOS creates a file symlink (which needs the symlink privilege or developer mode) or, for a

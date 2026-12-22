@@ -34,6 +34,18 @@
       "type": "file",
       "content": "x\n",
       "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a-b/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude-abc/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude-zed/.claude.json": {
+      "type": "file",
+      "content": "{}"
     }
   },
   "op": {

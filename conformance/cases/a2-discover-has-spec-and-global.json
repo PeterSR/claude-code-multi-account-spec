@@ -29,6 +29,13 @@
     "/home/p/.claude-gc/.claude.json": {
       "type": "file",
       "content": "{}"
+    },
+    "/home/p/.claude-bare/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {
@@ -54,7 +61,7 @@
           "configDir": "/home/p/.claude-bare",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
           "warnings": [],

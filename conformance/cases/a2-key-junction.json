@@ -1,0 +1,37 @@
+{
+  "id": "a2-key-junction",
+  "description": "a junction is followed",
+  "spec": [
+    "A2 Keys"
+  ],
+  "platform": "win32",
+  "caseInsensitive": true,
+  "home": "C:\\Users\\p",
+  "cwd": "C:\\Users\\p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "C:\\Users\\p": {
+      "type": "dir"
+    },
+    "D:\\cc": {
+      "type": "dir"
+    },
+    "C:\\Users\\p\\.claude-work": {
+      "type": "junction",
+      "target": "D:\\cc"
+    }
+  },
+  "op": {
+    "name": "config_dir_key",
+    "args": {
+      "dir": "C:\\Users\\p\\.claude-work"
+    }
+  },
+  "expect": {
+    "result": {
+      "key": "D:\\cc"
+    }
+  }
+}

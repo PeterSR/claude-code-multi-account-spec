@@ -17,6 +17,10 @@
     },
     "/home/p/.claude-a/tasks/x": {
       "type": "dir"
+    },
+    "/home/p/.claude-a/.claude.json": {
+      "type": "file",
+      "content": "{}"
     }
   },
   "op": {

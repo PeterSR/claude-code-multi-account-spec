@@ -75,13 +75,23 @@ func (w *world) limitsFile(name string) limitsFile {
 	return w.limitsFileAt(w.configHome(name), w.globalConfigPath(name))
 }
 
-// sharedLimits is a home whose limits file is that of the reference. Every home of an account has the same.
-func (w *world) sharedLimits(ref string) (string, error) {
+// sharedLimits is the limits file of a reference. Every home of an account has the same.
+func (w *world) sharedLimits(ref string) (limitsFile, error) {
 	homes, err := w.lookup(ref, "")
 	if err != nil {
-		return "", err
+		return limitsFile{}, err
 	}
-	return homes[0].name, nil
+	return w.limitsFile(homes[0].name), nil
+}
+
+// limitsFor is the world and the limits file of an account from Detect or a resolution.
+func limitsFor(in Inputs, a AccountPlace) (*world, limitsFile, error) {
+	p, err := mustPlace(a)
+	if err != nil {
+		return nil, limitsFile{}, err
+	}
+	w := newWorld(in)
+	return w, w.limitsFileAt(p.configDir, p.globalConfig), nil
 }
 
 func (w *world) limitsFileAt(configDir, globalConfig string) limitsFile {
@@ -137,8 +147,7 @@ func limitsOf(d map[string]any) []any {
 }
 
 // readState is for reads: anything not understood is an empty state.
-func (w *world) readState(name string) []any {
-	f := w.limitsFile(name)
+func (w *world) readState(f limitsFile) []any {
 	b, ok := w.readFile(f.path)
 	if !ok {
 		return nil
@@ -261,7 +270,15 @@ func (w *world) dropPast(limits []any) []any {
 }
 
 // lockedStateWrite runs fn under the state file lock; fn returns the document to write.
-func (w *world) lockedStateWrite(f limitsFile, fn func(doc map[string]any) ([]any, error)) ([]any, error) {
+func (w *world) lockedStateWrite(f limitsFile, fn func(doc map[string]any) ([]any, error)) (limits []any, err error) {
+	err = w.inAccountDir(w.p.dirname(f.path), func() error {
+		limits, err = w.stateWrite(f, fn)
+		return err
+	})
+	return limits, err
+}
+
+func (w *world) stateWrite(f limitsFile, fn func(doc map[string]any) ([]any, error)) ([]any, error) {
 	sp := f.path
 	lock := sp + ".lock"
 	if err := w.lock(lock); err != nil {
@@ -308,11 +325,11 @@ type LimitEntry struct {
 func MarkLimited(in Inputs, name string, entry LimitEntry) (res *LimitsResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	name, err = w.sharedLimits(name)
+	f, err := w.sharedLimits(name)
 	if err != nil {
 		return nil, err
 	}
-	return w.markLimited(w.limitsFile(name), entry.document())
+	return w.markLimited(f, entry.document())
 }
 
 func (entry LimitEntry) document() map[string]any {
@@ -332,16 +349,16 @@ func (entry LimitEntry) document() map[string]any {
 	return m
 }
 
-// MarkLimitedFor is MarkLimited for a resolution (see [IdentityFor]), for a program that runs inside a
-// session, such as a status line or a hook. A limit seen while the resolution has OverriddenBy is not the
-// login's and must not be recorded. A resolution without a directory (a pool) is ACCOUNT_NOT_FOUND.
-func MarkLimitedFor(in Inputs, r *Resolution, entry LimitEntry) (res *LimitsResult, err error) {
+// MarkLimitedFor is MarkLimited for an account from [Detect] or a resolution (see [IdentityFor]). A program that
+// runs inside a session, such as a status line or a hook, should use it. A limit seen while the resolution has
+// OverriddenBy is not the login's and must not be recorded. Without a directory (a pool) it is ACCOUNT_NOT_FOUND.
+func MarkLimitedFor(in Inputs, a AccountPlace, entry LimitEntry) (res *LimitsResult, err error) {
 	defer func() { err = ioErr(err) }()
-	if r == nil || r.ConfigDir == nil || r.GlobalConfig == nil {
-		return nil, newError(CodeAccountNotFound, "", "the resolution has no account directory")
+	w, f, err := limitsFor(in, a)
+	if err != nil {
+		return nil, err
 	}
-	w := newWorld(in)
-	return w.markLimited(w.limitsFileAt(*r.ConfigDir, *r.GlobalConfig), entry.document())
+	return w.markLimited(f, entry.document())
 }
 
 func (w *world) markLimited(f limitsFile, entry map[string]any) (*LimitsResult, error) {
@@ -398,11 +415,24 @@ func (w *world) markLimited(f limitsFile, entry map[string]any) (*LimitsResult, 
 func ClearLimited(in Inputs, name, window string, model *string) (res *LimitsResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	name, err = w.sharedLimits(name)
+	f, err := w.sharedLimits(name)
 	if err != nil {
 		return nil, err
 	}
-	f := w.limitsFile(name)
+	return w.clearLimited(f, window, model)
+}
+
+// ClearLimitedFor is ClearLimited for an account from [Detect] or a resolution.
+func ClearLimitedFor(in Inputs, a AccountPlace, window string, model *string) (res *LimitsResult, err error) {
+	defer func() { err = ioErr(err) }()
+	w, f, err := limitsFor(in, a)
+	if err != nil {
+		return nil, err
+	}
+	return w.clearLimited(f, window, model)
+}
+
+func (w *world) clearLimited(f limitsFile, window string, model *string) (*LimitsResult, error) {
 	if err := f.forWrite(); err != nil {
 		return nil, err
 	}
@@ -429,8 +459,8 @@ func ClearLimited(in Inputs, name, window string, model *string) (res *LimitsRes
 }
 
 // isAvailable is B5 availability: model is "" for all-models limits only.
-func (w *world) isAvailable(name string, now time.Time, model string) bool {
-	for _, x := range w.readState(name) {
+func (w *world) isAvailable(f limitsFile, now time.Time, model string) bool {
+	for _, x := range w.readState(f) {
 		if !appliesTo(x, model) {
 			continue
 		}
@@ -447,11 +477,21 @@ func (w *world) isAvailable(name string, now time.Time, model string) bool {
 func Available(in Inputs, name string, now time.Time, model string) (res *AvailableResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	name, err = w.sharedLimits(name)
+	f, err := w.sharedLimits(name)
 	if err != nil {
 		return nil, err
 	}
-	return &AvailableResult{Available: w.isAvailable(name, now, model)}, nil
+	return &AvailableResult{Available: w.isAvailable(f, now, model)}, nil
+}
+
+// AvailableFor is Available for an account from [Detect] or a resolution.
+func AvailableFor(in Inputs, a AccountPlace, now time.Time, model string) (res *AvailableResult, err error) {
+	defer func() { err = ioErr(err) }()
+	w, f, err := limitsFor(in, a)
+	if err != nil {
+		return nil, err
+	}
+	return &AvailableResult{Available: w.isAvailable(f, now, model)}, nil
 }
 
 // LimitInfo is one entry of Limits: the state file entry as stored, with missing strings as nil.
@@ -475,12 +515,26 @@ type LimitsListResult struct {
 func Limits(in Inputs, name string) (res *LimitsListResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	name, err = w.sharedLimits(name)
+	f, err := w.sharedLimits(name)
 	if err != nil {
 		return nil, err
 	}
+	return w.limits(f), nil
+}
+
+// LimitsFor is Limits for an account from [Detect] or a resolution.
+func LimitsFor(in Inputs, a AccountPlace) (res *LimitsListResult, err error) {
+	defer func() { err = ioErr(err) }()
+	w, f, err := limitsFor(in, a)
+	if err != nil {
+		return nil, err
+	}
+	return w.limits(f), nil
+}
+
+func (w *world) limits(f limitsFile) *LimitsListResult {
 	out := []LimitInfo{}
-	for _, x := range w.readState(name) {
+	for _, x := range w.readState(f) {
 		m, ok := x.(map[string]any)
 		if !ok {
 			continue
@@ -496,7 +550,7 @@ func Limits(in Inputs, name string) (res *LimitsListResult, err error) {
 		out = append(out, LimitInfo{Window: win, Model: strField(m, "model"), Until: until,
 			Reason: strField(m, "reason"), UpdatedBy: strField(m, "updatedBy"), UpdatedAt: strField(m, "updatedAt")})
 	}
-	return &LimitsListResult{Limits: out}, nil
+	return &LimitsListResult{Limits: out}
 }
 
 // AvailableAtResult is the result of AvailableAt. AvailableAt is nil when the account is available
@@ -510,13 +564,27 @@ type AvailableAtResult struct {
 func AvailableAt(in Inputs, name string, now time.Time, model string) (res *AvailableAtResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	name, err = w.sharedLimits(name)
+	f, err := w.sharedLimits(name)
 	if err != nil {
 		return nil, err
 	}
+	return w.availableAt(f, now, model), nil
+}
+
+// AvailableAtFor is AvailableAt for an account from [Detect] or a resolution.
+func AvailableAtFor(in Inputs, a AccountPlace, now time.Time, model string) (res *AvailableAtResult, err error) {
+	defer func() { err = ioErr(err) }()
+	w, f, err := limitsFor(in, a)
+	if err != nil {
+		return nil, err
+	}
+	return w.availableAt(f, now, model), nil
+}
+
+func (w *world) availableAt(f limitsFile, now time.Time, model string) *AvailableAtResult {
 	var latest time.Time
 	found := false
-	for _, x := range w.readState(name) {
+	for _, x := range w.readState(f) {
 		if !appliesTo(x, model) {
 			continue
 		}
@@ -534,7 +602,7 @@ func AvailableAt(in Inputs, name string, now time.Time, model string) (res *Avai
 		}
 		out.AvailableAt = strp(u.Format(layout))
 	}
-	return out, nil
+	return out
 }
 
 // appliesTo reports whether a state entry applies to model ("" means all-models limits only).

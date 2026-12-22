@@ -181,6 +181,13 @@
     },
     "/home/p/hop/end": {
       "type": "dir"
+    },
+    "/home/p/hop/end/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

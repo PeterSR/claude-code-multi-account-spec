@@ -18,6 +18,9 @@
     "C:\\Users\\p\\.claude-work\\.claude-code-multi-account.json": {
       "type": "file",
       "content": "{\"version\": 1, \"directories\": [\"/x\"]}"
+    },
+    "C:\\Users\\p\\.claude": {
+      "type": "dir"
     }
   },
   "op": {

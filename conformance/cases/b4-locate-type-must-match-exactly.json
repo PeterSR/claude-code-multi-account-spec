@@ -19,6 +19,10 @@
       "type": "file",
       "content": "{\"type\": \"Session-Owner\", \"organizationUuid\": \"x1\"}\n{\"type\": \"credential-org\", \"organizationUuid\": \"x2\"}\n{\"type\": [\"session-owner\"], \"organizationUuid\": \"x3\"}\n{\"organizationUuid\": \"x4\"}\n{\"type\": \"user\", \"organizationUuid\": \"x5\"}\n",
       "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a/.claude.json": {
+      "type": "file",
+      "content": "{}"
     }
   },
   "op": {

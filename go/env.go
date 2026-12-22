@@ -6,9 +6,9 @@ import (
 	"strings"
 )
 
-// LaunchEnv is the env delta to launch an account with. Launch with this, never with
-// CLAUDE_CONFIG_DIR=$configDir, and apply all of it, never CLAUDE_CODE_MULTI_ACCOUNT alone.
-type LaunchEnv struct {
+// EnvDelta is a change to the environment that starts Claude Code on an account. Give it to [ApplyEnv].
+// Launch with this, never with CLAUDE_CONFIG_DIR=$configDir, and apply all of it.
+type EnvDelta struct {
 	Set   map[string]string `json:"set"`
 	Unset []string          `json:"unset"`
 }
@@ -21,7 +21,7 @@ type EnvOptions struct {
 
 // EnvResult is the result of Env: the launch delta plus what still overrides the login.
 type EnvResult struct {
-	LaunchEnv
+	EnvDelta
 	OverriddenBy []string `json:"overriddenBy"`
 }
 
@@ -39,30 +39,29 @@ const (
 	envCustomOAuth   = "CLAUDE_CODE_CUSTOM_OAUTH_URL"
 )
 
-func (w *world) launchEnv(name string, clear bool) LaunchEnv {
-	set := map[string]string{EnvMultiAccount: name}
-	unset := map[string]bool{EnvSource: true, envSecureStorage: true}
-	if name == DefaultName {
-		unset[EnvConfigDir] = true
-	} else {
-		set[EnvConfigDir] = w.configHome(name)
-		if _, ok := w.managedHome(set[EnvConfigDir]); ok {
-			// the path already says which home, and an alias would be wrong after a rename
-			delete(set, EnvMultiAccount)
-			unset[EnvMultiAccount] = true
-		}
+func (w *world) launchEnv(name string, clear bool) EnvDelta {
+	d := EnvDelta{Set: map[string]string{EnvMultiAccount: name}, Unset: []string{EnvConfigDir, EnvSource, envSecureStorage}}
+	if name != DefaultName {
+		d = w.launchDelta(name, w.configHome(name))
 	}
 	if clear {
-		for _, k := range authClearable {
-			unset[k] = true
-		}
+		d.Unset = append(d.Unset, authClearable...)
 	}
-	out := make([]string, 0, len(unset))
-	for k := range unset {
-		out = append(out, k)
+	sort.Strings(d.Unset)
+	return d
+}
+
+// launchDelta starts Claude Code on a directory by its path. The path of a managed home already says which home it
+// is, and an alias would be wrong after a rename, so its name is left out, as is that of a foreign directory.
+func (w *world) launchDelta(name, dir string) EnvDelta {
+	d := EnvDelta{Set: map[string]string{EnvConfigDir: dir}, Unset: []string{EnvSource, envSecureStorage}}
+	if _, managed := w.managedHome(dir); managed || name == "" {
+		d.Unset = append(d.Unset, EnvMultiAccount)
+	} else {
+		d.Set[EnvMultiAccount] = name
 	}
-	sort.Strings(out)
-	return LaunchEnv{Set: set, Unset: out}
+	sort.Strings(d.Unset)
+	return d
 }
 
 // settingsEnv reads the string values of the env object and the apiKeyHelper of a settings.json
@@ -141,5 +140,5 @@ func Env(in Inputs, name string, opts EnvOptions) (res *EnvResult, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return &EnvResult{LaunchEnv: w.launchEnv(name, opts.ClearAuthOverrides), OverriddenBy: w.overriddenBy(w.configHome(name), opts.ClearAuthOverrides)}, nil
+	return &EnvResult{EnvDelta: w.launchEnv(name, opts.ClearAuthOverrides), OverriddenBy: w.overriddenBy(w.configHome(name), opts.ClearAuthOverrides)}, nil
 }

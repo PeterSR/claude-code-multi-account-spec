@@ -88,17 +88,24 @@ func (w *world) scanTranscript(path, slug string) (cwd *string, owner *SessionOw
 	return cwd, owner, orgs, derived, hasDerived, nil
 }
 
-// LocateSession finds a session in every ok account, one per alias group (named after its
-// representative) (B4). Each project folder that holds <id>.jsonl as a regular file gives one entry;
+// LocateSession finds a session in every account that is in use, or in the given ones, which can be new
+// (B4). Accounts are given as references, and each directory is searched once. Each project folder that holds <id>.jsonl as a regular file gives one entry;
 // folders and transcripts that are links are skipped. Entries are sorted newest transcript first,
 // then by account, then by folder. No match is an empty list. An id that fails the grammar is
 // INVALID_SESSION_ID, a transcript that cannot be read is IO_ERROR. The list is never nil.
-func LocateSession(in Inputs, id string) (res []SessionLocation, err error) {
+func LocateSession(in Inputs, id string, accounts ...string) (res []SessionLocation, err error) {
 	defer func() { err = ioErr(err) }()
 	if !sessionIDPattern.MatchString(id) {
 		return nil, newError(CodeInvalidSessionID, "", "invalid session id %q", id)
 	}
-	located, err := newWorld(in).locateIn(id, "")
+	w := newWorld(in)
+	search := w.counted()
+	if accounts != nil {
+		if search, err = w.chosen(accounts); err != nil {
+			return nil, err
+		}
+	}
+	located, err := w.locateAmong(id, search)
 	if err != nil {
 		return nil, err
 	}
@@ -116,22 +123,24 @@ type located struct {
 	hasDerived bool
 }
 
-// locateIn is LocateSession on a prepared world, for a valid id. only restricts the search to the
-// account of that (representative) name; empty searches every account.
-func (w *world) locateIn(id, only string) ([]located, error) {
+// locateIn finds a session, by a valid id, in the account of that (representative) name.
+func (w *world) locateIn(id, name string) ([]located, error) {
+	var search []*acct
+	for _, a := range append(w.primaries(), w.extras...) {
+		if a.name == name {
+			search = append(search, a)
+		}
+	}
+	return w.locateAmong(id, search)
+}
+
+func (w *world) locateAmong(id string, search []*acct) ([]located, error) {
 	type row struct {
 		ms int64
 		l  located
 	}
 	var rows []row
-	search := w.primaries()
-	if only != "" {
-		search = append(search, w.extras...)
-	}
 	for _, a := range search {
-		if only != "" && a.name != only {
-			continue
-		}
 		projects := w.p.join(w.configHome(a.name), "projects")
 		if fi, err := w.fs.Lstat(projects); err != nil || fi.Type != TypeDir {
 			continue
@@ -159,7 +168,7 @@ func (w *world) locateIn(id, only string) ([]located, error) {
 			continue
 		}
 		seen := map[string]bool{}
-		for _, s := range w.sessions(a.name) {
+		for _, s := range w.sessions(w.configHome(a.name)) {
 			if s.SessionID != nil && *s.SessionID == id {
 				seen[s.Status] = true
 			}

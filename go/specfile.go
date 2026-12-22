@@ -98,13 +98,17 @@ func UpdateSpecFileValue(in Inputs, name string, patch any) (doc map[string]any,
 	})
 }
 
-func (w *world) lockedSpec(path string, fn func() (map[string]any, error)) (map[string]any, error) {
-	lock := path + ".lock"
-	if err := w.lock(lock); err != nil {
-		return nil, err
-	}
-	defer w.unlock(lock)
-	return fn()
+func (w *world) lockedSpec(path string, fn func() (map[string]any, error)) (doc map[string]any, err error) {
+	err = w.inAccountDir(w.p.dirname(path), func() error {
+		lock := path + ".lock"
+		if err := w.lock(lock); err != nil {
+			return err
+		}
+		defer w.unlock(lock)
+		doc, err = fn()
+		return err
+	})
+	return doc, err
 }
 
 // ClaimResult is the result of Claim and Unclaim: the directories claims afterwards.

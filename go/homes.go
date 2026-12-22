@@ -14,6 +14,8 @@ const (
 	KindManaged = "managed"
 	KindPlain   = "plain"
 	KindDefault = "default"
+	// KindForeign is a directory without a name in this spec, such as one that CLAUDE_CONFIG_DIR names.
+	KindForeign = "foreign"
 )
 
 const (
@@ -92,14 +94,16 @@ func (w *world) aliasFiles() []*acct {
 }
 
 func (w *world) dirState(dir string) string {
-	fi, err := w.fs.Stat(dir)
-	switch {
-	case err == nil && fi.Type == TypeDir:
-		return StateOK
-	case isErrno(err, EACCES):
-		return StateUnreadable
+	st, isDir := w.entryState(dir)
+	if !isDir && st == StateOK {
+		return StateDangling
 	}
-	return StateDangling
+	return st
+}
+
+func (w *world) isDir(path string) bool {
+	fi, err := w.fs.Stat(path)
+	return err == nil && fi.Type == TypeDir
 }
 
 // mergeAliasFiles adds the aliases kept as files to the entries of the home directory. One name for two
@@ -136,7 +140,7 @@ func (w *world) extra(id, dir string) *acct {
 			return a
 		}
 	}
-	a := &acct{name: id, home: id, dir: dir, state: StateOK}
+	a := &acct{name: id, home: id, dir: dir, state: w.dirState(dir)}
 	a.rep, a.group = a, []*acct{a}
 	if d := w.listAccounts()[0]; d.home == id {
 		a.rep, a.group = d.rep, append(d.group, a)
@@ -148,7 +152,7 @@ func (w *world) extra(id, dir string) *acct {
 // byHome finds a managed home by id: through its names, else in the homes directory.
 func (w *world) byHome(id, bindPath string) (*acct, error) {
 	for _, a := range w.extras {
-		if a.name == id {
+		if a.name == id && a.state == StateOK {
 			return a, nil
 		}
 	}
@@ -177,10 +181,21 @@ func (w *world) byHome(id, bindPath string) (*acct, error) {
 	return nil, newError(CodeAccountNotFound, bindPath, "home %s not found", id)
 }
 
-// allHomes is every home once: those with a name first, default before the others, then the managed
-// homes that no name leads to.
+// allHomes is every home once that can be read: those with a name first, default before the others, then the
+// managed homes that no name leads to.
 func (w *world) allHomes() []*acct {
 	out := w.primaries()
+	for _, a := range w.unnamedHomes() {
+		if a.state == StateOK {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// unnamedHomes are the managed homes that no name leads to, by id, also those that cannot be read.
+func (w *world) unnamedHomes() []*acct {
+	var out []*acct
 	known := map[string]bool{}
 	for _, a := range w.listAccounts() {
 		if a.home != "" {
@@ -190,7 +205,7 @@ func (w *world) allHomes() []*acct {
 	ids, _ := w.fs.ReadDir(w.homesDir())
 	for _, id := range ids {
 		dir := w.p.join(w.homesDir(), id)
-		if ValidHomeID(id) && !known[id] && w.dirState(dir) == StateOK {
+		if ValidHomeID(id) && !known[id] && w.dirState(dir) != StateDangling {
 			out = append(out, w.extra(id, dir))
 		}
 	}
@@ -319,46 +334,55 @@ type Home struct {
 	State         string `json:"state"`
 }
 
-// Homes lists every home once with all its names, also managed homes without one (A2). Default is first,
-// then by name, then by id. The list is never nil.
+// Homes lists every home once with all its names, also managed homes without one (A2). Default is first when it
+// is used, then by name, then by id. A directory that Claude Code has not run on is left out. The list is
+// never nil.
 func Homes(in Inputs) (res []Home, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
 	out := []Home{}
 	add := func(a *acct) {
-		h := Home{ID: optStr(a.home), Kind: KindPlain, Name: a.name, ConfigDir: a.dir, Aliases: []string{}, State: a.state}
-		switch {
-		case a.home != "":
-			h.Kind = KindManaged
-		case a.name == DefaultName:
-			h.Kind = KindDefault
-		}
-		members := a.group
-		if members == nil {
-			members = []*acct{a}
-		}
-		for _, m := range members {
-			if m.name != m.home {
-				h.Aliases = append(h.Aliases, m.name)
-			}
-		}
-		sort.Strings(h.Aliases)
+		h := Home{ID: optStr(a.home), Kind: a.kind(), Name: a.name, ConfigDir: a.dir, Aliases: a.aliases(), State: a.state}
 		if a.state == StateOK {
 			h.Login, h.ExpectedLogin = w.loginAt(w.globalConfigPath(a.name)), w.expectedLogin(a)
 		}
 		out = append(out, h)
 	}
 	for _, a := range w.listAccounts() {
-		if a.rep == nil || a.rep == a {
+		if (a.rep == nil || a.rep == a) && w.counts(a) {
 			add(a)
 		}
 	}
-	for _, a := range w.allHomes() {
-		if a.name == a.home && a.rep == a {
-			add(a)
-		}
+	for _, a := range w.unnamedHomes() {
+		add(a)
 	}
 	return out, nil
+}
+
+func (a *acct) kind() string {
+	switch {
+	case a.home != "":
+		return KindManaged
+	case a.name == DefaultName && len(a.group) < 2:
+		return KindDefault
+	}
+	return KindPlain
+}
+
+// aliases are all names of the directory of a, sorted.
+func (a *acct) aliases() []string {
+	members := a.group
+	if members == nil {
+		members = []*acct{a}
+	}
+	out := []string{}
+	for _, m := range members {
+		if m.name != m.home {
+			out = append(out, m.name)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // AliasOptions are the options of AddAlias and RemoveAlias. They matter on macOS only.

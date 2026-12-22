@@ -1,0 +1,60 @@
+{
+  "id": "a2-discover-names-not-usable",
+  "description": "directories that Claude Code has run on and whose names do not fit",
+  "spec": [
+    "A1",
+    "A2 Discovery"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude-clientA/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude-work.bak/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude-x.y": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "discover",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "accounts": [
+        {
+          "name": "default",
+          "home": null,
+          "configDir": "/home/p/.claude",
+          "state": "ok",
+          "hasSpecFile": false,
+          "hasGlobalConfig": false,
+          "aliasOf": null,
+          "specError": null,
+          "warnings": []
+        }
+      ],
+      "conflicts": [],
+      "warnings": [
+        "NAME_NOT_USABLE",
+        "NAME_NOT_USABLE"
+      ]
+    }
+  }
+}

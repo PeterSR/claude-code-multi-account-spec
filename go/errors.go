@@ -39,6 +39,8 @@ const (
 	CodeHomeNotManaged     = "HOME_NOT_MANAGED"
 	CodeLoginMismatch      = "LOGIN_MISMATCH"
 	CodeLoginUnknown       = "LOGIN_UNKNOWN"
+	CodeClaudeNotFound     = "CLAUDE_NOT_FOUND"
+	CodeCwdUnavailable     = "CWD_UNAVAILABLE"
 
 	WarnEmptyEnv              = "EMPTY_ENV"
 	WarnEnvNotApplied         = "ENV_NOT_APPLIED"
@@ -49,6 +51,11 @@ const (
 	WarnCandidateUnavailable  = "CANDIDATE_UNAVAILABLE"
 	WarnLoginMismatch         = CodeLoginMismatch
 	WarnLoginUnknown          = CodeLoginUnknown
+	WarnCwdUnavailable        = CodeCwdUnavailable
+	WarnAccountUnavailable    = CodeAccountUnavailable
+	WarnNameNotUsable         = "NAME_NOT_USABLE"
+	WarnConfigDirRedirected   = "CONFIG_DIR_REDIRECTED"
+	WarnDefaultUnused         = "DEFAULT_UNUSED"
 )
 
 // Error is the one error type of the library. Path is empty when not relevant.
@@ -90,6 +97,10 @@ var warningMessages = map[string]string{
 	WarnCandidateUnavailable:  "a later marker list entry is not a usable account",
 	WarnLoginMismatch:         "another account is signed in than the one this home is meant for",
 	WarnLoginUnknown:          "who is signed in cannot be checked: the global config cannot be read",
+	WarnCwdUnavailable:        "the working directory is gone, so which account it belongs to is not known",
+	WarnAccountUnavailable:    "this account cannot be looked into, so whether it claims the working directory is not known",
+	WarnNameNotUsable:         "Claude Code has run on this directory, but its name cannot be the name of an account",
+	WarnDefaultUnused:         "no account applies and ~/.claude is not in use: Claude Code will ask for a sign-in",
 }
 
 func warn(code, path string) Warning {

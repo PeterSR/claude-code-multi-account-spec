@@ -22,6 +22,9 @@
     "/home/p/.claude-loop2": {
       "type": "symlink",
       "target": "/home/p/.claude-loop"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

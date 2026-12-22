@@ -19,6 +19,10 @@
       "type": "file",
       "contentBase64": "eyJ0eXBlIjoic2Vzc2lvbi1vd25lciIsIm9yZ2FuaXphdGlvblV1aWQiOiJiYWQtb3JnIiwiY3dkIjoiL2hvbWUvcC9wcm9qIiwieCI6Iv8ifQp7InR5cGUiOiAic2Vzc2lvbi1vd25lciIsICJhY2NvdW50VXVpZCI6ICJhMSIsICJvcmdhbml6YXRpb25VdWlkIjogIm8xIn0K",
       "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a/.claude.json": {
+      "type": "file",
+      "content": "{}"
     }
   },
   "op": {

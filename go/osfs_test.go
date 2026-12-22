@@ -195,7 +195,7 @@ func TestOSFSEndToEnd(t *testing.T) {
 		t.Errorf("second Create error = %v", err)
 	}
 	l, err := List(in)
-	if err != nil || len(l.Accounts) != 2 || !l.Accounts[1].HasSpecFile {
+	if err != nil || len(l.Accounts) != 1 || !l.Accounts[0].HasSpecFile {
 		t.Fatalf("List = %+v, %v", l, err)
 	}
 	in.Env = map[string]string{"CLAUDE_CODE_MULTI_ACCOUNT": "work"}

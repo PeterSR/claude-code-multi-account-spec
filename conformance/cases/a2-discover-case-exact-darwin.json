@@ -17,6 +17,9 @@
     },
     "/Users/p/.claude-Work": {
       "type": "dir"
+    },
+    "/Users/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

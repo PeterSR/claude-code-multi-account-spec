@@ -1,0 +1,37 @@
+{
+  "id": "b1-select-accounts-default-closed",
+  "description": "default by name when it cannot be looked into",
+  "spec": [
+    "B1 selectAccounts"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir",
+      "unreadable": true
+    }
+  },
+  "op": {
+    "name": "select_accounts",
+    "args": {
+      "names": [
+        "default"
+      ]
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "ACCOUNT_UNAVAILABLE",
+      "path": "/home/p/.claude"
+    }
+  }
+}

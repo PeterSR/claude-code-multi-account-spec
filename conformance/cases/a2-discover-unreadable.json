@@ -19,6 +19,9 @@
       "type": "symlink",
       "target": "/mnt/locked/work",
       "unreadable": true
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

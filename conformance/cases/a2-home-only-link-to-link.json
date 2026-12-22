@@ -26,6 +26,13 @@
     "/home/p/.claude-abc": {
       "type": "symlink",
       "target": "/srv/l"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {
@@ -52,7 +59,7 @@
           "configDir": "/home/p/.claude-abc",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
           "warnings": []

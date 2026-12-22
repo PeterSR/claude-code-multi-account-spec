@@ -37,6 +37,9 @@
     "/Users/p/.local/share/claude-code-multi-account/aliases/link": {
       "type": "symlink",
       "target": "/Users/p/.local/share/claude-code-multi-account/aliases/.x"
+    },
+    "/Users/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

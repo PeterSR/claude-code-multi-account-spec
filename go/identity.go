@@ -66,16 +66,16 @@ func Identity(in Inputs, name string) (info *IdentityInfo, err error) {
 	return w.identityAt(gc), nil
 }
 
-// IdentityFor is Identity for a resolution: it reads the resolution's GlobalConfig, which differs
-// from the account's own file for a config-dir result such as CLAUDE_CONFIG_DIR=$HOME/.claude. A
-// status line should use it. A resolution without a global config (a pool, a relative directory)
-// gives nil.
-func IdentityFor(in Inputs, r *Resolution) (info *IdentityInfo, err error) {
+// IdentityFor is Identity for an account from [Detect] or a resolution: it reads the GlobalConfig given there,
+// which can be another file than the one the name leads to, for example with CLAUDE_CONFIG_DIR=$HOME/.claude. A
+// status line should use it. Without a global config (a pool, a relative directory) it gives nil.
+func IdentityFor(in Inputs, a AccountPlace) (info *IdentityInfo, err error) {
 	defer func() { err = ioErr(err) }()
-	if r == nil || r.GlobalConfig == nil {
+	p, ok := placeOf(a)
+	if !ok {
 		return nil, nil
 	}
-	return newWorld(in).identityAt(*r.GlobalConfig), nil
+	return newWorld(in).identityAt(p.globalConfig), nil
 }
 
 // UsageWindow is one rate-limit window of the usage cache.
@@ -164,17 +164,18 @@ func Usage(in Inputs, name string) (info *UsageInfo, err error) {
 	return w.usageOf(homes)
 }
 
-// UsageFor is Usage for a resolution (see [IdentityFor]).
-func UsageFor(in Inputs, r *Resolution) (info *UsageInfo, err error) {
+// UsageFor is Usage for an account from [Detect] or a resolution (see [IdentityFor]).
+func UsageFor(in Inputs, a AccountPlace) (info *UsageInfo, err error) {
 	defer func() { err = ioErr(err) }()
-	if r == nil || r.GlobalConfig == nil {
+	p, ok := placeOf(a)
+	if !ok {
 		return nil, nil
 	}
 	w := newWorld(in)
 	if err := w.needClock(); err != nil {
 		return nil, err
 	}
-	return w.usageAt(*r.GlobalConfig, r.Account)
+	return w.usageAt(p.globalConfig, p.name)
 }
 
 // StoredCredentials is the stored OAuth token of an account, read-only (B2). The refresh token is
@@ -202,10 +203,24 @@ func Credentials(in Inputs, name string) (res *StoredCredentials, err error) {
 	if err != nil {
 		return nil, err
 	}
+	return w.credentialsIn(a.dir)
+}
+
+// CredentialsFor is Credentials for an account from [Detect] or a resolution, nil when it has no directory.
+func CredentialsFor(in Inputs, a AccountPlace) (res *StoredCredentials, err error) {
+	defer func() { err = ioErr(err) }()
+	p, ok := placeOf(a)
+	if !ok {
+		return nil, nil
+	}
+	return newWorld(in).credentialsIn(p.configDir)
+}
+
+func (w *world) credentialsIn(configDir string) (*StoredCredentials, error) {
 	if err := w.needClock(); err != nil {
 		return nil, err
 	}
-	p := w.p.join(w.configHome(a.name), ".credentials.json")
+	p := w.p.join(configDir, ".credentials.json")
 	if l, err := w.fs.Lstat(p); err != nil || l.Type.IsLink() {
 		return nil, nil
 	}

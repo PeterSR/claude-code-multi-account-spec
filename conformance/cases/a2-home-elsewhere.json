@@ -24,6 +24,9 @@
     "/home/p/.claude-work": {
       "type": "symlink",
       "target": "/srv/x/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

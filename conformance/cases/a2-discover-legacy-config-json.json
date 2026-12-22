@@ -18,6 +18,9 @@
     "/home/p/.claude-old/.config.json": {
       "type": "file",
       "content": "{}"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

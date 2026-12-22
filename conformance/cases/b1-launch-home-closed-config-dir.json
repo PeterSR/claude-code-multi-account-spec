@@ -1,0 +1,45 @@
+{
+  "id": "b1-launch-home-closed-config-dir",
+  "description": "they are not needed here",
+  "spec": [
+    "B1 launchEnv"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/srv",
+  "env": {
+    "CLAUDE_CONFIG_DIR": "/srv/cc"
+  },
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir",
+      "unreadable": true
+    },
+    "/srv/cc/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    }
+  },
+  "op": {
+    "name": "launch_env",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "set": {},
+      "unset": [
+        "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+      ],
+      "account": null,
+      "source": "config-dir",
+      "candidates": [],
+      "warnings": [
+        "NON_CANONICAL_CONFIG_DIR"
+      ],
+      "overriddenBy": []
+    }
+  }
+}

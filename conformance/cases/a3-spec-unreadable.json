@@ -19,6 +19,9 @@
       "type": "file",
       "content": "{\"version\": 1}",
       "unreadable": true
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

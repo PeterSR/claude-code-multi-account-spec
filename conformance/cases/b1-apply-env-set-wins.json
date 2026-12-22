@@ -1,0 +1,42 @@
+{
+  "id": "b1-apply-env-set-wins",
+  "description": "a name in both is set",
+  "spec": [
+    "B1 applyEnv"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "apply_env",
+    "args": {
+      "env": {
+        "A": "1"
+      },
+      "change": {
+        "set": {
+          "A": "2"
+        },
+        "unset": [
+          "A"
+        ]
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "env": {
+        "A": "2"
+      }
+    }
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "id": "b1-launch-overridden",
+  "description": "what still replaces the login",
+  "spec": [
+    "B1 launchEnv"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {
+    "ANTHROPIC_API_KEY": "k",
+    "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/x"
+  },
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    }
+  },
+  "op": {
+    "name": "launch_env",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "set": {},
+      "unset": [
+        "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+      ],
+      "account": "default",
+      "source": "default",
+      "candidates": [
+        "default"
+      ],
+      "warnings": [],
+      "overriddenBy": [
+        "ANTHROPIC_API_KEY"
+      ]
+    }
+  }
+}

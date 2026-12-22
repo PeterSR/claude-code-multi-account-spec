@@ -24,6 +24,9 @@
     "/home/p/.claude-b/.claude-custom-oauth.json": {
       "type": "file",
       "content": "{}"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

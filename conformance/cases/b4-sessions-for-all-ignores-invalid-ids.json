@@ -27,6 +27,10 @@
     "/home/p/.claude-a/projects/-home-p-proj/notes.txt": {
       "type": "file",
       "content": "x"
+    },
+    "/home/p/.claude-a/.claude.json": {
+      "type": "file",
+      "content": "{}"
     }
   },
   "op": {

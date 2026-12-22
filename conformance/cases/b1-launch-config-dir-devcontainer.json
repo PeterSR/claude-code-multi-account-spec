@@ -1,0 +1,46 @@
+{
+  "id": "b1-launch-config-dir-devcontainer",
+  "description": "and ~/.claude is default",
+  "spec": [
+    "B1 launchEnv"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {
+    "CLAUDE_CONFIG_DIR": "/home/p/.claude"
+  },
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    }
+  },
+  "op": {
+    "name": "launch_env",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "set": {},
+      "unset": [
+        "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+      ],
+      "account": "default",
+      "source": "config-dir",
+      "candidates": [
+        "default"
+      ],
+      "warnings": [
+        "NON_CANONICAL_CONFIG_DIR"
+      ],
+      "overriddenBy": []
+    }
+  }
+}

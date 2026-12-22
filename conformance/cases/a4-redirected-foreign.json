@@ -1,0 +1,53 @@
+{
+  "id": "a4-redirected-foreign",
+  "description": "also those of a foreign directory",
+  "spec": [
+    "A4 Resolution"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {
+    "CLAUDE_CONFIG_DIR": "/srv/cc"
+  },
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/srv/cc/settings.json": {
+      "type": "file",
+      "content": "{\"env\": {\"CLAUDE_CONFIG_DIR\": \"relative\"}}"
+    }
+  },
+  "op": {
+    "name": "resolve",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "account": null,
+      "home": null,
+      "pool": null,
+      "configDir": "/srv/cc",
+      "canonical": false,
+      "reason": "foreign",
+      "source": "config-dir",
+      "matchedPath": null,
+      "exists": true,
+      "aliasOf": null,
+      "candidates": [],
+      "applied": true,
+      "globalConfig": "/srv/cc/.claude.json",
+      "launchEnv": null,
+      "overriddenBy": [],
+      "ignoredMarkers": [],
+      "warnings": [
+        "CONFIG_DIR_REDIRECTED",
+        "NON_CANONICAL_CONFIG_DIR"
+      ]
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "id": "a2-key-missing-below-link",
+  "description": "the real path of what is there, and the rest",
+  "spec": [
+    "A2 Keys"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/srv": {
+      "type": "dir"
+    },
+    "/l": {
+      "type": "symlink",
+      "target": "/srv"
+    }
+  },
+  "op": {
+    "name": "config_dir_key",
+    "args": {
+      "dir": "/l/a/b"
+    }
+  },
+  "expect": {
+    "result": {
+      "key": "/srv/a/b"
+    }
+  }
+}

@@ -25,6 +25,13 @@
     "/home/p/.claude-abc": {
       "type": "symlink",
       "target": "/srv/w"
+    },
+    "/srv/w/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

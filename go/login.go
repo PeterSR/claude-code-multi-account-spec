@@ -52,11 +52,12 @@ func LoginOf(in Inputs, name string) (login *Login, err error) {
 	return w.loginAt(gc), nil
 }
 
-// LoginFor is LoginOf for a resolution (see [IdentityFor]).
-func LoginFor(in Inputs, r *Resolution) (login *Login, err error) {
+// LoginFor is LoginOf for an account from [Detect] or a resolution (see [IdentityFor]).
+func LoginFor(in Inputs, a AccountPlace) (login *Login, err error) {
 	defer func() { err = ioErr(err) }()
-	if r == nil || r.GlobalConfig == nil {
+	p, ok := placeOf(a)
+	if !ok {
 		return nil, nil
 	}
-	return newWorld(in).loginAt(*r.GlobalConfig), nil
+	return newWorld(in).loginAt(p.globalConfig), nil
 }

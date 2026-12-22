@@ -28,6 +28,14 @@
     "/home/p/.claude-a/sessions/200.json": {
       "type": "file",
       "content": "{\"pid\": 200, \"sessionId\": \"sess-1\", \"procStart\": \"T1\", \"pidDomain\": \"host-1\"}"
+    },
+    "/home/p/.claude-a/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude-b/.claude.json": {
+      "type": "file",
+      "content": "{}"
     }
   },
   "processes": {

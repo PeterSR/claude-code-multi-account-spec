@@ -22,6 +22,9 @@
     "/home/p/.local/share/claude-code-multi-account/aliases/work": {
       "type": "file",
       "content": "h.aaaaaaaaaaaa"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

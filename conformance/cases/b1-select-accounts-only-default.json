@@ -14,6 +14,9 @@
   "fs": {
     "/home/p": {
       "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

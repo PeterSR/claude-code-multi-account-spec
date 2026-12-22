@@ -177,6 +177,13 @@
     },
     "/home/p/hop/end": {
       "type": "dir"
+    },
+    "/home/p/hop/end/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {
@@ -202,7 +209,7 @@
           "configDir": "/home/p/.claude-chain",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
           "warnings": [],

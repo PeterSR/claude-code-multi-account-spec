@@ -348,13 +348,13 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 	if !found {
 		return nil, newError(CodeSessionNotFound, "", "session %q not found in %q", id, from)
 	}
-	if err := blockedBy(w.sessions(from), opts.Force, &id); err != nil {
+	if err := blockedBy(w.sessions(w.configHome(from)), opts.Force, &id); err != nil {
 		return nil, err
 	}
 	if opts.FastForward && !opts.Overwrite {
 		// the target's copy is about to be replaced: refuse while it is in use, and refuse a transcript
 		// under a slug where the source has none (it would be deleted without being compared)
-		if err := blockedBy(w.sessions(to), opts.Force, &id); err != nil {
+		if err := blockedBy(w.sessions(w.configHome(to)), opts.Force, &id); err != nil {
 			return nil, err
 		}
 		dstSlugs := slices.Clone(sv.dl.slugs)

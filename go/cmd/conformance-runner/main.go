@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	ma "github.com/PeterSR/claude-code-multi-account-spec/go"
@@ -18,7 +19,7 @@ type testCase struct {
 	Platform        string                 `json:"platform"`
 	CaseInsensitive bool                   `json:"caseInsensitive"`
 	Home            string                 `json:"home"`
-	Cwd             string                 `json:"cwd"`
+	Cwd             *string                `json:"cwd"`
 	Env             map[string]string      `json:"env"`
 	Options         caseOptions            `json:"options"`
 	Now             time.Time              `json:"now"`
@@ -74,7 +75,11 @@ func main() {
 	}
 	fsys := ma.NewMemFS(c.Platform, c.CaseInsensitive, c.Now)
 	fsys.EnsureRoot(c.Home)
-	fsys.EnsureRoot(c.Cwd)
+	cwd := "" // null: the working directory is gone
+	if c.Cwd != nil {
+		cwd = *c.Cwd
+		fsys.EnsureRoot(cwd)
+	}
 	if err := fsys.Load(c.FS); err != nil {
 		fmt.Fprintln(os.Stderr, "bad fs:", err)
 		os.Exit(2)
@@ -96,7 +101,7 @@ func main() {
 		}
 	}
 	in := ma.Inputs{
-		Env: c.Env, Cwd: c.Cwd, Home: c.Home, Platform: c.Platform, CaseInsensitive: c.CaseInsensitive,
+		Env: c.Env, Cwd: cwd, Home: c.Home, Platform: c.Platform, CaseInsensitive: c.CaseInsensitive,
 		FS: fsys, Clock: ma.FixedClock(c.Now), Processes: fakeProcs{domain, c.Processes},
 		Reserved: reserved, UserName: c.Options.UserName,
 		NoFileSymlinks: c.Options.CanCreateSymlinks != nil && !*c.Options.CanCreateSymlinks,
@@ -163,6 +168,11 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		Usage              *ma.UsageInfo              `json:"usage"`
 		Login              ma.Login                   `json:"login"`
 		Report             ma.UsageReport             `json:"report"`
+		Accounts           []string                   `json:"accounts"`
+		Logins             *bool                      `json:"logins"`
+		Env                map[string]string          `json:"env"`
+		Change             ma.EnvDelta                `json:"change"`
+		Detect             string                     `json:"detect"`
 		Source             map[string]*ma.UsageReport `json:"source"`
 	}
 	if len(raw) > 0 {
@@ -177,6 +187,9 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 			}
 			return a.Source[l.Login.AccountUUID+"."+l.Login.OrganizationUUID], nil
 		}
+	}
+	if a.Detect != "" {
+		return runDetected(in, a.Detect, now, op, a.Window, a.Model, a.Cwd, a.Entry)
 	}
 	model := ""
 	if a.Model != nil {
@@ -193,6 +206,24 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		return ma.List(in)
 	case "resolve":
 		return ma.Resolve(in, opts)
+	case "detect":
+		return ma.Detect(in, ma.DetectOptions{NoLogins: a.Logins != nil && !*a.Logins})
+	case "launch_env":
+		return ma.LaunchEnv(in, opts)
+	case "apply_env":
+		in.Env = a.Env
+		env := map[string]string{}
+		for _, kv := range ma.ApplyEnv(in, a.Change) {
+			k, v, _ := strings.Cut(kv, "=")
+			env[k] = v
+		}
+		return map[string]any{"env": env}, nil
+	case "config_dir_key":
+		key, err := ma.ConfigDirKey(in, a.Dir)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"key": key}, nil
 	case "map_config_dir":
 		return ma.MapConfigDir(in, a.Value)
 	case "parse_marker":
@@ -255,7 +286,7 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		}
 		return map[string]string{"ref": ref}, nil
 	case "locate_session":
-		entries, err := ma.LocateSession(in, a.ID)
+		entries, err := ma.LocateSession(in, a.ID, a.Accounts...)
 		if err != nil {
 			return nil, err
 		}
@@ -353,6 +384,52 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		return ma.Activate(in, a.Name, ma.SlotOptions{Force: a.Force, ExemptPids: a.ExemptPids})
 	}
 	return nil, &ma.Error{Code: "UNSUPPORTED_OP", Message: "op not implemented: " + op}
+}
+
+// runDetected runs an op on an account from Detect: the current one, or the one with the given key.
+func runDetected(in ma.Inputs, which string, now time.Time, op, window string, model *string, cwd string, entry map[string]any) (any, error) {
+	d, err := ma.Detect(in, ma.DetectOptions{})
+	if err != nil {
+		return nil, err
+	}
+	var acc *ma.DetectedAccount
+	if which == "current" {
+		acc = d.Current
+	}
+	for i := range d.Accounts {
+		if d.Accounts[i].Key == which {
+			acc = &d.Accounts[i]
+		}
+	}
+	m := ""
+	if model != nil {
+		m = *model
+	}
+	switch op {
+	case "login":
+		return ma.LoginFor(in, acc)
+	case "identity":
+		return ma.IdentityFor(in, acc)
+	case "usage":
+		return ma.UsageFor(in, acc)
+	case "credentials":
+		return ma.CredentialsFor(in, acc)
+	case "limits":
+		return ma.LimitsFor(in, acc)
+	case "available":
+		return ma.AvailableFor(in, acc, now, m)
+	case "available_at":
+		return ma.AvailableAtFor(in, acc, now, m)
+	case "mark_limited":
+		return ma.MarkLimitedFor(in, acc, limitEntry(entry))
+	case "clear_limited":
+		return ma.ClearLimitedFor(in, acc, window, model)
+	case "live_sessions":
+		return ma.LiveSessionsFor(in, acc)
+	case "sessions_for":
+		return ma.SessionsForAccount(in, acc, cwd)
+	}
+	return nil, &ma.Error{Code: "UNSUPPORTED_OP", Message: "op does not take an account: " + op}
 }
 
 // signalEntries writes limit entries the way the cases spell them: window, model, until, reason.

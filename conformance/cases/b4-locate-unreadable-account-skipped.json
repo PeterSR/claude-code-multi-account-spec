@@ -28,6 +28,14 @@
       "type": "file",
       "content": "x\n",
       "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/data/un/.claude.json": {
+      "type": "file",
+      "content": "{}"
     }
   },
   "op": {

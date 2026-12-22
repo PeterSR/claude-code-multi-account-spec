@@ -74,7 +74,8 @@ type ProcessTable interface {
 type Inputs struct {
 	// Env is the whole environment.
 	Env map[string]string
-	// Cwd is the absolute working directory. Use the physical one (realpath), never $PWD.
+	// Cwd is the absolute working directory. Use the physical one (realpath), never $PWD. Empty means that it
+	// is gone.
 	Cwd string
 	// Home is the home directory, used as given (joins normalise it).
 	Home string

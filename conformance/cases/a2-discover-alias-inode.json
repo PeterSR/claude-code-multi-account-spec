@@ -22,6 +22,17 @@
     "/home/p/.claude-y": {
       "type": "dir",
       "inode": 5
+    },
+    "/home/p/.claude-x/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude-y/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {
@@ -47,7 +58,7 @@
           "configDir": "/home/p/.claude-x",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
           "warnings": [],
@@ -58,7 +69,7 @@
           "configDir": "/home/p/.claude-y",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": "x",
           "specError": null,
           "warnings": [],

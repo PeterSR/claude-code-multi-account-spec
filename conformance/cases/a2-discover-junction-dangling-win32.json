@@ -18,6 +18,9 @@
     "C:\\Users\\p\\.claude-work": {
       "type": "junction",
       "target": "E:\\gone"
+    },
+    "C:\\Users\\p\\.claude": {
+      "type": "dir"
     }
   },
   "op": {

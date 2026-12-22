@@ -22,6 +22,9 @@
     "/home/p/.claude-abc/.claude.json": {
       "type": "file",
       "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-1\", \"organizationUuid\": \"org-1\"}}"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

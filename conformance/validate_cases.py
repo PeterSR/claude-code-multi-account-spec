@@ -34,7 +34,7 @@ OPS = {
     'live_sessions': {'name'},
     'handover_session': {'id', 'from', 'to', 'overwrite', 'force', 'fastForward'},
     'parse_session_ref': {'ref'}, 'format_session_ref': {'account', 'sessionId'},
-    'locate_session': {'id'}, 'sessions_for_all': {'cwd'},
+    'locate_session': {'id', 'accounts'}, 'sessions_for_all': {'cwd'},
     'plan_move': {'ref', 'to'}, 'move_session': {'ref', 'to', 'force'}, 'hops_of': {'ref'}, 'ancestors': {'ref'},
     'limit_from_status_line': {'payload'},
     'limit_from_usage': {'usage'}, 'select_accounts': {'names'},
@@ -48,7 +48,10 @@ OPS = {
     'slot': set(),
     'adopt': {'name', 'force', 'exemptPids'},
     'activate': {'name', 'force', 'exemptPids'},
+    'detect': {'logins'}, 'launch_env': set(), 'apply_env': {'env', 'change'}, 'config_dir_key': {'dir'},
 }
+# these also take an account from detect in place of a name: 'current' or a key
+TAKES_ACCOUNT = {'login', 'identity', 'usage', 'credentials', 'limits', 'available', 'available_at', 'mark_limited', 'clear_limited', 'live_sessions', 'sessions_for'}
 OP_REQUIRED = {
     'canonical_path': {'name'}, 'map_config_dir': {'value'}, 'parse_marker': {'path'}, 'create': {'name'},
     'env': {'name'}, 'credential_locations': {'name'}, 'credentials': {'name'}, 'pick_from': {'candidates'}, 'next_from': {'candidates', 'current'},
@@ -62,15 +65,16 @@ OP_REQUIRED = {
     'limit_from_status_line': {'payload'},
     'limit_from_usage': {'usage'}, 'select_accounts': set(), 'publish_usage': {'login', 'report'}, 'resolve_reference': {'ref'},
     'add_alias': {'ref', 'alias'}, 'rename_alias': {'alias', 'to'}, 'remove_alias': {'alias'}, 'confirm_login': {'ref'},
+    'apply_env': {'env', 'change'}, 'config_dir_key': {'dir'},
 }
 WRITE_OPS = {'add_alias', 'rename_alias', 'remove_alias', 'confirm_login', 'create', 'publish_usage', 'move_session', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim'}
 OPTIONS_KEYS = {'trustRepoMarkers', 'ignoreHookEnv', 'ceilingDirs', 'canCreateSymlinks', 'userName'}
-ERROR_CODES = {'ALIAS_CONFLICT', 'LAST_ALIAS', 'ALIAS_IN_USE', 'REFERENCE_AMBIGUOUS', 'HOME_NOT_MANAGED', 'LOGIN_MISMATCH', 'LOGIN_UNKNOWN', 'DESTINATION_BLOCKED', 'INVALID_SESSION_ID', 'SAME_ACCOUNT', 'SLOT_CONFLICT', 'SLOT_TARGET_INVALID', 'STATE_FILE_INVALID', 'INVALID_ENTRY', 'IO_ERROR',
+ERROR_CODES = {'CLAUDE_NOT_FOUND', 'CWD_UNAVAILABLE', 'ALIAS_CONFLICT', 'LAST_ALIAS', 'ALIAS_IN_USE', 'REFERENCE_AMBIGUOUS', 'HOME_NOT_MANAGED', 'LOGIN_MISMATCH', 'LOGIN_UNKNOWN', 'DESTINATION_BLOCKED', 'INVALID_SESSION_ID', 'SAME_ACCOUNT', 'SLOT_CONFLICT', 'SLOT_TARGET_INVALID', 'STATE_FILE_INVALID', 'INVALID_ENTRY', 'IO_ERROR',
     'INVALID_NAME', 'RESERVED_NAME', 'ACCOUNT_NOT_FOUND', 'ACCOUNT_UNAVAILABLE', 'ACCOUNT_EXISTS', 'ENV_CONFLICT',
     'MARKER_INVALID', 'CLAIM_CONFLICT', 'SPEC_FILE_INVALID', 'SESSION_LIVE', 'SESSION_EXISTS', 'SLOT_UNSUPPORTED',
     'SESSION_NOT_FOUND', 'SLOT_STATE', 'LOCK_BUSY', 'SESSION_DIVERGED', 'INVALID_SESSION_REF',
 }
-WARNING_CODES = {'LOGIN_MISMATCH', 'LOGIN_UNKNOWN', 'CANDIDATE_UNAVAILABLE', 'ENV_NOT_APPLIED', 'EMPTY_ENV', 'NON_CANONICAL_CONFIG_DIR', 'NOT_A_DIRECTORY', 'MARKER_IGNORED_IN_REPO', 'RESERVED_NAME'}
+WARNING_CODES = {'NAME_NOT_USABLE', 'CONFIG_DIR_REDIRECTED', 'ACCOUNT_UNAVAILABLE', 'DEFAULT_UNUSED', 'CWD_UNAVAILABLE', 'LOGIN_MISMATCH', 'LOGIN_UNKNOWN', 'CANDIDATE_UNAVAILABLE', 'ENV_NOT_APPLIED', 'EMPTY_ENV', 'NON_CANONICAL_CONFIG_DIR', 'NOT_A_DIRECTORY', 'MARKER_IGNORED_IN_REPO', 'RESERVED_NAME'}
 ENTRY_TYPES = {'dir', 'file', 'symlink', 'junction', 'fifo', 'device'}
 ENTRY_FIELDS = {'type', 'content', 'contentBase64', 'mode', 'target', 'inode', 'dev', 'unreadable', 'mtime'}
 EXPECTFS_FIELDS = {'type', 'mode', 'content', 'target', 'contentJson'}
@@ -149,6 +153,8 @@ def check_case(path, problems):
     if not isinstance(c['caseInsensitive'], bool):
         bad('caseInsensitive must be a bool')
     for k in ('home', 'cwd'):
+        if k == 'cwd' and c[k] is None:
+            continue
         if not (isinstance(c[k], str) and split(plat, c[k].replace('/', '\\') if plat == 'win32' else c[k])[0] is not None):
             bad('%s must be an absolute %s path' % (k, plat))
     if not (isinstance(c['env'], dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in c['env'].items())):
@@ -238,10 +244,13 @@ def check_case(path, problems):
         if n not in OPS:
             bad('unknown op %r' % n)
         else:
-            extra = set(opd['args']) - OPS[n]
+            by_account = 'detect' in opd['args'] and n in TAKES_ACCOUNT
+            if by_account and ('name' in opd['args'] or not isinstance(opd['args']['detect'], str)):
+                bad('detect stands in place of name and is a string')
+            extra = set(opd['args']) - OPS[n] - ({'detect'} if by_account else set())
             if extra:
                 bad('op %s has unknown args %s' % (n, sorted(extra)))
-            missing = OP_REQUIRED.get(n, set()) - set(opd['args'])
+            missing = OP_REQUIRED.get(n, set()) - set(opd['args']) - ({'name'} if by_account else set())
             if missing:
                 bad('op %s misses args %s' % (n, sorted(missing)))
             a = opd['args']

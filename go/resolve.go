@@ -26,32 +26,38 @@ const (
 type Resolution struct {
 	Account *string `json:"account"`
 	// Home is the id of a managed home, nil for another.
-	Home           *string    `json:"home"`
-	Pool           *string    `json:"pool"`
-	ConfigDir      *string    `json:"configDir"`
-	Canonical      bool       `json:"canonical"`
-	Reason         *string    `json:"reason"`
-	Source         string     `json:"source"`
-	MatchedPath    *string    `json:"matchedPath"`
-	Exists         bool       `json:"exists"`
-	AliasOf        *string    `json:"aliasOf"`
-	Candidates     []string   `json:"candidates"`
-	Applied        bool       `json:"applied"`
-	GlobalConfig   *string    `json:"globalConfig"`
-	LaunchEnv      *LaunchEnv `json:"launchEnv"`
-	OverriddenBy   []string   `json:"overriddenBy"`
-	IgnoredMarkers []string   `json:"ignoredMarkers"`
-	Warnings       []Warning  `json:"warnings"`
+	Home           *string   `json:"home"`
+	Pool           *string   `json:"pool"`
+	ConfigDir      *string   `json:"configDir"`
+	Canonical      bool      `json:"canonical"`
+	Reason         *string   `json:"reason"`
+	Source         string    `json:"source"`
+	MatchedPath    *string   `json:"matchedPath"`
+	Exists         bool      `json:"exists"`
+	AliasOf        *string   `json:"aliasOf"`
+	Candidates     []string  `json:"candidates"`
+	Applied        bool      `json:"applied"`
+	GlobalConfig   *string   `json:"globalConfig"`
+	LaunchEnv      *EnvDelta `json:"launchEnv"`
+	OverriddenBy   []string  `json:"overriddenBy"`
+	IgnoredMarkers []string  `json:"ignoredMarkers"`
+	Warnings       []Warning `json:"warnings"`
 }
 
 // Resolve decides which account applies (A4): the environment first, then the directory walk
 // from cwd (marker files and claims), then default.
+//
+// It is the detailed answer. To start Claude Code, use [LaunchEnv].
 func Resolve(in Inputs, opts ResolveOptions) (res *Resolution, err error) {
 	defer func() { err = ioErr(err) }()
-	w := newWorld(in)
+	return newWorld(in).resolve(opts)
+}
+
+// resolve leaves w with the environment after step 0.
+func (w *world) resolve(opts ResolveOptions) (*Resolution, error) {
 	var warnings []Warning
 	env := map[string]string{}
-	for k, v := range in.Env {
+	for k, v := range w.in.Env {
 		env[k] = v
 	}
 	for _, k := range []string{EnvConfigDir, EnvMultiAccount, EnvSource} {
@@ -63,6 +69,7 @@ func Resolve(in Inputs, opts ResolveOptions) (res *Resolution, err error) {
 	if opts.IgnoreHookEnv && env[EnvSource] == sourceHookValue {
 		delete(env, EnvMultiAccount)
 		delete(env, EnvConfigDir)
+		w.hookDropped = true
 	}
 	w.env = env
 	m, hasM := env[EnvMultiAccount]
@@ -115,7 +122,7 @@ func (w *world) resolveConfigDir(v string, mp mapping, warnings []Warning) (*Res
 		return &Resolution{
 			ConfigDir: strp(v), Reason: strp(ReasonForeign), Source: SourceConfigDir, Exists: exists,
 			Candidates: []string{}, Applied: true, GlobalConfig: gc,
-			OverriddenBy: w.overriddenBy(v, false), IgnoredMarkers: []string{}, Warnings: nonNil(warnings),
+			OverriddenBy: w.overriddenBy(v, false), IgnoredMarkers: []string{}, Warnings: nonNil(append(warnings, w.redirectWarnings(v)...)),
 		}, nil
 	}
 	r, err := w.resolveAccount(mp.account, SourceConfigDir, "", nil, nil, "", nil)
@@ -179,11 +186,12 @@ func (w *world) resolveAccount(name, source, matched string, warnings []Warning,
 		}
 		ws = append(ws, loginWarnings(check, "")...)
 	}
+	ws = append(ws, w.redirectWarnings(cfg)...)
 	le := w.launchEnv(name, false)
 	return &Resolution{
 		Account: strp(name), Home: optStr(a.home), ConfigDir: strp(cfg), Canonical: true, Source: source,
 		MatchedPath: optStr(matched), Exists: true, AliasOf: optStr(a.aliasOf()),
-		Candidates: candidates, Applied: true, GlobalConfig: strp(w.globalConfigPath(name)), LaunchEnv: &le,
+		Candidates: candidates, Applied: true, GlobalConfig: strp(w.ownGlobalConfigPath(name)), LaunchEnv: &le,
 		OverriddenBy: w.overriddenBy(cfg, false), IgnoredMarkers: nonNil(ignored), Warnings: ws,
 	}, nil
 }
@@ -218,6 +226,17 @@ func (w *world) usable(ref string) bool {
 
 // walk is A4 step 2 and step 3.
 func (w *world) walk(opts ResolveOptions, warnings []Warning) (*Resolution, error) {
+	if w.in.Cwd == "" {
+		// a deleted working directory: markers and claims cannot be looked up
+		if err := w.homeReadable(); err != nil {
+			return nil, err
+		}
+		if len(w.counted()) > 1 {
+			return nil, newError(CodeCwdUnavailable, "", "the working directory is gone, so which account it belongs to is not known")
+		}
+		warnings = append(warnings, warn(WarnCwdUnavailable, ""))
+		return w.resolveAccount(DefaultName, SourceDefault, "", warnings, nil, "", nil)
+	}
 	var levels []string
 	ceil := make([]string, len(opts.CeilingDirs))
 	for i, c := range opts.CeilingDirs {
@@ -281,6 +300,9 @@ func (w *world) walk(opts ResolveOptions, warnings []Warning) (*Resolution, erro
 		}
 		if !claimsLoaded {
 			claimsLoaded = true
+			if err := w.homeReadable(); err != nil {
+				return nil, err
+			}
 			for _, a := range w.listAccounts() {
 				if a.state != StateOK {
 					continue

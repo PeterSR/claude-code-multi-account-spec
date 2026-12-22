@@ -22,6 +22,9 @@
     "C:\\Users\\p\\AppData\\Local\\claude-code-multi-account\\aliases\\work": {
       "type": "file",
       "content": "h.aaaaaaaaaaaa"
+    },
+    "C:\\Users\\p\\.claude": {
+      "type": "dir"
     }
   },
   "op": {

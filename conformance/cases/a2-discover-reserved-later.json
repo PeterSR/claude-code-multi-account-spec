@@ -20,6 +20,17 @@
     },
     "/home/p/.claude-work": {
       "type": "dir"
+    },
+    "/home/p/.claude-legacy/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude-work/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "reserved": [
@@ -49,7 +60,7 @@
           "configDir": "/home/p/.claude-legacy",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
           "warnings": [
@@ -62,7 +73,7 @@
           "configDir": "/home/p/.claude-work",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
           "warnings": [],

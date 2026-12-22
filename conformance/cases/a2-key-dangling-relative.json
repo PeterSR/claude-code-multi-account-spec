@@ -1,0 +1,38 @@
+{
+  "id": "a2-key-dangling-relative",
+  "description": "also with a relative target below a link",
+  "spec": [
+    "A2 Keys"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/srv/l": {
+      "type": "symlink",
+      "target": "x"
+    },
+    "/k": {
+      "type": "symlink",
+      "target": "/srv"
+    }
+  },
+  "op": {
+    "name": "config_dir_key",
+    "args": {
+      "dir": "/k/l"
+    }
+  },
+  "expect": {
+    "result": {
+      "key": "/srv/x"
+    }
+  }
+}

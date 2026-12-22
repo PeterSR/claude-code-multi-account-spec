@@ -57,7 +57,7 @@ func (w *world) members(pool string) ([]string, error) {
 
 func (w *world) firstAvailable(cands []string, now time.Time, model string) *PickResult {
 	for _, n := range cands {
-		if !w.isOtherLogin(w.account(n)) && w.isAvailable(n, now, model) {
+		if !w.isOtherLogin(w.account(n)) && w.isAvailable(w.limitsFile(n), now, model) {
 			return &PickResult{Account: strp(n)}
 		}
 	}
@@ -135,7 +135,7 @@ func (w *world) checkNames(candidates []string) error {
 
 func (w *world) firstUsableAvailable(cands []string, now time.Time, model string) *PickResult {
 	for _, n := range cands {
-		if w.usable(n) && w.isAvailable(w.known(n), now, model) {
+		if w.usable(n) && w.isAvailable(w.limitsFile(w.known(n)), now, model) {
 			return &PickResult{Account: strp(n)}
 		}
 	}

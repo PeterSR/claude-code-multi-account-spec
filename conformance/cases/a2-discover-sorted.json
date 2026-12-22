@@ -26,6 +26,25 @@
     },
     "/home/p/.claude-1b": {
       "type": "dir"
+    },
+    "/home/p/.claude-1b/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude-a_b/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude-personal/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude-work/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {
@@ -51,7 +70,7 @@
           "configDir": "/home/p/.claude-1b",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
           "warnings": [],
@@ -62,7 +81,7 @@
           "configDir": "/home/p/.claude-a_b",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
           "warnings": [],
@@ -73,7 +92,7 @@
           "configDir": "/home/p/.claude-personal",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
           "warnings": [],
@@ -84,7 +103,7 @@
           "configDir": "/home/p/.claude-work",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
           "warnings": [],

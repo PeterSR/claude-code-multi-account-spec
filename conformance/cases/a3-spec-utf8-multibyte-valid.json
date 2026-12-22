@@ -18,6 +18,9 @@
     "/home/p/.claude-work/.claude-code-multi-account.json": {
       "type": "file",
       "contentBase64": "eyJ2ZXJzaW9uIjogMSwgImxhYmVsIjogImNhZsOpIn0="
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

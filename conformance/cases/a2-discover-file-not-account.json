@@ -18,6 +18,9 @@
     "/home/p/.claude-notes": {
       "type": "file",
       "content": "hi"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

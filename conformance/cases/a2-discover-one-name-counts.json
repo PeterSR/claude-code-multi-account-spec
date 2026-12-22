@@ -1,0 +1,80 @@
+{
+  "id": "a2-discover-one-name-counts",
+  "description": "the evidence belongs to the directory and not to a name",
+  "spec": [
+    "A1",
+    "A2 Discovery"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/srv/w/.config.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude-abc": {
+      "type": "symlink",
+      "target": "/srv/w"
+    },
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/srv/w"
+    }
+  },
+  "op": {
+    "name": "discover",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "accounts": [
+        {
+          "name": "default",
+          "home": null,
+          "configDir": "/home/p/.claude",
+          "state": "ok",
+          "hasSpecFile": false,
+          "hasGlobalConfig": false,
+          "aliasOf": null,
+          "specError": null,
+          "warnings": []
+        },
+        {
+          "name": "abc",
+          "home": null,
+          "configDir": "/home/p/.claude-abc",
+          "state": "ok",
+          "hasSpecFile": false,
+          "hasGlobalConfig": true,
+          "aliasOf": null,
+          "specError": null,
+          "warnings": []
+        },
+        {
+          "name": "work",
+          "home": null,
+          "configDir": "/home/p/.claude-work",
+          "state": "ok",
+          "hasSpecFile": false,
+          "hasGlobalConfig": true,
+          "aliasOf": "abc",
+          "specError": null,
+          "warnings": []
+        }
+      ],
+      "conflicts": [],
+      "warnings": []
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "id": "b1-apply-env-set-and-unset",
+  "description": "one variable goes, one is replaced and one is new",
+  "spec": [
+    "B1 applyEnv"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "apply_env",
+    "args": {
+      "env": {
+        "A": "1",
+        "B": "2",
+        "C": "3"
+      },
+      "change": {
+        "set": {
+          "B": "x",
+          "D": "y"
+        },
+        "unset": [
+          "A",
+          "Z"
+        ]
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "env": {
+        "B": "x",
+        "C": "3",
+        "D": "y"
+      }
+    }
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "id": "a2-detect-conflict",
+  "description": "one name for two directories",
+  "spec": [
+    "A2 detect"
+  ],
+  "platform": "darwin",
+  "caseInsensitive": true,
+  "home": "/Users/p",
+  "cwd": "/Users/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/Users/p": {
+      "type": "dir"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/aliases/work": {
+      "type": "file",
+      "content": "h.aaaaaaaaaaaa\n"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/Users/p/.claude-work": {
+      "type": "dir"
+    },
+    "/Users/p/.claude-work/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\"}}"
+    }
+  },
+  "op": {
+    "name": "detect",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "accounts": [
+        {
+          "name": "h.aaaaaaaaaaaa",
+          "home": "h.aaaaaaaaaaaa",
+          "kind": "managed",
+          "aliases": [],
+          "configDir": "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa",
+          "globalConfig": "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json",
+          "login": {
+            "accountUuid": "11111111-1111-4111-8111-111111111111",
+            "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+          },
+          "key": "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa",
+          "launchEnv": {
+            "set": {
+              "CLAUDE_CONFIG_DIR": "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+            },
+            "unset": [
+              "CLAUDE_CODE_MULTI_ACCOUNT",
+              "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+              "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+            ]
+          }
+        }
+      ],
+      "current": null,
+      "unavailable": [
+        {
+          "name": "work",
+          "home": null,
+          "kind": "plain",
+          "configDir": "/Users/p/.claude-work",
+          "key": "/Users/p/.claude-work",
+          "state": "conflict"
+        }
+      ],
+      "warnings": []
+    }
+  }
+}

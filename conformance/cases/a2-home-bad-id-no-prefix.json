@@ -22,6 +22,13 @@
     "/home/p/.claude-work": {
       "type": "symlink",
       "target": "/home/p/.local/share/claude-code-multi-account/homes/aaaaaaaaaaaa"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/aaaaaaaaaaaa/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {
@@ -48,7 +55,7 @@
           "configDir": "/home/p/.claude-work",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
           "warnings": []

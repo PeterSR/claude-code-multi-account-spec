@@ -21,6 +21,9 @@
     "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
       "type": "file",
       "content": ""
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {

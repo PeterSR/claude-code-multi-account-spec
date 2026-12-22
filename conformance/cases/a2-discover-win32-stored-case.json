@@ -20,6 +20,13 @@
     },
     "C:\\Users\\p\\.CLAUDE-other": {
       "type": "dir"
+    },
+    "C:\\Users\\p\\.claude-work\\.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "C:\\Users\\p\\.claude": {
+      "type": "dir"
     }
   },
   "op": {
@@ -45,7 +52,7 @@
           "configDir": "C:\\Users\\p\\.claude-work",
           "state": "ok",
           "hasSpecFile": false,
-          "hasGlobalConfig": false,
+          "hasGlobalConfig": true,
           "aliasOf": null,
           "specError": null,
           "warnings": [],

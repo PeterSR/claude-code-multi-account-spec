@@ -4,6 +4,10 @@ package multiaccount
 
 import (
 	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
 	"syscall"
 )
 
@@ -19,6 +23,35 @@ func identityOf(fi os.FileInfo, _ string, _ bool) (dev, ino uint64, err error) {
 		return uint64(st.Dev), uint64(st.Ino), nil
 	}
 	return 0, 0, EIO
+}
+
+func realpathOS(path string) (string, error) {
+	p, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	if p, err = filepath.Abs(p); err != nil || runtime.GOOS != "darwin" {
+		return p, err
+	}
+	return storedCase(p), nil
+}
+
+// storedCase spells every part of a path as its directory lists it. What cannot be listed stays as it is.
+func storedCase(path string) string {
+	out := "/"
+	for _, c := range strings.Split(strings.Trim(path, "/"), "/") {
+		names, err := OSFS{}.ReadDir(out)
+		if err == nil && !slices.Contains(names, c) {
+			for _, n := range names {
+				if strings.EqualFold(nfc(n), nfc(c)) {
+					c = n
+					break
+				}
+			}
+		}
+		out = filepath.Join(out, c)
+	}
+	return out
 }
 
 func symlinkOS(target, path string, _ LinkKind) error { return os.Symlink(target, path) }

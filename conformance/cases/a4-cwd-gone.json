@@ -1,0 +1,64 @@
+{
+  "id": "a4-cwd-gone",
+  "description": "a deleted working directory with one account",
+  "spec": [
+    "A4 Resolution"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": null,
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    }
+  },
+  "op": {
+    "name": "resolve",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "account": "default",
+      "home": null,
+      "pool": null,
+      "configDir": "/home/p/.claude",
+      "canonical": true,
+      "reason": null,
+      "source": "default",
+      "matchedPath": null,
+      "exists": true,
+      "aliasOf": null,
+      "candidates": [
+        "default"
+      ],
+      "applied": true,
+      "globalConfig": "/home/p/.claude.json",
+      "launchEnv": {
+        "set": {
+          "CLAUDE_CODE_MULTI_ACCOUNT": "default"
+        },
+        "unset": [
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_CONFIG_DIR",
+          "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+        ]
+      },
+      "overriddenBy": [],
+      "ignoredMarkers": [],
+      "warnings": [
+        "CWD_UNAVAILABLE"
+      ]
+    }
+  }
+}

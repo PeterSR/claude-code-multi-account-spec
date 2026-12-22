@@ -18,6 +18,9 @@
     "/home/p/.claude-gone": {
       "type": "symlink",
       "target": "/mnt/usb/gone"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
     }
   },
   "op": {
