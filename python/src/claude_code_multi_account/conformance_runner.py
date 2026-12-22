@@ -27,7 +27,6 @@ from . import (
     plan_move,
     hops_of,
     LimitEntry,
-    Resolution,
     Inputs,
     MemoryFs,
     MultiAccountError,
