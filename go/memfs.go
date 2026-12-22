@@ -24,8 +24,10 @@ type MemEntry struct {
 	Dev           int    `json:"dev,omitempty"`   // default 1
 	Unreadable    bool   `json:"unreadable,omitempty"`
 	// Unlistable makes only ReadDir of a directory fail, as without the r permission.
-	Unlistable bool      `json:"unlistable,omitempty"`
-	Mtime      time.Time `json:"mtime,omitzero"` // default: the clock given to NewMemFS
+	Unlistable bool `json:"unlistable,omitempty"`
+	// Unsearchable lets a directory be listed and nothing in it be reached, as without the x permission.
+	Unsearchable bool      `json:"unsearchable,omitempty"`
+	Mtime        time.Time `json:"mtime,omitzero"` // default: the clock given to NewMemFS
 }
 
 // MemDump is one entry of [MemFS.Dump].
@@ -39,15 +41,16 @@ type MemDump struct {
 }
 
 type memNode struct {
-	typ        FileType
-	children   map[string]*memNode
-	content    []byte
-	target     string
-	dev, ino   uint64
-	mode       uint32
-	mtime      time.Time
-	unreadable bool
-	unlistable bool
+	typ          FileType
+	children     map[string]*memNode
+	content      []byte
+	target       string
+	dev, ino     uint64
+	mode         uint32
+	mtime        time.Time
+	unreadable   bool
+	unlistable   bool
+	unsearchable bool
 }
 
 type memFrame struct {
@@ -200,7 +203,7 @@ func (m *MemFS) load(key string, e MemEntry) error {
 	if mt.IsZero() {
 		mt = m.now
 	}
-	n := &memNode{typ: e.Type, mode: mode, mtime: mt, dev: dev, unreadable: e.Unreadable, unlistable: e.Unlistable}
+	n := &memNode{typ: e.Type, mode: mode, mtime: mt, dev: dev, unreadable: e.Unreadable, unlistable: e.Unlistable, unsearchable: e.Unsearchable}
 	if e.Inode != 0 {
 		n.ino = uint64(e.Inode)
 		m.byIno[[2]uint64{dev, n.ino}] = n
@@ -270,7 +273,7 @@ func (m *MemFS) walk(op, path string, followLast bool) ([]memFrame, error) {
 		if cur.typ != TypeDir {
 			return nil, fsErr(op, path, ENOTDIR)
 		}
-		if cur.unreadable {
+		if cur.unreadable || cur.unsearchable {
 			return nil, fsErr(op, path, EACCES)
 		}
 		name, ch := m.child(cur, c)

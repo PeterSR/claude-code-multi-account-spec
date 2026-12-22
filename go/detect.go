@@ -2,13 +2,14 @@ package multiaccount
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 )
 
 // DetectedAccount is an account as [Detect], [SelectAccounts] and [AccountAt] describe it. Give it to the operations
 // whose names end in For, such as [LoginFor] and [UsageFor], to read its data, and its LaunchEnv to [ApplyEnv] to
-// start Claude Code on it.
+// start Claude Code on it. A struct that embeds it takes over its MarshalJSON, and loses its own fields in JSON.
 type DetectedAccount struct {
 	// Name is empty when Kind is [KindCustom]. Show ConfigDir then.
 	Name string `json:"name"`
@@ -49,6 +50,7 @@ func (a DetectedAccount) MarshalJSON() ([]byte, error) {
 
 // UnavailableAccount is a directory or link that is there but cannot be looked into, for example because its
 // drive is not mounted. A program that deletes data about accounts it no longer finds has to keep that of these.
+// A struct that embeds it takes over its MarshalJSON, and loses its own fields in JSON.
 type UnavailableAccount struct {
 	// Name is empty when Kind is [KindCustom].
 	Name string `json:"name"`
@@ -79,10 +81,13 @@ type Detected struct {
 	// in Unavailable. Its GlobalConfig, Login and LaunchEnv are the ones in use now.
 	Current     *DetectedAccount     `json:"current"`
 	Unavailable []UnavailableAccount `json:"unavailable"`
-	// Complete says that everything could be listed and Unavailable is empty. Delete stored data only when it is
-	// true, and even then only what is missing from a directory you have read yourself: the empty mount point of a
-	// drive that is not mounted cannot be told from a directory that has not been used. It says nothing about custom
-	// directories, except the one this process runs on.
+	// Complete says that everything could be listed, Unavailable is empty and CLAUDE_CONFIG_DIR does not name a
+	// missing directory. It says nothing about custom directories, except the one this process runs on.
+	//
+	// Delete a record you have stored when you have just read the directory it came from and the record is not in
+	// it. An account that is not in Accounts is no reason to delete, since the empty mount point of a drive that is
+	// not mounted cannot be told from a directory that has not been used. For data you cannot tie to a directory you
+	// read, such as rows under an old path, Complete must be true as well.
 	Complete bool      `json:"complete"`
 	Warnings []Warning `json:"warnings"`
 }
@@ -107,7 +112,11 @@ func Detect(in Inputs, opts DetectOptions) (res *Detected, err error) {
 			return nil, err
 		}
 		if len(d.Unavailable) == 0 {
-			return nil, newError(CodeClaudeNotFound, w.configHome(DefaultName), "Claude Code has not been used here: there is no ~/.claude and no other account")
+			msg := "Claude Code has not been used here: there is no ~/.claude and no other account"
+			if v := in.Env[EnvConfigDir]; v != "" {
+				msg += fmt.Sprintf(", and CLAUDE_CONFIG_DIR, %q, is no directory", v)
+			}
+			return nil, newError(CodeClaudeNotFound, w.configHome(DefaultName), "%s", msg)
 		}
 	}
 	return d, nil
@@ -116,6 +125,9 @@ func Detect(in Inputs, opts DetectOptions) (res *Detected, err error) {
 // AccountAt describes the account of a directory, for a program that has stored a path (A2). It is the account that
 // [Detect] gives for that directory, under whichever path, and else a custom one: LaunchEnv then starts Claude Code
 // on the path as given. The directory can be missing. A path that is not absolute is INVALID_ENTRY.
+//
+// A path that a link ~/.claude-<name> leads to is that account, and LaunchEnv starts it through the link. On macOS
+// the login belongs to the text of the path, so that is another keychain item than the one of dir.
 //
 // It looks for all accounts each time. For many paths, compare [ConfigDirKey] with the keys from Detect first.
 func AccountAt(in Inputs, dir string, opts DetectOptions) (res *DetectedAccount, err error) {
@@ -225,7 +237,8 @@ func (w *world) detect() (d *Detected, seen bool) {
 		}
 	}
 	sortWarnings(d.Warnings)
-	d.Complete = len(d.Unavailable) == 0 && w.listError(w.accountDirs()...) == nil
+	d.Complete = len(d.Unavailable) == 0 && w.listError(w.accountDirs()...) == nil &&
+		!slices.ContainsFunc(d.Warnings, func(x Warning) bool { return x.Code == WarnConfigDirMissing })
 	seen = seen || len(d.Accounts) > 0 || d.Current != nil && w.isThere(d.Current.ConfigDir)
 	return d, seen
 }

@@ -122,7 +122,7 @@ def detect(id, desc, fs, accounts, current=SAME, unavailable=(), warnings=(), ar
         x = accounts
     else:
         x = ok({'accounts': list(accounts), 'current': (accounts[0] if accounts else None) if current is SAME else current,
-                'unavailable': list(unavailable), 'complete': not unavailable if complete is None else complete, 'warnings': list(warnings)})
+                'unavailable': list(unavailable), 'complete': (not unavailable and 'CONFIG_DIR_MISSING' not in warnings) if complete is None else complete, 'warnings': list(warnings)})
     mk('a2-detect-' + id, desc, sec, op('detect', **(args or {})), x, fs=fs, **kw)
 
 
@@ -883,6 +883,68 @@ DJOB = {AT + '/.claude.json': gconf(LG2), wd('.claude-job'): L(AT)}
 mk('b1-cred-darwin-custom-linked', 'on macOS the keychain item is that of the link and not of the path', 'B1', op('credential_locations', name='job'),
    ok({'locations': [{'keychain': {'service': 'Claude Code-credentials-' + hashlib.sha256(wd('.claude-job').encode()).hexdigest()[:8], 'account': 'user'}}, {'file': wd('.claude-job', '.credentials.json')}]}),
    fs=DJOB, plat='darwin', env={'USER': 'user'})
+
+# ----- a managed home without a name whose entry is a link that leads nowhere
+LOST = {hdir(ID1): L('/mnt/h')}
+LOST_GONE = gone(ID1, 'dangling', id=ID1, key='/mnt/h')
+detect('unnamed-home-dangling', 'it is there and cannot be looked into', {**DEF, **LOST}, [E], unavailable=[LOST_GONE])
+detect('unnamed-home-dangling-alone', 'also with nothing else: Claude Code has been used here', LOST, [], None, [LOST_GONE])
+homes('a2-homes-unnamed-dangling', 'listed with its state', {**DEF, **LOST}, hm('default', login=LG1), hm(ID1, id=ID1, aliases=[], state='dangling'))
+detect('unnamed-home-is-file', 'a file in the homes directory is no home', {**DEF, hdir(ID1): F(''), hdir(ID2): L(wl('.claude.json'))}, [E])
+mk('a2-ref-id-unnamed-dangling', 'addressing it says that it cannot be reached', 'A2 References', op('resolve_reference', ref=ID1), err('ACCOUNT_UNAVAILABLE', hdir(ID1)), fs={**DEF, **LOST})
+
+# ----- a directory behind a link that leads nowhere is not a directory that is not there
+BEHIND = {DATA['linux']: L('/mnt/data')}
+detect('homes-behind-dangling-link', 'the homes may be there', {**DEF, **BEHIND}, [E], warnings=['LISTING_FAILED'], complete=False)
+detect('homes-behind-dangling-parent', 'also further up', {**DEF, wl('.local'): L('/mnt/local')}, [E], warnings=['LISTING_FAILED'], complete=False)
+detect('homes-behind-link-under-file', 'and a link that leads under a file', {**DEF, DATA['linux']: L('/srv/f/x'), '/srv/f': F('')}, [E], warnings=['LISTING_FAILED'], complete=False)
+detect('homes-behind-link-to-nothing-yet', 'a link to a directory that holds none yet is fine', {**DEF, DATA['linux']: L('/mnt/data'), '/mnt/data': D()}, [E])
+AGONE = {DATA['darwin']: L('/mnt/data')}
+detect('aliases-behind-dangling-link', 'on macOS the names are there too', {**plain('default', LG1, 'darwin'), **AGONE}, [entry('default', LG1, 'darwin')],
+       warnings=['LISTING_FAILED', 'LISTING_FAILED'], complete=False, plat='darwin')
+mk('a2-homes-behind-dangling-link', 'homes cannot say that something is missing', 'A2 homes', op('homes'), err('IO_ERROR', HOMES), fs={**DEF, **BEHIND})
+fails('aliases-behind-dangling-link', 'claims may be there', err('IO_ERROR', AFILES), {**plain('default', LG1, 'darwin'), **AGONE}, plat='darwin')
+
+# ----- the macOS alias directory that can be listed and not searched
+SHUT = {**plain('default', LG1, 'darwin'), **home(ID1, 'work', plat='darwin', login=LG2), AFILES: D(unsearchable=True)}
+detect('aliases-unsearchable', 'its files cannot be reached', SHUT, [entry('default', LG1, 'darwin'), entry(ID1, LG2, 'darwin', id=ID1)], warnings=['LISTING_FAILED'], complete=False, plat='darwin')
+fails('aliases-unsearchable', 'nor their claims', err('IO_ERROR', AFILES), SHUT, plat='darwin')
+
+# ----- one directory in both lists
+CLIENT = {wl('.claude.json'): gconf(LG1), wl('.claude-clientA'): L(wl('.claude'))}
+detect('in-both-lists', '~/.claude is not there yet and a link to it leads nowhere', CLIENT, [E], unavailable=[gone(None, 'dangling', dir=wl('.claude-clientA'), key=wl('.claude'))])
+
+# ----- a login reference means the login that the account object shows
+OLD = {**INNER, **DEF, wl('.claude.json'): gconf(LG2)}
+R1, R2 = (x['accountUuid'] + '.' + x['organizationUuid'] for x in (LG1, LG2))
+select('devcontainer-by-login', 'the login that detect shows', OLD, [R1], [DC], **IN_DC)
+select('devcontainer-by-stale-login', 'not the one in ~/.claude.json, which is not in use', OLD, [R2], err('ACCOUNT_NOT_FOUND', None), **IN_DC)
+where('devcontainer-by-login', 'the login that detect shows', {**OLD, **at('default')}, [R1], 'default', **IN_DC)
+where('devcontainer-by-stale-login', 'not the one in ~/.claude.json', {**OLD, **at('default')}, [R2], err('ACCOUNT_NOT_FOUND', None), **IN_DC)
+
+# ----- a reference that cannot be followed because something cannot be listed
+where('home-unlistable', 'every account cannot be known', {**DEF, **at('default'), **UNLISTED}, None, err('IO_ERROR', wl()))
+where('home-unlistable-by-name', 'default needs no list', {**DEF, **at('default'), **UNLISTED}, ['default'], 'default')
+where('aliases-unlistable', 'on macOS the names are in another directory', {**plain('default', LG1, 'darwin'), AFILES: D(unlistable=True)}, None, err('IO_ERROR', AFILES), plat='darwin')
+mk('b4-sessions-for-all-home-unlistable', 'every account cannot be known', 'B4', op('sessions_for_all', cwd='/home/p'), err('IO_ERROR', wl()), fs={**DEF, **UNLISTED})
+
+
+def reference(id, desc, ref, x, fs=None, **kw):
+    mk('a2-ref-' + id, desc, 'A2 References', op('resolve_reference', ref=ref), x, fs={**DEF, **UNLISTED} if fs is None else fs, **kw)
+
+
+reference('login-home-unlistable', 'there may be another home signed in to it, also when one is found', R1, err('IO_ERROR', wl()))
+reference('login-homes-unlistable', 'the homes directory holds homes too', R1, err('IO_ERROR', HOMES), {**DEF, HOMES: D(unlistable=True)})
+reference('name-home-unlistable', 'a name that is not found may be there', 'work', err('IO_ERROR', wl()))
+reference('default-home-unlistable', 'default is always found', 'default', ok({'homes': ['default'], 'login': LG1}))
+reference('id-home-unlistable', 'nor is an id that is not found', ID1, err('IO_ERROR', wl()))
+reference('id-found-home-unlistable', 'a home that is found by its id is the one', ID1, ok({'homes': [ID1], 'login': LG2}), {**DEF, **UNLISTED, **home(ID1, login=LG2)})
+mk('a4-env-login-and-config-dir-home-unlistable', 'whether the two agree cannot be known', 'A4 Step 1', op('resolve'), err('IO_ERROR', wl()), fs={**DEF, **UNLISTED}, env=env(name=R1, dir=wl('.claude')))
+mk('a4-env-login-home-unlistable', 'nor which account is meant', 'A4 Step 1', op('resolve'), err('IO_ERROR', wl()), fs={**DEF, **UNLISTED}, env=env(name=R1))
+for i, o in (('pick-from', op('pick_from', candidates=['work', 'default'])), ('pick-from-login', op('pick_from', candidates=[R1])),
+             ('next-from-current', op('next_from', candidates=['default'], current=R1)), ('next-from-candidate', op('next_from', candidates=['default', 'work'], current='default')),
+             ('next-current', op('next', pool='p', current=R1))):
+    mk('b6-' + i + '-home-unlistable', 'a reference that cannot be followed is not skipped', 'B6', o, err('IO_ERROR', wl()), fs={**DEF, **UNLISTED})
 
 # ----- applyEnv
 apply('win32-drive', "Windows' own entries stay", {'=C:': 'C:\\x', 'A': '1'}, {'set': {}, 'unset': ['A']}, {'=C:': 'C:\\x'}, 'win32')

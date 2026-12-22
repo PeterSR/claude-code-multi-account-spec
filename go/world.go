@@ -270,13 +270,38 @@ func (w *world) list(dir string) []string {
 	l, ok := w.lists[dir]
 	if !ok {
 		l.names, l.err = w.fs.ReadDir(dir)
-		if isErrno(l.err, ENOENT) || dir != w.in.Home && isErrno(l.err, ENOTDIR) {
+		if (isErrno(l.err, ENOENT) || dir != w.in.Home && isErrno(l.err, ENOTDIR)) && !w.behindDeadLink(dir) {
 			l.err = nil
+		}
+		// alias files that are listed and cannot be reached must not be passed over
+		if l.err == nil && len(l.names) > 0 && w.usesAliasFiles() && dir == w.aliasesDir() && w.closed(dir) {
+			l.names, l.err = nil, fsErr("readdir", dir, EACCES)
 		}
 		w.lists[dir] = l
 	}
 	return l.names
 }
+
+// behindDeadLink says whether a part of path is a link that leads nowhere. What is behind it may well be there.
+func (w *world) behindDeadLink(path string) bool {
+	at, comps := w.p.split(path)
+	for _, c := range comps {
+		at = w.p.join(at, c)
+		l, err := w.fs.Lstat(at)
+		if err != nil {
+			return false
+		}
+		if l.Type.IsLink() {
+			if _, err := w.fs.Stat(at); err != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// unlisted is the IO_ERROR for the first of the directories that cannot be listed, nil when all can.
+func (w *world) unlisted(dirs ...string) error { return ioErr(w.listError(dirs...)) }
 
 // nameDirs are the directories that hold the names of accounts.
 func (w *world) nameDirs() []string {

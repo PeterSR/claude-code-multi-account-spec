@@ -164,11 +164,14 @@ func (w *world) byHome(id, bindPath string) (*acct, error) {
 		return a.representative(), nil
 	}
 	dir := w.p.join(w.homesDir(), id)
-	switch w.dirState(dir) {
-	case StateOK:
+	switch st := w.dirState(dir); {
+	case st == StateOK:
 		return w.extra(id, dir), nil
-	case StateUnreadable:
-		return nil, newError(CodeAccountUnavailable, dir, "home %s is unreadable", id)
+	case st == StateUnreadable || w.isLink(dir):
+		return nil, newError(CodeAccountUnavailable, dir, "home %s is %s", id, st)
+	}
+	if err := w.unlisted(w.accountDirs()...); err != nil {
+		return nil, err
 	}
 	if bindPath == "" {
 		bindPath = dir
@@ -204,7 +207,7 @@ func (w *world) unnamedHomes() []*acct {
 	}
 	for _, id := range w.list(w.homesDir()) {
 		dir := w.p.join(w.homesDir(), id)
-		if ValidHomeID(id) && !known[id] && w.dirState(dir) != StateDangling && !seen.has(w, dir) {
+		if ValidHomeID(id) && !known[id] && w.isHomeEntry(dir) && !seen.has(w, dir) {
 			seen.add(w, dir)
 			out = append(out, w.extra(id, dir))
 		}
@@ -212,9 +215,41 @@ func (w *world) unnamedHomes() []*acct {
 	return out
 }
 
+// isHomeEntry says whether an entry of the homes directory is a home: a directory, one that cannot be looked at,
+// or a link that leads nowhere. A file there is not.
+func (w *world) isHomeEntry(dir string) bool {
+	st, isDir := w.entryState(dir)
+	switch st {
+	case StateOK:
+		return isDir
+	case StateDangling:
+		return w.isLink(dir)
+	}
+	return true
+}
+
+func (w *world) isLink(path string) bool {
+	l, err := w.fs.Lstat(path)
+	return err == nil && l.Type.IsLink()
+}
+
 // lookup finds the homes a reference means: one for a name or a home id, and every home signed in to it for
 // an account. A home whose settings replace the login is not found by account.
 func (w *world) lookup(ref, bindPath string) ([]*acct, error) {
+	return w.lookupBy(ref, bindPath, func(a *acct) *Login { return w.loginAt(w.globalConfigPath(a.name)) })
+}
+
+// shownLogin is the login in the account object of a, which follows the environment where an operation by name
+// does not (B1).
+func (w *world) shownLogin(a *acct) *Login {
+	left := w.noLogins
+	w.noLogins = false
+	defer func() { w.noLogins = left }()
+	return w.detected(a).Login
+}
+
+// lookupBy is lookup with the login that a home is found by.
+func (w *world) lookupBy(ref, bindPath string, loginOf func(*acct) *Login) ([]*acct, error) {
 	account, org, isAccount := accountRef(ref)
 	switch {
 	case ValidName(ref):
@@ -226,10 +261,14 @@ func (w *world) lookup(ref, bindPath string) ([]*acct, error) {
 	case !isAccount:
 		return nil, newError(CodeInvalidName, "", "invalid account reference %q", ref)
 	}
+	// also when one is found: there may be another
+	if err := w.unlisted(w.accountDirs()...); err != nil {
+		return nil, err
+	}
 	var out []*acct
 	var login Login
 	for _, a := range w.allHomes() {
-		l := w.loginAt(w.globalConfigPath(a.name))
+		l := loginOf(a)
 		if l == nil || l.AccountUUID != account || org != "" && l.OrganizationUUID != org || w.settingsReplaceLogin(a.dir) {
 			continue
 		}
@@ -253,6 +292,9 @@ func (w *world) byName(name, bindPath string) (*acct, error) {
 	a := w.account(name)
 	switch {
 	case a == nil:
+		if err := w.unlisted(w.nameDirs()...); err != nil {
+			return nil, err
+		}
 		if bindPath != "" {
 			p = bindPath
 		}

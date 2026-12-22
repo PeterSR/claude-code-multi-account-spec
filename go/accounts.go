@@ -648,7 +648,7 @@ func SelectAccounts(in Inputs, names []string, opts DetectOptions) (res []Detect
 func (w *world) chosen(refs []string) ([]*acct, error) {
 	var out []*acct
 	for _, n := range refs {
-		homes, err := w.lookup(n, "")
+		homes, err := w.lookupBy(n, "", w.shownLogin)
 		if err != nil {
 			return nil, err
 		}
