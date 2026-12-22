@@ -16,7 +16,7 @@ Names below record the current library APIs; the libraries must match this table
 
 | Capability | Go | TypeScript | Python |
 |---|---|---|---|
-| inputs `{env, cwd, home, platform}` | `Inputs{Env,Cwd,Home,Platform}` | `Inputs` object | `Inputs(env, cwd, home, platform)` |
+| inputs `{env, cwd, home, platform}`. `cwd` can be gone | `Inputs{Env,Cwd,Home,Platform}`, `Cwd` empty | `Inputs` object, `cwd` null | `Inputs(env, cwd, home, platform)`, `cwd` None |
 | options `{trustRepoMarkers, ignoreHookEnv, ceilingDirs}` | `ResolveOptions` | `ResolveOptions` | `ResolveOptions` |
 | filesystem seam (FORMAT.md 3.3) | `FS` interface | `Fs` interface | `Fs` protocol |
 | process table seam (B3) | `ProcessTable` interface | `ProcessTable` interface | `ProcessTable` protocol |
@@ -32,6 +32,10 @@ Names below record the current library APIs; the libraries must match this table
 | Capability | Case `op` | Spec | Go | TypeScript | Python |
 |---|---|---|---|---|---|
 | canonical path | `canonical_path` | A2 | `CanonicalPath(in, name)` | `canonicalPath(home, name, platform)` | `canonical_path(home, name, platform)` |
+| the accounts on this machine and the current one (`logins: false` leaves out the logins) | `detect` | A2 | `Detect(in, DetectOptions{NoLogins})` returns `*Detected` | `detect(in, {logins})` | `detect(inp, logins=True)` |
+| how to start Claude Code here | `launch_env` | B1 | `LaunchEnv(in, opts)` returns `*LaunchResult` | `launchEnv(in, opts)` | `launch_env(inp, opts)` |
+| the environment with a change made (pure; case result `{env}`) | `apply_env` | B1 | `ApplyEnv(in, EnvDelta)` returns `[]string` for `exec.Cmd.Env`, from `in.Env` | `applyEnv(env, change, platform?)` | `apply_env(env, change, platform=None)` |
+| what to store data about a config directory under (case result `{key}`) | `config_dir_key` | A2 | `ConfigDirKey(in, dir)` | `configDirKey(in, dir)` | `config_dir_key(inp, dir)` |
 | list accounts | `discover` | A2 | `List(in)` | `list(in)` | `list_accounts(in)` |
 | what a reference means (`homes`, `login`) | `resolve_reference` | A2 | `ResolveReference(in, ref)` | `resolveReference(in, ref)` | `resolve_reference(inp, ref)` |
 | every home once (case result `{homes}`; the libraries return the list) | `homes` | A2 | `Homes(in)` returns `[]Home` | `homes(in)` returns `Home[]` | `homes(inp)` returns `list[Home]` |
@@ -73,7 +77,7 @@ Names below record the current library APIs; the libraries must match this table
 | sessions of a project, newest first | `sessions_for` | B4 | `SessionsFor(in, name, cwd)` | `sessionsFor(in, name, cwd)` | `sessions_for(in, name, cwd)` |
 | parse a session reference `<account>:<id>` (pure; result `{account, sessionId}`; error `INVALID_SESSION_REF`) | `parse_session_ref` | A6 | `ParseSessionRef(s)` returns `SessionRef{Account, SessionID}` | `parseSessionRef(s)` returns `SessionRef` | `parse_session_ref(s)` returns `SessionRef(account, session_id)` |
 | format a session reference (pure; case result `{ref}`) | `format_session_ref` | A6 | `FormatSessionRef(account, sessionID)` | `formatSessionRef(account, sessionId)` | `format_session_ref(account, session_id)` |
-| find a session in every account (case result `{entries}`; the libraries return the list) | `locate_session` | B4 | `LocateSession(in, id)` returns `[]SessionLocation` | `locateSession(in, id)` returns `SessionLocation[]` | `locate_session(in, id)` returns `list[SessionLocation]` |
+| find a session in every account, or in the given ones (case result `{entries}`; the libraries return the list) | `locate_session` | B4 | `LocateSession(in, id, accounts...)` returns `[]SessionLocation`; none is all | `locateSession(in, id, accounts?)` returns `SessionLocation[]` | `locate_session(in, id, accounts=None)` returns `list[SessionLocation]` |
 | sessions of a project in every account (case result `{sessions}`; the libraries return the list) | `sessions_for_all` | B4 | `SessionsForAll(in, cwd)` returns `[]AccountSession` | `sessionsForAll(in, cwd)` returns `AccountSession[]` | `sessions_for_all(in, cwd)` returns `list[AccountSession]` |
 | plan a hop of a session to another account (case result: the plan; read only) | `plan_move` | B8 | `PlanMove(in, ref, to)` returns `*MovePlan` (`LoginsDiffer` and `CrossesOrg` are `Tri`, marshalled as `true`, `false` or `"unknown"`) | `planMove(in, ref, to)` returns `MovePlan` | `plan_move(inp, ref, to)` returns `MovePlan` |
 | hop a session: handover with fast-forward, then write a hop record (case result `{hop, copied, skipped, resume}`) | `move_session` | B8 | `MoveSession(in, ref, to, MoveOptions{Force})` returns `*MoveResult` | `moveSession(in, ref, to, {force})` returns `MoveResult` | `move_session(inp, ref, to, force=False)` returns `MoveResult` |
@@ -94,6 +98,14 @@ Go note: `MarkLimited` takes a typed `LimitEntry` (`Window string`, `Model *stri
 `Reason`, `UpdatedBy string`) instead of a map; the runner converts the case's entry. `until` is written as
 RFC 3339 UTC. Where PARITY names `...For(in, res)`, TypeScript and Python may also keep accepting a resolution in
 `identity`/`usage`.
+
+**An account in place of a name** (case arg `detect`, SPEC B1). The argument is an account from `detect` or a resolution. In Go it is an
+`AccountPlace`, which `DetectedAccount`, `*DetectedAccount` and `*Resolution` are, and each operation has a function of its own: `LoginFor`,
+`IdentityFor`, `UsageFor`, `CredentialsFor`, `LimitsFor`, `AvailableFor`, `AvailableAtFor`, `MarkLimitedFor`, `ClearLimitedFor`,
+`LiveSessionsFor` and `SessionsForAccount`. In TypeScript and Python the operation itself takes it where it takes a name.
+
+**Status of 0.5.** `detect`, `launch_env`, `apply_env`, `config_dir_key`, accounts as arguments, the `accounts` of `locate_session`, a `cwd` that
+is gone and the evidence rule are built in Go only. The TypeScript and Python names above are what those libraries will use.
 
 Errors are one type per language carrying `code`, `message`, `path` (`Error`, `MultiAccountError`,
 `MultiAccountError`). `code` strings are the spec's, identical in all three, and every unexpected
@@ -117,6 +129,10 @@ Since spec v0.4: every `name` argument is a reference; `home` is in the results 
 `resolve_reference`, `homes`, `add_alias`, `rename_alias`, `remove_alias`, `confirm_login` and `login` are new suite ops; `publish_usage` takes `login`; `select_accounts`
 returns `login`; `identity` returns `emailAddress`, `organizationName` and `organizationUuid`; limits are kept per login;
 `plan_move` returns `loginsDiffer`; `usage` returns `limits`; `mark_limited` takes `resolve`.
+Since spec v0.5: `detect`, `launch_env`, `apply_env` and `config_dir_key` are new suite ops; `discover`, `homes`, `select_accounts`,
+`locate_session` and `sessions_for_all` leave out directories that Claude Code has not used; `locate_session` takes `accounts`; `cwd` can be
+`null`; the operations on the data of one account take `detect`. In Go the type `LaunchEnv` is now `EnvDelta`, and `Inputs.Cwd` is empty when
+the working directory is gone.
 
 ## Rules
 

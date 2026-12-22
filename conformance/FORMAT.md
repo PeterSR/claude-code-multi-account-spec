@@ -1,6 +1,6 @@
 # Conformance format
 
-[SPEC.md](../SPEC.md) (draft v0.4.0) is the authority. This file fixes the harness details SPEC.md
+[SPEC.md](../SPEC.md) (draft v0.5.0) is the authority. This file fixes the harness details SPEC.md
 leaves to the suite (case syntax, fake filesystem, runner protocol, exact result shapes) so that
 three libraries (Go, TypeScript, Python) can be held to byte-identical behaviour. Anything still
 ambiguous is listed in [SPEC-GAPS.md](SPEC-GAPS.md). If a case and this file disagree, the case is
@@ -94,6 +94,8 @@ null = use `spec/reserved.json`; else a list of names that replaces it for this 
 
 - `platform`: `linux`, `darwin` or `win32`. Selects path flavour (posix or win32) and nothing else;
   `caseInsensitive` independently selects the filesystem's case behaviour (3.4).
+- `cwd` can also be `null`: the working directory of the process has been deleted. The library then gets whatever its inputs
+  use to say so.
 - `home`, `cwd`: absolute paths in the platform's flavour. `home` is the `home` input (A4), used as
   given (not normalised by the runner; the library normalises through `join`).
 - `env`: string to string map, the whole environment. Nothing else is visible to the library.
@@ -215,7 +217,8 @@ restarts at that target's root; a relative target continues from the directory t
 link. On win32 targets and paths accept both separators.
 
 `unreadable: true` on a dir: `lstat` and `stat` of the dir itself succeed, but `readdir` and the
-lookup of any child inside it fail with EACCES. On a file: `lstat`/`stat` succeed, `open` fails
+lookup of any child inside it fail with EACCES. This is how a case writes a directory without permissions (mode `0000`); `mode`
+alone does nothing. It cannot be combined with keys below that directory that a case expects to be read. On a file: `lstat`/`stat` succeed, `open` fails
 with EACCES. On a link: `lstat` succeeds, `stat` fails with EACCES.
 
 Two names that differ only by case in one dir are an invalid case when `caseInsensitive`.
@@ -245,7 +248,11 @@ given value, key order irrelevant). Paths not listed are not checked, except for
 ## 4. Fixed behaviours shared by every op
 
 - **References** (SPEC.md A2): `name`, `from`, `to`, `current`, `candidates`, `names` and `ref` take every form. Below, `name`
-  is what the reference leads to. The id of a home made by `create` or `adopt` is always `h.0123456789ab`.
+  is what the reference leads to. `login`, `identity`, `usage`, `credentials`, `limits`, `available`, `available_at`, `mark_limited`,
+  `clear_limited`, `live_sessions` and `sessions_for` also take `detect` in place of `name`: `"current"`, or a `key`. The runner calls
+  `detect` and gives the library its `current`, or the entry of `accounts` with that key, as the account (SPEC.md B1, Accounts as
+  arguments). There is no gate then. No such account is the library's "no account".
+  The id of a home made by `create` or `adopt` is always `h.0123456789ab`.
 - **Account gate** (ops that take an account and read or write inside it): validate the form
   (`INVALID_NAME`), then for a name `default` is always present; otherwise the account must be discovered
   (`ACCOUNT_NOT_FOUND`, path = `join(home, ".claude-"+name)`), and not dangling or unreadable
@@ -258,7 +265,9 @@ given value, key order irrelevant). Paths not listed are not checked, except for
 - **Global config file** of an account (A1): if `<config home>/.config.json` exists (`stat` ok and a
   file) it is that. Otherwise `.claude<suffix>.json` where suffix is `-custom-oauth` when
   `env.CLAUDE_CODE_CUSTOM_OAUTH_URL` is set and non-empty, else empty; for `default` it sits in
-  `home`, for others in the config home. For a `CLAUDE_CONFIG_DIR` value `V` (resolve, source
+  `home`, for others in the config home. For an account that `~/.claude` leads to, that has none of `.claude.json`,
+  `.claude-custom-oauth.json` and `.config.json`, and that is not in a `managed` slot, it is the file of `default` (SPEC.md A2). The
+  `globalConfig` of `resolve` leaves that exception out. For a `CLAUDE_CONFIG_DIR` value `V` (resolve, source
   `config-dir`), the same rule with `V` as the config home (`join(V, ...)`, not NFC normalised); a
   relative `V` has none.
 - **Reading JSON files**: read the whole file as UTF-8 (strictly, invalid bytes fail), parse. A
@@ -310,7 +319,7 @@ grammar and is not `default`. Reserved names are allowed (pure function). Never 
 {"accounts": [Account...], "conflicts": [Conflict...], "warnings": [Warning...]}
 ```
 
-`accounts[0]` is always `default`, then discovered named accounts sorted bytewise by name.
+The accounts that are listed: `default` first when it is, then named accounts sorted bytewise by name.
 Account:
 
 ```
@@ -324,19 +333,22 @@ Algorithm: `readdir(home)` (if it fails, the named list is empty). For each stor
 starts with `.claude-` and whose remainder fully matches the grammar with exact case: `lstat`
 the entry, then `stat` it.
 
-- lstat is dir, or lstat is link and stat gives a dir: state `ok`.
-- lstat is link and stat fails ENOENT or ELOOP: `dangling`. Stat fails EACCES: `unreadable`.
+- lstat is dir, or lstat is link and stat gives a dir: state `ok`, or `unreadable` when `lstat` of `.claude-code-multi-account.json` in
+  it fails with anything but ENOENT and ENOTDIR.
+- lstat is link and stat fails ENOENT, ENOTDIR or ELOOP: `dangling`. Stat fails in any other way: `unreadable`.
 - stat gives a non-dir (file, fifo, device): not an account. Top-level warning
   `{"code":"NOT_A_DIRECTORY","path":"<entry path>"}`, entry omitted from `accounts`.
 - lstat itself fails (EACCES etc.): `unreadable`.
 - A listed account whose name is reserved gets account-level warning `{"code":"RESERVED_NAME"}`.
   `default` never gets it.
 
-Top-level `warnings` holds only `NOT_A_DIRECTORY` entries. Entries whose name does not match the
-grammar exactly (for example `.claude-Work`, `.claude-`, `.claude-a.b`) are ignored silently.
+Then the evidence rule of SPEC.md A2 leaves out accounts. It looks with `lstat` and `stat` and opens nothing.
 
-`default` is always listed with state `ok`, even if `~/.claude` is missing (then both `has*` are
-false).
+Top-level `warnings` holds `NOT_A_DIRECTORY` entries, also for `~/.claude`, and `NAME_NOT_USABLE` entries: a directory whose name does not match
+the grammar exactly (for example `.claude-Work`, `.claude-a.b`), that has evidence, and that is not the directory of an `ok` account
+or a managed home. Other entries with such names are ignored silently.
+
+`default` is `ok` when `~/.claude` is missing (then `hasSpecFile` is false).
 
 `hasSpecFile`: `lstat(<config home>/.claude-code-multi-account.json)` succeeds and `stat` gives a regular file.
 `hasGlobalConfig`: the effective global config file of section 4 exists as a regular file after
@@ -423,7 +435,9 @@ Result fields by source:
 - Warnings: `EMPTY_ENV`, `NON_CANONICAL_CONFIG_DIR` (any mapping result with `canonical: false`,
   including foreign), `MARKER_IGNORED_IN_REPO` (one per ignored marker), `ENV_NOT_APPLIED`, `CANDIDATE_UNAVAILABLE` (one per unavailable later list entry; the warning's path
   is that entry's account path, compared by code only), and
-  `RESERVED_NAME` when the resolved account is a named account whose name is reserved.
+  `RESERVED_NAME` when the resolved account is a named account whose name is reserved,
+  `CONFIG_DIR_REDIRECTED` when `env.CLAUDE_CONFIG_DIR` in `<configDir>/settings.json` is a non-empty string that is relative or whose key
+  is not that of `configDir`, and `CWD_UNAVAILABLE`.
   `NOT_A_DIRECTORY` is never emitted by `resolve`.
 
 **`map_config_dir`** args `{"value": "<V>"}`. The A4 mapping table on its own. Result
@@ -469,6 +483,28 @@ counts; on a case-insensitive fs a differently-cased entry counts), path = that 
 JSON `{"version": 1, "createdAt": "<now>"}`. Result `{"name": name, "configDir": "<canonical path>"}`.
 Error `path` for `INVALID_NAME` and `RESERVED_NAME` is null.
 
+**`detect`** args `{logins?}` (default true). SPEC.md A2. Result:
+
+```
+{"accounts": [Account...], "current": Account|null, "unavailable": [Unavailable...], "warnings": [Warning...]}
+Account: {"name": str|null, "home": str|null, "kind": "managed"|"plain"|"default"|"foreign", "aliases": [str...],
+          "configDir": str, "globalConfig": str, "login": null|{"accountUuid", "organizationUuid"},
+          "launchEnv": {"set": {..}, "unset": [..]}, "key": str}
+Unavailable: {"name", "home", "kind", "configDir", "state": "dangling"|"unreadable"|"conflict", "key"}
+```
+
+`unset` is sorted bytewise. `configDir` and the `CLAUDE_CONFIG_DIR` of `launchEnv` in `current` are the variable's value as given.
+Errors: `IO_ERROR` (path = the home directory) when `readdir(home)` fails with anything but ENOENT; `IO_ERROR` (path = the homes
+directory) when `readdir` of that fails with anything but ENOENT and ENOTDIR; `CLAUDE_NOT_FOUND` (path = `join(home, ".claude")`).
+
+**`config_dir_key`** args `{dir}`. Result `{"key": str}`. `INVALID_ENTRY` (path null) when `dir` is not absolute. For `p = normalize(dir)`:
+
+1. `realpath(p)` when that succeeds.
+2. A root: `p`.
+3. Otherwise `q = join(key(parent of p), last component of p)`. When `realpath` failed with ENOENT or ENOTDIR and `readlink(q)` succeeds, the
+   answer is the key of its target (a relative one resolved against the parent of `q`), for at most 40 links in one call.
+4. Otherwise `q`.
+
 ### A6 session references
 
 **`parse_session_ref`** args `{ref}`. Pure; no account, no fs. `ref` splits at its first `:`. The part
@@ -482,6 +518,8 @@ folded, a trailing newline fails. Result `{"account": str, "sessionId": str}`.
 
 ### The walk (A4 step 2)
 
+0. `cwd` is null: `CWD_UNAVAILABLE` (path null) when more than one account is listed with state `ok`, an alias group counted once.
+   Otherwise step 3 with the warning `CWD_UNAVAILABLE`.
 1. `start = normalize(cwd)`. Levels: `start`, then each parent up to the root. If `ceilingDirs` is
    set, normalise each entry; a level whose directory equals (with `fold` when `caseInsensitive`) a
    ceiling entry is the last level.
@@ -516,7 +554,16 @@ folded, a trailing newline fails. Result `{"account": str, "sessionId": str}`.
 **`select_accounts`** args `{names?}`. Result `{"accounts": [{"name", "configDir", "globalConfig", "login"}]}` (SPEC.md B1; `login` as
 the `login` op). Without
 `names`: the account set of `locate_session`, `default` first, then by name. With `names`: the account
-gate for each in order, then its group's representative, duplicates dropped.
+gate for each in order (and `ACCOUNT_UNAVAILABLE` for a `default` that is not `ok`, path = `join(home, ".claude")`), then its group's representative,
+duplicates dropped.
+
+**`launch_env`** args `{}`. Uses the case's `options`. SPEC.md B1. Result
+`{"set": {..}, "unset": [..], "account": str|null, "source": str, "candidates": [str...], "warnings": [codes], "overriddenBy": [..]}`. The
+errors of `resolve`, `IO_ERROR` for a home directory that cannot be read (path = it), and `ACCOUNT_NOT_FOUND` (path = the marker) for a pool
+without a usable member.
+
+**`apply_env`** args `{env, change: {"set": {..}, "unset": [..]}}`. Pure; only the case's `platform` counts. Result `{"env": {..}}`. On win32
+names compare with `fold`.
 
 **`env`** args `{name, clearAuthOverrides?}`. Pure. Result `{"set": {..}, "unset": [..],
 "overriddenBy": [..]}`. Named: `set` is `CLAUDE_CONFIG_DIR` = canonical path and
@@ -779,9 +826,10 @@ one). Entries of `readdir(d)` named `<id>.jsonl` with `<id>` fitting the session
 `mtime` the file's mtime as UTC with exactly three fractional digits, sorted by mtime descending then
 id ascending bytewise.
 
-**`locate_session`** args `{id}`. No account gate; read only. `id` must fully match the session id grammar,
-else `INVALID_SESSION_ID`. The account set is the discovered accounts with state `ok`, one per alias group
-(its representative: the first named member, `default` only when alone); spec files are never read. In each
+**`locate_session`** args `{id, accounts?}`. Read only. `id` must fully match the session id grammar,
+else `INVALID_SESSION_ID`. Without `accounts` the account set is the listed accounts with state `ok`, one per alias group
+(its representative: the first named member, `default` only when alone); spec files are never read. With `accounts` it is
+what `select_accounts` gives for them as `names`, with its errors. In each
 account `projects` must be a plain dir by `lstat` (else the account has no entry; so if `readdir` fails) and
 each `projects/<slug>` must be a plain dir by `lstat`; a slug whose `<id>.jsonl` is a regular file by `lstat`
 (not a link, not a dir) gives one entry. Result `{"entries": [...]}`, each
@@ -806,7 +854,7 @@ each `projects/<slug>` must be a plain dir by `lstat`; a slug whose `<id>.jsonl`
 
 Entries are sorted by `mtime` descending, then `account` bytewise, then `slug` bytewise.
 
-**`sessions_for_all`** args `{cwd}`. No account gate. For the same account set as `locate_session`, the
+**`sessions_for_all`** args `{cwd}`. No account gate. For the same account set as `locate_session` without `accounts`, the
 `sessions_for(account, cwd)` listing. Result `{"sessions": [{"account", "id", "mtime"}]}` sorted by `mtime`
 descending, then `account` bytewise, then `id` bytewise.
 
@@ -890,7 +938,8 @@ as in `discover`), `null` if absent, else error `SPEC_FILE_INVALID` (path = the 
 key of `patch`: a null value deletes the key, any other value sets it; if the result fails the spec file
 validity rules (version number 1, `priority`, `directories` entries, depth 100) it is `INVALID_ENTRY`
 (path null, nothing written, lock released). Write it atomically (one hop through a link). Result: the
-new object.
+new object. For `default`, when `lstat(<config home>)` is ENOENT and `default` is listed (`discover`), the config home is created first with
+mode `0700`, and removed again when nothing was written. The same holds for `claim`, `unclaim`, `mark_limited` and `clear_limited`.
 
 **`claim`** args `{name, dir}`. Write op. Account gate. `dir` must be absolute or start with `~/` (on
 win32 also `~\`), else `INVALID_ENTRY`; `e` = its expansion (`~/` against home, then normalised). Stored form:
@@ -955,7 +1004,7 @@ normal success.
 ## 6. Error codes
 
 Spec codes (SPEC.md A4 table): `INVALID_NAME`, `RESERVED_NAME`, `ACCOUNT_NOT_FOUND`,
-`ACCOUNT_UNAVAILABLE`, `ACCOUNT_EXISTS`, `ENV_CONFLICT`, `MARKER_INVALID`, `CLAIM_CONFLICT`,
+`ACCOUNT_UNAVAILABLE`, `CLAUDE_NOT_FOUND`, `CWD_UNAVAILABLE`, `ACCOUNT_EXISTS`, `ENV_CONFLICT`, `MARKER_INVALID`, `CLAIM_CONFLICT`,
 `SPEC_FILE_INVALID`, `INVALID_SESSION_ID`, `SAME_ACCOUNT`, `SESSION_NOT_FOUND`, `SESSION_LIVE`,
 `SESSION_EXISTS`, `STATE_FILE_INVALID`, `INVALID_ENTRY`, `SLOT_UNSUPPORTED`, `SLOT_STATE`,
 `SLOT_CONFLICT`, `SLOT_TARGET_INVALID`, `DESTINATION_BLOCKED`, `SESSION_DIVERGED`, `INVALID_SESSION_REF`, `REFERENCE_AMBIGUOUS`, `ALIAS_CONFLICT`,
