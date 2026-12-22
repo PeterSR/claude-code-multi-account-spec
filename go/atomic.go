@@ -127,7 +127,7 @@ func locked(in Inputs, plan func(w *world) (planned, error)) error {
 		}
 		last = p.lock
 		looked, done := false, false
-		err := w.under(w.slotLockFor(p.lock), &waited, func() error {
+		err := w.underSlotLock(p.lock, &waited, func() error {
 			return w.inAccountDir(w.p.dirname(p.lock), func() error {
 				return w.under(p.lock, &waited, func() error {
 					looked = true
@@ -155,13 +155,22 @@ func isBusy(err error) bool {
 	return ok && e.Code == CodeLockBusy
 }
 
-// slotLockFor is the lock of the slot when a lock is in ~/.claude, else "". That directory can become another one while
-// its path stays the same, and the lock of the slot prevents it. It is always taken first.
-func (w *world) slotLockFor(lock string) string {
-	if l, _ := w.slotPaths(); lock != "" && w.sameDir(w.p.dirname(lock), l) {
-		return w.slotLock()
+// underSlotLock runs fn, which takes a lock, with the lock of the slot held when that lock is in ~/.claude. That
+// directory can become another one while its path stays the same, and the lock of the slot prevents it. It is always taken
+// first. Where the home directory is not writable fn runs without it: nobody can take it there, and nobody can move
+// ~/.claude or make another link of it.
+func (w *world) underSlotLock(lock string, waited *time.Duration, fn func() error) error {
+	slot := w.slotLock()
+	if l, _ := w.slotPaths(); lock == "" || lock == slot || !w.sameDir(w.p.dirname(lock), l) {
+		return fn()
 	}
-	return ""
+	err := w.lock(slot, waited)
+	if err == nil {
+		defer w.unlock(slot)
+	} else if isBusy(err) || !isErrno(err, EACCES, EROFS) {
+		return err
+	}
+	return fn()
 }
 
 // inAccountDir runs fn, which writes in an account's directory. ~/.claude is made first when it is missing and

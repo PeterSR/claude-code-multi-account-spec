@@ -131,6 +131,9 @@ func TestWritersOfDefaultDuringASwitch(t *testing.T) {
 			if name == "markLimited" && strings.HasPrefix(kind, "adopt") {
 				continue // of a login, so it is not in ~/.claude
 			}
+			if name != "markLimited" && kind == "activate, signed out" && os.Getenv("MULTIACCOUNT_LONG") == "" {
+				continue // the same as with a login
+			}
 			if (name == "unclaim" || name == "updateSpecFile") && os.Getenv("MULTIACCOUNT_LONG") == "" {
 				continue
 			}
@@ -155,6 +158,7 @@ func TestWritersOfDefaultDuringASwitch(t *testing.T) {
 
 // Of two that find the same stale lock one takes it over, and what both wrote is there.
 func TestTakeoverTwiceAtOnce(t *testing.T) {
+	t.Parallel()
 	claim := func(dir string) action {
 		return func(in Inputs) error { _, err := Claim(in, "work", dir); return err }
 	}
@@ -210,6 +214,7 @@ func TestLockIsForOne(t *testing.T) {
 
 // What another program does to the two places in the middle of an adopt is not moved and not replaced.
 func TestAdoptWhileOthersWrite(t *testing.T) {
+	t.Parallel()
 	inner, config := hp+"/.claude/.claude.json", hp+"/.claude.json"
 	has := map[string]MemEntry{hp + "/.claude/a": text("a"), config: signedIn(7)}
 	adopt := func(in Inputs) error { _, err := Adopt(in, "one", SlotOptions{}); return err }
@@ -242,6 +247,7 @@ func TestAdoptWhileOthersWrite(t *testing.T) {
 
 // An adopt that stands still for longer than its lock lasts, while another one is made, loses nothing.
 func TestAdoptThatStandsStill(t *testing.T) {
+	t.Parallel()
 	adopt := func(name string) action {
 		return func(in Inputs) error { _, err := Adopt(in, name, SlotOptions{}); return err }
 	}
@@ -272,6 +278,7 @@ func TestAdoptThatStandsStill(t *testing.T) {
 
 // A name that somebody takes after it was looked for is in use, for everybody who makes names.
 func TestNameTakenMeanwhile(t *testing.T) {
+	t.Parallel()
 	create := func(in Inputs) error { _, err := Create(in, "x"); return err }
 	unmanaged := threeHomes()
 	unmanaged[hp+"/.claude/a"], unmanaged[hp+"/.claude.json"] = text("a"), signedIn(7)
@@ -301,6 +308,7 @@ func TestNameTakenMeanwhile(t *testing.T) {
 
 // Nobody who switches at the same time as somebody else hears that the slot is broken.
 func TestActivateManyAtOnce(t *testing.T) {
+	t.Parallel()
 	in := machine(t, ".claude-one/.claude.json", "{}", ".claude-two/.claude.json", "{}", ".claude", "->.claude-one", ".claude.json", "->.claude-one/.claude.json")
 	in.LockWait = time.Minute
 	var all sync.WaitGroup
@@ -387,4 +395,52 @@ func (f *takes) Symlink(t, p string, k LinkKind) error {
 		}
 	}
 	return f.FS.Symlink(t, p, k)
+}
+
+// noSlotLock is a file system on which the slot lock cannot be made.
+type noSlotLock struct {
+	FS
+	with Errno
+}
+
+func (f noSlotLock) Mkdir(p string, mode uint32) error {
+	if strings.HasPrefix(p, hp+"/.claude-slot.lock") {
+		return fsErr("mkdir", p, f.with)
+	}
+	return f.FS.Mkdir(p, mode)
+}
+
+// Only where the home directory is not writable a writer goes on without the slot lock. Adopt never does.
+func TestNoSlotLock(t *testing.T) {
+	has := map[string]MemEntry{hp + "/.claude": {Type: TypeDir}, hp + "/.claude.json": signedIn(7)}
+	for errno, want := range map[Errno]string{EACCES: "ok", EROFS: "ok", EIO: CodeIOError, ENOENT: CodeIOError} {
+		in, mem := inMemory(t, PlatformLinux, has)
+		in.FS = noSlotLock{mem, errno}
+		if _, err := Claim(in, "default", "/x"); said(err) != want {
+			t.Errorf("Claim with %s: %v", errno, err)
+		}
+		before := held(mem, hp)
+		if _, err := Adopt(in, "new", SlotOptions{}); said(err) != CodeIOError || !sameTree(before, held(mem, hp)) {
+			t.Errorf("Adopt with %s: %v", errno, err)
+		}
+	}
+}
+
+// As in a container that mounts only ~/.claude.
+func TestWritersWhereHomeIsNotWritable(t *testing.T) {
+	in := machine(t, ".claude/settings.json", "{}", ".claude.json", `{"oauthAccount":{"accountUuid":"a","organizationUuid":"o"}}`)
+	close000(t, in.Home)
+	if err := os.Chmod(in.Home, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Claim(in, "default", "/x"); err != nil {
+		t.Error(err)
+	}
+	if _, err := ConfirmLogin(in, "default"); err != nil {
+		t.Error(err)
+	}
+	if _, err := Unclaim(in, "default", "/x"); err != nil {
+		t.Error(err)
+	}
+	wantCode(t, func() error { _, err := Adopt(in, "new", SlotOptions{}); return err }(), CodeIOError, in.Home+"/.claude-slot.lock")
 }

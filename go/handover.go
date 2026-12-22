@@ -164,6 +164,7 @@ func (w *world) sourceBlocked(id, from, src string, have []FileInfo, to, dst str
 			cannot(err, w.relPath(src, rel), link)
 			continue
 		}
+		// the same file can be newer too, when somebody has written to it since have was looked at
 		if f.Type != TypeFile || slices.ContainsFunc(have, func(h FileInfo) bool { return h.Same(f) || h.Mtime.UnixMilli() >= f.Mtime.UnixMilli() }) {
 			continue
 		}

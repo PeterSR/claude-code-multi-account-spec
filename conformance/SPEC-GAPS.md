@@ -107,3 +107,11 @@ is sufficient on its own. What is left:
   the moments that remain in the swap (B4), and undoing `adopt` and `activate` (B7). Each library has its own tests for them.
 - When an account's `projects` is a link and its target cannot be entered, `accountOfFile` gives a `custom` account with the state `unreadable` for
   the real path of a transcript there. A program cannot find such a path by itself, so nothing is done about it.
+
+## Ideas for after 0.5
+
+The interface and the rules of 0.5 are fixed. These were seen and left.
+
+- `confirmLogin` of `default` in the middle of an `adopt` can say `LOGIN_UNKNOWN`. Nothing is changed, and the next call is right.
+- A takeover of a stale lock that was itself killed, or stood still for more than 10 seconds, leaves the race that it is there to prevent.
+- `detect` makes about twice as many file system calls as there are different ones, since each part looks for itself.

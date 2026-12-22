@@ -306,7 +306,8 @@ given value, key order irrelevant). Paths not listed are not checked, except for
   old, and fail with `LOCK_BUSY` either way. Any other
   `EEXIST`, including a lost race on that second `mkdir`, fails with error code `LOCK_BUSY` (path =
   the lock, never the takeover directory). When the lock is in `join(home, ".claude")` or in a directory with the same `dev` and `ino`, first
-  `lock(join(home, ".claude-slot"))`, released last. With the lock held, the operation makes all its checks again on a fresh look (A3), and what this file calls "under the
+  `lock(join(home, ".claude-slot"))`, released last. When a step of that fails with EACCES, EPERM or EROFS, go on without it. This is not for `adopt` and
+  `activate`, whose lock it is, also when `join(home, ".claude")` is a link to `home`. With the lock held, the operation makes all its checks again on a fresh look (A3), and what this file calls "under the
   lock" follows. When the first checks of `adopt` or `activate` fail with anything but `SLOT_UNSUPPORTED`, `INVALID_NAME` or `RESERVED_NAME`, they go on
   to the lock and check again, so a fresh lock is `LOCK_BUSY` and comes before those errors. A lock that cannot be made for another reason
   gives the error of the first checks. A case cannot show the difference, since nothing changes meanwhile.

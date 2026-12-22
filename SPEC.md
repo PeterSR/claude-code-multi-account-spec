@@ -902,6 +902,10 @@ holds for every operation that takes a lock: that of a file (this section), of t
   `~/.claude-slot.lock` (B7) first and the lock of its file second, holds both, and releases them in the other order. These are the
   writers of the spec file, and of the state file in the account's directory (B5). The order is always the slot first, and `adopt` and
   `activate` take no other lock, so nobody waits in a circle.
+- **Where the home directory is not writable, a writer goes on without the slot lock.** That is common in containers that mount only
+  `~/.claude`. When the slot lock cannot be made or taken over because of `EACCES`, `EPERM` or `EROFS`, only the lock of the file is taken.
+  Who cannot write there cannot move `~/.claude` or replace its link either. Any other error, and a lock that somebody holds, counts as
+  ever, and `adopt` and `activate` always need the slot lock.
 - It makes all its checks again on that, in their order and with their errors. Nothing that was read before the lock is used any more,
   a listing or the time of the clock included.
 - The checks are also made before the lock, so that an operation that must fail does not wait or write. That look can fall in the middle of

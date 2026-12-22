@@ -40,6 +40,8 @@ func toErrno(err error) Errno {
 			return ENOTDIR
 		case errors.Is(sys, syscall.EACCES), errors.Is(sys, syscall.EPERM):
 			return EACCES
+		case errors.Is(sys, syscall.EROFS):
+			return EROFS
 		case errors.Is(sys, syscall.ELOOP):
 			return ELOOP
 		case errors.Is(sys, syscall.EEXIST):
