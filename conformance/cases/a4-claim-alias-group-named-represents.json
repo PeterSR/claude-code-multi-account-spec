@@ -45,11 +45,11 @@
       "aliasOf": null,
       "launchEnv": {
         "set": {
-          "CLAUDE_CONFIG_DIR": "/home/p/.claude-work",
-          "CLAUDE_CODE_MULTI_ACCOUNT": "work"
+          "CLAUDE_CODE_MULTI_ACCOUNT": "default"
         },
         "unset": [
           "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_CONFIG_DIR",
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },
@@ -60,7 +60,7 @@
       "candidates": [
         "work"
       ],
-      "globalConfig": "/home/p/.claude-work/.claude.json",
+      "globalConfig": "/home/p/.claude.json",
       "home": null
     }
   }

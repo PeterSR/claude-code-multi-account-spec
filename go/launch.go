@@ -9,7 +9,9 @@ import (
 type LaunchResult struct {
 	// EnvDelta is the change to the environment. Give it to [ApplyEnv].
 	EnvDelta
-	// Account is the name of the account, nil when CLAUDE_CONFIG_DIR names a directory without one.
+	// Account is the name of the account, nil when CLAUDE_CONFIG_DIR names a directory without one. When nothing
+	// decides, take the login that will run from Current of [Detect]: this name can be that of a directory whose
+	// own login is another.
 	Account *string `json:"account"`
 	// Source says what decided: env, config-dir, marker-file, claim or default.
 	Source string `json:"source"`
@@ -79,6 +81,7 @@ func LaunchEnv(in Inputs, opts ResolveOptions) (res *LaunchResult, err error) {
 	}
 	res.OverriddenBy = slices.DeleteFunc(res.OverriddenBy, func(k string) bool { return k == envSecureStorage })
 	res.Warnings = nonNil(res.Warnings)
+	sortWarnings(res.Warnings)
 	return res, nil
 }
 
@@ -110,8 +113,18 @@ func (w *world) launchFromPool(pool, marker string, res *LaunchResult) error {
 	}
 	res.Account, res.EnvDelta = strp(d.Name), d.LaunchEnv
 	res.OverriddenBy = w.overriddenBy(d.ConfigDir, false)
+	res.Warnings = append(res.Warnings, w.memberWarnings(*picked)...)
 	res.Warnings = append(res.Warnings, w.redirectWarnings(d.ConfigDir)...)
 	return nil
+}
+
+// memberWarnings are those that [Resolve] gives an account it is told to use.
+func (w *world) memberWarnings(name string) []Warning {
+	var out []Warning
+	if name != DefaultName && w.isReserved(name) {
+		out = append(out, warn(WarnReservedName, ""))
+	}
+	return append(out, loginWarnings(w.checkLogin(w.account(name), w.globalConfigPath(name)), "")...)
 }
 
 // ApplyEnv gives the environment to start Claude Code with, ready for [os/exec.Cmd.Env]: that of in with the change

@@ -266,12 +266,12 @@ given value, key order irrelevant). Paths not listed are not checked, except for
   file) it is that. Otherwise `.claude<suffix>.json` where suffix is `-custom-oauth` when
   `env.CLAUDE_CODE_CUSTOM_OAUTH_URL` is set and non-empty, else empty; for `default` it sits in
   `home`, for others in the config home. For an account that `~/.claude` leads to, that has none of `.claude.json`,
-  `.claude-custom-oauth.json` and `.config.json`, and that is not in a `managed` slot, it is the file of `default` (SPEC.md A2). The
-  `globalConfig` of `resolve` leaves that exception out. For a `CLAUDE_CONFIG_DIR` value `V` (resolve, source
+  `.claude-custom-oauth.json` and `.config.json`, and that is not in a `managed` slot, it is the file of `default` (SPEC.md A2), and `env`
+  and the `launchEnv` of `resolve` give the change of `default`. For a `CLAUDE_CONFIG_DIR` value `V` (resolve, source
   `config-dir`), the same rule with `V` as the config home (`join(V, ...)`, not NFC normalised); a
   relative `V` has none.
-- **Reading JSON files**: read the whole file as UTF-8 (strictly, invalid bytes fail), parse. A
-  missing file, a non-file, a read error or a parse failure all count as "no data" for B2 reads
+- **Reading JSON files**: read the whole file as UTF-8 (strictly, invalid bytes fail), parse. A file longer than 67108864 bytes is a parse
+  failure. A missing file, a non-file, a read error or a parse failure all count as "no data" for B2 reads
   (result `null`), and as invalid for spec files (A3). Spec files and state files are also invalid
   when nested deeper than 100 levels (the top-level object is level 1).
 - **Time**: instants are compared as instants. `now` is only whole seconds. When this suite writes
@@ -330,7 +330,7 @@ Account:
 ```
 
 Algorithm: `readdir(home)` (if it fails, the named list is empty). For each stored name `n` that
-starts with `.claude-` and whose remainder fully matches the grammar with exact case: `lstat`
+starts with `.claude-` and whose remainder fully matches the grammar with exact case and is not `default`: `lstat`
 the entry, then `stat` it.
 
 - lstat is dir, or lstat is link and stat gives a dir: state `ok`, or `unreadable` when `lstat` of `.claude-code-multi-account.json` in
@@ -345,7 +345,7 @@ the entry, then `stat` it.
 Then the evidence rule of SPEC.md A2 leaves out accounts. It looks with `lstat` and `stat` and opens nothing.
 
 Top-level `warnings` holds `NOT_A_DIRECTORY` entries, also for `~/.claude`, and `NAME_NOT_USABLE` entries: a directory whose name does not match
-the grammar exactly (for example `.claude-Work`, `.claude-a.b`), that has evidence, and that is not the directory of an `ok` account
+the grammar exactly (for example `.claude-Work`, `.claude-a.b`), or is `default`, that has evidence, and that is not the directory of an `ok` account
 or a managed home. Other entries with such names are ignored silently.
 
 `default` is `ok` when `~/.claude` is missing (then `hasSpecFile` is false).
@@ -496,6 +496,9 @@ Unavailable: {"name", "home", "kind", "configDir", "state": "dangling"|"unreadab
 `unset` is sorted bytewise. `configDir` and the `CLAUDE_CONFIG_DIR` of `launchEnv` in `current` are the variable's value as given.
 Errors: `IO_ERROR` (path = the home directory) when `readdir(home)` fails with anything but ENOENT; `IO_ERROR` (path = the homes
 directory) when `readdir` of that fails with anything but ENOENT and ENOTDIR; `CLAUDE_NOT_FOUND` (path = `join(home, ".claude")`).
+
+A managed home without a name is left out when `stat` of it gives the device and inode of a listed account (state `ok` or `unreadable`) or of
+a home with a bytewise smaller id. That holds for `homes`, `detect` and the references by login.
 
 **`config_dir_key`** args `{dir}`. Result `{"key": str}`. `INVALID_ENTRY` (path null) when `dir` is not absolute. For `p = normalize(dir)`:
 

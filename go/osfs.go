@@ -17,7 +17,11 @@ import (
 // directory [LinkDir] link is created as a real junction, and OpenNoFollow is emulated with an
 // Lstat check because the OS has no O_NOFOLLOW. Windows cannot rename over a junction, so callers
 // remove it first.
-type OSFS struct{}
+type OSFS struct {
+	// listings keeps the directories that Realpath has listed, for one operation, to spell paths on macOS.
+	// A pointer keeps OSFS values comparable.
+	listings *map[string][]string
+}
 
 func toErrno(err error) Errno {
 	if err == nil {
@@ -132,8 +136,8 @@ func (OSFS) ReadDir(path string) ([]string, error) {
 
 // Realpath implements [FS]. Junctions are followed too, and on macOS and Windows every part is spelled as it is
 // stored.
-func (OSFS) Realpath(path string) (string, error) {
-	p, err := realpathOS(path)
+func (o OSFS) Realpath(path string) (string, error) {
+	p, err := realpathOS(path, o.listings)
 	return p, osErr("realpath", path, err)
 }
 

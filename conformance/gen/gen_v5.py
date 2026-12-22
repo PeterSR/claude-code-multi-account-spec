@@ -575,3 +575,78 @@ mk('a3-claim-default-dangling', 'nor through a link that leads nowhere', 'A3', o
    expectFs={wl('.claude'): {'type': 'symlink'}, '/mnt/c': None})
 mk('b5-mark-default-without-directory', 'a limit without a login is kept there as well', 'B5', op('mark_limited', name='default', entry=LIMIT), ok({'limits': [new]}), fs=NEWDEF,
    expectFs={wl('.claude'): {'type': 'dir', 'mode': '0700'}, wl('.claude', ST): {'contentJson': {'version': 1, 'limits': [new]}}})
+
+
+# ----- ~/.claude-default: default is never a name taken from an entry
+DFT = wl('.claude-default')
+NAMED_DEFAULT = {**DEF, wl('.claude-default', '.claude.json'): gconf(LG2)}
+detect('directory-named-default', 'a directory with that name has no name', NAMED_DEFAULT, [E, entry(None, LG2, dir=DFT)])
+detect('config-dir-named-default', 'also when this runs on it', NAMED_DEFAULT, [E, entry(None, LG2, dir=DFT)], entry(None, LG2, dir=DFT), env={'CLAUDE_CONFIG_DIR': DFT})
+detect('closed-named-default', 'and when it cannot be looked into', {**DEF, DFT: D(unreadable=True)}, [E], unavailable=[gone(None, 'unreadable', dir=DFT)])
+detect('alias-file-named-default', 'an alias file with that name is none', {**plain('default', LG1, 'darwin'), **home(ID1, plat='darwin', login=LG2), afile('default'): F(ID1 + '\n')},
+       [entry('default', LG1, 'darwin'), entry(ID1, LG2, 'darwin', id=ID1)], plat='darwin')
+found('a2-discover-directory-named-default', 'it is not listed, and gives the warning', {**plain('default'), wl('.claude-default', '.claude.json'): F('{}')}, warnings=['NAME_NOT_USABLE'])
+res('claim-directory-named-default', 'its claims do not count', {**DEF, wl('.claude-default', SF): F(spec(directories=['~/proj'])), CW: D()}, {}, cwd=CW)
+fails('pool-directory-named-default', 'nor is it in a pool', err('ACCOUNT_NOT_FOUND', MARK), {**DEF, wl('.claude-default', SF): F(spec(pool='team')), **marker('@team')}, cwd=CW)
+
+# ----- a pool member gets the warnings of a named account
+start('pool-login-unknown', 'the login of the member cannot be checked', 'work', 'marker-file', GO_WORK,
+      {**POOL, **plain('work', spec={'pool': 'team', 'priority': 2, 'login': LG1}), wl('.claude-work', '.claude.json'): F('', unreadable=True)}, ['work', 'job'], warnings=['LOGIN_UNKNOWN'], cwd=CW)
+start('pool-reserved', 'the member has a reserved name', 'profiles', 'marker-file', go_dir(wl('.claude-profiles'), 'profiles'),
+      {**DEF, **plain('profiles', spec={'pool': 'team'}), **marker('@team')}, warnings=['RESERVED_NAME'], cwd=CW)
+start('pool-settings', 'what replaces the login and moves the sessions is in the settings of the member', 'work', 'marker-file', GO_WORK,
+      {**POOL, wl('.claude-work', 'settings.json'): F(jd({'env': {'ANTHROPIC_API_KEY': 'k', 'CLAUDE_CONFIG_DIR': '/srv/s'}}))}, ['work', 'job'], warnings=['CONFIG_DIR_REDIRECTED'], over=['ANTHROPIC_API_KEY'], cwd=CW)
+start('pool-slot-unnamed', 'default in a pool, in a slot, by the path of the home', 'default', 'marker-file', go_dir(hdir(ID1)),
+      {**home(ID1, login=LG1, spec={'pool': 'team'}), **SLOT, **marker('@team')}, cwd=CW)
+fails('pool-home-closed', 'the members of a pool cannot be read', err('IO_ERROR', wl()), {wl(): D(unreadable=True), '/srv/proj/.' + N: F('@team\n')}, cwd='/srv/proj')
+fails('home-closed-cwd-gone', 'nor is it known what there is when the working directory is gone', err('IO_ERROR', wl()), {wl(): D(unreadable=True)}, cwd=GONE)
+
+
+# ----- ~/.claude leads to an account that only plain claude has used: every way to start it agrees
+def envd(id, desc, fs, change, over=(), name='work'):
+    mk('b1-env-' + id, desc, 'B1', op('env', name=name), ok({**change, 'overriddenBy': list(over)}), fs=fs)
+
+
+envd('linked', 'an account that only plain claude has used is started as plain claude', LINKED, go_plain())
+envd('linked-own-config', 'one with a global config of its own by its path', {**LINKED, wl('.claude-work', '.claude.json'): gconf(LG2)}, GO_WORK)
+envd('linked-slot', 'in a managed slot by its path', PLAIN_SLOT, GO_WORK)
+LINKED_WORK = {'home': None, 'configDir': wl('.claude-work'), 'globalConfig': wl('.claude.json'), 'launchEnv': go_plain()}
+for i, source, extra, matched, kw in (
+        ('claim', 'claim', {wl('.claude-work', SF): F(spec(directories=['~/proj'])), CW: D()}, CW, {'cwd': CW}),
+        ('marker', 'marker-file', marker('work'), MARK, {'cwd': CW})):
+    mk('a4-linked-' + i, 'resolve starts it as plain claude too', 'A4 Resolution', op('resolve'), ok(rr(wl, 'work', source, matched, **LINKED_WORK)), fs={**LINKED, **extra}, **kw)
+mk('a4-linked-config-dir', 'with CLAUDE_CONFIG_DIR the value is reported as given', 'A4 Resolution', op('resolve'),
+   ok(rr(wl, 'work', 'config-dir', home=None, configDir=wl('.claude-work'), globalConfig=wl('.claude-work', '.claude.json'), launchEnv=go_plain())), fs=LINKED, env=env(dir=wl('.claude-work')))
+
+# ----- NAME_NOT_USABLE only for what is not in the list
+BAK = wl('.claude-work.bak')
+detect('config-dir-unusable-name', 'it is in the list when this runs on it', {**DEF, wl('.claude-work.bak', '.claude.json'): gconf(LG2)}, [E, entry(None, LG2, dir=BAK)],
+       entry(None, LG2, dir=BAK), env={'CLAUDE_CONFIG_DIR': BAK})
+detect('upper-case-link-to-unusable', 'it is in the list by another name', {**DEF, wl('.claude-a.bak', '.claude.json'): gconf(LG2), wl('.claude-clientA'): L(wl('.claude-a.bak'))},
+       [E, entry(None, LG2, dir=wl('.claude-clientA'), key=wl('.claude-a.bak'))])
+
+# ----- a directory once, also among the managed homes
+detect('unnamed-home-is-link', 'a home that is a link to a listed account', {**DOCS, hdir(ID1): L(wl('.claude-work'))}, [E, entry('work', LG2)])
+detect('two-ids-one-directory', 'the first id is kept', {**DEF, hdir(ID1): L(hdir(ID2)), **home(ID2, login=LG2)}, [E, entry(ID1, LG2, id=ID1, key=hdir(ID2))])
+homes('a2-homes-one-directory', 'each directory once', {**DOCS, **home(ID1, login=LG3), hdir(ID2): L(hdir(ID1)), hdir(ID3): L(wl('.claude-work'))},
+      hm('default', login=LG1), hm('work', login=LG2), hm(ID1, id=ID1, aliases=[], login=LG3))
+
+# ----- the account named default is described as plain claude uses it
+HAND = {wl('.claude'): L(hdir(ID1)), **home(ID1, login=LG2), wl('.claude.json'): gconf(LG1)}
+detect('linked-unnamed-home-own-config', '~/.claude links by hand to a home with a global config', HAND,
+       [entry('default', LG1, id=ID1, aliases=['default'], configDir=wl('.claude'), globalConfig=wl('.claude.json'), launchEnv=go_plain())])
+mk('b2-login-linked-unnamed-home', 'by name it is the same login', 'A1 Global config', op('login', name='default'), ok(LG1), fs=HAND)
+
+# ----- rules that need their own case
+detect('devcontainer-slot', 'in a managed slot the entry keeps what it has', SLOTTED, [WS],
+       entry('work', LG1, id=ID1, aliases=ALIASES, configDir=wl('.claude'), globalConfig=wl('.claude', '.claude.json'), launchEnv=go_dir(wl('.claude'))), env={'CLAUDE_CONFIG_DIR': wl('.claude')})
+start('config-dir-linked', '~/.claude is the account it leads to', 'work', 'config-dir', NONE, LINKED, ['default'], env=env(dir=wl('.claude')), warnings=['NON_CANONICAL_CONFIG_DIR'])
+start('config-dir-slot', 'in the slot too', 'work', 'config-dir', NONE, SLOTTED, ['default'], env=env(dir=wl('.claude')), warnings=['NON_CANONICAL_CONFIG_DIR'])
+detect('under-file', 'a link to a path below a file leads nowhere', {**DEF, '/srv/f': F(''), wl('.claude-work'): L('/srv/f/x')}, [E], unavailable=[gone('work', 'dangling', key='/srv/f/x')])
+detect('upper-case-twice', 'a foreign directory once', {**DEF, wl('.claude-Work', '.claude.json'): gconf(LG2), wl('.claude-WORK'): L(wl('.claude-Work'))},
+       [E, entry(None, LG2, dir=wl('.claude-WORK'), key=wl('.claude-Work'))])
+detect('config-dir-closed-home', 'a home without a name has no aliases', {**DEF, hdir(ID1): D(unreadable=True)}, [E], entry(ID1, id=ID1),
+       [gone(ID1, 'unreadable', id=ID1)], env={'CLAUDE_CONFIG_DIR': hdir(ID1)})
+key('loop-relative', 'a longer loop with relative targets', '/a', '/a', {'/a': L('b'), '/b': L('c'), '/c': L('a')})
+key('link-below-closed', 'a link that cannot be read keeps its name, below the real path of its parent', '/l/closed/x', '/srv/closed/x',
+    {'/srv': D(), '/l': L('/srv'), '/srv/closed': D(unreadable=True), '/srv/closed/x': L('/other'), '/other': D()})

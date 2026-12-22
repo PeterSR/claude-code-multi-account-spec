@@ -3,6 +3,8 @@ package multiaccount
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 )
 
 // Error codes and warning codes, as named by the spec (A4 table).
@@ -126,4 +128,15 @@ func ioErr(err error) error {
 		return &Error{Code: CodeIOError, Message: err.Error(), cause: err}
 	}
 	return err
+}
+
+// sortWarnings orders warnings as every result gives them: those without a path first, as they were found, then
+// by path and code.
+func sortWarnings(warnings []Warning) {
+	slices.SortStableFunc(warnings, func(a, b Warning) int {
+		if c := strings.Compare(a.Path, b.Path); c != 0 || a.Path == "" {
+			return c
+		}
+		return strings.Compare(a.Code, b.Code)
+	})
 }

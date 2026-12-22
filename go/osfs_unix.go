@@ -25,7 +25,7 @@ func identityOf(fi os.FileInfo, _ string, _ bool) (dev, ino uint64, err error) {
 	return 0, 0, EIO
 }
 
-func realpathOS(path string) (string, error) {
+func realpathOS(path string, listings *map[string][]string) (string, error) {
 	p, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return "", err
@@ -33,15 +33,24 @@ func realpathOS(path string) (string, error) {
 	if p, err = filepath.Abs(p); err != nil || runtime.GOOS != "darwin" {
 		return p, err
 	}
-	return storedCase(p), nil
+	return storedCase(p, listings), nil
 }
 
-// storedCase spells every part of a path as its directory lists it. What cannot be listed stays as it is.
-func storedCase(path string) string {
+// storedCase spells every part of a path as its directory lists it. What cannot be listed stays as it is. A
+// directory is listed once for a cache, which can be nil.
+func storedCase(path string, cache *map[string][]string) string {
+	listings := map[string][]string{}
+	if cache != nil {
+		listings = *cache
+	}
 	out := "/"
 	for _, c := range strings.Split(strings.Trim(path, "/"), "/") {
-		names, err := OSFS{}.ReadDir(out)
-		if err == nil && !slices.Contains(names, c) {
+		names, listed := listings[out]
+		if !listed {
+			names, _ = OSFS{}.ReadDir(out)
+			listings[out] = names
+		}
+		if _, found := slices.BinarySearch(names, c); !found {
 			for _, n := range names {
 				if strings.EqualFold(nfc(n), nfc(c)) {
 					c = n

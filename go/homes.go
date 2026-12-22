@@ -193,19 +193,25 @@ func (w *world) allHomes() []*acct {
 	return out
 }
 
-// unnamedHomes are the managed homes that no name leads to, by id, also those that cannot be read.
+// unnamedHomes are the managed homes that no name leads to, by id, also those that cannot be read. A directory
+// is given once: one that is listed by a name, or under an earlier id, is left out.
 func (w *world) unnamedHomes() []*acct {
 	var out []*acct
 	known := map[string]bool{}
+	seen := dirSet{}
 	for _, a := range w.listAccounts() {
 		if a.home != "" {
 			known[a.home] = true
+		}
+		if (a.state == StateOK || a.state == StateUnreadable) && w.counts(a) {
+			seen.add(w, a.dir)
 		}
 	}
 	ids, _ := w.fs.ReadDir(w.homesDir())
 	for _, id := range ids {
 		dir := w.p.join(w.homesDir(), id)
-		if ValidHomeID(id) && !known[id] && w.dirState(dir) != StateDangling {
+		if ValidHomeID(id) && !known[id] && w.dirState(dir) != StateDangling && !seen.has(w, dir) {
+			seen.add(w, dir)
 			out = append(out, w.extra(id, dir))
 		}
 	}
@@ -363,7 +369,7 @@ func (a *acct) kind() string {
 	switch {
 	case a.home != "":
 		return KindManaged
-	case a.name == DefaultName && len(a.group) < 2:
+	case a.name == DefaultName:
 		return KindDefault
 	}
 	return KindPlain

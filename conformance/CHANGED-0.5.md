@@ -1,12 +1,14 @@
 # Cases changed for 0.5
 
-2036 cases, 255 of them new. 193 of the 1781 earlier ones changed, all of `discover`, `homes`, `locate_session`,
-`select_accounts` and `sessions_for_all`. None was removed, and no case of another operation changed: those still use empty directories
-as accounts, which shows that an account that is named is not checked.
+2070 cases, 289 of them new. 194 of the 1781 earlier ones changed: 193 of `discover`, `homes`, `locate_session`, `select_accounts` and
+`sessions_for_all`, and one of `resolve`, whose layout is the one the rule for an account that only plain `claude` has used is about. None
+was removed. The cases of the other operations still use empty directories as accounts, which shows that an account that is named is not
+checked.
 
 | Operation | Changed |
 |---|---|
 | `discover` | 98 |
+| `resolve` | 1 |
 | `homes` | 5 |
 | `locate_session` | 66 |
 | `select_accounts` | 14 |
@@ -63,7 +65,22 @@ The new tables are in `conformance/gen/gen_v5.py`. A `*` stands for the rest of 
 | Accounts from `detect` as arguments | `b1-account-*` |
 | `key` | `a2-key-*`, and on a real Windows file system `go/osfs_windows_test.go` |
 
+| Rule | Cases |
+|---|---|
+| `~/.claude-default` is no account named `default` | `a2-detect-*named-default`, `a2-discover-directory-named-default`, `a4-claim-directory-named-default`, `b1-launch-pool-directory-named-default` |
+| Warnings of a pool member | `b1-launch-pool-login-unknown`, `b1-launch-pool-reserved`, `b1-launch-pool-settings` |
+| An account that only plain `claude` has used, by every way to start it | `b1-env-linked*`, `a4-linked-*`, `b1-launch-linked*` |
+| `NAME_NOT_USABLE` only for what is not listed | `a2-detect-config-dir-unusable-name`, `a2-detect-upper-case-link-to-unusable` |
+| A directory once | `a2-detect-unnamed-home-is-link`, `a2-detect-two-ids-one-directory`, `a2-homes-one-directory`, `a2-detect-upper-case-twice` |
+| `default` in `detect` | `a2-detect-linked-unnamed-home-own-config`, `b2-login-linked-unnamed-home` |
+
 ## Changed cases
+
+### `resolve`
+
+| Case | Reason |
+|---|---|
+| `a4-claim-alias-group-named-represents` | `~/.claude` links to `~/.claude-work`, which has no global config of its own: `globalConfig` and `launchEnv` are now those of `default` |
 
 ### `discover`
 

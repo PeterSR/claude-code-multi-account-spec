@@ -55,6 +55,14 @@ func Resolve(in Inputs, opts ResolveOptions) (res *Resolution, err error) {
 
 // resolve leaves w with the environment after step 0.
 func (w *world) resolve(opts ResolveOptions) (*Resolution, error) {
+	r, err := w.decide(opts)
+	if r != nil {
+		sortWarnings(r.Warnings)
+	}
+	return r, err
+}
+
+func (w *world) decide(opts ResolveOptions) (*Resolution, error) {
 	var warnings []Warning
 	env := map[string]string{}
 	for k, v := range w.in.Env {
@@ -191,7 +199,7 @@ func (w *world) resolveAccount(name, source, matched string, warnings []Warning,
 	return &Resolution{
 		Account: strp(name), Home: optStr(a.home), ConfigDir: strp(cfg), Canonical: true, Source: source,
 		MatchedPath: optStr(matched), Exists: true, AliasOf: optStr(a.aliasOf()),
-		Candidates: candidates, Applied: true, GlobalConfig: strp(w.ownGlobalConfigPath(name)), LaunchEnv: &le,
+		Candidates: candidates, Applied: true, GlobalConfig: strp(w.globalConfigPath(name)), LaunchEnv: &le,
 		OverriddenBy: w.overriddenBy(cfg, false), IgnoredMarkers: nonNil(ignored), Warnings: ws,
 	}, nil
 }

@@ -54,6 +54,10 @@ func newWorld(in Inputs) *world {
 	if w.env == nil {
 		w.env = map[string]string{}
 	}
+	if o, ok := w.fs.(OSFS); ok {
+		o.listings = &map[string][]string{}
+		w.fs = o
+	}
 	if w.reserved == nil {
 		w.reserved = ReservedNames()
 	}
@@ -106,10 +110,19 @@ func (w *world) isRegular(path string) bool {
 	return err == nil && fi.Type == TypeFile
 }
 
-// readFileFlags reads a whole regular file (after Stat follows links). ok is false on any failure.
+// maxJSONBytes is the longest file that is read as JSON. A longer one is one that is not valid JSON (A3).
+const maxJSONBytes = 64 << 20
+
+// readCapped reads all of f, ok false when it is longer than maxJSONBytes.
+func readCapped(f io.Reader) (b []byte, ok bool, err error) {
+	b, err = io.ReadAll(io.LimitReader(f, maxJSONBytes+1))
+	return b, len(b) <= maxJSONBytes, err
+}
+
+// readFileFlags reads a regular file (after Stat follows links) of at most maxJSONBytes. ok is false on any failure.
 func (w *world) readFileFlags(path string, flags OpenFlag) ([]byte, bool) {
 	fi, err := w.fs.Stat(path)
-	if err != nil || fi.Type != TypeFile {
+	if err != nil || fi.Type != TypeFile || fi.Size > maxJSONBytes {
 		return nil, false
 	}
 	f, err := w.fs.Open(path, flags, 0)
@@ -117,8 +130,8 @@ func (w *world) readFileFlags(path string, flags OpenFlag) ([]byte, bool) {
 		return nil, false
 	}
 	defer f.Close()
-	b, err := io.ReadAll(f)
-	if err != nil {
+	b, ok, err := readCapped(f)
+	if err != nil || !ok {
 		return nil, false
 	}
 	return b, true

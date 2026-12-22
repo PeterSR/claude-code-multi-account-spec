@@ -47,7 +47,7 @@ func (w *world) writeSpecDoc(path string, doc map[string]any) (map[string]any, e
 		return nil, newError(CodeInvalidEntry, "", "document is not valid JSON")
 	}
 	out, ok := w.validSpecDoc(v)
-	if !ok {
+	if !ok || len(b) > maxJSONBytes {
 		return nil, newError(CodeInvalidEntry, "", "the result is not a valid spec file")
 	}
 	if err := w.writeUnderLock(path, b); err != nil {
@@ -154,6 +154,20 @@ func (w *world) sameDir(a, b string) bool {
 		a, b = fold(a), fold(b)
 	}
 	return a == b
+}
+
+// dirSet holds directories by their identity (device and inode).
+type dirSet map[[2]uint64]bool
+
+func (s dirSet) add(w *world, dir string) {
+	if fi, err := w.fs.Stat(dir); err == nil {
+		s[[2]uint64{fi.Dev, fi.Ino}] = true
+	}
+}
+
+func (s dirSet) has(w *world, dir string) bool {
+	fi, err := w.fs.Stat(dir)
+	return err == nil && s[[2]uint64{fi.Dev, fi.Ino}]
 }
 
 func dirsOf(doc map[string]any) []string {

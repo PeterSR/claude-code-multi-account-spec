@@ -136,11 +136,17 @@ func (w *world) detect() *Detected {
 	}
 	d.Warnings = append(d.Warnings, unusable...)
 	w.addCurrent(d)
+	listed := dirSet{}
+	for _, a := range d.Accounts {
+		listed.add(w, a.ConfigDir)
+	}
+	d.Warnings = slices.DeleteFunc(d.Warnings, func(x Warning) bool { return x.Code == WarnNameNotUsable && listed.has(w, x.Path) })
 	if !w.noLogins {
 		for _, a := range d.Accounts {
 			d.Warnings = append(d.Warnings, w.redirectWarnings(a.ConfigDir)...)
 		}
 	}
+	sortWarnings(d.Warnings)
 	return d
 }
 
@@ -154,7 +160,7 @@ func (w *world) entryOf(name string) string {
 
 // detected describes an account by its own directory.
 func (w *world) detected(a *acct) DetectedAccount {
-	if a.name == DefaultName && a.home == "" || w.usesDefaultConfig(a) {
+	if a.name == DefaultName && (a.home == "" || !w.slotManaged()) || w.usesDefaultConfig(a) {
 		return w.asDefault(a)
 	}
 	dir := w.realDir(a)
@@ -272,17 +278,20 @@ func deref(s *string) string {
 func (w *world) otherEntries() (usable []*acct, unusable []Warning) {
 	names, _ := w.fs.ReadDir(w.in.Home)
 	known := append(append([]*acct{}, w.listAccounts()...), w.unnamedHomes()...)
-	seen := func(dir string) bool {
-		return slices.ContainsFunc(known, func(a *acct) bool { return a.state == StateOK && w.sameDir(a.dir, dir) })
+	seen := dirSet{}
+	for _, a := range known {
+		if a.state == StateOK {
+			seen.add(w, a.dir)
+		}
 	}
 	for _, n := range names {
 		x, ok := strings.CutPrefix(n, ".claude-")
-		if !ok || ValidName(x) {
+		if !ok || ValidName(x) && x != DefaultName {
 			continue
 		}
 		dir := w.p.join(w.in.Home, n)
 		state, isDir := w.entryState(dir)
-		if state == StateOK && (!isDir || !w.hasEvidence(dir) || seen(dir)) {
+		if state == StateOK && (!isDir || !w.hasEvidence(dir) || seen.has(w, dir)) {
 			continue
 		}
 		if _, err := w.fs.Lstat(dir); isErrno(err, ENOENT) {
@@ -294,9 +303,10 @@ func (w *world) otherEntries() (usable []*acct, unusable []Warning) {
 			}
 			continue
 		}
-		a := &acct{dir: dir, state: state}
-		usable = append(usable, a)
-		known = append(known, a)
+		if state == StateOK {
+			seen.add(w, dir)
+		}
+		usable = append(usable, &acct{dir: dir, state: state})
 	}
 	return usable, unusable
 }

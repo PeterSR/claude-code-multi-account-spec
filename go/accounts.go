@@ -1,7 +1,6 @@
 package multiaccount
 
 import (
-	"io"
 	"math"
 	"slices"
 	"sort"
@@ -102,7 +101,7 @@ func (w *world) listAccounts() []*acct {
 			continue
 		}
 		nm := n[len(".claude-"):]
-		if !ValidName(nm) {
+		if !ValidName(nm) || nm == DefaultName { // ~/.claude-default is not default
 			continue
 		}
 		path := w.p.join(w.in.Home, n)
@@ -363,7 +362,7 @@ func (w *world) readSpec(a *acct) *specResult {
 		return invalid
 	}
 	fi, err := w.fs.Stat(p)
-	if err != nil || fi.Type != TypeFile {
+	if err != nil || fi.Type != TypeFile || fi.Size > maxJSONBytes {
 		return invalid
 	}
 	f, err := w.fs.Open(p, OpenRead|OpenNonBlock, 0)
@@ -371,8 +370,8 @@ func (w *world) readSpec(a *acct) *specResult {
 		return invalid
 	}
 	defer f.Close()
-	b, err := io.ReadAll(f)
-	if err != nil {
+	b, ok, err := readCapped(f)
+	if err != nil || !ok {
 		return invalid
 	}
 	v, ok := decodeJSON(b)

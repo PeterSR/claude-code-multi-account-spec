@@ -3,10 +3,13 @@
 package multiaccount
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -184,7 +187,7 @@ func TestStoredCase(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "Work", "x"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := storedCase(filepath.Join(dir, "WORK", "x", "none")); got != filepath.Join(dir, "Work", "x", "none") {
+	if got := storedCase(filepath.Join(dir, "WORK", "x", "none"), nil); got != filepath.Join(dir, "Work", "x", "none") {
 		t.Errorf("storedCase = %q", got)
 	}
 }
@@ -350,5 +353,77 @@ func TestNoAccountGiven(t *testing.T) {
 		if _, err := LimitsFor(in, a); !asError(err, &e) || e.Code != CodeAccountNotFound {
 			t.Errorf("LimitsFor error = %v", err)
 		}
+	}
+}
+
+// A home directory with thousands of directories that are foreign by case is still quick to look through.
+func TestManyOtherEntries(t *testing.T) {
+	in := machine(t, ".claude.json", "{}")
+	for i := range 3000 {
+		dir := filepath.Join(in.Home, ".claude-Client"+strconv.Itoa(i))
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(dir, ".claude.json"), "{}")
+	}
+	start := time.Now()
+	d, err := Detect(in, DetectOptions{})
+	took := time.Since(start)
+	if err != nil || len(d.Accounts) != 3001 {
+		t.Fatalf("Detect: %v", err)
+	}
+	limit := time.Second
+	if raceEnabled {
+		limit *= 10
+	}
+	if took > limit {
+		t.Errorf("Detect took %v", took)
+	}
+}
+
+// A file that is read as JSON is read up to 64 MiB. A longer one is not valid JSON.
+func TestLongJSONFile(t *testing.T) {
+	in := machine(t, ".claude-work/.claude.json", "{}")
+	gc := filepath.Join(in.Home, ".claude-work", ".claude.json")
+	login := `{"oauthAccount":{"accountUuid":"a","organizationUuid":"o"}}`
+	for _, size := range []int{maxJSONBytes, maxJSONBytes + 1} {
+		write(t, gc, login+strings.Repeat(" ", size-len(login)))
+		if l, err := LoginOf(in, "work"); err != nil || (l != nil) != (size == maxJSONBytes) {
+			t.Errorf("LoginOf with %d bytes = %v, %v", size, l, err)
+		}
+	}
+	// sparse, and far more than could be read
+	spec := filepath.Join(in.Home, ".claude-work", SpecFileName)
+	write(t, spec, `{"version":1}`)
+	if err := os.Truncate(spec, 1<<40); err != nil {
+		t.Fatal(err)
+	}
+	var e *Error
+	if _, err := SpecFile(in, "work"); !errors.As(err, &e) || e.Code != CodeSpecFileInvalid {
+		t.Errorf("SpecFile of a long file: %v", err)
+	}
+}
+
+// Order is not compared by the conformance runner.
+func TestWarningsSortedByPath(t *testing.T) {
+	in := machine(t, ".claude.json", "{}",
+		".claude-b.b/.claude.json", "{}", ".claude-a.a/.claude.json", "{}", ".claude-note", "x",
+		".claude-zz/.claude.json", "{}", ".claude-zz/settings.json", `{"env":{"CLAUDE_CONFIG_DIR":"/x"}}`)
+	d, err := Detect(in, DetectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, w := range d.Warnings {
+		got = append(got, w.Code+" "+filepath.Base(w.Path))
+	}
+	want := []string{"NAME_NOT_USABLE .claude-a.a", "NAME_NOT_USABLE .claude-b.b", "NOT_A_DIRECTORY .claude-note", "CONFIG_DIR_REDIRECTED settings.json"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("warnings = %v, want %v", got, want)
+	}
+	ws := []Warning{{Code: "B", Path: "/b"}, {Code: "Z"}, {Code: "B", Path: "/a"}, {Code: "A", Path: "/b"}, {Code: "A"}}
+	sortWarnings(ws)
+	if want := []Warning{{Code: "Z"}, {Code: "A"}, {Code: "B", Path: "/a"}, {Code: "A", Path: "/b"}, {Code: "B", Path: "/b"}}; !reflect.DeepEqual(ws, want) {
+		t.Errorf("sortWarnings = %v", ws)
 	}
 }

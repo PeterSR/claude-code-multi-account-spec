@@ -67,7 +67,7 @@ var getFinalPathName = syscall.NewLazyDLL("kernel32.dll").NewProc("GetFinalPathN
 
 // realpathOS asks Windows for the path of what a path leads to, since filepath.EvalSymlinks does not follow
 // junctions.
-func realpathOS(path string) (string, error) {
+func realpathOS(path string, _ *map[string][]string) (string, error) {
 	p, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
 		return "", err

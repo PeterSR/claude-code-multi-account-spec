@@ -1,7 +1,6 @@
 package multiaccount
 
 import (
-	"io"
 	"regexp"
 	"sort"
 	"strconv"
@@ -376,14 +375,14 @@ func (w *world) allHops() ([]map[string]any, error) {
 			}
 			return nil, ioPath(err, path)
 		}
-		data, err := io.ReadAll(f)
+		data, short, err := readCapped(f)
 		f.Close()
 		if err != nil {
 			return nil, ioPath(err, path)
 		}
 		v, ok := decodeJSON(data)
 		rec, isObj := v.(map[string]any)
-		if !ok || !isObj {
+		if !short || !ok || !isObj {
 			continue
 		}
 		if ver, isNum := numberValue(rec["version"]); !isNum || ver != 1 {

@@ -75,13 +75,6 @@ is sufficient on its own. What is left:
 
 ## Added in v0.5.0
 
-- **Tried: the global config of an account that only plain `claude` has used** (SPEC.md A2). With `~/.claude` linked to a plain account
-  that has no global config of its own, every operation that takes a name now reads the file of `default`: `login`, `identity`,
-  `usage`, limits, `pick` and the login check of `resolve`. No existing case changed because of it, so it was adopted. The `globalConfig`
-  in the result of `resolve` stays that of its own `launchEnv`, which sets `CLAUDE_CONFIG_DIR`; `launchEnv` is the operation that
-  starts such an account as plain `claude`.
-- The result of `resolve` for such an account therefore still starts it on an empty global config. A caller of `launchEnv` is not
-  affected.
 - Not run on Windows or macOS yet: `configDirKey` through a junction (`go/osfs_windows_test.go`), and the stored spelling of a path on
   macOS, which is only tested as a function on Linux.
 - A file system that fails in the middle of a read, and that no read blocks on a FIFO or writes, is not expressible in a case. The Go

@@ -39,7 +39,12 @@ const (
 	envCustomOAuth   = "CLAUDE_CODE_CUSTOM_OAUTH_URL"
 )
 
+// launchEnv starts Claude Code on an account. One that only plain claude has used is started as plain claude,
+// since it is signed out by its path (A2).
 func (w *world) launchEnv(name string, clear bool) EnvDelta {
+	if a := w.account(name); a != nil && w.usesDefaultConfig(a) {
+		name = DefaultName
+	}
 	d := EnvDelta{Set: map[string]string{EnvMultiAccount: name}, Unset: []string{EnvConfigDir, EnvSource, envSecureStorage}}
 	if name != DefaultName {
 		d = w.launchDelta(name, w.configHome(name))

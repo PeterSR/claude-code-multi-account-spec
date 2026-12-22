@@ -25,7 +25,7 @@ func FromProcess() (Inputs, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		cwd = ""
-	} else if real, err := filepath.EvalSymlinks(cwd); err == nil {
+	} else if real, err := (OSFS{}).Realpath(cwd); err == nil {
 		cwd = real
 	}
 	platform := PlatformLinux

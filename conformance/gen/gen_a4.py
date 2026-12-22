@@ -467,7 +467,7 @@ res('a4-claim-conflict-not-reached-env', 'env selection never consults claims', 
     ok(rr(wl, 'work', 'env')), env={MA: 'work'}, cwd='/home/p/dev',
     fs={**cl(wl, 'work', '~/dev'), **cl(wl, 'personal', '~/dev')})
 res('a4-claim-alias-group-named-represents', 'aliases are one account and the named member claims: default and work (same dir) is no conflict', ['A2 Relocation', 'A4 Step 2.2'],
-    ok(rr(wl, 'work', 'claim', '/home/p/dev')), cwd='/home/p/dev/x',
+    ok(rr(wl, 'work', 'claim', '/home/p/dev', globalConfig='/home/p/.claude.json', launchEnv=launch(wl, 'default'))), cwd='/home/p/dev/x',
     fs={'/home/p/.claude': L('/home/p/.claude-work'), **cl(wl, 'work', '~/dev'), '/home/p/dev/x': D()})
 res('a4-claim-unreadable-cwd-skipped', 'claims at a level the walk cannot stat are skipped', 'A4 Step 2',
     ok(rr(wl, 'work', 'claim', '/home/p')), cwd='/home/p/locked/sub',
