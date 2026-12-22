@@ -1,0 +1,58 @@
+{
+  "id": "b4-handover-source-folder-closed-would-delete-directory",
+  "description": "or only the directory of the session",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-a/sess-1.jsonl": {
+      "type": "file",
+      "content": "1"
+    },
+    "/home/p/.claude-a/projects/-b": {
+      "type": "dir",
+      "unreadable": true
+    },
+    "/home/p/.claude-b/projects/-b/sess-1/subagents/a.jsonl": {
+      "type": "file",
+      "content": "newer"
+    }
+  },
+  "op": {
+    "name": "handover_session",
+    "args": {
+      "id": "sess-1",
+      "from": "a",
+      "to": "b",
+      "overwrite": true
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "IO_ERROR",
+      "path": "/home/p/.claude-a/projects/-b/sess-1.jsonl"
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-b/projects/-b/sess-1/subagents/a.jsonl": {
+      "content": "newer"
+    },
+    "/home/p/.claude-b/projects/-a": null
+  }
+}

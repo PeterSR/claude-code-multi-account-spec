@@ -26,8 +26,11 @@ type MemEntry struct {
 	// Unlistable makes only ReadDir of a directory fail, as without the r permission.
 	Unlistable bool `json:"unlistable,omitempty"`
 	// Unsearchable lets a directory be listed and nothing in it be reached, as without the x permission.
-	Unsearchable bool      `json:"unsearchable,omitempty"`
-	Mtime        time.Time `json:"mtime,omitzero"` // default: the clock given to NewMemFS
+	Unsearchable bool `json:"unsearchable,omitempty"`
+	// Denied makes every look at an entry that is not a directory fail, whether it is there or not, while what is
+	// beside it can be reached. It is how one level of a path is closed and the one below is open, as a sandbox does it.
+	Denied bool      `json:"denied,omitempty"`
+	Mtime  time.Time `json:"mtime,omitzero"` // default: the clock given to NewMemFS
 }
 
 // MemDump is one entry of [MemFS.Dump].
@@ -51,6 +54,7 @@ type memNode struct {
 	unreadable   bool
 	unlistable   bool
 	unsearchable bool
+	denied       bool
 }
 
 type memFrame struct {
@@ -203,7 +207,7 @@ func (m *MemFS) load(key string, e MemEntry) error {
 	if mt.IsZero() {
 		mt = m.now
 	}
-	n := &memNode{typ: e.Type, mode: mode, mtime: mt, dev: dev, unreadable: e.Unreadable, unlistable: e.Unlistable, unsearchable: e.Unsearchable}
+	n := &memNode{typ: e.Type, mode: mode, mtime: mt, dev: dev, unreadable: e.Unreadable, unlistable: e.Unlistable, unsearchable: e.Unsearchable, denied: e.Denied}
 	if e.Inode != 0 {
 		n.ino = uint64(e.Inode)
 		m.byIno[[2]uint64{dev, n.ino}] = n
@@ -279,6 +283,9 @@ func (m *MemFS) walk(op, path string, followLast bool) ([]memFrame, error) {
 		name, ch := m.child(cur, c)
 		if ch == nil {
 			return nil, fsErr(op, path, ENOENT)
+		}
+		if ch.denied {
+			return nil, fsErr(op, path, EACCES)
 		}
 		if ch.typ.IsLink() && (len(queue) > 0 || followLast) {
 			hops++

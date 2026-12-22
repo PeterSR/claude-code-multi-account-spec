@@ -268,15 +268,23 @@ func (w *world) usable(ref string) (bool, error) {
 	return !w.isOtherLogin(a), nil
 }
 
+// oneAccount fails when more than one account could apply in a working directory that cannot be looked at.
+func (w *world) oneAccount() error {
+	if err := w.claimsKnown(); err != nil {
+		return err
+	}
+	if len(w.counted()) > 1 {
+		return newError(CodeCwdUnavailable, "", "the working directory is gone or cannot be looked into, so which account it belongs to is not known")
+	}
+	return nil
+}
+
 // walk is A4 step 2 and step 3.
 func (w *world) walk(opts ResolveOptions, warnings []Warning) (*Resolution, error) {
 	if w.in.Cwd == "" {
 		// a deleted working directory: markers and claims cannot be looked up
-		if err := w.claimsKnown(); err != nil {
+		if err := w.oneAccount(); err != nil {
 			return nil, err
-		}
-		if len(w.counted()) > 1 {
-			return nil, newError(CodeCwdUnavailable, "", "the working directory is gone, so which account it belongs to is not known")
 		}
 		warnings = append(warnings, warn(WarnCwdUnavailable, ""))
 		return w.resolveAccount(DefaultName, SourceDefault, "", warnings, nil, "", nil)
@@ -314,14 +322,23 @@ func (w *world) walk(opts ResolveOptions, warnings []Warning) (*Resolution, erro
 		return false
 	}
 	var ignored []string
-	claimsLoaded := false
+	claimsLoaded, unknown := false, false
 	var claimants []*acct
 	for i, d := range levels {
 		mp := w.p.join(d, MarkerFileName)
 		candidate := false
 		if _, err := w.fs.Lstat(mp); err == nil {
-			if fi, err := w.fs.Stat(mp); err == nil {
-				candidate = fi.Type != TypeDir
+			fi, err := w.fs.Stat(mp)
+			candidate = err == nil && fi.Type != TypeDir || err != nil && !isErrno(err, ENOENT, ENOTDIR, ELOOP)
+		} else if !isErrno(err, ENOENT, ENOTDIR) {
+			if i == 0 {
+				if err := w.oneAccount(); err != nil {
+					return nil, err
+				}
+				warnings = append(warnings, warn(WarnCwdUnavailable, ""))
+			} else if !unknown && len(w.counted()) > 1 {
+				unknown = true
+				warnings = append(warnings, warn(WarnMarkerUnknown, mp))
 			}
 		}
 		if candidate && !opts.TrustRepoMarkers && inGitTree(i) {

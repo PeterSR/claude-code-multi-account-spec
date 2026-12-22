@@ -1,0 +1,43 @@
+{
+  "id": "b8-plan-source-folder-closed",
+  "description": "the session may be in the closed folder",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-closed": {
+      "type": "dir",
+      "unreadable": true
+    },
+    "/home/p/.claude-b/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-b\", \"organizationUuid\": \"org-b\"}}"
+    }
+  },
+  "op": {
+    "name": "plan_move",
+    "args": {
+      "ref": "a:sess-1",
+      "to": "b"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "IO_ERROR",
+      "path": "/home/p/.claude-a/projects/-closed/sess-1.jsonl"
+    }
+  }
+}

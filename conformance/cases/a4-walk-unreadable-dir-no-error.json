@@ -1,6 +1,6 @@
 {
   "id": "a4-walk-unreadable-dir-no-error",
-  "description": "a directory the walk cannot read counts as no marker",
+  "description": "a directory the walk cannot read is no error with one account",
   "spec": [
     "A4 Step 2"
   ],
@@ -54,7 +54,9 @@
       },
       "overriddenBy": [],
       "ignoredMarkers": [],
-      "warnings": [],
+      "warnings": [
+        "CWD_UNAVAILABLE"
+      ],
       "applied": true,
       "candidates": [
         "work"

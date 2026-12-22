@@ -291,9 +291,9 @@ What each operation answers:
 | `nextFrom` | A reference, when `current` or any candidate is one | The same |
 | `hopsOf`, `ancestors` | The reference. `ancestors` also when a session of the chain is in an account that is not found | The reference |
 | Every other operation that is given a reference: `resolveReference`, `login`, `identity`, `usage`, `credentials`, `limits`, `available`, `availableAt`, `markLimited`, `clearLimited`, `liveSessions`, `sessionOfPid`, `sessionsFor`, the spec file operations, `unclaim`, `confirmLogin`, `activate`, `handoverSession`, `planMove`, `moveSession`, `selectAccounts` with names, `locateSession` with accounts | The reference | The reference |
-| `resolve` | Goes on with what it finds: claims, the mapping of `CLAUDE_CONFIG_DIR` (an account it cannot see is `foreign`), and the count when `cwd` is gone. A reference it cannot follow is `IO_ERROR` | The reference |
+| `resolve` | Goes on with what it finds: claims, the mapping of `CLAUDE_CONFIG_DIR` (an account it cannot see is `foreign`), and the count when `cwd` is gone or cannot be looked at. A reference it cannot follow is `IO_ERROR` | The reference |
 | `mapConfigDir` | Goes on with what it finds | Goes on |
-| `launchEnv` | `IO_ERROR` when claims have to be searched, a pool has to be read, `cwd` is gone or a reference cannot be followed (B1) | The reference |
+| `launchEnv` | `IO_ERROR` when claims have to be searched, a pool has to be read, `cwd` is gone or cannot be looked at, or a reference cannot be followed (B1) | The reference |
 | `create`, `adopt` | Go on. They look at the entry of the new name itself | Go on |
 | `slot` | Goes on. A managed home in the slot may be named by its id | Goes on |
 
@@ -681,12 +681,13 @@ other reparse points (such as OneDrive placeholders) are not junctions.
 - **A link that you re-point between accounts yourself** is a name whose account changes.
 
 **A name that follows `~/.claude`.** Some tools and people keep a link such as `~/.claude-current` to `~/.claude`. When `~/.claude` is
-itself a link, an entry `~/.claude-<name>` follows it when it is a link and following it, one link at a time, arrives at the entry
-`~/.claude`. That entry is recognised by `lstat` (device and inode of the link itself), not by its text. Such a name means whatever
-`~/.claude` leads to now. It moves at every switch, so nothing is decided by it: every operation answers as if the entry were not
+itself a link or is not there, an entry `~/.claude-<name>` follows it when it is a link and following it, one link at a time, arrives at the entry
+`~/.claude`. That entry is recognised by `lstat` (device and inode of the link itself), or by being named `.claude` in the home directory (the
+same directory by device and inode). The second holds also while the slot is switched. On a case-insensitive filesystem `.Claude` is that
+name too (case folding as above). Such a name means whatever `~/.claude` leads to now. It moves at every switch, so nothing is decided by it: every operation answers as if the entry were not
 there, with these exceptions.
 
-- It is in `aliases` wherever `default` is. `list` gives it with the `home` and `configDir` of the representative and `aliasOf` its
+- It is in `aliases` wherever `default` is. `list` gives it with the `home`, `configDir`, `hasSpecFile` and `hasGlobalConfig` of the representative and `aliasOf` its
   name, which is `default` when there is no other.
 - As a reference it means the representative of the group of `default`, and results and records have that name. `env` and
   `credentialLocations` do the same when `~/.claude` cannot be looked into, which gives those of `default`.
@@ -698,6 +699,8 @@ there, with these exceptions.
 Details:
 
 - When `~/.claude` is a directory, no name follows it.
+- When `~/.claude` is not there, only its name can be recognised, and a name that follows it is `dangling` and in no
+  `aliases`. This is also what an operation can see in the middle of a switch on Windows, where the link is removed and made again (B7).
 - One link is followed like this: a relative target starts at the real path of the directory that holds the link. Separators and `.` at
   the end of the target are dropped. Its last component is then looked up with `lstat` in the real path of the rest. A target that ends
   in `..`, a part that cannot be resolved, and more than 40 links do not arrive.
@@ -818,6 +821,11 @@ one counts as a file that is not valid JSON, by every rule that exists for such 
 Any unexpected filesystem error (one the spec does not name) surfaces as `IO_ERROR` with the path,
 never as a raw platform error.
 
+In an operation that writes, only `ENOENT` and `ENOTDIR` mean that something is not there. Any other failure to look at something the
+operation depends on is `IO_ERROR` (path: what could not be looked at), before anything is changed. A loop of links (`ELOOP`) is such a
+failure too. This covers what handover and move copy or replace (B4), the entry of a new name in `create`, `adopt`, `addAlias` and
+`renameAlias`, the directory of the lock of the aliases, and the limits file in `clearLimited`.
+
 ## A4. Addressing
 
 `resolve(inputs, options)` decides which account applies. Libraries MUST take everything as
@@ -932,11 +940,23 @@ from the physical working directory (`realpath(".")`), never from `$PWD`. At eac
 the answer is the error `CWD_UNAVAILABLE`, since the directory may have belonged to any of them. Otherwise it is step 3 with the
 warning `CWD_UNAVAILABLE`. When step 1 decides, `cwd` is not looked at.
 
-The nearest level wins; at the same level the marker file wins. A directory the walk cannot read
-counts as having no marker and is not an error. A binding never falls back: an invalid marker, a
+The nearest level wins; at the same level the marker file wins. A binding never falls back: an invalid marker, a
 missing account or a conflict is the answer, not a reason to look further up.
 
-**Marker parsing.** The entry is followed if it is a link. A dangling link counts as no marker. A
+**A level that cannot be looked at.** `lstat` of the marker path fails with anything but `ENOENT` and `ENOTDIR`. Its marker and claims
+are then not known.
+
+- For `cwd` itself, with more than one account that is listed and `ok`, it is the error `CWD_UNAVAILABLE`, as when `cwd` is gone.
+  Otherwise the walk goes on, and the result has the warning `CWD_UNAVAILABLE`.
+- For a level further up, the walk goes on. With more than one such account the result has the warning `MARKER_UNKNOWN` (path: the marker
+  path of the nearest such level, once).
+- A level above the one that decides is not looked at.
+- When the walk goes on and the directory of the level itself can be looked at with `stat`, a claim on it still decides. That one is
+  known.
+
+**Marker parsing.** The entry is followed if it is a link. A dangling link counts as no marker. A link that cannot be followed for
+another reason than `ENOENT`, `ENOTDIR` or `ELOOP` is `MARKER_INVALID`, like a file that cannot be opened. In a git working tree it is
+ignored like any marker there. A
 directory is ignored (it may be an unrelated `~/.claude-code-multi-account` account dir from before
 `code-multi-account` was reserved). Any other non-regular file (FIFO, device) is `MARKER_INVALID` and is not read. A
 regular file is opened with `O_NONBLOCK`, and a file that cannot be opened is `MARKER_INVALID`. At
@@ -1088,7 +1108,7 @@ without a path come first, in the order they are found, and those that name a pa
 | `ACCOUNT_NOT_FOUND` | error | The marker file for a marker binding, the claimed directory for a claim. Else `$HOME/.claude-<name>` for a name, the directory in the homes directory for a home id, none for a login or an account object without a directory | Env or binding names an undiscovered account, or a pool of which no member can be used (B1 `launchEnv`) |
 | `ACCOUNT_UNAVAILABLE` | error, warning from `launchEnv` | The account entry. For a home id, where its aliases lead, or its entry in the homes directory | Account entry, or for a home id without a name its entry in the homes directory, is dangling or unreadable. As a warning also for `conflict`: its claims could not be read (B1) |
 | `CLAUDE_NOT_FOUND` | error | `~/.claude` | `detect`: Claude Code has not been used here (A2) |
-| `CWD_UNAVAILABLE` | error or warning | none | The working directory is gone. An error when more than one account could apply (step 2) |
+| `CWD_UNAVAILABLE` | error or warning | none | The working directory is gone or cannot be looked at. An error when more than one account could apply (step 2) |
 | `ACCOUNT_EXISTS` | error | the entry or alias file that has the name | `create` or `adopt` on an existing entry, `addAlias` or `renameAlias` to a name in use |
 | `REFERENCE_AMBIGUOUS` | error | the marker for a marker binding, else none | An account means several homes or organizations (A2) |
 | `ALIAS_CONFLICT` | error | `$HOME/.claude-<name>` | macOS: an alias file and another directory have the name (A2) |
@@ -1126,6 +1146,7 @@ without a path come first, in the order they are found, and those that name a pa
 | `CONFIG_DIR_MISSING` | warning | the value as given | `detect`: `CLAUDE_CONFIG_DIR` is relative or names no directory (A2) |
 | `LISTING_FAILED` | warning | the directory | `detect`, `list`: it is there but cannot be listed, so accounts may be missing (A2) |
 | `DEFAULT_UNUSED` | warning | none | `launchEnv`: nothing decides, there are named accounts, and `default` is not used, so Claude Code will ask for a sign-in |
+| `MARKER_UNKNOWN` | warning | the marker path that could not be looked at | Step 2: a level above `cwd` cannot be looked at, and there are several accounts |
 | `MARKER_IGNORED_IN_REPO` | warning | the marker | Step 2 |
 | `CANDIDATE_UNAVAILABLE` | warning | the entry's account path, none for a home id or a login | Step 2, a later marker list entry that is not an `ok` account |
 
@@ -1483,6 +1504,12 @@ computes them, byte for byte:
   kept exactly). On Windows the record carries `procStartFt` instead (the process creation time as
   a FILETIME string).
 
+**Before something is changed** (`handoverSession`, `moveSession`, `adopt`, `activate`), what cannot be looked at is not taken for no
+session. When `sessions` cannot be listed for another reason than `ENOENT` or `ENOTDIR`, that is `IO_ERROR` (path: the directory), also
+with `force`. A record with a canonical name that is there and cannot be opened or read counts as `unknown`, and as one of the session
+that is asked for. `force` and `exemptPids` work on it as usual. A record that is not a JSON object is skipped, as in `liveSessions`, and
+so are an entry that is not a regular file and a link that leads to nothing.
+
 `sessionOfPid(name, pid)` returns the `sessionId` that `sessions/<pid>.json` records, or `null` (no
 file, not a JSON object, no non-empty string `sessionId`, or a pid below 1). Liveness is not checked;
 use `liveSessions` for that. Claude Code updates the record's `sessionId` when the conversation
@@ -1533,6 +1560,21 @@ works under another account. Copy, never move. Checks run in this order.
    (non-link) project slugs of `from` and of `to`, so the same id under another project in `to`
    counts, and `overwrite` removes all of those. Locations under a linked parent in `to` are not
    checked or removed.
+
+**What cannot be looked at.** Right after `SAME_ACCOUNT`, `from` is looked at first and then `to`. `projects`, `file-history`,
+`session-env`, `tasks`, a folder under `projects` itself, and the locations of the id in the last three must be there or be missing (A3).
+So must the list of `projects`. A project folder in which `<id>.jsonl` or `<id>` cannot be looked at is passed over, and one in `from` is
+listed in `skipped`. It is `IO_ERROR` (path: `<id>.jsonl` in that folder) only when it matters:
+
+- it is in `from`, and no other project folder there has the transcript: the session may be in it;
+- it is in `from`, and `to` has a location of the id under the same folder name, which would be deleted without being compared;
+- it is in `to`, and `from` has a location under the same folder name, which would be written there.
+
+A folder that is closed in both is only passed over. The first of these is decided before `to` is looked at, and folders are taken in
+bytewise order. Before old locations in `to` are replaced or removed, every directory in them must be listable, else it is `IO_ERROR`
+(path: that directory) with nothing changed: removing one would stop halfway. All this holds for `handoverSession`, `planMove` and
+`moveSession`, except that `planMove` does not look inside the old locations. Operations that only read are lenient: `locateSession`,
+`sessionsFor`, `sessionsForAll` and `ancestors` pass over what they cannot look at.
 
 The copy takes regular files and directories only, decided by `lstat`. Links, FIFOs and devices
 are never followed or copied; they are listed in `skipped`, as are linked parent directories (4). File modes are kept, new directories
@@ -2077,6 +2119,18 @@ elsewhere are not looked for. A program that is started on one still finds it, a
   name, directories like `~/.claude-clientA` and the one this process runs on. `account` can therefore be `null`, and entries have
   `configDir`. When the homes directory cannot be listed they fail with `IO_ERROR`. An entry of a managed home that is only in the slot
   has the path of the home and not `~/.claude`.
+- B4, B8: fixed: loss of data. `handoverSession` with `overwrite` or `fastForward`, and `moveSession`, could delete a transcript or other
+  files of the session in the destination that they never compared, when the matching directory in the source could not be read, and
+  report success. They could also copy a session without its transcript. This is older than v0.5.0. Now it is `IO_ERROR` and nothing is
+  changed. A closed project folder that does not matter is in `skipped`.
+- B3, B7: fixed: `adopt`, `activate`, `handoverSession` and `moveSession` took a session whose record, or the directory with the records,
+  cannot be read for no session, and could move or replace files in use. This is older than v0.5.0. Now such a record is `unknown` and
+  such a directory `IO_ERROR`.
+- A3: an operation that writes takes only what is missing for missing. `create`, `adopt`, `addAlias`, `renameAlias` and `clearLimited` say
+  `IO_ERROR` when they cannot look.
+- A4: breaking: a working directory that cannot be looked at is `CWD_UNAVAILABLE`, an error with several accounts. For a level further up
+  there is the warning `MARKER_UNKNOWN`. Before, both counted as having no marker.
+- A4: breaking: a marker that is a link into a closed directory is `MARKER_INVALID`, not ignored.
 - A2, B1: new `detect`, `accountAt`, `configDirKey`, `launchEnv` and `applyEnv`. A tool that uses them needs nothing special for one
   account.
 - B1: the operations on the data of one account take an account from `detect`, or a resolution, in place of a reference.
@@ -2092,7 +2146,7 @@ elsewhere are not looked for. A program that is started on one still finds it, a
 - A4: on Windows the process wrapper finds the variables the library reads without regard to case.
 - B7: `exemptPids` also covers a process that otherwise does not follow the slot.
 - New codes: `CLAUDE_NOT_FOUND`, `CWD_UNAVAILABLE`, `NAME_NOT_USABLE`, `CONFIG_DIR_REDIRECTED`, `CONFIG_DIR_MISSING`,
-  `LISTING_FAILED`, `DEFAULT_UNUSED`, and `ACCOUNT_UNAVAILABLE` as a
+  `LISTING_FAILED`, `DEFAULT_UNUSED`, `MARKER_UNKNOWN`, and `ACCOUNT_UNAVAILABLE` as a
   warning.
 - Breaking in Go only: the type `LaunchEnv` is `EnvDelta`, since the function has the name, and `AccountDir` is gone: `SelectAccounts`
   returns `DetectedAccount`, whose `Home` is a string, and takes options.

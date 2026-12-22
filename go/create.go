@@ -22,7 +22,9 @@ func Create(in Inputs, name string) (res *CreateResult, err error) {
 	if err := w.checkNewName(name); err != nil {
 		return nil, err
 	}
-	if p := w.taken(name); p != "" {
+	if p, err := w.taken(name); err != nil {
+		return nil, err
+	} else if p != "" {
 		return nil, newError(CodeAccountExists, p, "account %q exists", name)
 	}
 	id, p, err := w.newHomeDir()

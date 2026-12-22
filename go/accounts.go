@@ -194,10 +194,11 @@ func (w *world) listAccounts() []*acct {
 
 // takeFollowers moves the names that follow ~/.claude out of the accounts.
 func (w *world) takeFollowers() {
-	def, err := w.fs.Lstat(w.entryOf(DefaultName))
-	if err != nil || !def.Type.IsLink() {
+	def, err := w.lstatOrNil(w.entryOf(DefaultName))
+	if err != nil || def != nil && !def.Type.IsLink() {
 		return
 	}
+	w.noDefault = def == nil // also for a moment during a switch on Windows
 	w.accts = slices.DeleteFunc(w.accts, func(a *acct) bool {
 		// an alias file holds an id, so it follows nothing
 		follows := a.name != DefaultName && !a.file && w.arrivesAt(w.entryPath(a.name), def)
@@ -208,8 +209,11 @@ func (w *world) takeFollowers() {
 	})
 }
 
-// arrivesAt says whether following a link, one at a time, leads over the entry that lstat describes as def.
-func (w *world) arrivesAt(path string, def FileInfo) bool {
+// arrivesAt says whether following a link, one at a time, leads over the entry ~/.claude, which lstat describes as def
+// (nil when it is not there).
+func (w *world) arrivesAt(path string, def *FileInfo) bool {
+	home, err := w.fs.Stat(w.in.Home)
+	isHome := err == nil
 	for range maxLinks {
 		t, err := w.fs.Readlink(path)
 		if err != nil {
@@ -227,9 +231,15 @@ func (w *world) arrivesAt(path string, def FileInfo) bool {
 			return false
 		}
 		path = w.p.join(dir, last)
+		// by its name too, since a switch replaces the link and with it device and inode
+		if last == ".claude" || w.in.CaseInsensitive && fold(last) == ".claude" {
+			if d, err := w.fs.Stat(dir); err == nil && isHome && d.Same(home) {
+				return true
+			}
+		}
 		if l, err := w.fs.Lstat(path); err != nil {
 			return false
-		} else if l.Same(def) {
+		} else if def != nil && l.Same(*def) {
 			return true
 		}
 	}
@@ -240,6 +250,10 @@ func (w *world) arrivesAt(path string, def FileInfo) bool {
 func (w *world) nameFollowers() {
 	def := w.accts[0]
 	for _, a := range w.followers {
+		if w.noDefault { // it leads nowhere, so no account has it as a name
+			a.state = StateDangling
+			continue
+		}
 		a.state = def.state
 		if rep := def.representative(); a.state == StateOK {
 			a.home, a.dir, a.rep, a.group = rep.home, rep.dir, rep, def.group
@@ -550,7 +564,11 @@ func List(in Inputs) (res *ListResult, err error) {
 		acc := Account{Name: a.name, Home: optStr(a.home), ConfigDir: a.dir, State: a.state, AliasOf: optStr(a.aliasOf()), Warnings: []Warning{}}
 		if a.state == StateOK {
 			acc.HasSpecFile = w.isRegular(w.p.join(a.dir, SpecFileName))
-			acc.HasGlobalConfig = w.isRegular(w.globalConfigPath(a.name))
+			config := a.name
+			if slices.Contains(w.followers, a) {
+				config = a.representative().name
+			}
+			acc.HasGlobalConfig = w.isRegular(w.globalConfigPath(config))
 			if sp := w.spec(a); sp.invalid {
 				acc.SpecError = &SpecError{Code: CodeSpecFileInvalid, Path: sp.path}
 			}

@@ -436,7 +436,9 @@ func (w *world) clearLimited(f limitsFile, window string, model *string) (*Limit
 	if err := f.forWrite(); err != nil {
 		return nil, err
 	}
-	if _, err := w.fs.Lstat(f.path); err != nil {
+	if fi, err := w.lookAt(f.path); err != nil {
+		return nil, err
+	} else if fi == nil {
 		return &LimitsResult{Limits: []any{}}, nil
 	}
 	if err := w.needClock(); err != nil {

@@ -183,7 +183,7 @@ func oneDescription(t *testing.T, platform string) {
 	}
 	run := rand.New(rand.NewPCG(1, 2)).Perm(machines)
 	if os.Getenv("MULTIACCOUNT_LONG") == "" {
-		run = run[:40]
+		run = run[:20]
 	}
 	kinds := map[string]bool{}
 	for _, m := range run {

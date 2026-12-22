@@ -1,14 +1,14 @@
 # Cases changed for 0.5
 
-2404 cases, 623 of them new. 204 of the 1781 earlier ones changed: 201 of `discover`, `homes`, `locate_session`, `select_accounts` and
-`sessions_for_all`, and three of `resolve` (below). None
+2487 cases, 706 of them new. 206 of the 1781 earlier ones changed: 201 of `discover`, `homes`, `locate_session`, `select_accounts` and
+`sessions_for_all`, and five of `resolve` (below). None
 was removed. The cases of the other operations still use empty directories as accounts, which shows that an account that is named is not
 checked.
 
 | Operation | Changed |
 |---|---|
 | `discover` | 98 |
-| `resolve` | 3 |
+| `resolve` | 5 |
 | `homes` | 5 |
 | `locate_session` | 69 |
 | `select_accounts` | 17 |
@@ -106,6 +106,15 @@ The new tables are in `conformance/gen/gen_v5.py`. A `*` stands for the rest of 
 | Directories that cannot be looked into or are no directory | `a2-detect-home-is-file`, `b7-*-unsearchable`, `a4-marker-list-home-unlistable` |
 | A home in the slot without a name, one directory by two paths | `a4-env-id-slot-home-without-name`, `b6-next-from-slot-home-without-name`, `a2-detect-config-dir-same-inode` |
 
+| What cannot be looked at (`conformance/gen/gen_v7.py`) | Cases |
+|---|---|
+| Handover and move (B4) | `b4-handover-source-*`, `b4-handover-destination-*`, `b4-handover-folder-closed-on-both-sides`, `b4-handover-linked-parent-closed`, `b4-ff-source-file-history-closed`, `b8-plan-*-closed*`, `b8-move-*-closed*`, and on a real file system `go/closed_test.go` |
+| Sessions before something is changed (B3) | `*-session-record-*`, `*-sessions-closed`, `b3-closed-record` |
+| A loop of links (A3) | `b4-handover-*-loop`, `b8-*-source-loop` |
+| Other operations that write (A3) | `*-entry-unknown`, `b5-clear-limits-closed` |
+| A level of the walk (A4) | `a4-cwd-closed-*`, `a4-level-closed-*`, `a4-marker-link-*`, `b1-launch-cwd-closed-*`, `b1-launch-level-closed` |
+| A name that follows `~/.claude` when that is not there | `*follows-missing*`, and a switch during `detect` in `go/closed_test.go` |
+
 ## Cases new in 0.5 that section 9 changed
 
 None of these was in 0.4. A library that was built against them has to follow.
@@ -126,6 +135,8 @@ None of these was in 0.4. A library that was built against them has to follow.
 | `a4-claim-alias-group-named-represents` | `~/.claude` links to `~/.claude-work`, which has no global config of its own: `globalConfig` and `launchEnv` are now those of `default` |
 | `a4-config-dir-default-via-config-dir` | `launchEnv` sets `CLAUDE_CONFIG_DIR` to the value: without it Claude Code would read `~/.claude.json`, and `globalConfig` is `~/.claude/.claude.json` |
 | `a4-env-config-dir-multi-default-agree` | The same |
+| `a4-claim-unreadable-cwd-skipped` | The working directory cannot be looked at: the warning `CWD_UNAVAILABLE`, since there is one account |
+| `a4-walk-unreadable-dir-no-error` | The same |
 
 ### `discover`
 

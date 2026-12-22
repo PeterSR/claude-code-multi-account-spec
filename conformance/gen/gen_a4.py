@@ -345,8 +345,8 @@ res('a4-marker-win32-junction-account', 'win32: marker binds to a junction accou
     fs={'C:\\Users\\p\\proj\\.claude-code-multi-account': F('work'), 'C:\\Users\\p\\.claude-work': J('D:\\data\\work'), 'D:\\data\\work': D()})
 res('a4-reserved-name-in-env-existing', 'reserved but existing account via env', ['A2 Names'],
     ok(rr(wl, 'swap-backup', 'env', warnings=['RESERVED_NAME'])), env={MA: 'swap-backup'}, fs=acct(wl, 'swap-backup'))
-res('a4-walk-unreadable-dir-no-error', 'a directory the walk cannot read counts as no marker', 'A4 Step 2',
-    ok(rr(wl, 'work', 'marker-file', '/home/p/.claude-code-multi-account')), cwd='/home/p/locked/sub',
+res('a4-walk-unreadable-dir-no-error', 'a directory the walk cannot read is no error with one account', 'A4 Step 2',
+    ok(rr(wl, 'work', 'marker-file', '/home/p/.claude-code-multi-account', warnings=['CWD_UNAVAILABLE'])), cwd='/home/p/locked/sub',
     fs={'/home/p/locked': D(unreadable=True), '/home/p/.claude-code-multi-account': F('work'), **WORK})
 
 # ================= git working trees
@@ -473,7 +473,7 @@ res('a4-claim-alias-group-named-represents', 'aliases are one account and the na
     ok(rr(wl, 'work', 'claim', '/home/p/dev', globalConfig='/home/p/.claude.json', launchEnv=launch(wl, 'default'))), cwd='/home/p/dev/x',
     fs={'/home/p/.claude': L('/home/p/.claude-work'), **cl(wl, 'work', '~/dev'), '/home/p/dev/x': D()})
 res('a4-claim-unreadable-cwd-skipped', 'claims at a level the walk cannot stat are skipped', 'A4 Step 2',
-    ok(rr(wl, 'work', 'claim', '/home/p')), cwd='/home/p/locked/sub',
+    ok(rr(wl, 'work', 'claim', '/home/p', warnings=['CWD_UNAVAILABLE'])), cwd='/home/p/locked/sub',
     fs={**cl(wl, 'work', '~/'), '/home/p/locked': D(unreadable=True)})
 res('a4-claim-dangling-account-has-no-claims', 'a dangling account contributes no claims and no error', 'A2 Discovery',
     ok(rr(wl, 'default', 'default')), cwd='/home/p/dev', fs={'/home/p/.claude-gone': L('/mnt/gone'), '/home/p/dev': D()})

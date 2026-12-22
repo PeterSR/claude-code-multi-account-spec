@@ -1,0 +1,72 @@
+{
+  "id": "b4-locate-config-dir-before-slug",
+  "description": "two directories without a name in the order of their paths",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {
+    "CLAUDE_CONFIG_DIR": "/srv/cc"
+  },
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-clientA/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"22222222-2222-4222-8222-222222222222\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/srv/cc": {
+      "type": "dir"
+    },
+    "/home/p/.claude-clientA/projects/-z/4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10.jsonl": {
+      "type": "file",
+      "content": ""
+    },
+    "/srv/cc/projects/-a/4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10.jsonl": {
+      "type": "file",
+      "content": ""
+    }
+  },
+  "op": {
+    "name": "locate_session",
+    "args": {
+      "id": "4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10"
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": [
+        {
+          "account": null,
+          "home": null,
+          "status": "none",
+          "mtime": "2026-10-06T12:00:00.000Z",
+          "transcriptPath": "/home/p/.claude-clientA/projects/-z/4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10.jsonl",
+          "slug": "-z",
+          "cwd": null,
+          "owner": null,
+          "orgsSeen": [],
+          "configDir": "/home/p/.claude-clientA"
+        },
+        {
+          "account": null,
+          "home": null,
+          "status": "none",
+          "mtime": "2026-10-06T12:00:00.000Z",
+          "transcriptPath": "/srv/cc/projects/-a/4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10.jsonl",
+          "slug": "-a",
+          "cwd": null,
+          "owner": null,
+          "orgsSeen": [],
+          "configDir": "/srv/cc"
+        }
+      ]
+    }
+  }
+}
