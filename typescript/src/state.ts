@@ -1,4 +1,5 @@
-import { inAccountDir, mkdirState, withFileLock, writeFileAtomic } from "./atomic.js";
+import { locked, mkdirState, writeFileAtomic } from "./atomic.js";
+import type { Planned } from "./atomic.js";
 import { decodeUtf8 } from "./bytes.js";
 import { Ctx, isObject, jsonDepth, MAX_DEPTH, parseRfc3339 } from "./ctx.js";
 import type { Entry } from "./ctx.js";
@@ -167,10 +168,7 @@ const nowUs = (now: Date): number => now.getTime() * 1000;
  * INVALID_ENTRY for a bad entry and STATE_FILE_INVALID for a state file it does not understand.
  */
 export function markLimited(inputs: Inputs, account: AccountArg, entry: LimitInput): Promise<LimitsResult> {
-  return guarded(async () => {
-    const ctx = new Ctx(inputs);
-    return mark(ctx, await fileFor(ctx, account), entry);
-  });
+  return guarded(() => locked(inputs, async (ctx) => mark(ctx, await fileFor(ctx, account), entry)));
 }
 
 /**
@@ -182,59 +180,57 @@ export function markLimitedFor(inputs: Inputs, res: AccountPlace | null, entry: 
   return markLimited(inputs, res, entry);
 }
 
-/** `fn` under the lock of a state file, which can be in an account. */
-const lockedState = <T>(ctx: Ctx, path: string, fn: () => Promise<T>): Promise<T> =>
-  inAccountDir(ctx, ctx.P.parent(path) ?? path, () => withFileLock(ctx, path, fn));
-
-async function mark(ctx: Ctx, file: LimitsFile, entry: LimitInput): Promise<LimitsResult> {
+async function mark(ctx: Ctx, file: LimitsFile, entry: LimitInput): Promise<Planned<LimitsResult>> {
   if (!validEntry(entry)) throw new MultiAccountError("INVALID_ENTRY", "invalid limit entry");
   checkClear(file);
   const now = ctx.requireClock().now();
+  if (file.login) await mkdirState(ctx, limitsDir(ctx), osDirs(ctx.inputs).state, limitsDir(ctx)); // the lock is in there
+  return {
+    lock: `${file.path}.lock`,
+    run: () => stateWrite(ctx, file, (limits) => dropPast(mergeLimit(limits, entry, now), nowUs(now))),
+  };
+}
+
+/** Puts a valid entry in the place of the one with its key, unless that one lasts longer. */
+function mergeLimit(limits: unknown[], entry: LimitInput, now: Date): unknown[] {
   const e: Record<string, unknown> = {
     ...entry,
     model: entry.model ?? null,
     updatedAt: now.toISOString().replace(/\.\d{3}Z$/, "Z"),
   };
-  const path = file.path;
-  if (file.login) await mkdirState(ctx, limitsDir(ctx), osDirs(ctx.inputs).state, limitsDir(ctx));
-  return lockedState(ctx, path, async () => {
-    const st = await readStateForWrite(ctx, file);
-    const limits = st.limits;
-    const key = entryKey(e);
-    const i = limits.findIndex((o) => entryKey(o) === key);
-    if (i < 0) limits.push(e);
-    else {
-      const ou = untilOf(limits[i]);
-      if (ou === null || (parseRfc3339(e["until"]) as number) >= ou) limits[i] = e;
-    }
-    st.limits = dropPast(limits, nowUs(now));
-    st["version"] = 1;
-    await writeFileAtomic(ctx, path, JSON.stringify(st));
-    return { limits: st.limits };
-  });
+  const key = entryKey(e);
+  const i = limits.findIndex((o) => entryKey(o) === key);
+  if (i < 0) limits.push(e);
+  else {
+    const ou = untilOf(limits[i]);
+    if (ou === null || (parseRfc3339(e["until"]) as number) >= ou) limits[i] = e;
+  }
+  return limits;
+}
+
+/** Writes a limits file, whose lock is held: `change` gives the limits to write. */
+async function stateWrite(ctx: Ctx, file: LimitsFile, change: (limits: unknown[]) => unknown[]): Promise<LimitsResult> {
+  const st = await readStateForWrite(ctx, file);
+  st.limits = change(st.limits);
+  st["version"] = 1;
+  await writeFileAtomic(ctx, file.path, JSON.stringify(st));
+  return { limits: st.limits };
 }
 
 /** `clearLimited(account, window, model)`: removes one entry and drops past ones; writes nothing if there is no state file. */
 export function clearLimited(inputs: Inputs, account: AccountArg, window: string, model: string | null = null): Promise<LimitsResult> {
-  return guarded(async () => {
-    const ctx = new Ctx(inputs);
-    const file = await fileFor(ctx, account);
-    checkClear(file);
-    const path = file.path;
-    if ((await ctx.lookAt(path)) === null) return { limits: [] };
-    const now = ctx.requireClock().now();
-    return lockedState(ctx, path, async () => {
-      const st = await readStateForWrite(ctx, file);
+  return guarded(() =>
+    locked<LimitsResult>(inputs, async (ctx) => {
+      const file = await fileFor(ctx, account);
+      checkClear(file);
+      if ((await ctx.lookAt(file.path)) === null) return { lock: null, run: async () => ({ limits: [] }) };
+      const now = ctx.requireClock().now();
       const key = JSON.stringify([window, model]);
-      st.limits = dropPast(
-        st.limits.filter((x) => entryKey(x) !== key),
-        nowUs(now),
-      );
-      st["version"] = 1;
-      await writeFileAtomic(ctx, path, JSON.stringify(st));
-      return { limits: st.limits };
-    });
-  });
+      const run = (): Promise<LimitsResult> =>
+        stateWrite(ctx, file, (limits) => dropPast(limits.filter((x) => entryKey(x) !== key), nowUs(now)));
+      return { lock: `${file.path}.lock`, run };
+    }),
+  );
 }
 
 /** Availability of an already gated account (internal). */

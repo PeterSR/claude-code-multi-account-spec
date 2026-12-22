@@ -18,6 +18,7 @@ export type ErrorCode =
   | "SESSION_LIVE"
   | "SESSION_EXISTS"
   | "SESSION_NOT_FOUND"
+  | "SOURCE_BLOCKED"
   | "SLOT_UNSUPPORTED"
   | "SLOT_STATE"
   | "SLOT_CONFLICT"

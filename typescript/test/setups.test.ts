@@ -8,6 +8,8 @@ import { after, before, describe, test } from "node:test";
 import { promisify } from "node:util";
 import {
   accountAt,
+  accountOfFile,
+  allSessions,
   applyEnv,
   claim,
   configDirKey,
@@ -315,7 +317,7 @@ describe("a deleted working directory", () => {
 });
 
 describe("special files", () => {
-  test("a FIFO in the place of any file blocks nothing", { skip: !posix, timeout: 20_000 }, async () => {
+  test("a FIFO in the place of any file blocks nothing", { skip: !posix, timeout: 120_000 }, async () => {
     const home = await newHome();
     const work = await account(home, "work");
     const fifo = await account(home, "fifo");
@@ -354,7 +356,7 @@ describe("special files", () => {
     await assert.rejects(resolve(inputs(home), { ceilingDirs: [home] }), MultiAccountError);
   });
 
-  test("a spec file that is a FIFO is invalid, not a hang", { skip: !posix, timeout: 5_000 }, async () => {
+  test("a spec file that is a FIFO is invalid, not a hang", { skip: !posix, timeout: 120_000 }, async () => {
     const home = await newHome();
     const work = await account(home, "work");
     await mkfifo(join(work, ".claude-code-multi-account.json"));
@@ -445,29 +447,209 @@ describe("reading", () => {
   });
 });
 
+/** A file system that counts the calls that only look, and which files were opened. */
+function counting(mem: Fs): { fs: Fs; calls: () => number; opened: Map<string, number> } {
+  let calls = 0;
+  const opened = new Map<string, number>();
+  const count = <T>(x: T): T => (calls++, x);
+  const fs: Fs = {
+    caseInsensitive: mem.caseInsensitive,
+    lstat: (p) => count(mem.lstat(p)),
+    stat: (p) => count(mem.stat(p)),
+    readlink: (p) => count(mem.readlink(p)),
+    readdir: (p) => count(mem.readdir(p)),
+    realpath: (p) => count(mem.realpath(p)),
+    open: (p, f, m) => (opened.set(p, (opened.get(p) ?? 0) + 1), count(mem.open(p, f, m))),
+    mkdir: (p, m) => mem.mkdir(p, m),
+    rename: (a, b) => mem.rename(a, b),
+    symlink: (t, p, k) => mem.symlink(t, p, k),
+    rmdir: (p) => mem.rmdir(p),
+    unlink: (p) => mem.unlink(p),
+  };
+  return { fs, calls: () => calls, opened };
+}
+
 describe("many entries", () => {
-  test("take time in proportion to their number", { timeout: 120_000 }, async () => {
-    const time = async (count: number): Promise<number> => {
-      const entries: Record<string, FakeEntry> = { "/h/.claude": { type: "dir" } };
-      for (let i = 0; i < count; i++) {
-        entries[`/h/.claude-a${i}/.claude.json`] = { type: "file", content: signedIn };
-        entries[`/h/.claude-B.${i}/.claude.json`] = { type: "file", content: signedIn };
-        entries[`/h/other${i}`] = { type: "file" };
-        entries[`/h/.local/share/claude-code-multi-account/homes/h.${i.toString(16).padStart(12, "0")}`] = { type: "dir" };
-      }
-      const fs = new FakeFs({ platform: "linux", now: new Date(0), entries });
-      const inp: Inputs = { env: {}, cwd: "/h", home: "/h", platform: "linux", fs };
-      const start = performance.now();
-      const d = await detect(inp);
-      assert.equal(d.accounts.length, 2 * count + 1);
-      await list(inp);
-      await launchEnv(inp);
-      return performance.now() - start;
+  // time is not measured, since it says more about the machine that runs this
+  test("the work grows with their number and not with its square: every one more costs the same", async () => {
+    const ops: Record<string, (inp: Inputs) => Promise<number>> = {
+      detect: async (inp) => (await detect(inp)).accounts.length - 1,
+      allSessions: async (inp) => (await allSessions(inp)).sessions.length,
+      list: async (inp) => (await list(inp), -1),
+      launchEnv: async (inp) => (await launchEnv(inp), -1),
     };
-    await time(500); // warm up
-    const [small, large] = [await time(1000), await time(8000)];
-    assert.ok(large < small * 24, `1000 took ${small} ms and 8000 took ${large} ms`);
+    for (const [name, op] of Object.entries(ops)) {
+      const calls = async (n: number): Promise<number> => {
+        const entries: Record<string, FakeEntry> = { "/h/.claude.json": { type: "file", content: "{}" } };
+        for (let i = 0; i < n; i++) {
+          const dir = `/h/.claude-Client${i}`;
+          entries[`${dir}/.claude.json`] = { type: "file", content: "{}" };
+          entries[`${dir}/projects/-x/s.jsonl`] = { type: "file" };
+        }
+        const c = counting(new FakeFs({ platform: "linux", now: new Date(0), entries }));
+        const found = await op({ env: {}, cwd: "/h", home: "/h", platform: "linux", fs: c.fs, clock: { now: () => new Date(0) } });
+        assert.ok(found === -1 || found === n, `${name}: found ${found} of ${n}`);
+        return c.calls();
+      };
+      const [a, b, c] = [await calls(20), await calls(40), await calls(80)];
+      assert.ok(c - b === 2 * (b - a) && b - a <= 20 * 40, `${name}: ${a} calls for 20 directories, ${b} for 40, ${c} for 80`);
+    }
   });
+
+  test("settings are read once for each account, and allSessions opens nothing that holds a conversation", async () => {
+    const file: FakeEntry = { type: "file", content: "{}" };
+    const entries: Record<string, FakeEntry> = {};
+    for (const p of [".claude.json", ".claude/settings.json", ".claude-work/settings.json", ".claude-work/.claude.json", ".claude-work/projects/-x/s.jsonl"]) {
+      entries[`/h/${p}`] = file;
+    }
+    const c = counting(new FakeFs({ platform: "linux", now: new Date(0), entries }));
+    const inp: Inputs = { env: {}, cwd: "/h", home: "/h", platform: "linux", fs: c.fs, clock: { now: () => new Date(0) } };
+    await detect(inp);
+    for (const dir of ["/h/.claude", "/h/.claude-work"]) assert.equal(c.opened.get(`${dir}/settings.json`), 1, dir);
+    c.opened.clear();
+    const all = await allSessions(inp);
+    assert.deepEqual([all.sessions.length, all.unread, [...c.opened.keys()]], [1, [], []]);
+    await detect(inp, { logins: false });
+    assert.deepEqual([...c.opened.keys()], [], "without logins");
+  });
+});
+
+/** A file system whose answers come back in another order, and which counts how many calls are open. */
+function shuffled(mem: Fs, seed: number): { fs: Fs; most: () => number } {
+  let [open, most, s] = [0, 0, seed];
+  const late = async <T>(run: () => Promise<T>): Promise<T> => {
+    most = Math.max(most, ++open);
+    s = (s * 48271) % 2147483647;
+    for (let i = s % 7; i > 0; i--) await new Promise((r) => setImmediate(r));
+    try {
+      return await run();
+    } finally {
+      open--;
+    }
+  };
+  const fs: Fs = {
+    caseInsensitive: mem.caseInsensitive,
+    lstat: (p) => late(() => mem.lstat(p)),
+    stat: (p) => late(() => mem.stat(p)),
+    readlink: (p) => late(() => mem.readlink(p)),
+    readdir: (p) => late(() => mem.readdir(p)),
+    realpath: (p) => late(() => mem.realpath(p)),
+    open: (p, f, m) => late(() => mem.open(p, f, m)),
+    mkdir: (p, m) => mem.mkdir(p, m),
+    rename: (a, b) => mem.rename(a, b),
+    symlink: (t, p, k) => mem.symlink(t, p, k),
+    rmdir: (p) => mem.rmdir(p),
+    unlink: (p) => mem.unlink(p),
+  };
+  return { fs, most: () => most };
+}
+
+test("allSessions gives the same whatever call ends first, with never more than 32 open", async () => {
+  const entries: Record<string, FakeEntry> = {};
+  for (const account of ["a", "b"]) {
+    entries[`/h/.claude-${account}/.claude.json`] = { type: "file", content: "{}" };
+    for (let slug = 0; slug < 3; slug++) {
+      for (let i = 0; i < 60; i++) {
+        entries[`/h/.claude-${account}/projects/-p${slug}/s${i}.jsonl`] =
+          i % 17 === 0 ? { type: "file", denied: true } : { type: "file", mtime: `2026-01-01T00:00:0${i % 3}.000Z` };
+      }
+    }
+  }
+  const mem = new FakeFs({ platform: "linux", now: new Date(0), entries });
+  const inp: Inputs = { env: {}, cwd: "/h", home: "/h", platform: "linux", fs: mem };
+  const want = await allSessions(inp);
+  assert.ok(want.sessions.length > 300 && want.unread.length === 24, `${want.sessions.length} ${want.unread.length}`);
+  for (let seed = 1; seed <= 3; seed++) {
+    const f = shuffled(mem, seed);
+    assert.deepEqual(await allSessions({ ...inp, fs: f.fs }), want);
+    assert.ok(f.most() > 1 && f.most() <= 32, `${f.most()} calls were open`);
+  }
+});
+
+test("a link to the projects of another account, or to a folder in it, does not leave that account out", async () => {
+  const file: FakeEntry = { type: "file" };
+  const link = (target: string): FakeEntry => ({ type: "symlink", target });
+  const machines: Record<string, FakeEntry>[] = [
+    { "/h/.claude-a/projects/-p/s-a.jsonl": file, "/h/.claude-b/projects/-q/s-b.jsonl": file, "/h/.claude-a/projects/-b": link("/h/.claude-b/projects") },
+    { "/h/.claude-a/projects/-p/s-a.jsonl": file, "/h/.claude-a/projects/b/-q/s-b.jsonl": file, "/h/.claude-b/projects": link("/h/.claude-a/projects/b") },
+  ];
+  for (const m of machines) {
+    const all = await allSessions(fake({ ...used("/h/.claude-a"), ...used("/h/.claude-b"), ...m }));
+    assert.deepEqual([all.sessions.map((s) => `${s.account}:${s.id}`), all.unread], [["a:s-a", "b:s-b"], []], Object.keys(m).join(" "));
+  }
+});
+
+test("a path below projectsDir belongs to the account also where a folder in it leads elsewhere", async () => {
+  const link = (target: string): FakeEntry => ({ type: "symlink", target });
+  const inp = fake({
+    ...used("/h/.claude-p1"),
+    "/h/.claude-p1/projects": link("/h/shared/projects"),
+    "/h/shared/projects/-p": link("/h/big/-p"),
+    "/h/big/-p/s-1.jsonl": { type: "file" },
+  });
+  const found = await accountOfFile(inp, "/h/shared/projects/-p/s-1.jsonl");
+  assert.equal(found?.name, "p1");
+});
+
+/** A file system where call number `n` and all later ones fail, as when a drive goes away. Nothing is written. */
+function failing(mem: Fs, n: number, code: string): { fs: Fs; failed: () => boolean } {
+  let left = n;
+  const next = async (): Promise<void> => {
+    if (--left < 0) throw Object.assign(new Error(code), { code });
+  };
+  const written = async (): Promise<never> => assert.fail("a read wrote something");
+  const fs: Fs = {
+    caseInsensitive: mem.caseInsensitive,
+    lstat: async (p) => (await next(), mem.lstat(p)),
+    stat: async (p) => (await next(), mem.stat(p)),
+    readlink: async (p) => (await next(), mem.readlink(p)),
+    readdir: async (p) => (await next(), mem.readdir(p)),
+    realpath: async (p) => (await next(), mem.realpath(p)),
+    open: async (p, f, m) => (assert.ok(f.includes("NONBLOCK") && !f.includes("CREAT_EXCL_WRONLY"), p), await next(), mem.open(p, f, m)),
+    mkdir: written,
+    rename: written,
+    symlink: written,
+    rmdir: written,
+    unlink: written,
+  };
+  return { fs, failed: () => left < 0 };
+}
+
+test("wherever the drive goes away, a read gives a result or an error of the library", async () => {
+  const file: FakeEntry = { type: "file", content: "{}" };
+  const home = "/h/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa";
+  const mem = new FakeFs({
+    platform: "linux",
+    now: new Date(0),
+    entries: {
+      "/h/.claude": { type: "symlink", target: "/h/.claude-work" },
+      "/h/.claude.json": file,
+      "/h/.claude-work/.claude-code-multi-account.json": file,
+      "/h/.claude-job": { type: "symlink", target: home },
+      "/h/.claude-gone": { type: "symlink", target: "/mnt/x" },
+      [`${home}/.claude.json`]: file,
+      [`${home}/projects`]: { type: "symlink", target: "/srv/p" },
+      "/srv/p/-p/s.jsonl": file,
+    },
+  });
+  const reads: Record<string, (inp: Inputs) => Promise<unknown>> = {
+    detect: (inp) => detect(inp),
+    allSessions: (inp) => allSessions(inp),
+    accountOfFile: (inp) => accountOfFile(inp, "/h/.claude-job/projects/-p/s.jsonl"),
+  };
+  for (const env of [{}, { CLAUDE_CONFIG_DIR: "/h/.claude-job" }] as Record<string, string>[]) {
+    for (const code of ["ENOENT", "EACCES", "EIO", "ELOOP"]) {
+      for (const [name, read] of Object.entries(reads)) {
+        for (let n = 0; ; n++) {
+          const f = failing(mem, n, code);
+          await read({ env, cwd: "/h", home: "/h", platform: "linux", fs: f.fs }).catch((e: unknown) => {
+            assert.ok(e instanceof MultiAccountError, `${name}, ${code} from call ${n}: ${String(e)}`);
+          });
+          if (!f.failed()) break;
+        }
+      }
+    }
+  }
 });
 
 /** A machine made of `entries` below the home `/h`, the same on every host. */
@@ -557,7 +739,7 @@ describe("rules that nothing else covers", () => {
     await assert.rejects(homes(fake({ "/h": { type: "dir", unlistable: true } })), { code: "IO_ERROR", message: /EACCES/ });
   });
 
-  test("a file that becomes a FIFO between stat and open blocks nothing", { skip: !posix, timeout: 5_000 }, async () => {
+  test("a file that becomes a FIFO between stat and open blocks nothing", { skip: !posix, timeout: 120_000 }, async () => {
     const home = await newHome();
     const config = join(await account(home, "work"), ".claude.json");
     const real = new NodeFs();

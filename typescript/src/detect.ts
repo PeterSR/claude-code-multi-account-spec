@@ -1,7 +1,7 @@
 import { byteCompare, fold } from "./bytes.js";
 import { Ctx, isValidName } from "./ctx.js";
 import type { Entry } from "./ctx.js";
-import { envDelta, keptDelta, launchDelta, readSettings } from "./env.js";
+import { envDelta, keptDelta, launchDelta, overriddenBy, readSettings } from "./env.js";
 import { guarded, MultiAccountError, sortWarnings } from "./errors.js";
 import type { Warning } from "./errors.js";
 import { fsCode, identityKey } from "./fs.js";
@@ -62,16 +62,41 @@ export class Describer {
     return this.logins ? loginAt(this.ctx, globalConfig) : null;
   }
 
+  /** What a person calls an account: its name, else its directory, with `~` for the home directory. */
+  private label(name: string | null, dir: string): string {
+    if (name !== null) return name;
+    const { P, fs } = this.ctx;
+    const [d, home] = [P.normalize(dir), P.normalize(this.ctx.home)];
+    const [a, b] = fs.caseInsensitive ? [fold(d), fold(home)] : [d, home];
+    const stem = (s: string): string => (s.endsWith(P.sep) ? s.slice(0, -P.sep.length) : s);
+    if (a === b) return "~";
+    return a.startsWith(stem(b) + P.sep) ? `~${d.slice(stem(home).length)}` : d;
+  }
+
+  /** Where the transcripts of a config directory are. Several can share one by a link. */
+  private projectsDir(configDir: string): Promise<string> {
+    return this.ctx.key(this.ctx.P.join(configDir, "projects"));
+  }
+
+  /** What replaces the login of an account that is started with its `launchEnv`, null without logins. */
+  private async stillOverriddenBy(configDir: string): Promise<string[] | null> {
+    if (!this.logins) return null;
+    return (await overriddenBy(this.ctx, configDir)).filter((k) => k !== "CLAUDE_SECURESTORAGE_CONFIG_DIR");
+  }
+
   private async describe(e: Entry, configDir: string, globalConfig: string, launchEnv: LaunchEnv): Promise<DetectedAccount> {
     return {
       name: e.name,
+      label: this.label(e.name, configDir),
       home: e.home,
       kind: this.ctx.kindOf(e),
       aliases: this.ctx.aliasesOf(e),
       configDir,
+      projectsDir: await this.projectsDir(configDir),
       globalConfig,
       login: await this.loginUnlessLeftOut(globalConfig),
       launchEnv,
+      overriddenBy: await this.stillOverriddenBy(configDir),
       key: await this.ctx.key(configDir),
     };
   }
@@ -81,13 +106,16 @@ export class Describer {
     const globalConfig = await this.ctx.globalConfigForHome(dir);
     return {
       name: null,
+      label: this.label(null, dir),
       home: null,
       kind: "custom",
       aliases: [],
       configDir: dir,
+      projectsDir: await this.projectsDir(dir),
       globalConfig,
       login: await this.loginUnlessLeftOut(globalConfig),
       launchEnv: launchDelta(this.ctx, null, dir),
+      overriddenBy: await this.stillOverriddenBy(dir),
       key: await this.ctx.key(dir),
     };
   }
@@ -121,7 +149,8 @@ export class Describer {
     const d = (await this.ctx.entry("default")) as Entry;
     const e = d.rep ?? d;
     if (await this.ctx.slotManaged()) return this.detected(e);
-    return { ...(await this.asDefault(e)), configDir: this.ctx.defaultHome() };
+    const configDir = this.ctx.defaultHome();
+    return { ...(await this.asDefault(e)), configDir, projectsDir: await this.projectsDir(configDir) };
   }
 
   /** `plainClaude`, null when `default` is not used. */
@@ -187,7 +216,7 @@ export class Describer {
     const isThere = (p: string): Promise<boolean> => ctx.fs.lstat(p).then(() => true, () => false);
     const cannot = async (e: Entry, kind: UnavailableAccount["kind"], name: string | null): Promise<void> => {
       const state = e.state as UnavailableAccount["state"];
-      unavailable.push({ name, home: e.home, kind, configDir: e.dir, state, key: await ctx.key(e.dir) });
+      unavailable.push({ name, label: this.label(name, e.dir), home: e.home, kind, configDir: e.dir, state, key: await ctx.key(e.dir) });
       seen ||= e.name !== "default" || (await isThere(e.dir));
     };
     for (const e of await ctx.counted()) accounts.push(await this.detected(e));
@@ -249,12 +278,13 @@ export class Describer {
       if (mapped === "default") entry = entry?.rep ?? entry;
       const e = entry as Entry;
       Object.assign(c, { name: e.name, home: e.home, kind: ctx.kindOf(e), aliases: ctx.aliasesOf(e), launchEnv: await keptDelta(ctx, mapped, v) });
+      c.label = this.label(c.name, v);
     }
     // the key of the account that v means, which can be another spelling of its directory than v
     const key = entry ? await ctx.key((entry.rep ?? entry).dir) : c.key;
     for (const a of accounts) {
       if (a.key !== c.key && a.key !== key && !(await ctx.sameDir(a.configDir, v))) continue;
-      c.key = a.key;
+      [c.key, c.label] = [a.key, a.label];
       if (mapped === null) Object.assign(c, { name: a.name, home: a.home, kind: a.kind, aliases: [...a.aliases] });
       return c;
     }
@@ -267,31 +297,47 @@ export class Describer {
     }
     if (u.found) {
       const f = u.found;
-      c.key = f.key;
+      [c.key, c.label] = [f.key, f.label];
       if (mapped === null) Object.assign(c, { name: f.name, home: f.home, kind: f.kind, aliases: u.aliases });
       return c;
     }
     const reachable = await ctx.fs.stat(v).then(() => true, () => false);
     if (!reachable || (await ctx.closed(v))) {
-      unavailable.push({ name: c.name, home: c.home, kind: c.kind, configDir: v, state: "unreadable", key: c.key });
+      unavailable.push({ name: c.name, label: c.label, home: c.home, kind: c.kind, configDir: v, state: "unreadable", key: c.key });
     } else if (entry) {
-      accounts.push(await this.detected(entry.rep ?? entry));
+      const listed = await this.detected(entry.rep ?? entry);
+      c.label = listed.label;
+      accounts.push(listed);
     } else {
       accounts.push({ ...c });
     }
     return c;
   }
 
-  /** The account of a directory (A2 `accountAt`). */
-  async accountAt(dir: string): Promise<DetectedAccount> {
-    const { ctx } = this;
+  /** `detect` without logins, and without an error for what it does not find. */
+  async detectQuick(): Promise<Detected> {
     const wanted = this.logins;
-    this.logins = false; // of the others
-    const { detected: d } = await this.survey();
+    this.logins = false;
+    const { detected } = await this.survey();
     this.logins = wanted;
+    return detected;
+  }
+
+  /** Fills in the state of the directory. */
+  async stated(account: DetectedAccount): Promise<AccountOfDirectory> {
+    const { state, isDir } = await this.ctx.entryState(account.configDir);
+    return { ...account, state: state === "unreadable" ? state : state === "ok" && isDir ? "ok" : "missing" };
+  }
+
+  /** The account of a directory (A2 `accountAt`), given what `detect` says. */
+  async accountAt(dir: string, d: Detected): Promise<DetectedAccount> {
+    const { ctx } = this;
     const key = await ctx.key(dir);
     for (const a of d.accounts) {
-      if (a.key === key || (await ctx.sameDir(a.configDir, dir))) return { ...a, login: await this.loginUnlessLeftOut(a.globalConfig) };
+      if (a.key === key || (await ctx.sameDir(a.configDir, dir))) {
+        // `d` can have been made with or without these
+        return { ...a, login: await this.loginUnlessLeftOut(a.globalConfig), overriddenBy: await this.stillOverriddenBy(a.configDir) };
+      }
     }
     // an account that is not listed: it has not been used yet, or cannot be looked into
     const m = (await mapping(ctx, dir)).account;
@@ -302,7 +348,7 @@ export class Describer {
     const { found: u, aliases } = await unavailableAt(ctx, d.unavailable, key);
     const def = await ctx.key(ctx.defaultHome());
     if (u && u.name !== "default") {
-      return { ...(await this.custom(u.configDir)), name: u.name, home: u.home, kind: u.kind, aliases };
+      return { ...(await this.custom(u.configDir)), name: u.name, label: u.label, home: u.home, kind: u.kind, aliases };
     }
     if (u || key === def || (ctx.fs.caseInsensitive && fold(key) === fold(def))) {
       return this.detected((await ctx.entry("default")) as Entry);
@@ -390,15 +436,15 @@ function requireAbsolute(ctx: Ctx, dir: string): void {
  * `accountAt(dir, {logins})` (A2): the account of a directory, for a program that has stored a path. It is what `detect`
  * gives for that directory, under whichever path, and else a custom one whose `launchEnv` starts Claude Code on the path
  * as given. The directory can be missing. `INVALID_ENTRY` for a path that is not absolute. It looks for all accounts
- * each time: for many paths, compare `configDirKey` with the keys of `detect` first.
+ * each time: for many paths, compare `configDirKey` with the keys of `detect` first. It takes any path for a config
+ * directory: for a transcript or another file in one, use `accountOfFile`.
  */
 export function accountAt(inputs: Inputs, dir: string, opts: DetectOptions = {}): Promise<AccountOfDirectory> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
     requireAbsolute(ctx, dir);
-    const account = await new Describer(ctx, opts.logins !== false).accountAt(dir);
-    const { state, isDir } = await ctx.entryState(account.configDir);
-    return { ...account, state: state === "unreadable" ? state : state === "ok" && isDir ? "ok" : "missing" };
+    const describer = new Describer(ctx, opts.logins !== false);
+    return describer.stated(await describer.accountAt(dir, await describer.detectQuick()));
   });
 }
 

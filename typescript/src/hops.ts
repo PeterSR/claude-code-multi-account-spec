@@ -4,7 +4,7 @@ import { Ctx, isObject, MAX_JSON_BYTES, validHomeId } from "./ctx.js";
 import type { Entry } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { fsCode } from "./fs.js";
-import { fastForwardState, handoverSession, surveyHandover } from "./handover.js";
+import { fastForwardState, handoverSession, surveyHandover, notMoved } from "./handover.js";
 import type { TargetHolds } from "./handover.js";
 import { statusFor } from "./sessions.js";
 import { identity } from "./identity.js";
@@ -56,6 +56,8 @@ export interface MoveResult {
   hop: HopRecord;
   copied: string[];
   skipped: string[];
+  /** That of `HandoverResult`: old transcripts in the target to tell the user about. */
+  kept?: string[];
   resume: Resume;
 }
 
@@ -92,7 +94,13 @@ async function homeOfSession(ctx: Ctx, r: SessionRef): Promise<SessionRef> {
   if (homes.length > 1) {
     const holding: Entry[] = [];
     for (const e of homes) if ((await locateIn(ctx, r.sessionId, e.name)).length > 0) holding.push(e);
-    if (holding.length === 0) throw new MultiAccountError("SESSION_NOT_FOUND", `session ${r.sessionId} not found in ${r.account}`);
+    if (holding.length === 0) {
+      for (const e of homes) {
+        const why = await notMoved(ctx, r.sessionId, e.name, e.dir);
+        if (why.code === "SOURCE_BLOCKED") throw why;
+      }
+      throw new MultiAccountError("SESSION_NOT_FOUND", `session ${r.sessionId} not found in ${r.account}`);
+    }
     if (holding.length > 1) {
       throw new MultiAccountError("REFERENCE_AMBIGUOUS", `session ${r.sessionId} is in several homes of ${r.account}: ${holding.map((e) => e.name).join(", ")}`);
     }
@@ -135,7 +143,7 @@ async function checkMove(ctx: Ctx, inputs: Inputs, ref: string, to: string): Pro
   const sv = await surveyHandover(ctx, sessionId, account, to); // IO_ERROR as in a handover, before "not found"
   const entries = await locateIn(ctx, sessionId, await representative(ctx, account));
   const first = entries[0];
-  if (first === undefined) throw new MultiAccountError("SESSION_NOT_FOUND", `session ${sessionId} not found in ${account}`);
+  if (first === undefined) throw await notMoved(ctx, sessionId, account, await ctx.configHome(account), to, await ctx.configHome(to));
   const source = first.loc;
   const { holds } = await fastForwardState(ctx, sessionId, sv);
   const sourceStatus = await statusFor(ctx, await ctx.configHome(account), sessionId);
@@ -226,7 +234,8 @@ export function moveSession(inputs: Inputs, ref: string, to: string, opts: MoveO
       },
     };
     await writeHop(ctx, inputs, hop);
-    return { hop, copied: moved.copied, skipped: moved.skipped, resume: p.plan.resume };
+    const { copied, skipped, kept } = moved;
+    return { hop, copied, skipped, ...(kept ? { kept } : {}), resume: p.plan.resume };
   });
 }
 

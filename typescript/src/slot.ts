@@ -1,4 +1,4 @@
-import { removeLink, withLock } from "./atomic.js";
+import { locked, removeLink } from "./atomic.js";
 import { Ctx, isValidName, validReference } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { fsCode, isLink } from "./fs.js";
@@ -103,7 +103,7 @@ async function probeLinks(ctx: Ctx): Promise<void> {
     if (ctx.inputs.platform === "win32") throw new MultiAccountError("SLOT_UNSUPPORTED", "this process cannot create file symlinks");
     throw new MultiAccountError("IO_ERROR", "cannot create a symlink in the home directory", ctx.home);
   }
-  await removeLink(ctx, probe).catch(() => undefined);
+  await removeLink(ctx, probe);
 }
 
 /**
@@ -113,102 +113,204 @@ async function probeLinks(ctx: Ctx): Promise<void> {
  * recomputed `slot()`.
  */
 export function adopt(inputs: Inputs, name: string, opts: SlotOptions = {}): Promise<SlotInfo> {
-  return guarded(async () => {
-    const ctx = new Ctx(inputs);
-    const { P, fs } = ctx;
-    if ((await slotState(ctx)).state === "unsupported") throw new MultiAccountError("SLOT_UNSUPPORTED", "slot is unsupported here");
-    requireSlotName(name);
-    await checkNewName(ctx, name);
-    if ((await slotState(ctx)).state !== "unmanaged") throw new MultiAccountError("SLOT_STATE", "the slot is not unmanaged");
-    await checkFree(ctx, name);
-    const L = P.join(ctx.home, ".claude");
-    const J = P.join(ctx.home, ".claude.json");
-    const haveL = (await lstatOrNull(ctx, L)) !== null;
-    const jn = await lstatOrNull(ctx, J);
-    const innerPath = P.join(L, ".claude.json");
-    const inner = haveL ? await lstatOrNull(ctx, innerPath) : null;
-    if (jn !== null && inner !== null) {
-      throw new MultiAccountError("SLOT_CONFLICT", "both ~/.claude.json and ~/.claude/.claude.json exist", innerPath);
+  return guarded(() =>
+    locked(inputs, async (ctx) => {
+      const had = await adoptable(ctx, name);
+      const run = async (): Promise<SlotInfo> => {
+        await notInUse(ctx, await ctx.configHome("default"), opts.force === true, opts.exemptPids ?? []);
+        await probeLinks(ctx);
+        await adoptInto(ctx, name, had);
+        return slotState(new Ctx(inputs)); // discovery again: the slot may have changed what it finds
+      };
+      return { lock: slotLock(ctx), run };
+    }),
+  );
+}
+
+const slotLock = (ctx: Ctx): string => ctx.P.join(ctx.home, ".claude-slot.lock");
+
+/** Which of `~/.claude` and `~/.claude.json` are there. */
+interface SlotHas {
+  dir: boolean;
+  config: boolean;
+}
+
+/** The checks of `adopt`. */
+async function adoptable(ctx: Ctx, name: string): Promise<SlotHas> {
+  const { P } = ctx;
+  if ((await slotState(ctx)).state === "unsupported") throw new MultiAccountError("SLOT_UNSUPPORTED", "slot is unsupported here");
+  requireSlotName(name);
+  await checkNewName(ctx, name);
+  if ((await slotState(ctx)).state !== "unmanaged") throw new MultiAccountError("SLOT_STATE", "the slot is not unmanaged");
+  await checkFree(ctx, name);
+  const L = P.join(ctx.home, ".claude");
+  const J = P.join(ctx.home, ".claude.json");
+  const haveL = (await lstatOrNull(ctx, L)) !== null;
+  const jn = await lstatOrNull(ctx, J);
+  const innerPath = P.join(L, ".claude.json");
+  const inner = haveL ? await lstatOrNull(ctx, innerPath) : null;
+  if (jn !== null && inner !== null) {
+    throw new MultiAccountError("SLOT_CONFLICT", "both ~/.claude.json and ~/.claude/.claude.json exist", innerPath);
+  }
+  if (jn !== null && jn.type !== "file") throw new MultiAccountError("SLOT_TARGET_INVALID", "~/.claude.json is not a regular file", J);
+  if (jn === null && inner !== null && inner.type !== "file") {
+    throw new MultiAccountError("SLOT_TARGET_INVALID", "~/.claude/.claude.json is not a regular file", innerPath);
+  }
+  const credPath = P.join(L, ".credentials.json");
+  const cred = haveL ? await lstatOrNull(ctx, credPath) : null;
+  if (cred !== null && isLink(cred.type)) {
+    throw new MultiAccountError("SLOT_TARGET_INVALID", "~/.claude/.credentials.json is a link", credPath);
+  }
+  return { dir: haveL, config: jn !== null };
+}
+
+/** Undoes a rename, never over what somebody has made there in the meantime. */
+async function renameBack(ctx: Ctx, from: string, to: string): Promise<boolean> {
+  try {
+    if ((await ctx.lookAt(to)) !== null) return false;
+    await ctx.fs.rename(from, to);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function linksTo(ctx: Ctx, path: string, target: string): Promise<boolean> {
+  return ctx.fs.readlink(path).then(
+    (t) => ctx.linkTarget(t) === target,
+    () => false,
+  );
+}
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** Makes the changes of `adopt`, or none. When something cannot go back, the error says where it is. */
+async function adoptInto(ctx: Ctx, name: string, had: SlotHas): Promise<void> {
+  const { P, fs } = ctx;
+  const L = P.join(ctx.home, ".claude");
+  const J = P.join(ctx.home, ".claude.json");
+  const { id, dir: A } = await newHomeDir(ctx);
+  let AJ = P.join(A, ".claude.json");
+  let [configMoved, named, linked] = [false, false, false];
+  const fail = async (cause: unknown): Promise<unknown> => {
+    // a link that was made here, unless something else has taken its place
+    if (linked && (await linksTo(ctx, L, A))) await removeLink(ctx, L).catch(() => undefined);
+    if (named) await dropLink(ctx, name).catch(() => undefined);
+    const configBack = !configMoved || (await renameBack(ctx, AJ, J));
+    const paths: string[] = [];
+    const left: string[] = [];
+    if (!had.dir) await fs.rmdir(A).catch(() => undefined); // fails when it is not empty
+    else if (await renameBack(ctx, A, L)) AJ = P.join(L, ".claude.json");
+    else {
+      paths.push(A);
+      left.push(`${L} is now ${A}`);
     }
-    if (jn !== null && jn.type !== "file") throw new MultiAccountError("SLOT_TARGET_INVALID", "~/.claude.json is not a regular file", J);
-    if (jn === null && inner !== null && inner.type !== "file") {
-      throw new MultiAccountError("SLOT_TARGET_INVALID", "~/.claude/.claude.json is not a regular file", innerPath);
+    if (!configBack) {
+      paths.push(AJ);
+      left.push(`${J} is now ${AJ}`);
     }
-    const credPath = P.join(L, ".credentials.json");
-    const cred = haveL ? await lstatOrNull(ctx, credPath) : null;
-    if (cred !== null && isLink(cred.type)) {
-      throw new MultiAccountError("SLOT_TARGET_INVALID", "~/.claude/.credentials.json is a link", credPath);
+    const [first] = paths;
+    if (first === undefined) return cause;
+    return new MultiAccountError("IO_ERROR", `${left.join(" and ")}, and could not be put back: ${message(cause)}`, first);
+  };
+  if (had.dir) await fs.rename(L, A);
+  else await fs.mkdir(A, 0o700);
+  try {
+    if (had.config) {
+      await fs.rename(J, AJ);
+      configMoved = true;
     }
-    await withLock(ctx, P.join(ctx.home, ".claude-slot.lock"), async () => {
-      await notInUse(ctx, await ctx.configHome("default"), opts.force === true, opts.exemptPids ?? []);
-      await probeLinks(ctx);
-      const { id, dir: A } = await newHomeDir(ctx);
-      const undo: (() => Promise<void>)[] = [];
-      try {
-        if (haveL) {
-          await fs.rename(L, A);
-          undo.push(() => fs.rename(A, L));
-        } else {
-          await fs.mkdir(A, 0o700);
-          undo.push(() => fs.rmdir(A));
-        }
-        if (jn !== null) {
-          await fs.rename(J, P.join(A, ".claude.json"));
-          undo.push(() => fs.rename(P.join(A, ".claude.json"), J));
-        }
-        await writeAlias(ctx, id, A, name);
-        undo.push(() => dropLink(ctx, name));
-        await fs.symlink(A, L, "dir");
-        undo.push(() => removeLink(ctx, L));
-        await fs.symlink(P.join(A, ".claude.json"), J, "file");
-      } catch (e) {
-        for (const u of undo.reverse()) await u().catch(() => undefined);
-        throw e;
-      }
-    });
-    return slotState(new Ctx(inputs)); // discovery again: the slot may have changed what it finds
-  });
+    await writeAlias(ctx, id, A, name);
+    named = true;
+    await fs.symlink(A, L, "dir");
+    linked = true;
+    await fs.symlink(AJ, J, "file");
+  } catch (e) {
+    throw await fail(e);
+  }
 }
 
 /**
  * `activate(name, {force})`: re-points a managed slot straight at the directory of a managed home, under the slot lock, refusing while a session in the
  * current slot account is live (B7). `~/.claude.json` is replaced first, then `~/.claude`; on Windows, where a
- * rename cannot replace a junction, the link is removed and created again. Returns the recomputed `slot()`.
+ * rename cannot replace a junction, the link is removed and created again. When `~/.claude` cannot be replaced,
+ * `~/.claude.json` is put back, or the error says where it has to lead. Returns the recomputed `slot()`.
  */
 export function activate(inputs: Inputs, name: string, opts: SlotOptions = {}): Promise<SlotInfo> {
-  return guarded(async () => {
-    const ctx = new Ctx(inputs);
-    const { P, fs } = ctx;
-    const s = await slotState(ctx);
-    if (s.state === "unsupported") throw new MultiAccountError("SLOT_UNSUPPORTED", "slot is unsupported here");
-    requireSlotName(name);
-    const target = await ctx.gate(name);
-    if (s.state !== "managed" || s.name === null) throw new MultiAccountError("SLOT_STATE", "the slot is not managed");
-    const current = s.name;
-    const A = await ctx.realDir(target);
-    for (const f of [".credentials.json", ".claude.json"]) {
-      const p = P.join(A, f);
-      const st = await lstatOrNull(ctx, p);
-      if (st !== null && (f === ".credentials.json" ? isLink(st.type) : st.type !== "file")) {
-        throw new MultiAccountError("SLOT_TARGET_INVALID", `${f} of ${target.name} cannot be used in the slot`, p);
-      }
+  return guarded(() =>
+    locked(inputs, async (ctx) => {
+      const { current, dir } = await activatable(ctx, name);
+      const run = async (): Promise<SlotInfo> => {
+        await notInUse(ctx, await ctx.configHome(current), opts.force === true, opts.exemptPids ?? []);
+        await repoint(ctx, dir);
+        return slotState(new Ctx(inputs)); // discovery again: the slot may have changed what it finds
+      };
+      return { lock: slotLock(ctx), run };
+    }),
+  );
+}
+
+/** The checks of `activate`. It gives the account in the slot and the directory the slot is to lead to. */
+async function activatable(ctx: Ctx, name: string): Promise<{ current: string; dir: string }> {
+  const s = await slotState(ctx);
+  if (s.state === "unsupported") throw new MultiAccountError("SLOT_UNSUPPORTED", "slot is unsupported here");
+  requireSlotName(name);
+  const target = await ctx.gate(name);
+  if (s.state !== "managed" || s.name === null) throw new MultiAccountError("SLOT_STATE", "the slot is not managed");
+  const dir = await ctx.realDir(target);
+  for (const f of [".credentials.json", ".claude.json"]) {
+    const p = ctx.P.join(dir, f);
+    const st = await lstatOrNull(ctx, p);
+    if (st !== null && (f === ".credentials.json" ? isLink(st.type) : st.type !== "file")) {
+      throw new MultiAccountError("SLOT_TARGET_INVALID", `${f} of ${target.name} cannot be used in the slot`, p);
     }
-    const L = P.join(ctx.home, ".claude");
-    const J = P.join(ctx.home, ".claude.json");
-    await withLock(ctx, P.join(ctx.home, ".claude-slot.lock"), async () => {
-      await notInUse(ctx, await ctx.configHome(current), opts.force === true, opts.exemptPids ?? []);
-      const tj = `${J}.tmp.${ctx.tempId()}`;
-      await fs.symlink(P.join(A, ".claude.json"), tj, "file");
-      await fs.rename(tj, J);
-      if (ctx.inputs.platform === "win32") {
-        await removeLink(ctx, L);
-        await fs.symlink(A, L, "dir");
-      } else {
-        const tl = `${L}.tmp.${ctx.tempId()}`;
-        await fs.symlink(A, tl, "dir");
-        await fs.rename(tl, L);
-      }
-    });
-    return slotState(new Ctx(inputs)); // discovery again: the slot may have changed what it finds
-  });
+  }
+  return { current: s.name, dir };
+}
+
+/** Creates a link under a temporary name and renames it over `path`. */
+async function renameOver(ctx: Ctx, target: string, path: string, kind: "file" | "dir"): Promise<void> {
+  const tmp = `${path}.tmp.${ctx.tempId()}`;
+  await ctx.fs.symlink(target, tmp, kind);
+  try {
+    await ctx.fs.rename(tmp, path);
+  } catch (e) {
+    await removeLink(ctx, tmp).catch(() => undefined);
+    throw e;
+  }
+}
+
+/** Removes `~/.claude` and makes it again, for Windows, where a rename cannot replace a junction. */
+async function remake(ctx: Ctx, target: string, path: string): Promise<void> {
+  const old = await ctx.fs.readlink(path);
+  await removeLink(ctx, path);
+  try {
+    await ctx.fs.symlink(target, path, "dir");
+  } catch (e) {
+    try {
+      await ctx.fs.symlink(old, path, "dir");
+    } catch {
+      throw new MultiAccountError("IO_ERROR", `${path} was removed and has to be made a link to ${old} again: ${message(e)}`, path);
+    }
+    throw e;
+  }
+}
+
+/** Points both links of a managed slot at a directory, or leaves both as they are. */
+async function repoint(ctx: Ctx, dir: string): Promise<void> {
+  const L = ctx.P.join(ctx.home, ".claude");
+  const J = ctx.P.join(ctx.home, ".claude.json");
+  const AJ = ctx.P.join(dir, ".claude.json");
+  const was = await ctx.fs.readlink(J);
+  await renameOver(ctx, AJ, J, "file");
+  try {
+    if (ctx.inputs.platform === "win32") await remake(ctx, dir, L);
+    else await renameOver(ctx, dir, L, "dir");
+  } catch (cause) {
+    if (await linksTo(ctx, J, AJ)) {
+      const back = await renameOver(ctx, was, J, "file").then(() => true, () => false);
+      if (back) throw cause;
+    }
+    throw new MultiAccountError("IO_ERROR", `${J} could not be put back and has to be made a link to ${was} again: ${message(cause)}`, J);
+  }
 }

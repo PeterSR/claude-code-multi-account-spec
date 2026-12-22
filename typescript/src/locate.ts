@@ -6,7 +6,7 @@ import { guarded, MultiAccountError } from "./errors.js";
 import { projectSlug } from "./project.js";
 import { SESSION_ID } from "./sessionref.js";
 import { readSessionsIn } from "./sessions.js";
-import type { AccountArg, Inputs } from "./types.js";
+import type { AccountArg, Detected, Inputs } from "./types.js";
 
 const MAX_LINE_BYTES = 65536;
 
@@ -97,7 +97,8 @@ export interface Searched {
 /**
  * `locateSession(id, accounts?, {scan})` (B4): finds a session in every account in `accounts` of `detect`, or in the
  * given ones, which can be new. These are references and account objects, mixed; a directory is searched once. One entry
- * per project folder that holds `<id>.jsonl` as a regular file; folders and transcripts that are links are skipped.
+ * per project folder that holds `<id>.jsonl` as a regular file. Links to folders are followed, as Claude Code does, and a
+ * transcript that is a link is skipped. A folder that two accounts share gives an entry for each, since each can resume it.
  * Newest transcript first, then account (one without a name last), then `configDir`, then folder. No match is an empty
  * list. `INVALID_SESSION_ID` for an id that fails the grammar; a transcript that cannot be read is `IO_ERROR`, and so,
  * without `accounts`, is a directory that has to be listed to know them and cannot be. With `scan: false` no transcript
@@ -114,16 +115,22 @@ export function locateSession(
       throw new MultiAccountError("INVALID_SESSION_ID", `invalid session id: ${JSON.stringify(id)}`);
     }
     const ctx = new Ctx(inputs);
-    const search = accounts == null ? await everywhere(ctx) : await searchedIn(ctx, accounts);
-    return (await locateAmong(ctx, id, search, opts.scan !== false)).map((l) => l.loc);
+    const search = accounts == null ? (await everywhere(ctx)).accounts : await searchedIn(ctx, accounts);
+    return (await locateAmong(ctx, id, search, opts.scan !== false, leadsToDir(ctx))).map((l) => l.loc);
   });
 }
 
-/** The accounts of `detect`. It is an error when they cannot all be known. */
-export async function everywhere(ctx: Ctx): Promise<Searched[]> {
+/** What `detect` gives, without logins. It is an error when the accounts cannot all be known. */
+export async function everywhere(ctx: Ctx): Promise<Detected> {
   await ctx.requireListed(ctx.accountDirs());
-  return (await new Describer(ctx, false).survey()).detected.accounts;
+  return new Describer(ctx, false).detectQuick();
 }
+
+/** Whether a path is a directory or a link to one. Claude Code follows links to its project folders. */
+const leadsToDir = (ctx: Ctx) => (path: string): Promise<boolean> => ctx.fs.stat(path).then((st) => st.type === "dir", () => false);
+
+/** Whether a path itself is a directory, and no link to one: what moves sessions goes through no link. */
+const isPlainDir = (ctx: Ctx) => (path: string): Promise<boolean> => ctx.fs.lstat(path).then((st) => st.type === "dir", () => false);
 
 /** What `selectAccounts` gives for the references, and then the objects as they are. */
 async function searchedIn(ctx: Ctx, accounts: readonly AccountArg[]): Promise<Searched[]> {
@@ -151,14 +158,17 @@ export interface LocatedSession {
   derived: unknown[] | null;
 }
 
-/** `locateSession` in the account of that (representative) name, for a valid id. */
+/**
+ * `locateSession` in the account of that (representative) name, for a valid id. It finds nothing behind a link: this is
+ * for what moves sessions and follows their moves (B4 step 4).
+ */
 export async function locateIn(ctx: Ctx, id: string, name: string): Promise<LocatedSession[]> {
   const found = [...(await ctx.primaries()), ...ctx.lookedUpHomes()].filter((e) => e.name === name);
   // it may be there
   if (found.length === 0) await ctx.requireListed(ctx.nameDirs());
   const configDir = found.length > 0 ? await ctx.configHome(name) : "";
   const search = found.map((e) => ({ name, home: e.home, configDir }));
-  return (await locateAmong(ctx, id, search, true)) as LocatedSession[];
+  return (await locateAmong(ctx, id, search, true, isPlainDir(ctx))) as LocatedSession[];
 }
 
 /** Bytewise, and no name last. */
@@ -170,6 +180,7 @@ async function locateAmong(
   id: string,
   search: readonly Searched[],
   read: boolean,
+  isFolder: (path: string) => Promise<boolean>,
 ): Promise<{ loc: SessionLocation; derived: unknown[] | null }[]> {
   const { P, fs } = ctx;
   const rows: { ms: number; entry: { loc: SessionLocation; derived: unknown[] | null } }[] = [];
@@ -178,11 +189,11 @@ async function locateAmong(
     const projects = P.join(configDir, "projects");
     const hits: { slug: string; path: string; ms: number }[] = [];
     try {
-      if ((await fs.lstat(projects)).type !== "dir") continue;
+      if (!(await isFolder(projects))) continue;
       for (const slug of await fs.readdir(projects)) {
         try {
           const folder = P.join(projects, slug);
-          if ((await fs.lstat(folder)).type !== "dir") continue;
+          if (!(await isFolder(folder))) continue;
           const path = P.join(folder, `${id}.jsonl`);
           const st = await fs.lstat(path);
           if (st.type === "file") hits.push({ slug, path, ms: Math.floor(st.mtimeMs) });

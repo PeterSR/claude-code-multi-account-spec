@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   accountAt,
+  accountOfFile,
+  allSessions,
   applyEnv,
   canonicalPath,
   configDirKey,
@@ -192,6 +194,12 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
       return detect(inputs, logins);
     case "account_at":
       return accountAt(inputs, a["dir"] as string, logins);
+    case "account_of_file": {
+      const found = a["detected"] === true ? { detected: await detect(inputs, { logins: false }) } : {};
+      return { account: await accountOfFile(inputs, a["path"] as string, { ...logins, ...found }) };
+    }
+    case "all_sessions":
+      return allSessions(inputs);
     case "launch_env":
       return launchEnv(inputs, c.options ?? {});
     case "apply_env":

@@ -65,7 +65,13 @@ function counts(src: Readonly<Record<string, string | undefined>>, k: string): b
 }
 
 /** The string values of the `env` block of an account's `settings.json`, and whether it has an `apiKeyHelper`. */
-export async function readSettings(ctx: Ctx, configDir: string | null): Promise<{ settingsEnv: Record<string, string>; helper: boolean }> {
+export function readSettings(ctx: Ctx, configDir: string | null): Promise<{ settingsEnv: Record<string, string>; helper: boolean }> {
+  let s = ctx.settings.get(configDir ?? "");
+  if (s === undefined) ctx.settings.set(configDir ?? "", (s = parseSettings(ctx, configDir)));
+  return s;
+}
+
+async function parseSettings(ctx: Ctx, configDir: string | null): Promise<{ settingsEnv: Record<string, string>; helper: boolean }> {
   // a relative directory would be read against the working directory of the process
   const settings =
     configDir === null || !ctx.P.isAbsolute(configDir) ? undefined : await ctx.readJson(ctx.P.join(configDir, "settings.json"));
@@ -104,8 +110,9 @@ export async function overriddenBy(ctx: Ctx, configDir: string | null, clearAuth
 
 /**
  * `env(name)`: the environment delta to launch as an account (B1). Launch with this, never with
- * `CLAUDE_CONFIG_DIR=$HOME/.claude` for default. Also reports `overriddenBy`. It looks up where a name leads, but
- * does not need a name or home id to exist.
+ * `CLAUDE_CONFIG_DIR=$HOME/.claude` for default. Also reports `overriddenBy`. It does not check that the account
+ * exists: with a mistyped name Claude Code starts signed out in a new directory. To start an account that exists, use
+ * `selectAccounts` and the `launchEnv` of what it returns.
  */
 export function env(inputs: Inputs, name: string, opts: EnvOptions = {}): Promise<EnvResult> {
   return guarded(async () => {

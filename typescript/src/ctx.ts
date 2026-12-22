@@ -104,6 +104,8 @@ export class Ctx {
   private readonly extras = new Map<string, Entry>();
   private readonly listings = new Map<string, Promise<Listing>>();
   private managedSlot: Promise<boolean> | undefined;
+  /** What each `settings.json` says, so that it is read once in a call. */
+  readonly settings = new Map<string, Promise<{ settingsEnv: Record<string, string>; helper: boolean }>>();
   private homeNames: Map<string, string[]> | undefined;
   /** The environment, after A4 step 0 once something is resolved. */
   env: Env;

@@ -2,6 +2,7 @@ import { encodeUtf8 } from "./bytes.js";
 import { Ctx } from "./ctx.js";
 import { MultiAccountError } from "./errors.js";
 import { fsCode, isLink } from "./fs.js";
+import type { Inputs } from "./types.js";
 
 const STALE_MS = 10_000;
 const RETRY_STEP_MS = 100;
@@ -56,15 +57,42 @@ export async function withFileLock<T>(ctx: Ctx, file: string, fn: () => Promise<
 /** Runs `fn` holding the lock directory `lock`. */
 export async function withLock<T>(ctx: Ctx, lock: string, fn: () => Promise<T>): Promise<T> {
   await takeLock(ctx, lock);
-  let result: T;
   try {
-    result = await fn();
-  } catch (e) {
+    return await fn();
+  } finally {
+    // a lock that cannot be removed does not make a failure of what was done
     await ctx.fs.rmdir(lock).catch(() => undefined);
-    throw e;
   }
-  await ctx.fs.rmdir(lock);
-  return result;
+}
+
+/** What an operation is going to do: the lock it needs, null for none, and the changes, made with it held. */
+export interface Planned<T> {
+  lock: string | null;
+  run(): Promise<T>;
+}
+
+/** How often an operation starts again because it belongs under another lock by now. */
+const MAX_PLANS = 10;
+
+/**
+ * Runs an operation that takes a lock (A3, "look again under the lock"). `plan` makes every check and says what to do.
+ * It runs before the lock is taken, and again with a new `Ctx` once it is held, since whatever was seen before can be
+ * different by then. Only the second plan is carried out, so `plan` must not keep anything outside.
+ */
+export async function locked<T>(inputs: Inputs, plan: (ctx: Ctx) => Promise<Planned<T>>): Promise<T> {
+  let last = "";
+  for (let i = 0; i < MAX_PLANS; i++) {
+    const ctx = new Ctx(inputs);
+    const { lock } = await plan(ctx);
+    const again = async (): Promise<{ value: T } | null> => {
+      const now = await plan(new Ctx(inputs));
+      return now.lock === lock ? { value: await now.run() } : null;
+    };
+    const done = lock === null ? await again() : await inAccountDir(ctx, ctx.P.parent(lock) ?? lock, () => withLock(ctx, lock, again));
+    if (done !== null) return done.value;
+    last = lock ?? last;
+  }
+  throw new MultiAccountError("LOCK_BUSY", `what this lock is for changes all the time: ${last}`, last);
 }
 
 /**

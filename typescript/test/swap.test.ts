@@ -296,8 +296,11 @@ test("a line added to the transcript in the destination before any step is never
         { [transcript]: text("1\n2\n"), "projects/Q/s-1.jsonl": text("q\n"), "tasks/s-1/a": text("new") },
         { [transcript]: text("1\n"), "tasks/s-1/a": text("old") },
       );
-      let [seen, added] = [0, false];
+      let [seen, added, compared] = [0, false, false];
       d.before = async (op, path) => {
+        // once it has been compared, a line can only be kept: that is another test
+        if (byOpen && compared) return;
+        compared ||= op === "open" && path.includes(".old.");
         if (byOpen && op !== "rename" && !(op === "open" && path.includes(".old."))) return;
         if (++seen !== n) return;
         added = true;
@@ -350,6 +353,69 @@ test("transcripts are compared in pieces, whatever a read gives", async () => {
   for (const [old, longer, want] of cases) assert.equal(await isPrefix(half(old), half(longer)), want, `${old.length}, ${longer.length}`);
   const failing: Reader = () => Promise.reject(new Error("timeout"));
   await assert.rejects(isPrefix(failing, half(long)), /timeout/);
+});
+
+/** Puts an entry on a disk, as somebody else would. */
+const load = (m: FakeFs, path: string, e: FakeEntry): void => (m as unknown as { load(p: string, e: FakeEntry): void }).load(path, e);
+
+test("a link that takes the place of a folder of the destination after it was looked at is not written through", async () => {
+  for (const parent of ["projects", "projects/P", "tasks"]) {
+    const d = new TwoDisks(false, false, { [transcript]: text("1\n"), "tasks/s-1/a": text("new") }, { elsewhere: { type: "dir" } });
+    const at = `${B}/${parent}`;
+    let done = false;
+    d.before = async (op, path) => {
+      if (done || op !== "mkdir" || path !== at) return;
+      done = true;
+      load(d.b, at, { type: "symlink", target: `${B}/elsewhere` });
+    };
+    await fails(handoverSession(d.inputs, id, "a", "b"), "DESTINATION_BLOCKED", at);
+    assert.deepEqual(
+      Object.keys(held(d.b, B)).filter((p) => p.startsWith("elsewhere/") || p.includes(".tmp.")),
+      [],
+      parent,
+    );
+  }
+});
+
+test("a line that is added to the old transcript up to the moment it would be removed keeps it from being removed", async () => {
+  for (const closed of [false, true]) {
+    const other: Files = { "projects/Q/s-1.jsonl": text("q\n") };
+    const d = new TwoDisks(
+      false,
+      false,
+      { [transcript]: text("1\n2\n"), ...other, "tasks/s-1/a": text("new") },
+      { [transcript]: text("1\n"), ...other, "tasks/s-1/a": text("old") },
+    );
+    let [opened, aside] = [0, ""];
+    d.before = async (op, path) => {
+      if (op !== "open" || !path.startsWith(`${B}/${transcript}.old.`)) return;
+      aside = path;
+      if (++opened === 2) load(d.b, path, { type: "file", content: "1\ntheirs\n", unreadable: closed });
+    };
+    const res = await handoverSession(d.inputs, id, "a", "b", { fastForward: true });
+    assert.deepEqual(res.kept, [aside], `closed ${closed}`);
+    await d.b.lstat(aside);
+    assert.equal(opened, 2);
+    const after = held(d.b, B);
+    assert.equal(Object.keys(after).filter((p) => p.includes(".old.")).length, 1, JSON.stringify(after));
+    assert.deepEqual([after[transcript], after["tasks/s-1/a"]], ["=1\n2\n", "=new"]);
+  }
+});
+
+test("a move says what was kept, and nothing when nothing was, also when an old copy could not be removed", async () => {
+  for (const how of ["added", "stuck", ""]) {
+    const d = new TwoDisks(false, false, { [transcript]: text("1\n2\n") }, { [transcript]: text("1\n") });
+    let opened = 0;
+    d.before = async (op, path) => {
+      if (op !== "open" || !path.startsWith(`${B}/${transcript}.old.`)) return;
+      if (++opened === 2 && how === "added") load(d.b, path, text("1\ntheirs\n"));
+    };
+    const fs: Fs = { ...d.fs };
+    if (how === "stuck") fs.unlink = () => Promise.reject(Object.assign(new Error("EACCES"), { code: "EACCES" }));
+    const res = await moveSession({ ...d.inputs, fs }, `a:${id}`, "b");
+    assert.equal(res.kept?.length ?? 0, how === "added" ? 1 : 0, how);
+    assert.equal("kept" in res, how === "added", how);
+  }
 });
 
 // A small seeded generator, so that a failure can be repeated.

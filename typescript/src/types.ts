@@ -168,6 +168,11 @@ export type AccountKind = "managed" | "plain" | "default" | "custom";
 export interface DetectedAccount {
   /** A reference to it, null when `kind` is `custom`: show `configDir` then. */
   name: string | null;
+  /**
+   * What to show to a person: the name, or the directory of an account without one. Not a reference: use `name` or
+   * `configDir` for that.
+   */
+  label: string;
   /** The id of a managed home, null for another. */
   home: string | null;
   /** Most programs do not need it. */
@@ -176,12 +181,23 @@ export interface DetectedAccount {
   aliases: string[];
   /** Holds its sessions and settings. Do not export it as `CLAUDE_CONFIG_DIR`: use `launchEnv`. */
   configDir: string;
+  /**
+   * Where its transcripts are, links followed. Two accounts can share one. A path found by walking it goes to
+   * `accountOfFile`. It may not exist.
+   */
+  projectsDir: string;
   /** The path of its `.claude.json`, which may not exist. */
   globalConfig: string;
   /** Who is signed in, null when nobody is or when logins were left out. */
   login: Login | null;
-  /** The change that starts Claude Code on this account. */
+  /** The change that starts Claude Code on this account. Check `overriddenBy`: an API key in the environment still replaces this login. */
   launchEnv: LaunchEnv;
+  /**
+   * What still replaces the login when Claude Code is started with `launchEnv`, from the environment of this process and
+   * the settings of the account. Empty when nothing does, and null when it was not read, which is only so with
+   * `logins: false`.
+   */
+  overriddenBy: string[] | null;
   /** What to store data about it under. It survives a switch of the slot and a rename of a managed home. */
   key: string;
 }
@@ -208,6 +224,8 @@ export type NamedAccount = DetectedAccount & { name: string };
 export interface UnavailableAccount {
   /** Null when `kind` is `custom`. */
   name: string | null;
+  /** What to show to a person, as in `DetectedAccount`. */
+  label: string;
   home: string | null;
   kind: AccountKind;
   configDir: string;
@@ -414,4 +432,10 @@ export interface HandoverResult {
   copied: string[];
   /** Relative paths of links, FIFOs and devices that were not copied. */
   skipped: string[];
+  /**
+   * Absent except when somebody added to the old copy of the transcript in the destination while it was replaced, which
+   * only happens with `fastForward`: the full paths of the old transcripts, which stay beside the new ones. Tell the user
+   * where they are: lines in them may be missing from the session, and they can be deleted once the user has seen to that.
+   */
+  kept?: string[];
 }

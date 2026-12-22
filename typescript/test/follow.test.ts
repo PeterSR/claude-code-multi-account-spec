@@ -5,22 +5,8 @@ import { mkdir, mkdtemp, realpath, rename, rm, stat, symlink, writeFile } from "
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import {
-  accountAt,
-  activate,
-  configDirKey,
-  detect,
-  env,
-  FakeFs,
-  launchEnv,
-  NodeFs,
-  osDirs,
-  removeAlias,
-  renameAlias,
-  selectAccounts,
-  slot,
-} from "../src/index.js";
-import type { DetectedAccount, FakeEntry, Fs, Inputs, LaunchEnv, Platform } from "../src/index.js";
+import { accountAt, activate, configDirKey, detect, env, FakeFs, launchEnv, NodeFs, osDirs, removeAlias, renameAlias, selectAccounts, slot, accountOfFile } from "../src/index.js";
+import type { DetectedAccount, FakeEntry, Fs, Inputs, LaunchEnv, Platform, Detected } from "../src/index.js";
 
 const posix = process.platform !== "win32";
 const host: Platform = process.platform === "darwin" ? "darwin" : "linux";
@@ -162,6 +148,31 @@ function random(seed: number): () => number {
 
 // Whatever leads to ~/.claude: no account has a directory that goes through it, except as plain claude, and a switch
 // changes nothing for a launchEnv that sets CLAUDE_CONFIG_DIR. What this process has set itself is given again as it is.
+/** What `detect` says about an account is what the other operations say (go/setup_test.go). */
+async function oneDescription(inp: Inputs, d: Detected, context: string): Promise<void> {
+  const join = (...parts: string[]): string => parts.join(inp.platform === "win32" ? "\\" : "/");
+  const labels = d.accounts.map((a) => a.label);
+  assert.equal(new Set(labels).size, labels.length, `two labels are the same: ${context}`);
+  for (const c of [d.current, d.default]) {
+    if (c === null) continue;
+    assert.ok([...d.accounts, ...d.unavailable].some((a) => a.key === c.key && a.label === c.label), `the label of its entry: ${context}`);
+  }
+  for (const a of d.accounts) {
+    assert.ok(a.label !== "" && (a.name === null || a.label === a.name), `label ${a.label}: ${context}`);
+    assert.equal(a.projectsDir, await configDirKey(inp, join(a.configDir, "projects")), context);
+    assert.notEqual(a.overriddenBy, null, context);
+    const want = await accountAt(inp, a.configDir);
+    const paths = [join(a.configDir, "projects", "-p", "s.jsonl"), join(a.projectsDir, "-p", "s.jsonl"), join(a.configDir, "x")];
+    for (const path of paths) {
+      for (const detected of [undefined, d]) {
+        assert.deepEqual(await accountOfFile(inp, path, detected ? { detected } : {}), want, `accountOfFile ${path}: ${context}`);
+      }
+    }
+    const bare = await accountOfFile(inp, a.projectsDir, { detected: d, logins: false });
+    assert.ok(bare !== null && bare.login === null && bare.overriddenBy === null, `without logins: ${context}`);
+  }
+}
+
 describe("a switch changes no launchEnv", () => {
   for (const platform of ["linux", "darwin", "win32"] as const) {
     test(platform, async () => {
@@ -244,6 +255,7 @@ describe("a switch changes no launchEnv", () => {
             if (got) await check(got.x);
           };
           await ifGiven(detect(inp), async (d) => {
+            await oneDescription(inp, d, context);
             for (const a of d.accounts) await account("detect", a);
             if (d.current) await account("current", d.current);
             if (d.default) await account("default", d.default);
