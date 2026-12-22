@@ -137,22 +137,46 @@ def adopt(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[int
     """
     exempt = frozenset(exempt_pids)
 
-    def plan(ctx: Context) -> Planned[None]:
-        had_dir, had_config = _adoptable(ctx, name)
+    def plan(ctx: Context) -> Planned[SlotState]:
+        try:
+            had_dir, had_config = _adoptable(ctx, name)
+        except (MultiAccountError, FsError) as e:
+            return _unsure(ctx, e)
 
-        def do() -> None:
+        def do() -> SlotState:
             not_in_use(ctx, ctx.config_home("default"), force, exempt=exempt)
             _probe_links(ctx)
             _adopt(ctx, name, had_dir, had_config)
+            return slot_in(Context(inp))  # with the lock held, so that nobody else is in the middle of a change
 
         return Planned(_slot_lock(ctx), do)
 
-    locked(inp, plan)
-    return slot_in(Context(inp))
+    return locked(inp, plan)
 
 
 def _slot_lock(ctx: Context) -> str:
     return ctx.P.join(ctx.home, ".claude-slot.lock")
+
+
+def _unsure(ctx: Context, error: Exception) -> Planned[SlotState]:
+    """A check of `adopt` or `activate` that failed: it is made again under the lock of the slot, unless its error
+    would be the same at any other moment."""
+    if isinstance(error, MultiAccountError) and error.code in (E.SLOT_UNSUPPORTED, E.INVALID_NAME, E.RESERVED_NAME):
+        raise error
+    return Planned(_slot_lock(ctx), lambda: slot_in(ctx), error)
+
+
+def _changed() -> MultiAccountError:
+    return MultiAccountError(E.SLOT_STATE, "the slot was changed by somebody else")
+
+
+def _link_of_the_slot(ctx: Context, target: str, path: str, kind: str) -> None:
+    try:
+        ctx.fs.symlink(target, path, kind)
+    except FsError as e:
+        if e.code == "EEXIST":
+            raise _changed() from e
+        raise
 
 
 def _adoptable(ctx: Context, name: str) -> tuple[bool, bool]:
@@ -210,14 +234,32 @@ def _adopt(ctx: Context, name: str, had_dir: bool, had_config: bool) -> None:
         fs.mkdir(account, 0o700)
     config_moved = named = linked = False
     try:
+        # What was moved must be what was looked at. When this process stood still for longer than its lock lasts, both
+        # can be links into the home that somebody else has made meanwhile, and moving the second would replace the
+        # real file there.
+        try:
+            moved = fs.lstat(account).type
+        except FsError as e:
+            raise _changed() from e
+        if moved != DIR:
+            raise _changed()
         if had_config:
+            if ctx.lstat_type(config) is not None:
+                inner = P.join(link, ".claude.json")
+                raise MultiAccountError(E.SLOT_CONFLICT, f"both {json_link} and {inner} exist", inner)
+            try:
+                found = fs.lstat(json_link).type
+            except FsError as e:
+                raise _changed() from e
+            if found != FILE:
+                raise _changed()
             fs.rename(json_link, config)
             config_moved = True
         write_alias(ctx, home_id, account, name)
         named = True
-        fs.symlink(account, link, "dir")
+        _link_of_the_slot(ctx, account, link, "dir")
         linked = True
-        fs.symlink(config, json_link, "file")
+        _link_of_the_slot(ctx, config, json_link, "file")
     except BaseException as cause:
         if linked and _links_to(ctx, link, account):  # unless something else has taken its place
             _drop_link(ctx, link)
@@ -264,17 +306,20 @@ def activate(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[
     removed and created again."""
     exempt = frozenset(exempt_pids)
 
-    def plan(ctx: Context) -> Planned[None]:
-        current, account = _activatable(ctx, name)
+    def plan(ctx: Context) -> Planned[SlotState]:
+        try:
+            current, account = _activatable(ctx, name)
+        except (MultiAccountError, FsError) as e:
+            return _unsure(ctx, e)
 
-        def do() -> None:
+        def do() -> SlotState:
             not_in_use(ctx, ctx.config_home(current), force, exempt=exempt)
             _switch(ctx, account)
+            return slot_in(Context(inp))
 
         return Planned(_slot_lock(ctx), do)
 
-    locked(inp, plan)
-    return slot_in(Context(inp))
+    return locked(inp, plan)
 
 
 def _activatable(ctx: Context, name: str) -> tuple[str, str]:

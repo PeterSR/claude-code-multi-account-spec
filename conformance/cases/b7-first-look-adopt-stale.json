@@ -1,0 +1,53 @@
+{
+  "id": "b7-first-look-adopt-stale",
+  "description": "somebody else may be adopting, with a lock that was left behind",
+  "spec": [
+    "B7"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "symlink",
+      "target": "/home/p/.claude-work"
+    },
+    "/home/p/.claude.json": {
+      "type": "symlink",
+      "target": "/home/p/.claude-work/.claude.json"
+    },
+    "/home/p/.claude-work": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude-slot.lock": {
+      "type": "dir",
+      "mtime": "2026-10-06T11:59:49Z"
+    }
+  },
+  "op": {
+    "name": "adopt",
+    "args": {
+      "name": "work"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "SLOT_STATE",
+      "path": null
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-slot.lock": null
+  }
+}

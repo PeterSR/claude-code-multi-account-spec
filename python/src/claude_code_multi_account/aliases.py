@@ -51,9 +51,37 @@ def _write_alias_file(ctx: Context, home_id: str, name: str) -> None:
     try:
         ctx.fs.write_new(path, (home_id + "\n").encode("ascii"), 0o600)
     except FsError as e:
-        if not there and e.code != "EEXIST":  # a file that was there is not ours to remove
+        if e.code == "EEXIST":
+            raise _in_use(path, name) from e
+        if not there:  # a file that was there is not ours to remove
             _quietly(ctx.fs.unlink, path)
         raise
+
+
+def _in_use(path: str, name: str) -> MultiAccountError:
+    return MultiAccountError(E.ACCOUNT_EXISTS, f"{name!r} is in use", path)
+
+
+def _link_entry(ctx: Context, directory: str, name: str) -> None:
+    """Make the link `~/.claude-<name>`. When somebody took the name since it was looked for, it is in use."""
+    path = ctx.entry_path(name)
+    try:
+        ctx.fs.symlink(directory, path, "dir")
+    except FsError as e:
+        if e.code == "EEXIST":
+            raise _in_use(path, name) from e
+        raise
+
+
+def _name_home(ctx: Context, home_id: str, directory: str, name: str, link: bool) -> None:
+    """`write_alias` with, on macOS, the link beside the alias file. It makes both or none."""
+    write_alias(ctx, home_id, directory, name)
+    if link:
+        try:
+            _link_entry(ctx, directory, name)
+        except (FsError, MultiAccountError):
+            _quietly(ctx.fs.unlink, ctx.alias_file(name))
+            raise
 
 
 def write_alias(ctx: Context, home_id: str, directory: str, name: str) -> None:
@@ -61,7 +89,7 @@ def write_alias(ctx: Context, home_id: str, directory: str, name: str) -> None:
     if ctx.uses_alias_files:
         _write_alias_file(ctx, home_id, name)
     else:
-        ctx.fs.symlink(directory, ctx.entry_path(name), "dir")
+        _link_entry(ctx, directory, name)
 
 
 def remove_link(ctx: Context, path: str) -> None:
@@ -190,13 +218,11 @@ def add_alias(inp: Inputs, ref: str, alias: str, link: bool = False) -> AliasRes
         def change() -> None:
             have = ctx.entry(alias)
             if with_link and have is not None and have.home == home_id and have.file and not _has_link(ctx, alias):
-                ctx.fs.symlink(directory, ctx.entry_path(alias), "dir")
+                _link_entry(ctx, directory, alias)
                 return
             if (path := taken(ctx, alias)) is not None:
-                raise MultiAccountError(E.ACCOUNT_EXISTS, f"{alias!r} is in use", path)
-            write_alias(ctx, home_id, directory, alias)
-            if with_link:
-                ctx.fs.symlink(directory, ctx.entry_path(alias), "dir")
+                raise _in_use(path, alias)
+            _name_home(ctx, home_id, directory, alias, with_link)
 
         return entry, directory, change
 
@@ -222,13 +248,11 @@ def rename_alias(inp: Inputs, alias: str, to: str) -> AliasResult:
 
         def change() -> None:
             if (path := taken(ctx, to)) is not None:
-                raise MultiAccountError(E.ACCOUNT_EXISTS, f"{to!r} is in use", path)
+                raise _in_use(path, to)
             _through_slot(ctx, alias)
             _through_alias(ctx, alias)
             linked = ctx.uses_alias_files and _has_link(ctx, alias)
-            write_alias(ctx, home_id, entry.dir, to)
-            if linked:
-                ctx.fs.symlink(entry.dir, ctx.entry_path(to), "dir")
+            _name_home(ctx, home_id, entry.dir, to, linked)
             _drop_alias(ctx, entry)
 
         return entry, entry.dir, change
