@@ -41,9 +41,11 @@ type world struct {
 	listed bool
 	accts  []*acct
 	extras []*acct // managed homes without a name
-	warns  []Warning
-	lists  map[string]listing
-	specs  map[string]*specResult
+	// followers are the names that follow ~/.claude (A2). They are not in accts, since nothing is decided by them.
+	followers []*acct
+	warns     []Warning
+	lists     map[string]listing
+	specs     map[string]*specResult
 
 	slotState   string
 	hookDropped bool    // ignoreHookEnv had something to drop

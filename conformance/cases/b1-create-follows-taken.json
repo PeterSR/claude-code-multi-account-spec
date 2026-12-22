@@ -1,0 +1,62 @@
+{
+  "id": "b1-create-follows-taken",
+  "description": "also for a new account",
+  "spec": [
+    "B1"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.claude.json": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json"
+    },
+    "/home/p/.claude-current": {
+      "type": "symlink",
+      "target": "/home/p/.claude"
+    }
+  },
+  "op": {
+    "name": "create",
+    "args": {
+      "name": "current"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "ACCOUNT_EXISTS",
+      "path": "/home/p/.claude-current"
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-current": {
+      "target": "/home/p/.claude"
+    },
+    "/home/p/.claude-work": {
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    }
+  }
+}

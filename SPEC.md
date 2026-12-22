@@ -554,7 +554,7 @@ settings. The directory may be missing, or not be an account at all. The first r
 |---|---|
 | It is that of an entry in `accounts` of `detect`, by `key` or device and inode | That entry, with the `configDir` it has there |
 | The mapping of A4 gives an account for the path. This is one that is not listed, such as `~/.claude` or `~/.claude-work` before they are used | As `detect` would describe it, by its representative |
-| It has the `key` of an entry in `unavailable` that is not `default` (a named one first) | Name, home, kind, `configDir` and aliases of that entry. `launchEnv` sets `CLAUDE_CONFIG_DIR` to that `configDir` and unsets `CLAUDE_CODE_MULTI_ACCOUNT` |
+| It has the `key` of an entry in `unavailable` that is not `default` and does not follow `~/.claude` (a named one first, one that is `conflict` last) | Name, home, kind, `configDir` and aliases of that entry. `launchEnv` sets `CLAUDE_CONFIG_DIR` to that `configDir` and unsets `CLAUDE_CODE_MULTI_ACCOUNT` |
 | It has the `key` of `~/.claude` (compared case-insensitively on such a filesystem) | `default` |
 | Any other, also one that is missing | `custom`: `configDir` is the path as given, and `launchEnv` sets `CLAUDE_CONFIG_DIR` to it |
 
@@ -642,13 +642,40 @@ other reparse points (such as OneDrive placeholders) are not junctions.
   middle link replaced by a regular file.
 - **Aliases.** Two account paths that resolve to the same directory (same device and inode) are
   one account under several names. An alias group is the set of `ok` accounts with one identity.
-  Its **representative** is the first named account in name order. `default` never represents a
-  group that contains a named account. Every member other than the representative, `default`
+  Its **representative** is the first named account in name order that does not follow `~/.claude` (below), else `default`. Every member other than the representative, `default`
   included, carries `aliasOf: <representative>`; the representative has `aliasOf: null`. Claims,
   claim conflicts, pool membership (B6) and the `resolved-target` mapping row (A4) all use the
   representative, so an account's own claims bind to its stable name and not to `default`, which
   moves when the slot is switched (B7). A path whose identity cannot be determined is never equal
   to another path, so it never forms an alias.
+- **A link that you re-point between accounts yourself** is a name whose account changes.
+
+**A name that follows `~/.claude`.** Some tools and people keep a link such as `~/.claude-current` to `~/.claude`. When `~/.claude` is
+itself a link, an entry `~/.claude-<name>` follows it when it is a link and following it, one link at a time, arrives at the entry
+`~/.claude`. That entry is recognised by `lstat` (device and inode of the link itself), not by its text. Such a name means whatever
+`~/.claude` leads to now. It moves at every switch, so nothing is decided by it: every operation answers as if the entry were not
+there, with these exceptions.
+
+- It is in `aliases` wherever `default` is. `list` gives it with the `home` and `configDir` of the representative and `aliasOf` its
+  name, which is `default` when there is no other.
+- As a reference it means the representative of the group of `default`, and results and records have that name. `env` and
+  `credentialLocations` do the same when `~/.claude` cannot be looked into, which gives those of `default`.
+- When it is not `ok`, it is listed with its state like any entry (`list`, `homes`, `unavailable`), but never describes a directory that
+  has another name, `default` included. A reference to it is then `ACCOUNT_UNAVAILABLE`.
+- `renameAlias` and `removeAlias` refuse it with `HOME_NOT_MANAGED`, like `default` and whatever its state.
+- Its name is taken for `create`, `adopt`, `addAlias` and `renameAlias`.
+
+Details:
+
+- When `~/.claude` is a directory, no name follows it.
+- One link is followed like this: a relative target starts at the real path of the directory that holds the link. Separators and `.` at
+  the end of the target are dropped. Its last component is then looked up with `lstat` in the real path of the rest. A target that ends
+  in `..`, a part that cannot be resolved, and more than 40 links do not arrive.
+- A link to a directory below `~/.claude`, such as `~/.claude/sub`, does not follow it. It is another directory and stays `plain`.
+- An alias file (macOS) follows nothing, since it holds an id. A name that has one and such a link is `conflict`, as with any other link.
+- A managed home whose only name follows `~/.claude` has the name `default` while it is there.
+- The names in the result of `addAlias`, `renameAlias` and `removeAlias` are those of the home, without these and without `default`.
+- A hop record (B8) that has such a name from before this rule is left as it is, and no longer matches a session.
 
 ## A3. The account's spec file
 

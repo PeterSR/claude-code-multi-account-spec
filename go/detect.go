@@ -157,7 +157,7 @@ func (w *world) accountAt(dir string) DetectedAccount {
 	if m := w.mapConfigDir(dir).account; m != "" {
 		return w.detected(w.account(m).representative())
 	}
-	u, aliases := d.unavailableAt(key)
+	u, aliases := w.unavailableAt(d, key)
 	def := w.key(w.configHome(DefaultName))
 	switch {
 	case u != nil && u.Name != DefaultName:
@@ -171,15 +171,27 @@ func (w *world) accountAt(dir string) DetectedAccount {
 }
 
 // unavailableAt is what is known about a directory that cannot be looked into, with all its names. default represents
-// it only when there is no other.
-func (d *Detected) unavailableAt(key string) (found *UnavailableAccount, aliases []string) {
+// it only when there is no other, and a name that follows ~/.claude never does.
+func (w *world) unavailableAt(d *Detected, key string) (found *UnavailableAccount, aliases []string) {
 	aliases = []string{}
+	best := 0
 	for i, a := range d.Unavailable {
 		if a.Key != key {
 			continue
 		}
-		if found == nil || found.Name == DefaultName && a.Name != "" {
-			found = &d.Unavailable[i]
+		rank := 4
+		switch {
+		case w.follower(a.Name) != nil:
+			rank = 0
+		case a.State == StateConflict: // it means two directories
+			rank = 1
+		case a.Name == "":
+			rank = 2
+		case a.Name == DefaultName:
+			rank = 3
+		}
+		if rank > best {
+			best, found = rank, &d.Unavailable[i]
 		}
 		if a.Name != "" && a.Name != a.Home {
 			aliases = append(aliases, a.Name)
@@ -203,7 +215,7 @@ func (w *world) detect() (d *Detected, seen bool) {
 	for _, a := range w.counted() {
 		d.Accounts = append(d.Accounts, w.detected(a))
 	}
-	for _, a := range w.listAccounts() {
+	for _, a := range w.entries() {
 		if a.state != StateOK {
 			unavailable(a, a.kind(), a.name)
 		}
@@ -368,13 +380,13 @@ func (w *world) addCurrent(d *Detected) {
 		}
 		return
 	}
-	u, aliases := d.unavailableAt(c.Key)
+	u, aliases := w.unavailableAt(d, c.Key)
 	if u == nil {
-		u, aliases = d.unavailableAt(key)
+		u, aliases = w.unavailableAt(d, key)
 	}
 	// one that is not ok is not mapped to, so it is looked for under the NFC form of v, which Claude Code reads
 	if u == nil && mapped == "" {
-		if nu, na := d.unavailableAt(w.key(nfc(w.p.normalize(v)))); nu != nil && nu.Name != "" {
+		if nu, na := w.unavailableAt(d, w.key(nfc(w.p.normalize(v)))); nu != nil && nu.Name != "" {
 			u, aliases = nu, na
 		}
 	}

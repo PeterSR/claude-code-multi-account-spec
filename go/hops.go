@@ -223,6 +223,9 @@ func (w *world) recordRef(r SessionRef) (SessionRef, error) {
 // recordName is the name records of a managed home are compared by: its first one, since any of them may have
 // been written. Another account goes by the name as given.
 func (w *world) recordName(name string) string {
+	if w.follower(name) != nil { // what it meant when it was written is not known
+		return name
+	}
 	if a := w.account(name); a != nil && a.home != "" && a.name != DefaultName {
 		return w.representative(name)
 	}

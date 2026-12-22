@@ -97,6 +97,24 @@ func (p pathFlavor) parent(s string) (string, bool) {
 	return root + strings.Join(comps[:len(comps)-1], p.sep()), true
 }
 
+// splitLast splits a path that is not normalised before its last component. Separators and "." at the end say nothing.
+func (p pathFlavor) splitLast(s string) (dir, last string) {
+	for {
+		i := len(s)
+		for i > 0 && p.isSep(s[i-1]) {
+			i--
+		}
+		s = s[:i]
+		for i > 0 && !p.isSep(s[i-1]) {
+			i--
+		}
+		if s[i:] != "." || i == 0 {
+			return s[:i], s[i:]
+		}
+		s = s[:i]
+	}
+}
+
 // dirname is the parent, or the path itself at a root.
 func (p pathFlavor) dirname(s string) string {
 	s = p.normalize(s)
