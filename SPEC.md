@@ -628,7 +628,8 @@ entry. On macOS an alias file blocks it too. Logging in is left to `claude` itse
   directory (A3 lock rules).
 - For a home that is not managed they fail with `HOME_NOT_MANAGED`: its name is its directory. `renameAlias` and `removeAlias` take
   the alias itself, never `default`.
-- They check the reference or alias first, then that the home is managed, then the new name, and the rest under the lock. The lock
+- They check the reference or alias first, then that the home is managed, then the new name. The rest is only checked under the lock,
+  after these have been checked again there (A3). So of two `removeAlias` for the last two names, one is `LAST_ALIAS`. The lock
   is beside the homes directory that holds the home, and is left out when that directory is gone. `create` and `adopt` need no
   lock, since making a link or file fails when the name is taken.
 - A new name is checked as in `create`: `INVALID_NAME`, `RESERVED_NAME`, `ACCOUNT_EXISTS`.
@@ -781,7 +782,8 @@ group the file is the same whichever name is used.
   directory) and writes nothing; when the other accounts cannot be listed it is `IO_ERROR` (A2). Directories are compared by identity
   when they exist, else by
   normalised path (with the case folding of the filesystem). An invalid spec file in another
-  account is `SPEC_FILE_INVALID`. If the account already claims the directory (by the same
+  account is `SPEC_FILE_INVALID`. The lock is that of the account's own file, so of two accounts that claim one directory in the same
+  moment both can succeed. `resolve` then says `CLAIM_CONFLICT`. If the account already claims the directory (by the same
   comparison) nothing is written. The result is `{directories}`, the account's list afterwards.
 - `unclaim(name, dir)` removes every entry that is the same directory by that comparison, writes only
   if something was removed, never creates a file, and returns `{directories}`.
@@ -801,10 +803,11 @@ Every file the spec defines is written like this:
    the retries (by count or time), and giving up is the error `LOCK_BUSY`. A lost race when taking
    over a stale lock is also `LOCK_BUSY`, never a raw `EEXIST`. Release removes the lock
    unconditionally, so an operation that outlives the stale window can remove a lock someone else
-   took over; the operations here are short and this is accepted.
+   took over; the operations here are short and this is accepted. A lock that cannot be removed is not an error: the operation
+   has the result it would have had, and the lock is stale after 10 s.
 2. If the path is a symlink, read it once and write to its target (one hop), as Claude Code does.
    Never replace the link itself. A link whose target is missing counts as an absent file and is
-   written through.
+   written through. The account's spec file is the exception: there such a link is invalid (above), so its writers refuse.
    `~/.claude` itself is created (mode 0700) by a writer of the spec file or of the account's state file (B5) when it is
    missing and `default` is used by the rule in A2, so there is a `~/.claude.json`. It is removed again when nothing is
    written. It is not created in place of a dangling link, or where Claude Code has not run: that is `IO_ERROR`.
@@ -813,6 +816,22 @@ Every file the spec defines is written like this:
    (`rename(2)`, `os.replace`, not Python's `os.rename`, which fails on Windows when the target
    exists). The temp file is removed on error.
 4. Directories the spec creates are mode 0700.
+
+**Look again under the lock.** An operation may have to wait for its lock, and what it saw before can be different by then. This rule
+holds for every operation that takes a lock: that of a file (this section), of the aliases (A2) or of the slot (B7).
+
+- Once it has the lock, it looks again at everything it decides on: what a reference leads to, who is signed in, which names there are,
+  what other accounts claim, the state of the slot, what is at the places it writes to or moves.
+- It makes all its checks again on that, in their order and with their errors. Nothing that was read before the lock is used any more,
+  a listing or the time of the clock included.
+- The checks are also made before the lock, so that an operation that must fail does not wait or write. That look can fall in the middle of
+  somebody else's change and give an error that fits only this moment, such as `SLOT_CONFLICT` for the second of two `adopt`. Nothing is
+  changed then, and the same call gives the right answer afterwards.
+- When what it sees now belongs under another lock, it releases this one and starts again. That happens when the reference leads to
+  another home or somebody else is signed in. An implementation MUST bound how often. Giving up is `LOCK_BUSY` (path: the last lock).
+
+`create`, `publishUsage` and the hop records of `moveSession` decide nothing under a lock: they make what must not be there yet, or replace a
+whole file.
 
 **Length of JSON files.** A file that the spec reads as JSON, its own or Claude Code's, is read up to 64 MiB (67108864 bytes). A longer
 one counts as a file that is not valid JSON, by every rule that exists for such a file. No operation writes a longer spec file:
@@ -1215,7 +1234,8 @@ account (`default` is always present). Below, `name` in a signature means such a
 
 ## B1. Env and paths
 
-`env(name)` returns the delta to launch as an account. It does not check that the account exists: `launchEnv` does.
+`env(name)` returns the delta to launch as an account. It does not check that the account exists, and with a mistyped name Claude Code
+starts signed out in a new directory. To start an account that exists, take the `launchEnv` of the object that `selectAccounts` gives.
 It answers a question about the name and not about this process, so
 `CLAUDE_CONFIG_DIR` in the environment does not change it. The `launchEnv` of an account object does look at it (A2, development
 container).
@@ -1299,7 +1319,7 @@ that matches decides:
   and report an account that Claude Code is not running on.
 
 `applyEnv(env, change)` is a pure operation. It returns a copy of `env` without the variables in `unset` and with those in `set`. A
-name in both is set. On Windows, names compare without case (A2), and the result has the spelling of `set`. A library takes the
+name in both is set. On Windows, names compare without case (A4), and the result has the spelling of `set`. A library takes the
 environment in the form that its language has for it. Where that is a list of strings, entries that are not changed stay as they are
 and in their order, also those that are no variable, such as `=C:=C:\x` on Windows.
 
@@ -1559,7 +1579,8 @@ works under another account. Copy, never move. Checks run in this order.
    exists and is not a real directory. Nothing can be written there, and a handover that returns
    success with the transcript missing would make `claude --resume` fail, so it is an error,
    whether or not `overwrite` is set. A destination parent that is a link and has no source location
-   to receive is ignored.
+   to receive is ignored. Each parent is looked at once more (`lstat`) after it was found or made for the copy, before anything is
+   written below it, with the same error.
 7. `SESSION_EXISTS` if any location of the id exists in `to` (a link at the location counts),
    unless `overwrite`. The check covers the five location kinds under the union of the real
    (non-link) project slugs of `from` and of `to`, so the same id under another project in `to`
@@ -1607,7 +1628,9 @@ with `O_NOFOLLOW` and `O_NONBLOCK` so a swapped-in link or FIFO cannot redirect 
    nothing.
 3. The copies are renamed to their locations, transcripts first. A location that is there by now was made in the meantime: the renames
    are undone and it is `SESSION_EXISTS`.
-4. The `.old.` ones are removed. A failure here is not an error: they are out of the way.
+4. The `.old.` ones are removed. With `fastForward`, each `.old.` transcript of a pair is compared once more right before that, with the
+   transcript that is now at the location. When it is no longer a prefix, or one of them cannot be read, it stays. A failure to remove is
+   not an error: they are out of the way.
 
 `<suffix>` is `<pid>.<12 random hex>` as in A3. A failed copy (an unreadable file, for example) or a rename that fails in 2 or 3 is
 `IO_ERROR` (path: what could not be read or renamed). All renames are undone in reverse order, and the temporary files and the
@@ -1624,7 +1647,19 @@ done again. **Do that before going on with the session in `to`, and before delet
 can be the only place in `to` with a part of the old copy. The user may delete them after that, when no handover is running. Neither name
 is a location of the session, since an id has no `.` and a transcript ends in `.jsonl`: no operation finds, copies or removes them.
 
-An `.old.` entry that stays because it could not be removed (step 4) is not in the result: `skipped` is about `from`.
+An `.old.` entry that stays after step 4 is not in the result: `skipped` is about `from`.
+
+**What somebody else writes to `to` meanwhile** is kept, except in these moments, which cannot be closed with a file system alone:
+
+- Between the last `lstat` of a location and the rename to it. A file that is made then is replaced.
+- Between the last comparison of an `.old.` transcript and its removal. A line that is written then, through a file that was open
+  already, is lost.
+- Between the `lstat` of a parent and the use of it. A link that takes its place then is written through.
+- With `overwrite` nothing is compared, so all that is added to the old copy before it is removed goes with it. The same holds for
+  files other than transcripts with `fastForward`.
+
+`fastForward` refuses a session that is live in `to`, and `overwrite` does not look. A caller that uses `overwrite` makes sure that nothing
+runs on the old copy.
 
 After a successful copy the two transcripts
 diverge; neither is updated from the other.
@@ -1881,20 +1916,34 @@ effort, this narrows the window; it does not close it.
   `SLOT_CONFLICT` (both `~/.claude.json` and `~/.claude/.claude.json` exist, and one would replace
   the other), `SLOT_TARGET_INVALID` (a `~/.claude.json` or `~/.claude/.claude.json` that is not a
   regular file, or a linked `~/.claude/.credentials.json`, since the result would be `broken`), then
-  the lock and the session check. It MUST verify that links can be created before moving anything
-  (a failed probe is `SLOT_UNSUPPORTED` on Windows and `IO_ERROR` elsewhere) and roll back every
-  step if a later one fails. Without a `~/.claude.json` the link is created
-  dangling, which is `managed`.
+  the lock, all these checks again under it (A3), and the session check. So an `adopt` that waited for another one is `SLOT_STATE`.
+  It MUST verify that links can be created before moving anything (a failed probe is `SLOT_UNSUPPORTED` on Windows and
+  `IO_ERROR` elsewhere) and roll back every
+  step if a later one fails, never over something that is there by then. What cannot go back makes it `IO_ERROR` (path: where it is
+  now, the directory before the global config), and the message names every such place and where it belongs. Without a
+  `~/.claude.json` the link is created dangling, which is `managed`.
 - `activate(name, {force, exemptPids})` re-points a managed slot. Checks in order: `SLOT_UNSUPPORTED`,
   `INVALID_NAME`, the account gate for the target, `SLOT_STATE` (the slot is not `managed`),
   `SLOT_TARGET_INVALID` (the target's `.credentials.json` is a link, or its `.claude.json` is not a
-  regular file), then the lock and the session check on the current slot account. It replaces
+  regular file), then the lock, all these checks again under it (A3), and the session check on the account that is in the slot
+  by then. It replaces
   `~/.claude.json` first and `~/.claude` second. Where renames can replace a link, each is created
   under a temp name and renamed over the old one; each rename is atomic, the pair is not, so a
   `claude` started in the moment between them sees the new global config with the old directory.
   On Windows a junction is a directory entry that a rename cannot replace, so `~/.claude` is
   removed and created again (a short gap in which it does not exist, under the lock and refused
-  while sessions are live). Activating the account already in the slot is a normal success.
+  while sessions are live). Activating the account already in the slot is a normal success. When the second link cannot be
+  replaced, the first is put back as it was, and no temporary link stays. The first is only touched when it is still the link that was just
+  made. When it cannot be put back, it is `IO_ERROR` (path: `~/.claude.json`), and the message says where the link has to lead. When
+  `~/.claude` was removed on Windows and cannot be made again, the message says the same of it.
+- **A slot that a kill has left halfway** is repaired by hand, before `claude` is started again. Leftover `.claude.tmp.*` and
+  `.claude.json.tmp.*` links can be deleted.
+  - After `activate`, `~/.claude.json` leads to the new account and `~/.claude` to the old one, which is `broken`. Make `~/.claude.json` a
+    link to `.claude.json` in the directory that `~/.claude` links to, and activate again. On Windows `~/.claude` can be
+    missing: make it a junction to the directory that `~/.claude.json` leads into.
+  - After `adopt`, the data is in a managed home that may have no name yet, which `homes()` lists. When `~/.claude.json` is still a regular
+    file, move it into that home. Then make the links that are missing: `~/.claude` to the home and `~/.claude.json` to `.claude.json` in it.
+    `addAlias` gives the home its name.
 - While managed, `default` is an alias of the slot account (A2): the slot account represents the
   group and `default` carries `aliasOf: "<name>"`. Launching the slot account directly with
   `CLAUDE_CONFIG_DIR` uses the same `.credentials.json` and `.claude.json`, so there is still one
@@ -2169,7 +2218,13 @@ elsewhere are not looked for. A program that is started on one still finds it, a
   the project folder is spelled in another case in the destination (`c--Dev` and `C--Dev`). This is older than v0.5.0.
 - B4, B8: fixed: a replacement that failed halfway left the destination without parts of the old copy. The old copy now steps aside
   (`.old.`) and comes back when something fails. What cannot be removed afterwards stays under that name.
-- B4: `fastForward` compares once more after the old transcript has stepped aside, so a line that is added meanwhile is not lost.
+- B4: `fastForward` compares twice more, after the old transcript has stepped aside and before it is removed. That leaves only a moment in
+  which a line that somebody else adds is lost. B4 says which moments remain.
+- B4: a parent in the destination is looked at again before anything is written below it.
+- A2, A3, B5, B7: fixed: loss of data. Operations that take a lock decided on what they had seen before they got it. Two `adopt` at the same
+  time could destroy `~/.claude.json`, and `activate` could overlook a session. This is older than v0.5.0. Two alias operations could take
+  the last name of a home away. Now they look again under the lock.
+- B7: `activate` that fails halfway puts the first link back. `adopt` that cannot undo everything says where the data is.
 - B8: `sourceStatus` and `targetStatus` are at least `unknown` when the records of sessions cannot be read.
 - A2: `renameAlias` and `removeAlias` say `IO_ERROR` when they cannot see whether another name goes through the one that goes. An entry
   `~/.claude-code-multi-account` that cannot be looked at is no account.
@@ -2198,8 +2253,10 @@ elsewhere are not looked for. A program that is started on one still finds it, a
 - New codes: `CLAUDE_NOT_FOUND`, `CWD_UNAVAILABLE`, `NAME_NOT_USABLE`, `CONFIG_DIR_REDIRECTED`, `CONFIG_DIR_MISSING`,
   `LISTING_FAILED`, `DEFAULT_UNUSED`, `MARKER_UNKNOWN`, and `ACCOUNT_UNAVAILABLE` as a
   warning.
-- Breaking in Go only: the type `LaunchEnv` is `EnvDelta`, since the function has the name, and `AccountDir` is gone: `SelectAccounts`
-  returns `DetectedAccount`, whose `Home` is a string, and takes options.
+- Breaking in all libraries: the type `AccountDir` is gone. `selectAccounts` returns the account objects of `detect`.
+- Breaking in Python only: `credential_locations` takes `account=`, no longer `name=`.
+- Breaking in Go only: the type `LaunchEnv` is `EnvDelta`, since the function has the name. `SelectAccounts` returns `DetectedAccount`,
+  whose `Home` is a string, and takes options. `FS` implementations report a socket and other special files as `TypeDevice`.
 
 **v0.4.0 (draft)**
 

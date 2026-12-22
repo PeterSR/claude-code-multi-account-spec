@@ -303,7 +303,9 @@ given value, key order irrelevant). Paths not listed are not checked, except for
   `clear_limited` and the slot ops. `lock(file)`: `mkdir <file>.lock` (mode 0700). If it exists and
   its `mtime` is more than 10 seconds before `now`, `rmdir` it and `mkdir` once more; any other
   `EEXIST`, including a lost race on that second `mkdir`, fails with error code `LOCK_BUSY` (path =
-  the lock). The fake clock never advances, so there is no waiting: the suite pins immediate
+  the lock). With the lock held, the operation makes all its checks again on a fresh look (A3), and what this file calls "under the
+  lock" follows. A case cannot show the difference, since nothing changes meanwhile.
+  The fake clock never advances, so there is no waiting: the suite pins immediate
   `LOCK_BUSY`, while real implementations MAY retry a bounded number of times first. The lock is
   named after the path as the spec names it (`<file>.lock`), not after a link target. Under the
   lock, if `<file>` is a symlink, `readlink` once and write to that target (relative targets resolve
@@ -774,7 +776,8 @@ the absent-pid test, before any marker comparison). A missing `sessions` dir giv
    (`projects/<slug>/<id>.jsonl`) last. With `fastForward` (and not `overwrite`) read each pair again, the `.old.` file and the `.tmp.`
    copy: no longer a prefix is `SESSION_DIVERGED` (path = the location), a read error `IO_ERROR` (path = the location), both after the
    undoing below. `rename` every copy to its location, transcripts first; when `lstat` shows something there it is
-   `SESSION_EXISTS` (path null). Remove the `.old.` ones and ignore what fails. When a `rename` fails: `IO_ERROR` (path = the
+   `SESSION_EXISTS` (path null). Remove the `.old.` ones and ignore what fails. With `fastForward`, compare each pair again before that, the
+   `.old.` file and the one now at the location: one that is no longer a prefix, or cannot be read, stays. When a `rename` fails: `IO_ERROR` (path = the
    location), after renaming everything back in reverse order and removing the copies and the directories that were made. `lstat` each
    place first and do not rename when something is there or `lstat` fails other than with ENOENT or ENOTDIR. When an
    `.old.` one is not renamed back, the error is `IO_ERROR`, path = the first such `.old.` path in the order in which they are renamed
@@ -1061,7 +1064,8 @@ str|null}` (`name` only for `managed`). Let `L = join(home,".claude")`, `J = joi
 is absent and `L/.claude.json` exists and is not a regular file (path that file), or
 `L/.credentials.json` is a link (path that file). Lock: `mkdir join(home, ".claude-slot.lock")` with
 the stale rule of section 4 (`LOCK_BUSY`). Under it: `live_sessions("default")` blocks per section 4
-(`SESSION_LIVE`, lock released). Then, with `A = join(home, ".claude-"+name)`: if `L` exists `rename(L,
+(`SESSION_LIVE`, lock released). When a later step fails, the earlier ones are undone, as SPEC.md B7 says.
+Then, with `A = join(home, ".claude-"+name)`: if `L` exists `rename(L,
 A)`, else `mkdir(A, 0700)`; if `J` exists `rename(J, A/.claude.json)`; `symlink(A, L, dir)`;
 `symlink(A/.claude.json, J, file)` (absolute targets). Then `rmdir` the lock. Result: the recomputed
 `slot()`.
@@ -1074,6 +1078,7 @@ that file). Lock as `adopt`. Under it: the current slot account's (`slot().name`
 block per section 4 (`SESSION_LIVE`, lock released). Then `symlink(A/.claude.json, J.tmp.<pid>.<hex>,
 file)` and `rename` over `J`; then on linux and darwin `symlink(A, L.tmp.<pid>.<hex>, dir)` and `rename`
 over `L` (temp names in `home`), on win32 `rmdir(L)` (removes the junction) and `symlink(A, L, dir)`.
+When the second link cannot be replaced, the first is put back (SPEC.md B7).
 Then `rmdir` the lock. Result: the recomputed `slot()`. Activating the name already in the slot is a
 normal success.
 

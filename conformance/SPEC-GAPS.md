@@ -82,7 +82,6 @@ is sufficient on its own. What is left:
 - A custom directory whose path is in decomposed Unicode on Linux is used as given, and so is a `CLAUDE_CONFIG_DIR` in that form
   where both spellings of an account's directory are there: the library reads the raw one. Claude Code normalises
   `CLAUDE_CONFIG_DIR` to NFC, so it works in another directory than the one that is read.
-- A runner that has not been brought up to 0.5 fails the new cases. That holds for TypeScript and Python until they are.
 
 ## Added in v0.4.0
 
@@ -97,6 +96,5 @@ is sufficient on its own. What is left:
 - One project folder under two spellings is only run on the in-memory file system, not on a real macOS or Windows one.
 - That Claude Code passes over `.old.` and `.tmp.` entries beside a session (B4) is not checked for `file-history`, `session-env` and
   `tasks`. Transcripts are files that end in `.jsonl`, and these do not.
-- Somebody else who writes to a session in the destination during a swap (B4) is only covered up to what `lstat` and `rename` allow: a
-  file that is made between the `lstat` of a location and the `rename` to it is replaced, and a line that is written through an open file
-  after the second comparison goes with the old copy. `fastForward` refuses a session that is live there at the start; `overwrite` does not look.
+- Two processes at once, and a file system that changes between two looks, cannot be expressed in a case: the second look under a lock (A3),
+  the moments that remain in the swap (B4), and undoing `adopt` and `activate` (B7). Each library has its own tests for them.
