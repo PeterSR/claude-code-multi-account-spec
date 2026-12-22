@@ -1,0 +1,55 @@
+{
+  "id": "a2-account-at-label-other-case",
+  "description": "the home directory in another spelling, where case does not matter",
+  "spec": [
+    "A2 accountAt"
+  ],
+  "platform": "win32",
+  "caseInsensitive": true,
+  "home": "C:\\Users\\p",
+  "cwd": "C:\\Users\\p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "C:\\Users\\p": {
+      "type": "dir"
+    },
+    "C:\\Users\\p\\.claude.json": {
+      "type": "file",
+      "content": "{}"
+    }
+  },
+  "op": {
+    "name": "account_at",
+    "args": {
+      "dir": "c:\\USERS\\p\\cc"
+    }
+  },
+  "expect": {
+    "result": {
+      "name": null,
+      "home": null,
+      "kind": "custom",
+      "aliases": [],
+      "configDir": "c:\\USERS\\p\\cc",
+      "globalConfig": "c:\\USERS\\p\\cc\\.claude.json",
+      "login": null,
+      "key": "C:\\Users\\p\\cc",
+      "launchEnv": {
+        "set": {
+          "CLAUDE_CONFIG_DIR": "c:\\USERS\\p\\cc"
+        },
+        "unset": [
+          "CLAUDE_CODE_MULTI_ACCOUNT",
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+        ]
+      },
+      "state": "missing",
+      "label": "~\\cc",
+      "projectsDir": "C:\\Users\\p\\cc\\projects",
+      "overriddenBy": []
+    }
+  }
+}

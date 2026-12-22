@@ -97,7 +97,7 @@ There is deliberately no file that lists such directories (A5). The link is the 
 
 An operation that needs a name does not take a path. The spec file of a custom directory is not read, so claims and a pool in it do not
 count, and a reference by login (A2) does not find it. Directories such as `~/.claude-clientA`, whose name does not match the grammar,
-are `custom` too. Only `detect` finds those, and `locateSession` and `sessionsForAll`, which look where it does.
+are `custom` too. Only `detect` finds those, and `locateSession`, `sessionsForAll` and `allSessions`, which look where it does.
 
 `custom` is a kind of account, and `foreign` in the mapping of `CLAUDE_CONFIG_DIR` (A4) is the answer that no usable account has that
 path. Every custom directory is `foreign` there. A `foreign` value is not always a custom directory: `detect` also knows accounts that
@@ -278,11 +278,12 @@ What each operation answers:
 | Operation | A directory of the names cannot be listed | Only the homes directory cannot be listed |
 |---|---|---|
 | `detect` | Warning `LISTING_FAILED`, `complete: false`. `IO_ERROR` when nothing is found | The same |
-| `accountAt` | No error. An account whose name cannot be seen is `custom` | No error |
+| `accountAt`, `accountOfFile` | No error. An account whose name cannot be seen is `custom` | No error |
 | `list` | Warning `LISTING_FAILED` | Not listed by it |
 | `homes` | `IO_ERROR` | `IO_ERROR` |
 | `selectAccounts` without names | `IO_ERROR` | Not listed by it |
 | `locateSession` without accounts, `sessionsForAll` | `IO_ERROR` | `IO_ERROR` |
+| `allSessions` | No error. The directory is in `unread` (B4) | The same |
 | `pick`, `next`, `poolMembers` | `IO_ERROR`: a list of members cannot say that one is missing | Not listed by them. `current` of `next` is a reference |
 | `claim` | `IO_ERROR`: another account may claim the directory | The reference |
 | `addAlias`, `renameAlias`, `removeAlias` | `IO_ERROR`: the result names every alias, and another may go through this one | The reference |
@@ -399,7 +400,7 @@ the first rule. Managed homes need no evidence.
   tells the two apart. A copy of `~/.claude` is not, since its global config is outside it.
 
 **The rule only decides what these operations return:** `list`, `homes`, `detect`, `selectAccounts` without names, and `locateSession`
-without accounts and `sessionsForAll`, which look in the accounts of `detect`. An account that is named explicitly is not checked, so `mkdir ~/.claude-work` and a first
+without accounts, `sessionsForAll` and `allSessions`, which look in the accounts of `detect`. An account that is named explicitly is not checked, so `mkdir ~/.claude-work` and a first
 launch by name work with no setup. `resolve` still ends at `default`, whether that is listed or not. Pools, claims and references by
 login need no check, because the file they read is itself the evidence.
 
@@ -445,8 +446,7 @@ login. A home that is a link is allowed, so a home can be moved.
 `detect({logins})` answers which accounts a program has to deal with, on any machine: one account in the usual place, or several. It
 returns `{accounts, current, default, unavailable, complete, warnings}`.
 
-**`accounts`** are the directories that are listed and can be read, each once. An account without a name is `custom`, and a tool shows
-its directory instead. They are:
+**`accounts`** are the directories that are listed and can be read, each once. An account without a name is `custom`. They are:
 
 1. those of `selectAccounts` (B1), in its order;
 2. managed homes without a name, by id, each directory once (above). They are left when somebody deletes the link. `name` is the id.
@@ -460,15 +460,30 @@ its directory instead. They are:
 Two directories are the same when their `key` is equal or their device and inode are. Each account is
 
 ```
-{ name, home, kind, aliases, configDir, globalConfig, login, launchEnv, key }
+{ name, label, home, kind, aliases, configDir, projectsDir, globalConfig, login, launchEnv, overriddenBy, key }
 ```
 
 - `name`: a reference to it, `null` for `custom`. `home`: the id of a managed home, else `null`. `kind`: A1.
 - `aliases`: all its names, sorted bytewise, with `default` among them when `~/.claude` leads to it. `[]` for `custom` and for a
   managed home without a name.
+- `label`: what to show to a person (below). It is not a reference.
+- `projectsDir`: where its transcripts are, which is `configDirKey` of `projects` in `configDir`. It is always there, also when nothing
+  is at that place. Links are followed, so two accounts can have the same one. A path that a program finds below it goes to
+  `accountOfFile`.
 - `globalConfig`: A1. `login`: as in B2, from that file.
 - `launchEnv`: the `{set, unset}` that starts Claude Code on it (B1). `configDir` MUST NOT be exported in its place.
+- `overriddenBy`: what still replaces the login once `launchEnv` is applied to the environment of this process, such as an API key. It is
+  what `launchEnv()` (B1) returns under that name, for this `configDir`: from the environment and from the `settings.json` in it, in the
+  same order, and never `CLAUDE_SECURESTORAGE_CONFIG_DIR`. `[]` means that nothing does. `null` means that it was not read, which is so
+  with `logins: false` and only then.
 - `key`: what to store data about it under (below).
+
+**`label`** is the `name`, which for a managed home without another one is its id. An account without a name has its `configDir`, normalised
+lexically and with no link followed. When that is the home directory it is `~`, and when it is below it, `~`, the separator of the
+platform and the rest: `~/.claude-clientA`, `~\.claude-clientA`. The home directory is compared as text, without case on a
+case-insensitive filesystem. So no two entries have the same label, a label does not change when another account appears, and a path
+cannot be taken for a name. `current` and `default` have the label of their entry in `accounts` or `unavailable`, also when
+`CLAUDE_CONFIG_DIR` spells the directory another way.
 
 `launchEnv`, `globalConfig` and `login` always describe the same thing:
 
@@ -513,7 +528,7 @@ and means `~/.claude`, and the slot is not `managed`, it is `current`. It is wha
 another account. The entry of `accounts` with the same `key` is not always the same login: when `~/.claude` is linked by hand to an
 account with a global config of its own, that entry has the login in it, and plain `claude` the one in `~/.claude.json`.
 
-**`unavailable`** has what cannot be looked into, as `{name, home, kind, configDir, state, key}`: the entries that are not `ok`, in the
+**`unavailable`** has what cannot be looked into, as `{name, label, home, kind, configDir, state, key}`: the entries that are not `ok`, in the
 order of `list()`; managed homes without a name; directories like `~/.claude-clientA`; and the directory in `CLAUDE_CONFIG_DIR`, which
 is then `current` but not in `accounts`.
 
@@ -555,8 +570,8 @@ Errors, when nothing was found, which is when `accounts` and `unavailable` are b
 
 A working directory that is gone (A4) does not matter.
 
-With `logins: false`, `login` is `null` everywhere, and no login or settings of an account are read, so `CONFIG_DIR_REDIRECTED` is not
-given. That is for programs that run on every repaint.
+With `logins: false`, `login` and `overriddenBy` are `null` everywhere, and no login or settings of an account are read, so
+`CONFIG_DIR_REDIRECTED` is not given. That is for programs that run on every repaint.
 
 **Reading it again and again.** One result is about one moment. A program reads it once and then decides, and does not wait in between:
 the user can switch the slot meanwhile. One that looks often uses `logins: false`, and reads the logins when it shows them.
@@ -592,7 +607,51 @@ environment, so the directory of `current` is among the entries. Within the firs
   belongs to the text of the path (A2), so that is another keychain item than the one of the path that was given.
 - A path that is not absolute is `INVALID_ENTRY`. There is no other error of its own. When the home directory cannot be listed, a named
   account can come out as `custom`, which starts the same directory.
-- With `logins: false`, `login` is `null` and not read.
+- With `logins: false`, `login` and `overriddenBy` are `null` and not read.
+
+### The account of a file
+
+`accountOfFile(path, {logins, detected})` returns the account that a transcript belongs to, or any other file in a config directory, for a
+tool that has paths, such as search results. The file need not exist. It returns the account object that `accountAt` gives for the
+directory it finds, with `state`, or `null`. It is not `accountAt`, which takes any path for a config directory: a transcript given to
+`accountAt` comes back as a `custom` account.
+
+`detected` is an earlier result of `detect` in the same environment. The answer is then about that moment, and `detect` does not run again
+for every path. `login` and `overriddenBy` are read now, whatever `detected` was made with. A path that is not absolute is
+`INVALID_ENTRY`, and there is no other error of its own.
+
+There are three candidates. The path is normalised lexically first, and split at both separators on Windows.
+
+- **Inside.** Go from the path itself up through its parents. The first one whose `key` is that of an entry in `accounts` or
+  `unavailable`. Only when there is none, the same with the real path of the file, which is `configDirKey(path)`.
+- **By form.** `<dir>`, when the path as written is `<dir>/projects/<slug>/<id>.jsonl`, or is below
+  `<dir>/projects/<slug>/<id>/subagents/` and ends in `.jsonl`. `<slug>` begins with `-`, or with a letter and `--` as on Windows, and
+  `<id>` fits the session id grammar (B4). When several `projects` fit, it is the last one. `projects` and `subagents` are compared
+  exactly.
+- **Shared.** The account whose `projectsDir` the real path is below. Of nested ones the deepest. Of several accounts with that
+  `projectsDir`, the one of `current` when it is among them, else the first in the order of `accounts`.
+
+The first row that matches decides:
+
+| | The account |
+|---|---|
+| Inside was found, and by form does not give a directory below it. When inside was found with the real path, the form of the real path is taken here | Inside |
+| Shared was found, and the form of the real path does not give a directory below the parent of that `projectsDir` | Shared |
+| By form was found | By form |
+| Else | `null` |
+
+| Path | Account |
+|---|---|
+| `~/.claude/projects/-p/a.jsonl`, where `~/.claude` is a link to `~/.claude-work` | `work`: where it leads now |
+| `~/.claude-work/projects/-p`, `~/.claude-clientA/history.jsonl` | That account. Any file or folder in it will do |
+| `~/.claude-p1/projects/-p/s.jsonl`, where `projects` is a link and `p2` has the same | `p1`: the path says so |
+| The same file by its real path | `p2` when this process runs on it, else `p1`. Both can resume it |
+| `~/else/projects/-p/e.jsonl`, a directory that is not listed | `custom` |
+| `~/projects/-foo/.claude-old/projects/-p/gone.jsonl` | That of `~/projects/-foo/.claude-old`, also when the home directory is itself an account |
+| `~/else/projects/-p`, a directory that is not listed | `null`: it could be any folder |
+
+After the slot has moved, an old path `~/.claude/projects/...` gives the account that is there now and not the one that the file was in.
+Nothing on disk tells the difference. **A tool stores paths below `projectsDir`, not below `~/.claude`.**
 
 ### Keys
 
@@ -1146,13 +1205,14 @@ without a path come first, in the order they are found, and those that name a pa
 | `INVALID_SESSION_ID` | error | none | B4 |
 | `SAME_ACCOUNT` | error | none | B4 |
 | `SESSION_NOT_FOUND` | error | none | B4 |
+| `SOURCE_BLOCKED` | error | the link in the source | B4 step 4: the session is only reachable through a link |
 | `SESSION_LIVE` | error | none | B4, B7: a live session, or an unknown one without `force` |
 | `SESSION_EXISTS` | error | none | B4 |
 | `DESTINATION_BLOCKED` | error | the destination parent | B4 step 6 |
 | `SESSION_DIVERGED` | error | the destination transcript | B4 `fastForward` |
 | `INVALID_SESSION_REF` | error | none | A6 |
 | `STATE_FILE_INVALID` | error | the state file; the global config when that cannot be read, so the login is not known | B5 |
-| `INVALID_ENTRY` | error | none | B5, A3, and `configDirKey` and `accountAt` for a path that is not absolute (A2) |
+| `INVALID_ENTRY` | error | none. For a `cwd` the value as given | B5, A3. Also a path that is not absolute: `configDirKey`, `accountAt`, `accountOfFile` (A2), and the `cwd` of `sessionsFor` and `sessionsForAll` (B4) |
 | `SLOT_UNSUPPORTED` | error | none | B7 |
 | `SLOT_STATE` | error | none, `~/.claude` for an alias operation | B7, A2 |
 | `SLOT_CONFLICT` | error | `~/.claude/.claude.json` | B7 |
@@ -1216,8 +1276,8 @@ name and `\` is not valid in an id).
 - `formatSessionRef(account, sessionId)` returns the string, with the same checks.
 - Both are pure: they never touch the filesystem and do not apply reservation.
 
-When `<account>` is an account with several homes, it means the one that holds `<id>.jsonl`: none is `SESSION_NOT_FOUND`, several are
-`REFERENCE_AMBIGUOUS`. Within an alias group (A2, B7) `default:<id>` and
+When `<account>` is an account with several homes, it means the one that holds `<id>.jsonl` and not behind a link (B4 step 4): none is
+`SOURCE_BLOCKED` when one has it behind a link, else `SESSION_NOT_FOUND`, and several are `REFERENCE_AMBIGUOUS`. Within an alias group (A2, B7) `default:<id>` and
 `<slot account>:<id>` name the same file, so a tool that stores a session reference SHOULD use the home id, or else the group
 representative's name, and the account and organization uuids it knows (B8 does). A reference is
 never used as a file name, because `:` is not allowed in Windows file names.
@@ -1328,7 +1388,7 @@ So a tool that supports one account and several does this, and nothing else:
 ```
 claude = detect()
 for account in claude.accounts: read(account.configDir)
-for entry in claude.unavailable: say that (entry.name or entry.configDir) cannot be read: entry.state
+for entry in claude.unavailable: say that entry.label cannot be read: entry.state
 for directory read: delete the records stored from it that are no longer in it
 if claude.complete: delete also what cannot be tied to a directory that was read (A2)
 
@@ -1338,7 +1398,7 @@ run "claude" with applyEnv(env, change)
 
 ### Accounts as arguments
 
-An account from `detect`, `selectAccounts` or `accountAt`, or a resolution (the result of `resolve()`), can be given in place of a
+An account from `detect`, `selectAccounts`, `accountAt` or `accountOfFile`, or a resolution (the result of `resolve()`), can be given in place of a
 reference to the operations that read or write the data of one account: `login`, `identity`, `usage`, `credentials`, `limits`,
 `available`, `availableAt`, `markLimited`, `clearLimited`, `liveSessions`, `sessionOfPid`, `sessionsFor`, `credentialLocations`, and in
 the list of `locateSession`. They then use its `configDir` and
@@ -1374,7 +1434,8 @@ by its id, and never a `custom` one.
   empty list gives an empty list.
 
 Two directories signed in to the same login are both listed, since each has its own sessions and history. Spec files are not read.
-`configDir` may not exist for `default`, and `globalConfig` may not exist for any. With `logins: false`, `login` is `null` everywhere;
+`configDir` may not exist for `default`, and `globalConfig` may not exist for any. With `logins: false`, `login` and `overriddenBy` are
+`null` everywhere;
 an account that is asked for by its login is still looked up.
 
 ### OS directories
@@ -1564,13 +1625,20 @@ works under another account. Copy, never move. Checks run in this order.
 4. The locations are `projects/<slug>/<id>.jsonl`, `projects/<slug>/<id>/` (`subagents/`,
    `tool-results/`), `file-history/<id>/`, `session-env/<id>/` and `tasks/<id>/`, those that exist
    by `lstat`. Their parent directories (`projects`, `projects/<slug>`, `file-history`,
-   `session-env`, `tasks`) must be real directories by `lstat`: Claude Code refuses symlinked
-   subdirectories of the config home, so a parent that is a link (or any other non-directory) is
-   never a session location. Nothing under it is read from the source, and a source parent that is
+   `session-env`, `tasks`) must be real directories by `lstat`: this library does not move sessions
+   through links, so a parent that is a link (or any other non-directory) is never a session location.
+   This is a rule of this library, since another account may use what is behind the link. Claude Code
+   itself reads and writes transcripts through a linked `projects` or project folder. Nothing under it is read from the source, and a source parent that is
    a link has its relative path listed in `skipped`. Nothing is ever written through a link in the
    destination (step 6). The source slugs are the real
-   directories under `projects/` of `from`. If no source location is a regular file or a
-   directory: `SESSION_NOT_FOUND`.
+   directories under `projects/` of `from`. When none of them has `<id>.jsonl` as a regular file, it is
+   looked for behind the links: a linked `projects`, and linked folders in it. When it is there, it is
+   `SOURCE_BLOCKED` (path: the link, `projects` before a folder, and of several folders the first
+   bytewise). The message says that the session is reached through this link and that sessions are not
+   moved through links. When the same file is reached in `to` under the same folder name, it says
+   instead that `to` already has the session, so that nothing needs to be moved. So does the message
+   of `DESTINATION_BLOCKED` (6) when only `to` has the link. Otherwise, if no source location is a
+   regular file or a directory: `SESSION_NOT_FOUND`.
 5. `SESSION_LIVE` while B3 reports a session with this id in `from` as `live`, or as `unknown`
    unless `force` is set, since the copy would be torn. `force` overrides `unknown` only, never
    `live`. The message says which of the two it was.
@@ -1610,7 +1678,7 @@ A folder that is closed in both is only passed over. The first of these is decid
 bytewise order. Before old locations in `to` are replaced or removed, every directory in them must be listable, else it is `IO_ERROR`
 (path: that directory) with nothing changed: it could not be removed afterwards. All this holds for `handoverSession`, `planMove` and
 `moveSession`, except that `planMove` does not look inside the old locations. Operations that only read are lenient: `locateSession`,
-`sessionsFor`, `sessionsForAll` and `ancestors` pass over what they cannot look at.
+`sessionsFor`, `sessionsForAll` and `ancestors` pass over what they cannot look at, and `allSessions` names it in `unread`.
 
 The copy takes regular files and directories only, decided by `lstat`. Links, FIFOs and devices
 are never followed or copied; they are listed in `skipped`, as are linked parent directories (4). File modes are kept, new directories
@@ -1629,8 +1697,8 @@ with `O_NOFOLLOW` and `O_NONBLOCK` so a swapped-in link or FIFO cannot redirect 
 3. The copies are renamed to their locations, transcripts first. A location that is there by now was made in the meantime: the renames
    are undone and it is `SESSION_EXISTS`.
 4. The `.old.` ones are removed. With `fastForward`, each `.old.` transcript of a pair is compared once more right before that, with the
-   transcript that is now at the location. When it is no longer a prefix, or one of them cannot be read, it stays. A failure to remove is
-   not an error: they are out of the way.
+   transcript that is now at the location. When it is no longer a prefix, or one of them cannot be read, it stays and its path is in
+   `kept`. A failure to remove is not an error: they are out of the way.
 
 `<suffix>` is `<pid>.<12 random hex>` as in A3. A failed copy (an unreadable file, for example) or a rename that fails in 2 or 3 is
 `IO_ERROR` (path: what could not be read or renamed). All renames are undone in reverse order, and the temporary files and the
@@ -1647,7 +1715,10 @@ done again. **Do that before going on with the session in `to`, and before delet
 can be the only place in `to` with a part of the old copy. The user may delete them after that, when no handover is running. Neither name
 is a location of the session, since an id has no `.` and a transcript ends in `.jsonl`: no operation finds, copies or removes them.
 
-An `.old.` entry that stays after step 4 is not in the result: `skipped` is about `from`.
+`kept` is a field of the result only when it is not empty: the full paths of the `.old.` transcripts that were kept on purpose in step 4,
+sorted bytewise. They may hold lines that the session in `to` lacks, because somebody added to the old copy during the handover. A tool
+tells the user where they are, and that they can be deleted once the user has seen that nothing in them is missed. An `.old.` entry that
+only could not be removed is not in `kept`: nothing in it was to be saved. `skipped` is about `from`.
 
 **What somebody else writes to `to` meanwhile** is kept, except in these moments, which cannot be closed with a file system alone:
 
@@ -1671,12 +1742,20 @@ the base 36 text of `abs(h)`, where `h` is a signed 32-bit hash of the original 
 (`h = (h * 31 + codeUnit) mod 2^32` over its UTF-16 code units, starting at 0, read as signed). The
 string is used exactly as given: no normalisation. (With `CLAUDE_CONFIG_DIR` set, `CLAUDE_CODE_PROJECT_DIR_NAME` replaces the
 folder name for that session; `projectSlug` does not look at it, and operations that search every project folder
-find such a session anyway.) `sessionsFor(name, cwd)` lists the session ids of that project
-in an account, newest first: the regular files (by `lstat`) named `<id>.jsonl` directly in
-`projects/<projectSlug(cwd)>/` whose `<id>` fits the session id grammar, as
-`[{id, mtime}]` with `mtime` as RFC 3339 UTC with three fractional digits, ties broken by id
-bytewise. `projects` and the slug folder must be real directories (the linked-parent rule above),
-else the list is empty.
+find such a session anyway.)
+
+`sessionsFor(name, cwd)` lists the session ids of that project in an account, newest first: the regular files (by `lstat`) named
+`<id>.jsonl` directly in the project folder whose `<id>` fits the session id grammar, as `[{id, mtime}]` with `mtime` as RFC 3339 UTC with
+three fractional digits, ties broken by id bytewise.
+
+- The folder is `projects/<projectSlug(configDirKey(cwd))>/`. Claude Code names it after the real path of the directory it is started in, so
+  a `cwd` that leads through a link finds the sessions too. The directory can be gone (A2, keys).
+- A `cwd` that is not absolute, the empty one included, is `INVALID_ENTRY` (path: the value as given). This is checked first, before the
+  account.
+- `projects` and the project folder can be links to directories, which Claude Code follows. A transcript that is a link is not listed. When
+  there is no such folder, or it cannot be read, the list is empty.
+- For a directory that was moved and left a link behind, the sessions from before the move are under the folder name of the old path. Claude
+  Code looks under the new one, and so does this. `allSessions` has them.
 
 **Fast-forward.** `handoverSession` also takes `fastForward`, off by default, for moving a session
 back to an account that still holds an older copy of it. With `fastForward` (and without
@@ -1698,8 +1777,10 @@ homes without a name, directories like `~/.claude-clientA` and the directory thi
 `accounts`, a list of references and account objects (B1), they are the ones that `selectAccounts` gives for the references, with its
 errors, and the objects as they are. A directory that is given twice is searched once, a reference before an object. These need no
 evidence: a session can be moved to an account that Claude Code has not run on yet.
-In each, every slug under `projects/` that passes the linked-parent rule (step 4) and holds
-`<id>.jsonl` as a regular file (by `lstat`) gives one entry:
+In each, every folder under `projects/` that holds `<id>.jsonl` as a regular file (by `lstat`) gives one entry. As in `sessionsFor`,
+`projects` and the folder can be links to directories, and a transcript that is a link is not found. A folder that two accounts share gives
+an entry for each of them, since each can resume the session. `handoverSession`, `planMove` and `moveSession` do not go through such a link
+(step 4), and neither does `ancestors`.
 
 ```
 {account, home, configDir, slug, transcriptPath, mtime, cwd, status, owner, orgsSeen}
@@ -1730,9 +1811,33 @@ In each, every slug under `projects/` that passes the linked-parent rule (step 4
 Entries are sorted by `mtime` newest first, then account name with `null` last, then `configDir`, then slug, bytewise. No match is an
 empty list, not an error, and so is a machine where Claude Code has not been used. Without accounts, and in `sessionsForAll`, a
 directory that `detect` lists and that cannot be listed (A2) is `IO_ERROR` (path: the directory), since a plain list cannot say that
-something is missing. `sessionsForAll(cwd)` returns `sessionsFor(account, cwd)` for the same set of accounts as `locateSession` without
-`accounts`, each entry `{account, home, configDir, id, mtime}`, sorted by `mtime` newest first, then account name with `null` last, then
-`configDir`, then id, bytewise.
+something is missing.
+
+**Listing sessions.** `sessionsForAll(cwd)` returns `sessionsFor(account, cwd)` for the same set of accounts as `locateSession` without
+`accounts`. `allSessions()` returns the sessions of every project in every account, as `{sessions, unread}`. Both give entries
+
+```
+{account, home, configDir, slug, id, transcriptPath, mtime}
+```
+
+with the fields of `locateSession`, sorted by `mtime` newest first, then account name with `null` last, then `configDir`, then slug, then id,
+bytewise. No transcript is opened and no login is read.
+
+- `allSessions` looks in every folder in `projects`, with the rules of `sessionsFor`. It looks at nothing below such a folder, so
+  transcripts of subagents are not in it.
+- A folder that is reached twice, by device and inode, is listed once: for the account of `current` when that is one of them, else for the
+  first in the order of `accounts`. Within one account it is listed under its own name before that of a link to it, else under the first
+  name bytewise. A copy of a session in two accounts is two files, and two entries.
+- `unread` has the paths that may hold more, sorted bytewise, each once. Empty means that nothing was left out. In it are:
+  - the paths of the warnings `LISTING_FAILED` and `CONFIG_DIR_MISSING` of `detect`, and the `configDir` of each entry in `unavailable`;
+  - a `projects`, or an entry in it, that cannot be looked at, cannot be listed, or is a link that leads nowhere. One that is listed twice
+    is named once, as above. A `projects` that is missing, and a file, are not in it;
+  - a transcript that cannot be looked at, unless it is gone (`ENOENT`).
+- `allSessions` has no error for a directory that cannot be read, since `unread` says it. A machine where Claude Code has not been used
+  gives two empty lists.
+
+An implementation whose file system calls are asynchronous looks at many transcripts at a time, and the result does not depend on which
+answer comes first. A machine can have hundreds of thousands.
 
 Claude Code handles the account change itself: on resume it appends a `credential_org` record for
 the new org. It may warn that thinking blocks from another org cannot be reused; whether it does
@@ -1965,8 +2070,8 @@ which Claude Code warns about. A conforming tool MUST have the user's explicit c
 acts on a plan whose `crossesOrg` is not `false`. This spec does not store that choice.
 
 - `planMove(ref, to)` describes a hop without changing anything. `ref` is parsed (A6), then the
-  account gate for its account and for `to`, then `SAME_ACCOUNT`, then `SESSION_NOT_FOUND` when the
-  source holds no `<id>.jsonl` (the `locateSession` entries of the source account). It never fails
+  account gate for its account and for `to`, then `SAME_ACCOUNT`, then `SOURCE_BLOCKED` or `SESSION_NOT_FOUND` when the
+  source holds no `<id>.jsonl` (the `locateSession` entries of the source account that are not behind a link, B4 step 4). It never fails
   on liveness. The newest source entry (as `locateSession` orders them) is the source. Result:
   - `sourceStatus`: the entry's `status`. It is at least `unknown` when `sessions` cannot be listed or a record cannot be read (B3,
     "Before something is changed"); `live` still wins. `locateSession` itself passes over them.
@@ -1987,7 +2092,7 @@ acts on a plan whose `crossesOrg` is not `false`. This spec does not store that 
 - `moveSession(ref, to, {force})` performs the hop. It makes the same checks as `planMove`, then
   `handoverSession(id, from, to, {fastForward: true, force})` (so a live source is `SESSION_LIVE`
   and a diverged target is `SESSION_DIVERGED`), then writes a hop record. It returns
-  `{hop, copied, skipped, resume}`.
+  `{hop, copied, skipped, resume}`, and `kept` when the handover has it.
 - A hop record is a file in `<state>/hops/` (B1), named `<at>-<n>.json` where `<at>` is `now` as
   UTC `YYYYMMDDTHHMMSSZ` and `<n>` the smallest integer from 1 for which no file of that name
   exists. It is created with exclusive create (`EEXIST` moves on to the next `n`), written and
@@ -2041,7 +2146,8 @@ each belongs to one login or one account's history: `.credentials.json`, `.claud
 `settings.json` as a whole (single keys may be merged), `projects/`, `sessions/`, `file-history/`,
 `session-env/`, `tasks/`, `history.jsonl`, `skills/synced/`, `plugins/synced/` (Claude Code's own
 per-login sync), and this spec's files. B4 copying a session and B7 linking the slot are not
-sharing. A link target SHOULD be inside the home directory: Claude Code does not load a linked
+sharing. Users do link `projects/`, so the operations that only read follow such a link (B4). A link target SHOULD be inside the home
+directory: Claude Code does not load a linked
 `CLAUDE.md` whose target is in the system temp directory.
 
 ---
@@ -2125,6 +2231,11 @@ Verified on 2.1.355 (Linux x86-64, 2026-12-22):
 - An empty `CLAUDE_CONFIG_DIR` is treated as unset.
 - With `CLAUDE_CONFIG_DIR` in the `env` of an account's own `settings.json`, sessions go to that directory and the global config stays
   where it was.
+- A `projects` that is a link, and a project folder that is one, are followed: `claude -p` writes the transcript through it, and
+  `--continue` and `--resume <id>` find it there. Not tried for `file-history`, `session-env` and `tasks`.
+- The project folder is named after the real path of the directory that Claude Code is started in, also with `PWD` set to a link to it and
+  below a link. A name in decomposed Unicode is taken as stored.
+- A project folder can hold no transcript, only `memory`.
 
 Known caveats, not relied on:
 
@@ -2221,6 +2332,19 @@ elsewhere are not looked for. A program that is started on one still finds it, a
 - B4: `fastForward` compares twice more, after the old transcript has stepped aside and before it is removed. That leaves only a moment in
   which a line that somebody else adds is lost. B4 says which moments remain.
 - B4: a parent in the destination is looked at again before anything is written below it.
+- B4, B8: `handoverSession` and `moveSession` say with `kept` where an old transcript is that somebody added to during the handover.
+- A2, B1: account objects have `label`, what to show to a person, `projectsDir`, where the transcripts are, and `overriddenBy`, what still
+  replaces the login after their `launchEnv`. Entries of `unavailable` have `label`.
+- A2: new `accountOfFile`: the account that a transcript belongs to, listed or not.
+- B4: new `allSessions`: the sessions of every project in every account, with what could not be read in `unread`. `sessionsForAll` has the
+  same entries, so also `slug` and `transcriptPath`.
+- B4: breaking: `sessionsFor`, `sessionsForAll` and `locateSession` follow a `projects` and a project folder that are links, as Claude Code
+  does. Before, they said that there are no sessions. `sessionsForAll` lists a folder that accounts share once.
+- B4, B8: breaking: a session that is only reachable through such a link is `SOURCE_BLOCKED` for `handoverSession`, `planMove` and
+  `moveSession`, not `SESSION_NOT_FOUND`. This also holds when the account has other files of the session: before, those were copied
+  without the transcript.
+- B4: breaking: the `cwd` of `sessionsFor` and `sessionsForAll` must be absolute, and its links are followed, as Claude Code does. Before, a
+  relative path, an empty one and one through a link gave an empty list.
 - A2, A3, B5, B7: fixed: loss of data. Operations that take a lock decided on what they had seen before they got it. Two `adopt` at the same
   time could destroy `~/.claude.json`, and `activate` could overlook a session. This is older than v0.5.0. Two alias operations could take
   the last name of a home away. Now they look again under the lock.
@@ -2250,7 +2374,7 @@ elsewhere are not looked for. A program that is started on one still finds it, a
 - B1: `credentialLocations` takes an account object, and follows its `launchEnv`.
 - A4: on Windows the process wrapper finds the variables the library reads without regard to case.
 - B7: `exemptPids` also covers a process that otherwise does not follow the slot.
-- New codes: `CLAUDE_NOT_FOUND`, `CWD_UNAVAILABLE`, `NAME_NOT_USABLE`, `CONFIG_DIR_REDIRECTED`, `CONFIG_DIR_MISSING`,
+- New codes: `SOURCE_BLOCKED`, `CLAUDE_NOT_FOUND`, `CWD_UNAVAILABLE`, `NAME_NOT_USABLE`, `CONFIG_DIR_REDIRECTED`, `CONFIG_DIR_MISSING`,
   `LISTING_FAILED`, `DEFAULT_UNUSED`, `MARKER_UNKNOWN`, and `ACCOUNT_UNAVAILABLE` as a
   warning.
 - Breaking in all libraries: the type `AccountDir` is gone. `selectAccounts` returns the account objects of `detect`.

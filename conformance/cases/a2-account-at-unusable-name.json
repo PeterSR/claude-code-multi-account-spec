@@ -56,7 +56,10 @@
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },
-      "state": "ok"
+      "state": "ok",
+      "label": "~/.claude-work.bak",
+      "projectsDir": "/home/p/.claude-work.bak/projects",
+      "overriddenBy": []
     }
   }
 }

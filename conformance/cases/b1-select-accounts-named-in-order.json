@@ -62,7 +62,10 @@
               "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
               "CLAUDE_SECURESTORAGE_CONFIG_DIR"
             ]
-          }
+          },
+          "label": "work",
+          "projectsDir": "/home/p/.claude-work/projects",
+          "overriddenBy": []
         },
         {
           "name": "personal",
@@ -84,7 +87,10 @@
               "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
               "CLAUDE_SECURESTORAGE_CONFIG_DIR"
             ]
-          }
+          },
+          "label": "personal",
+          "projectsDir": "/home/p/.claude-personal/projects",
+          "overriddenBy": []
         }
       ]
     }

@@ -54,7 +54,10 @@
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },
-      "state": "ok"
+      "state": "ok",
+      "label": "new",
+      "projectsDir": "/home/p/.claude-new/projects",
+      "overriddenBy": []
     }
   }
 }

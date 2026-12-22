@@ -1,0 +1,32 @@
+{
+  "id": "b4-sessions-for-all-cwd-empty",
+  "description": "no absolute path",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir",
+      "unlistable": true
+    }
+  },
+  "op": {
+    "name": "sessions_for_all",
+    "args": {
+      "cwd": ""
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "INVALID_ENTRY",
+      "path": null
+    }
+  }
+}

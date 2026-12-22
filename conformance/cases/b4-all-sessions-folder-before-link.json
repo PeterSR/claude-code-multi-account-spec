@@ -1,0 +1,77 @@
+{
+  "id": "b4-all-sessions-folder-before-link",
+  "description": "in one account the folder goes before a link to it",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude-a/projects/-z/s1.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-01T10:00:00.000Z"
+    },
+    "/home/p/.claude-a/projects/-b": {
+      "type": "symlink",
+      "target": "/home/p/.claude-a/projects/-z"
+    },
+    "/home/p/.claude-a/projects/-c": {
+      "type": "symlink",
+      "target": "/far"
+    },
+    "/home/p/.claude-a/projects/-d": {
+      "type": "symlink",
+      "target": "/far"
+    },
+    "/far/s2.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-01T10:00:00.000Z"
+    }
+  },
+  "op": {
+    "name": "all_sessions",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "sessions": [
+        {
+          "account": "a",
+          "home": null,
+          "configDir": "/home/p/.claude-a",
+          "slug": "-c",
+          "id": "s2",
+          "transcriptPath": "/home/p/.claude-a/projects/-c/s2.jsonl",
+          "mtime": "2026-10-01T10:00:00.000Z"
+        },
+        {
+          "account": "a",
+          "home": null,
+          "configDir": "/home/p/.claude-a",
+          "slug": "-z",
+          "id": "s1",
+          "transcriptPath": "/home/p/.claude-a/projects/-z/s1.jsonl",
+          "mtime": "2026-10-01T10:00:00.000Z"
+        }
+      ],
+      "unread": []
+    }
+  }
+}

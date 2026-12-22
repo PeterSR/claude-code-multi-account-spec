@@ -77,6 +77,13 @@ is sufficient on its own. What is left:
 
 - Not run on Windows or macOS yet: `configDirKey` through a junction (`go/osfs_windows_test.go`), and the stored spelling of a path on
   macOS, which is only tested as a function on Linux.
+- `sessionsFor` and `sessionsForAll` name the project folder after the real path of `cwd` (B4). That was run with Claude Code on Linux only. On
+  macOS the same holds by the same rule for `/tmp`, a link to `/private/tmp`. Case does not matter there or on Windows for finding the
+  folder, except for a path of more than 200 characters, where the hash depends on it: the stored spelling is used. On Windows junctions
+  are followed. Whether Claude Code resolves a drive made with `subst`, or a mapped network drive, is not known.
+- `accountOfFile` and `label` have not run on Windows or macOS, only in cases with those platforms.
+- That Claude Code follows a linked `projects` was run on Linux with 2.1.355, not with a junction on Windows.
+- `kept` (B4) needs a file that changes during the handover, which a case cannot express. Each library has its own test.
 - A file system that fails in the middle of a read, and that no read blocks on a FIFO or writes, is not expressible in a case. The Go
   library has tests for both (`go/setup_test.go`).
 - A custom directory whose path is in decomposed Unicode on Linux is used as given, and so is a `CLAUDE_CONFIG_DIR` in that form

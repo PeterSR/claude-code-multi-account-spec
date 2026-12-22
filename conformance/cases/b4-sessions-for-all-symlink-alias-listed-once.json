@@ -46,7 +46,9 @@
           "id": "one",
           "mtime": "2026-10-01T10:00:00.000Z",
           "home": null,
-          "configDir": "/home/p/.claude-abc"
+          "configDir": "/home/p/.claude-abc",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-abc/projects/-home-p-proj/one.jsonl"
         }
       ]
     }

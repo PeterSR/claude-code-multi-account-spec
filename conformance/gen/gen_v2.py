@@ -568,10 +568,10 @@ ho('b4-handover-exists-other-project-in-destination', 'the same id under another
 ho('b4-handover-overwrite-other-project-in-destination', 'overwrite removes the id under every destination project, then copies', cpok({'copied': ['projects/-x/sess-1.jsonl']}), {'overwrite': True},
    fs={**BASE, A + '/projects/-x/sess-1.jsonl': F('a'), B + '/projects/-y/sess-1.jsonl': F('b'), B + '/projects/-y/keep.jsonl': F('k')},
    expectFs={B + '/projects/-x/sess-1.jsonl': {'content': 'a'}, B + '/projects/-y/sess-1.jsonl': None, B + '/projects/-y/keep.jsonl': {'content': 'k'}})
-ho('b4-handover-source-linked-project-skipped', 'a linked source project folder is not read and is reported in skipped', cpok({'copied': ['tasks/sess-1/t.json'], 'skipped': ['projects/-x']}),
+ho('b4-handover-source-linked-project-skipped', 'the rest of a session is not copied when its transcript is behind a link', err('SOURCE_BLOCKED', A + '/projects/-x'),
    fs={**BASE, A + '/projects/-x': L('/data/x'), '/data/x/sess-1.jsonl': F('secret'), A + '/tasks/sess-1/t.json': F('{}')},
-   expectFs={B + '/projects': None, B + '/tasks/sess-1/t.json': {'type': 'file'}})
-ho('b4-handover-source-linked-project-only-not-found', 'only a linked project folder holds the id: SESSION_NOT_FOUND', err('SESSION_NOT_FOUND', None),
+   expectFs={B + '/projects': None, B + '/tasks': None})
+ho('b4-handover-source-linked-project-only-not-found', 'only a linked project folder holds the id: SOURCE_BLOCKED, not SESSION_NOT_FOUND', err('SOURCE_BLOCKED', A + '/projects/-x'),
    fs={**BASE, A + '/projects/-x': L('/data/x'), '/data/x/sess-1.jsonl': F('secret')}, expectFs={B + '/projects': None})
 ho('b4-handover-source-linked-tasks-dir-skipped', 'a linked tasks directory is skipped as a whole', cpok({'copied': ['file-history/sess-1/v1'], 'skipped': ['tasks']}),
    fs={**BASE, A + '/file-history/sess-1/v1': F('h'), A + '/tasks': L('/data/t'), '/data/t/sess-1/t.json': F('{}')}, expectFs={B + '/tasks': None})
@@ -725,14 +725,15 @@ sf('b4-sessions-for-ignores-other-files', 'only <id>.jsonl regular files with a 
    [{'id': 'ok-1', 'mtime': '2026-10-01T10:00:00.000Z'}])
 sf('b4-sessions-for-other-project-not-listed', 'another project folder is not read', {'/home/p/.claude-work/projects/-home-p-other/x-1.jsonl': F('x')}, [])
 sf('b4-sessions-for-no-projects', 'no projects directory', {'/home/p/.claude-work': D()}, [])
-sf('b4-sessions-for-linked-slug-empty', 'a project folder that is a link is never a location', {'/home/p/.claude-work/projects/-home-p-proj': L('/data/p'), '/data/p/x-1.jsonl': F('x')}, [])
-sf('b4-sessions-for-linked-projects-dir-empty', 'a linked projects directory is never a location', {'/home/p/.claude-work/projects': L('/data/pp'), '/data/pp/-home-p-proj/x-1.jsonl': F('x')}, [])
+AT_NOW = [{'id': 'x-1', 'mtime': '2026-10-06T12:00:00.000Z'}]
+sf('b4-sessions-for-linked-slug-empty', 'a project folder that is a link is followed', {'/home/p/.claude-work/projects/-home-p-proj': L('/data/p'), '/data/p/x-1.jsonl': F('x')}, AT_NOW)
+sf('b4-sessions-for-linked-projects-dir-empty', 'and so is a linked projects directory', {'/home/p/.claude-work/projects': L('/data/pp'), '/data/pp/-home-p-proj/x-1.jsonl': F('x')}, AT_NOW)
 sf('b4-sessions-for-default', 'default reads ~/.claude/projects', {'/home/p/.claude/projects/-home-p-proj/d-1.jsonl': F('x', mtime='2026-10-01T10:00:00Z')},
    [{'id': 'd-1', 'mtime': '2026-10-01T10:00:00.000Z'}], name='default')
 sf('b4-sessions-for-hashed-slug', 'a long cwd uses the hashed folder name', {'/home/p/.claude-work/projects/' + '-' + 'a' * 199 + '-' + h36(LONG) + '/h-1.jsonl': F('x', mtime='2026-10-01T10:00:00Z')},
    [{'id': 'h-1', 'mtime': '2026-10-01T10:00:00.000Z'}], cwd=LONG)
-sf('b4-sessions-for-win32-style-cwd', 'the slug of a Windows cwd', {'/home/p/.claude-work/projects/C--src-r/w-1.jsonl': F('x', mtime='2026-10-01T10:00:00Z')},
-   [{'id': 'w-1', 'mtime': '2026-10-01T10:00:00.000Z'}], cwd='C:\\src\\r')
+mk('b4-sessions-for-win32-style-cwd', 'the slug of a Windows cwd', 'B4', op('sessions_for', name='work', cwd='C:\\src\\r'), ok({'sessions': [{'id': 'w-1', 'mtime': '2026-10-01T10:00:00.000Z'}]}),
+   fs={'C:\\Users\\p\\.claude-work\\projects\\C--src-r\\w-1.jsonl': F('x', mtime='2026-10-01T10:00:00Z')}, plat='win32')
 mk('b4-sessions-for-account-not-found', 'unknown account', 'B4', op('sessions_for', name='nope', cwd='/x'), err('ACCOUNT_NOT_FOUND', '/home/p/.claude-nope'))
 
 # ---- B2 usage windows and stale

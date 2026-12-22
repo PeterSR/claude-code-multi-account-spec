@@ -50,7 +50,9 @@
           "id": "one",
           "mtime": "2026-10-01T10:00:00.000Z",
           "home": null,
-          "configDir": "/home/p/.claude-work"
+          "configDir": "/home/p/.claude-work",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-work/projects/-home-p-proj/one.jsonl"
         }
       ]
     }

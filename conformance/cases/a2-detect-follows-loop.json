@@ -59,7 +59,10 @@
             "CLAUDE_CONFIG_DIR",
             "CLAUDE_SECURESTORAGE_CONFIG_DIR"
           ]
-        }
+        },
+        "label": "default",
+        "projectsDir": "/home/p/.claude/projects",
+        "overriddenBy": []
       },
       "unavailable": [
         {
@@ -68,7 +71,8 @@
           "kind": "default",
           "configDir": "/home/p/.claude",
           "key": "/home/p/.claude",
-          "state": "dangling"
+          "state": "dangling",
+          "label": "default"
         },
         {
           "name": "current",
@@ -76,7 +80,8 @@
           "kind": "plain",
           "configDir": "/home/p/.claude-current",
           "key": "/home/p/.claude-current",
-          "state": "dangling"
+          "state": "dangling",
+          "label": "current"
         }
       ],
       "complete": false,
@@ -105,7 +110,10 @@
             "CLAUDE_CONFIG_DIR",
             "CLAUDE_SECURESTORAGE_CONFIG_DIR"
           ]
-        }
+        },
+        "label": "default",
+        "projectsDir": "/home/p/.claude/projects",
+        "overriddenBy": []
       }
     }
   }

@@ -1,0 +1,80 @@
+{
+  "id": "b8-plan-source-linked-other-home",
+  "description": "the home that has it without a link is the one",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/home/p/.claude-one": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb": {
+      "type": "dir"
+    },
+    "/home/p/.claude-two": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\"}}"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/projects": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb/projects"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb/projects/-p/sess-1.jsonl": {
+      "type": "file",
+      "content": "{\"cwd\": \"/p\"}\n"
+    }
+  },
+  "op": {
+    "name": "plan_move",
+    "args": {
+      "ref": "11111111-1111-4111-8111-111111111111.aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:sess-1",
+      "to": "b"
+    }
+  },
+  "expect": {
+    "result": {
+      "sourceStatus": "none",
+      "targetStatus": "none",
+      "targetHolds": "none",
+      "loginsDiffer": "unknown",
+      "crossesOrg": "unknown",
+      "resume": {
+        "cwd": "/p",
+        "args": [
+          "--resume",
+          "sess-1",
+          "--allow-account-switch"
+        ]
+      }
+    }
+  }
+}
