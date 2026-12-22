@@ -134,6 +134,12 @@ From the first dashboard that uses the TypeScript library:
 - An empty list instead of `CLAUDE_NOT_FOUND`, as an option. Every tool with a page of its own catches that.
 - The README does not show how to start Claude Code where plain `claude` was never used.
 
+From the first status line that uses the Go library:
+
+- When somebody moves the link `~/.claude` by hand and never sets `CLAUDE_CONFIG_DIR`, the directory that is not linked has no
+  `.claude.json` and is not listed, although Claude Code has used it. To decide: whether other files in it count as use.
+- `FromProcess` on Windows makes and removes a link in the home directory at every call. It could wait until the slot is asked for.
+
 **The rest:**
 
 - The message of `CONFIG_DIR_REDIRECTED` differs: Go names the directory and the other libraries do not. The `target` is the same.
