@@ -57,7 +57,7 @@ test("sessions in a shared folder are listed once and found in both, and a move 
           return true;
         });
       // a plan does not look at a target that is linked
-      if (how !== "target linked") await check("planMove", planMove(inputs, "a:s-1", "b"));
+      await check("planMove", planMove(inputs, "a:s-1", "b"));
       await check("moveSession", moveSession(inputs, "a:s-1", "b", { force: true }));
       await check("handoverSession", handoverSession(inputs, "s-1", "a", "b", { overwrite: true, force: true }));
       assert.equal(await readFile(join(home, folder, "-p", "s-1.jsonl"), "utf8"), "{}\n", how);

@@ -127,7 +127,9 @@ export interface AllSessions {
   sessions: AccountSession[];
   /**
    * The paths that may hold more sessions but cannot be read: directories, links that lead nowhere, and transcripts.
-   * When it is empty nothing was left out.
+   * When it is empty, everything that can hold sessions of an account was read. Two things are not in it: a transcript
+   * that is a link itself, which is never listed, and an account whose settings send its sessions to another directory,
+   * which `detect` has the warning CONFIG_DIR_REDIRECTED for.
    */
   unread: string[];
 }
@@ -182,6 +184,17 @@ class Lister {
   }
 }
 
+/** Sorts the entries of a `projects` directory: a folder goes by its own name before that of a link to it. */
+export async function foldersFirst(ctx: Ctx, projects: string, slugs: readonly string[]): Promise<string[]> {
+  const own: string[] = [];
+  const links: string[] = [];
+  for (const s of [...slugs].sort(byteCompare)) {
+    const plain = await ctx.fs.lstat(ctx.P.join(projects, s)).then((st) => st.type === "dir", () => false);
+    (plain ? own : links).push(s);
+  }
+  return [...own, ...links];
+}
+
 /** The accounts to list sessions of. A folder that several share is listed for the current one. */
 function currentFirst(d: Detected): DetectedAccount[] {
   const current = (a: DetectedAccount): number => Number(d.current?.key !== a.key);
@@ -231,14 +244,7 @@ export function allSessions(inputs: Inputs): Promise<AllSessions> {
         if (!isAbsent(e)) lister.unread.push(projects);
         continue;
       }
-      // a folder goes by its own name before that of a link to it
-      const own: string[] = [];
-      const links: string[] = [];
-      for (const s of [...slugs].sort(byteCompare)) {
-        const plain = await ctx.fs.lstat(ctx.P.join(projects, s)).then((st) => st.type === "dir", () => false);
-        (plain ? own : links).push(s);
-      }
-      for (const s of [...own, ...links]) await lister.add(account, s);
+      for (const s of await foldersFirst(ctx, projects, slugs)) await lister.add(account, s);
     }
     const sessions = await lister.sessions();
     return { sessions, unread: [...new Set([...lister.unread, ...roots.unread])].sort(byteCompare) };

@@ -58,7 +58,6 @@ async function homeOfFile(ctx: Ctx, given: string, d: Detected): Promise<string 
     if (shared === null) continue;
     const t = transcriptHome(ctx, p);
     if (t === null || !below(ctx, t, P.parent(shared.projectsDir) ?? shared.projectsDir)) return shared.configDir;
-    break;
   }
   return form;
 }
@@ -72,7 +71,7 @@ async function accountAbove(ctx: Ctx, path: string, d: Detected): Promise<string
   return null;
 }
 
-/** The account whose transcripts are where a real path leads: the deepest `projectsDir`, then the current one, then the first. */
+/** The account whose transcripts are at a path: the deepest `projectsDir`, then the current one, then the first. */
 function accountSharing(ctx: Ctx, real: string, d: Detected): DetectedAccount | null {
   let best: DetectedAccount | null = null;
   for (const a of d.accounts) {

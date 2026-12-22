@@ -173,8 +173,9 @@ export function markLimited(inputs: Inputs, account: AccountArg, entry: LimitInp
 
 /**
  * `markLimitedFor(resolution, entry)`: as `markLimited` with an account object, for a program that runs inside a session,
- * such as a status line or a hook. A limit seen while the resolution has `overriddenBy` is not the login's and must not
- * be recorded. Without a directory (a pool) it is `ACCOUNT_NOT_FOUND`.
+ * such as a status line or a hook. A limit seen while a variable of the session's environment replaces the login is not
+ * the account's and must not be recorded. When the account's own `settings.json` replaces it, record it: the limit is
+ * then kept in the account's directory. Without a directory (a pool) it is `ACCOUNT_NOT_FOUND`.
  */
 export function markLimitedFor(inputs: Inputs, res: AccountPlace | null, entry: LimitInput): Promise<LimitsResult> {
   return markLimited(inputs, res, entry);

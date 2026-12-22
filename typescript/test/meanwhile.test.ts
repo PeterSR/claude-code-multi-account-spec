@@ -1,6 +1,6 @@
 // One operation in the middle of another, at every call to the file system. A port of go/meanwhile_test.go.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
@@ -193,6 +193,9 @@ describe("writers of default during a switch", () => {
   for (const [name, writer] of Object.entries(writers)) {
     for (const [kind, m] of Object.entries(kinds)) {
       if (name === "markLimited" && kind.startsWith("adopt")) continue; // of a login, so it is not in ~/.claude
+      // MULTIACCOUNT_LONG=1 takes every writer, else one of each kind
+      if (!process.env["MULTIACCOUNT_LONG"] && (name === "unclaim" || name === "updateSpecFile")) continue;
+      if (!process.env["MULTIACCOUNT_LONG"] && name !== "markLimited" && kind === "activate, signed out") continue;
       test(`${name} and ${kind}`, async () => {
         const bad: string[] = [];
         const check = (s: Seen): void => {
@@ -420,17 +423,23 @@ const noSlotLock = (mem: Fs, reason: string): Fs =>
   });
 
 test("a writer goes on with the lock of the file alone when the slot lock cannot be made here", async () => {
-  const has = (): Files => ({ ...threeHomes(), [`${hp}/.claude`]: link(home1), [`${hp}/.claude.json`]: link(`${home1}/.claude.json`) });
+  const plain: Files = { [`${hp}/.claude`]: { type: "dir" }, [`${hp}/.claude.json`]: signedIn(7) };
+  const linked: Files = { ...threeHomes(), [`${hp}/.claude`]: link(home1), [`${hp}/.claude.json`]: link(`${home1}/.claude.json`) };
+  const slotPath = `${hp}/.claude-slot.lock`;
   for (const reason of ["EACCES", "EPERM", "EROFS"]) {
-    const { inputs, mem } = inMemory("linux", has());
-    const fs = noSlotLock(mem, reason);
-    assert.equal(await said(claim({ ...inputs, fs }, "default", "/x")), "ok", reason);
-    assert.match(held(mem)[`${home1.slice(hp.length + 1)}/${specName}`] ?? "", /\/x/);
-    assert.equal(await said(activate({ ...inputs, fs }, "two")), "IO_ERROR", `activate needs the lock: ${reason}`);
-    assert.equal(held(mem)[".claude"], `->${home1}`);
+    const { inputs, mem } = inMemory("linux", plain);
+    assert.equal(await said(claim({ ...inputs, fs: noSlotLock(mem, reason) }, "default", "/x")), "ok", reason);
+    assert.match(held(mem)[`.claude/${specName}`] ?? "", /\/x/);
+    // not through a link, which somebody else may be able to switch
+    const slot = inMemory("linux", linked);
+    const fs = noSlotLock(slot.mem, reason);
+    const before = held(slot.mem);
+    await assert.rejects(claim({ ...slot.inputs, fs }, "default", "/x"), (e: unknown) => e instanceof MultiAccountError && e.code === "IO_ERROR");
+    assert.equal(await said(activate({ ...slot.inputs, fs }, "two")), "IO_ERROR", `activate needs the lock: ${reason}`);
+    assert.deepEqual(held(slot.mem), before);
   }
-  const { inputs, mem } = inMemory("linux", has());
-  assert.equal(await said(claim({ ...inputs, fs: noSlotLock(mem, "ENOSPC") }, "default", "/x")), "IO_ERROR");
+  const { inputs, mem } = inMemory("linux", plain);
+  assert.equal(await said(claim({ ...inputs, fs: noSlotLock(mem, "ENOSPC") }, "default", "/x")), "IO_ERROR", slotPath);
   const unmanaged: Files = { [`${hp}/.claude/a`]: text("a"), [`${hp}/.claude.json`]: signedIn(7) };
   const other = inMemory("linux", unmanaged);
   assert.equal(await said(adopt({ ...other.inputs, fs: noSlotLock(other.mem, "EACCES") }, "one")), "IO_ERROR", "adopt needs the lock");
@@ -443,4 +452,49 @@ test("where ~/.claude leads to the home directory itself, adopt says that the sl
   assert.equal(await said(adopt(inputs, "one")), "SLOT_STATE");
   assert.deepEqual(held(mem), before);
   assert.equal(await said(claim(inputs, "default", "/x")), "ok", "a writer takes two locks in that one directory");
+});
+
+test("as in a container that mounts only ~/.claude: writers work, adopt does not", { skip: (process.platform === "win32" || process.getuid?.() === 0) && "cannot close a directory here" }, async () => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "ccma-closed-")));
+  try {
+    await mkdir(join(home, ".claude"));
+    await writeFile(join(home, ".claude", "settings.json"), "{}");
+    await writeFile(join(home, ".claude.json"), '{"oauthAccount":{"accountUuid":"a","organizationUuid":"o"}}');
+    await chmod(home, 0o555);
+    const inputs: Inputs = { env: {}, cwd: home, home, platform: "linux", fs: new NodeFs(), clock: { now: () => new Date() }, processTable: { lookup: async () => null }, pidDomain: "linux" };
+    assert.equal(await said(claim(inputs, "default", "/x")), "ok");
+    assert.equal(await said(confirmLogin(inputs, "default")), "ok");
+    assert.equal(await said(unclaim(inputs, "default", "/x")), "ok");
+    await assert.rejects(adopt(inputs, "new"), (e: unknown) => e instanceof MultiAccountError && e.code === "IO_ERROR" && e.path === join(home, ".claude-slot.lock"));
+  } finally {
+    await chmod(home, 0o755);
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+// A writer in a sandbox where the home directory is read-only, while somebody outside switches ~/.claude.
+test("a writer in a sandbox does not write into the account that is switched in meanwhile", async () => {
+  const spec = (d: string): FakeEntry => text(`{"version":1,"directories":["${d}"]}`);
+  const has: Files = {
+    ...threeHomes(),
+    [`${hp}/.claude`]: link(home1),
+    [`${hp}/.claude.json`]: link(`${home1}/.claude.json`),
+    [`${home1}/${specName}`]: spec("/one"),
+    [`${home2}/${specName}`]: spec("/two"),
+  };
+  const two = `${home2.slice(hp.length + 1)}/${specName}`;
+  const writers: Record<string, Action> = {
+    claim: (i) => claim(i, "default", "/x"),
+    confirmLogin: (i) => confirmLogin(i, "default"),
+    "claim by its own name": (i) => claim(i, "work", "/x"),
+  };
+  const bad: string[] = [];
+  for (const [name, writer] of Object.entries(writers)) {
+    const inside: Action = (i) => writer({ ...i, fs: noSlotLock(i.fs, "EROFS") });
+    await atEveryCall(has, inside, (i) => activate(i, "two"), 0, (s) => {
+      if (s.got.then !== "ok" || s.got.tree[two] !== s.onlyB[two]) bad.push(`${name} ${show(s)}: the file of two is ${s.got.tree[two]}`);
+      for (const p of Object.keys(s.got.tree)) if (p.includes(".lock") || p.includes(".tmp.")) bad.push(`${name} ${show(s)}: left over ${p}`);
+    });
+  }
+  none(bad);
 });

@@ -97,17 +97,26 @@ const NO_SLOT_LOCK: readonly string[] = ["EACCES", "EPERM", "EROFS"];
 /**
  * Runs `fn` with the lock of the slot when `lock` is in `~/.claude`. That directory can become another one while its path
  * stays the same, and the lock of the slot prevents it. It is always taken first. Where it cannot be made for a reason in
- * `NO_SLOT_LOCK`, `fn` runs without it: who cannot write there cannot move `~/.claude` either.
+ * `NO_SLOT_LOCK`, as in a container that mounts only `~/.claude`, `fn` runs without it. But not for a path through a
+ * `~/.claude` that is a link: somebody else can be able to switch it, such as a process outside a sandbox.
  */
 async function withSlotLockFor<T>(ctx: Ctx, lock: string, waited: Waited, fn: () => Promise<T>): Promise<T> {
   const slot = slotLock(ctx);
+  const claude = ctx.P.join(ctx.home, ".claude");
+  const dir = ctx.P.parent(lock) ?? lock;
+  const byPath = ctx.samePath(dir, claude); // first, since a switch between the two looks of `sameDir` makes one path two
   // the lock of `adopt` and `activate` is that one, which is in `~/.claude` where that leads to the home directory
-  if (lock === slot || !(await ctx.sameDir(ctx.P.parent(lock) ?? lock, ctx.P.join(ctx.home, ".claude")))) return fn();
+  if (lock === slot || (!byPath && !(await ctx.sameDir(dir, claude)))) return fn();
   try {
     await takeLock(ctx, slot, waited);
   } catch (e) {
-    if (NO_SLOT_LOCK.includes(fsCode(e) ?? "")) return fn();
-    throw e;
+    if (!NO_SLOT_LOCK.includes(fsCode(e) ?? "")) throw e;
+    const plain = await ctx.fs.lstat(claude).then(
+      (st) => !isLink(st.type),
+      (no: unknown) => fsCode(no) === "ENOENT",
+    );
+    if (byPath && !plain) throw e;
+    return fn();
   }
   try {
     return await fn();

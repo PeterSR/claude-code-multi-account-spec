@@ -422,9 +422,14 @@ export class Ctx {
     try {
       return identityKey(await this.fs.stat(a)) === identityKey(await this.fs.stat(b));
     } catch {
-      const f = (s: string): string => (this.fs.caseInsensitive ? fold(this.P.normalize(s)) : this.P.normalize(s));
-      return f(a) === f(b);
+      return this.samePath(a, b);
     }
+  }
+
+  /** Whether two paths are the same as texts, normalised, and folded on a case-insensitive file system. */
+  samePath(a: string, b: string): boolean {
+    const f = (s: string): string => (this.fs.caseInsensitive ? fold(this.P.normalize(s)) : this.P.normalize(s));
+    return f(a) === f(b);
   }
 
   /**

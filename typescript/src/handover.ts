@@ -119,28 +119,6 @@ const parentsOf = (rel: string): string[] => {
   return parts[0] === "projects" ? ["projects", `projects/${parts[1]}`] : [parts[0] as string];
 };
 
-/**
- * Finds a transcript that is only reachable through a link in one config home: the first such link and the path of the
- * transcript, both relative. It only looks, and is for saying why a session is not moved.
- */
-async function behindLink(ctx: Ctx, root: string, id: string): Promise<{ link: string; rel: string } | null> {
-  const lstat = (rel: string): Promise<FsStat | null> => ctx.fs.lstat(at(ctx, root, rel)).catch(() => null);
-  const projects = await lstat("projects");
-  if (projects === null) return null;
-  const names = await ctx.fs.readdir(at(ctx, root, "projects")).catch((): string[] => []);
-  for (const n of [...names].sort(byteCompare)) {
-    let link = "projects";
-    if (!isLink(projects.type)) {
-      link = `projects/${n}`;
-      const folder = await lstat(link);
-      if (folder === null || !isLink(folder.type)) continue;
-    }
-    const rel = transcriptRel(n, id);
-    if ((await lstat(rel))?.type === "file") return { link, rel };
-  }
-  return null;
-}
-
 /** Whether the config homes have one and the same file at `rel`, whichever links lead to it. */
 async function sameFile(ctx: Ctx, a: string, b: string, rel: string): Promise<boolean> {
   const identity = (root: string): Promise<string | null> => ctx.fs.stat(at(ctx, root, rel)).then(identityKey, () => null);
@@ -151,23 +129,105 @@ async function sameFile(ctx: Ctx, a: string, b: string, rel: string): Promise<bo
 const sharedFolder = (path: string, to: string, id: string): string =>
   `${path} is a link, and ${JSON.stringify(to)} already has session ${JSON.stringify(id)}: both accounts use the same folder, so there is nothing to move`;
 
-/** The error for a session without a transcript to copy in the config home `src`. `dst` can be null. */
-export async function notMoved(
+/** What is at each path, without those that are gone. */
+export async function looksAt(ctx: Ctx, paths: readonly string[]): Promise<FsStat[]> {
+  const found = await Promise.all(paths.map((p) => ctx.fs.lstat(p).catch(() => null)));
+  return found.filter((st) => st !== null);
+}
+
+/** The paths of the transcripts that a survey has found. */
+export const transcriptPaths = (ctx: Ctx, s: HomeSurvey, id: string): string[] => transcripts(s, id).map((slug) => at(ctx, s.root, transcriptRel(slug, id)));
+
+/**
+ * Fails when the newest transcript of a session in the config home `src` is behind a link: none of `have`, the
+ * transcripts that are not, is as new, and it is none of them. When there are none and it cannot be seen whether there
+ * is one behind a link, that is IO_ERROR. `dst` can be null.
+ */
+export async function sourceBlocked(
   ctx: Ctx,
   id: string,
   from: string,
   src: string,
+  have: readonly FsStat[],
   to = "",
   dst: string | null = null,
-): Promise<MultiAccountError> {
-  const found = await behindLink(ctx, src, id);
-  if (found === null) return new MultiAccountError("SESSION_NOT_FOUND", `session ${id} not found in ${from}`);
-  const path = at(ctx, src, found.link);
-  if (dst !== null && (await sameFile(ctx, src, dst, found.rel))) {
-    return new MultiAccountError("SOURCE_BLOCKED", sharedFolder(path, to, id), path);
+): Promise<void> {
+  const projects = at(ctx, src, "projects");
+  const top = await ctx.fs.lstat(projects).catch(() => null);
+  if (top === null) return;
+  let closed: MultiAccountError | null = null;
+  const cannot = (e: unknown, path: string, link: string): void => {
+    const code = fsCode(e);
+    if (closed !== null || code === "ENOENT" || code === "ENOTDIR") return;
+    const why = e instanceof Error ? e.message : String(e);
+    closed = new MultiAccountError("IO_ERROR", `it cannot be seen whether session ${id} is behind the link ${link}: ${why}`, path);
+  };
+  let names: string[] = [];
+  try {
+    names = await ctx.fs.readdir(projects);
+  } catch (e) {
+    if (isLink(top.type)) cannot(e, projects, projects);
   }
-  const why = `session ${id} of ${JSON.stringify(from)} is behind the link ${path}, and this library does not move sessions through links`;
-  return new MultiAccountError("SOURCE_BLOCKED", why, path);
+  // the same file can be newer too, when somebody has written to it since `have` was looked at
+  const ms = (st: FsStat): number => Math.floor(st.mtimeMs);
+  for (const n of [...names].sort(byteCompare)) {
+    let link = projects;
+    if (!isLink(top.type)) {
+      link = ctx.P.join(projects, n);
+      const folder = await ctx.fs.lstat(link).catch(() => null);
+      if (folder === null || !isLink(folder.type)) continue;
+    }
+    const rel = transcriptRel(n, id);
+    let st: FsStat;
+    try {
+      st = await ctx.fs.lstat(at(ctx, src, rel));
+    } catch (e) {
+      cannot(e, at(ctx, src, rel), link);
+      continue;
+    }
+    if (st.type !== "file" || have.some((h) => identityKey(h) === identityKey(st) || ms(h) >= ms(st))) continue;
+    if (dst !== null && (await sameFile(ctx, src, dst, rel))) {
+      throw new MultiAccountError("SOURCE_BLOCKED", sharedFolder(link, to, id), link);
+    }
+    const what = have.length > 0 ? `a newer copy of session ${id}` : `session ${id}`;
+    const why = `${what} of ${JSON.stringify(from)} is behind the link ${link}, and this library does not move sessions through links`;
+    throw new MultiAccountError("SOURCE_BLOCKED", why, link);
+  }
+  if (have.length === 0 && closed !== null) throw closed;
+}
+
+export const sessionNotFound = (id: string, from: string): MultiAccountError =>
+  new MultiAccountError("SESSION_NOT_FOUND", `session ${id} not found in ${from}`);
+
+/** A project folder in which only the destination has a transcript. A fast-forward would delete it uncompared. */
+export const unpaired = (id: string, sv: HandoverSurvey): string | undefined => {
+  const ours = transcripts(sv.src, id);
+  return transcripts(sv.dst, id).find((slug) => !ours.includes(slug));
+};
+
+/** Fails when a destination parent that would receive a location is a link or a file. */
+export async function targetBlocked(ctx: Ctx, id: string, to: string, sv: HandoverSurvey): Promise<void> {
+  const [src, dst] = [sv.src.root, sv.dst.root];
+  for (const { rel } of sv.src.locs) {
+    for (const p of parentsOf(rel)) {
+      if (sv.dst.blocked.get(p) !== true) continue;
+      const path = at(ctx, dst, p);
+      for (const slug of transcripts(sv.src, id)) {
+        if (await sameFile(ctx, src, dst, transcriptRel(slug, id))) {
+          throw new MultiAccountError("DESTINATION_BLOCKED", sharedFolder(path, to, id), path);
+        }
+      }
+      throw blockedParent(path);
+    }
+  }
+}
+
+const blockedParent = (path: string): MultiAccountError =>
+  new MultiAccountError("DESTINATION_BLOCKED", `destination parent is not a plain directory: ${path}`, path);
+
+/** Fails when a location in the destination cannot be taken away or replaced as a whole. */
+export async function canReplace(ctx: Ctx, dst: HomeSurvey): Promise<void> {
+  for (const { rel } of dst.locs) await requireRemovable(ctx, at(ctx, dst.root, rel));
 }
 
 /**
@@ -339,6 +399,7 @@ export type TargetHolds = "none" | "prefix" | "diverged" | "other";
  */
 export async function fastForwardState(ctx: Ctx, id: string, sv: HandoverSurvey): Promise<{ holds: TargetHolds; path: string | null }> {
   if (sv.dst.locs.length === 0) return { holds: "none", path: null };
+  if (unpaired(id, sv) !== undefined) return { holds: "other", path: null };
   let pairs = 0;
   for (const slug of transcripts(sv.src, id)) {
     const rel = transcriptRel(slug, id);
@@ -447,35 +508,19 @@ async function handover(inputs: Inputs, id: string, source: string, target: stri
   const sv = await surveyHandover(ctx, id, from, to);
   const [src, dst] = [sv.src.root, sv.dst.root];
   const [srcLocs, dstLocs] = [sv.src.locs, sv.dst.locs];
-  if (transcripts(sv.src, id).length === 0) {
-    const why = await notMoved(ctx, id, from, src, to, dst);
-    if (why.code === "SOURCE_BLOCKED" || !srcLocs.some((l) => l.type === "file" || l.type === "dir")) throw why;
-  }
+  await sourceBlocked(ctx, id, from, src, await looksAt(ctx, transcriptPaths(ctx, sv.src, id)), to, dst);
+  if (!srcLocs.some((l) => l.type === "file" || l.type === "dir")) throw sessionNotFound(id, from);
   await notInUse(ctx, src, opts.force === true, [], id);
   if (opts.fastForward === true && opts.overwrite !== true) {
     // the target's copy is about to be replaced: refuse while it is in use, and refuse a transcript under a slug
     // where the source has none (it would be deleted without being compared)
     await notInUse(ctx, dst, opts.force === true, [], id);
-    const ours = transcripts(sv.src, id);
-    for (const slug of transcripts(sv.dst, id)) {
-      if (!ours.includes(slug)) {
-        throw new MultiAccountError("SESSION_EXISTS", `${to} holds ${transcriptRel(slug, id)} and ${from} has no such transcript`);
-      }
+    const slug = unpaired(id, sv);
+    if (slug !== undefined) {
+      throw new MultiAccountError("SESSION_EXISTS", `${to} holds ${transcriptRel(slug, id)} and ${from} has no such transcript`);
     }
   }
-  const blockedParent = (path: string, why = `destination parent is not a plain directory: ${path}`): MultiAccountError =>
-    new MultiAccountError("DESTINATION_BLOCKED", why, path);
-  // a destination parent that is a link (or file) and would receive a location is an error
-  for (const { rel } of srcLocs) {
-    for (const p of parentsOf(rel)) {
-      if (sv.dst.blocked.get(p) !== true) continue;
-      const path = at(ctx, dst, p);
-      for (const slug of transcripts(sv.src, id)) {
-        if (await sameFile(ctx, src, dst, transcriptRel(slug, id))) throw blockedParent(path, sharedFolder(path, to, id));
-      }
-      throw blockedParent(path);
-    }
-  }
+  await targetBlocked(ctx, id, to, sv);
   let overwrite = opts.overwrite === true;
   if (dstLocs.length > 0 && !overwrite && opts.fastForward === true) {
     const ff = await fastForwardState(ctx, id, sv);
@@ -490,8 +535,7 @@ async function handover(inputs: Inputs, id: string, source: string, target: stri
       `session ${id} already exists in ${to}: fastForward goes on when the source continues it, also after an interrupted handover, and overwrite replaces it`,
     );
   }
-  // each is taken away or replaced: all of it or nothing
-  for (const { rel } of dstLocs) await requireRemovable(ctx, at(ctx, dst, rel));
+  await canReplace(ctx, sv.dst);
 
   const exists = async (p: string): Promise<boolean> => fs.lstat(p).then(() => true, () => false);
   const madeDirs: string[] = [];

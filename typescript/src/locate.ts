@@ -1,3 +1,5 @@
+import { foldersFirst } from "./project.js";
+import { identityKey } from "./fs.js";
 import { byteCompare, decodeUtf8 } from "./bytes.js";
 import { Ctx, isObject } from "./ctx.js";
 import { chosen, Describer } from "./detect.js";
@@ -116,7 +118,7 @@ export function locateSession(
     }
     const ctx = new Ctx(inputs);
     const search = accounts == null ? (await everywhere(ctx)).accounts : await searchedIn(ctx, accounts);
-    return (await locateAmong(ctx, id, search, opts.scan !== false, leadsToDir(ctx))).map((l) => l.loc);
+    return (await locateAmong(ctx, id, search, opts.scan !== false, true)).map((l) => l.loc);
   });
 }
 
@@ -168,7 +170,7 @@ export async function locateIn(ctx: Ctx, id: string, name: string): Promise<Loca
   if (found.length === 0) await ctx.requireListed(ctx.nameDirs());
   const configDir = found.length > 0 ? await ctx.configHome(name) : "";
   const search = found.map((e) => ({ name, home: e.home, configDir }));
-  return (await locateAmong(ctx, id, search, true, isPlainDir(ctx))) as LocatedSession[];
+  return (await locateAmong(ctx, id, search, true, false)) as LocatedSession[];
 }
 
 /** Bytewise, and no name last. */
@@ -180,9 +182,12 @@ async function locateAmong(
   id: string,
   search: readonly Searched[],
   read: boolean,
-  isFolder: (path: string) => Promise<boolean>,
+  links: boolean,
 ): Promise<{ loc: SessionLocation; derived: unknown[] | null }[]> {
   const { P, fs } = ctx;
+  // with `links` a `projects` and project folders that are links are gone through, and a folder that an account has
+  // under several names is given once, as `allSessions` does
+  const isFolder = links ? leadsToDir(ctx) : isPlainDir(ctx);
   const rows: { ms: number; entry: { loc: SessionLocation; derived: unknown[] | null } }[] = [];
   for (const acct of search) {
     const { name, home, configDir } = acct;
@@ -190,10 +195,17 @@ async function locateAmong(
     const hits: { slug: string; path: string; ms: number }[] = [];
     try {
       if (!(await isFolder(projects))) continue;
-      for (const slug of await fs.readdir(projects)) {
+      const slugs = await fs.readdir(projects);
+      const seen = new Set<string>();
+      for (const slug of links ? await foldersFirst(ctx, projects, slugs) : slugs) {
         try {
           const folder = P.join(projects, slug);
           if (!(await isFolder(folder))) continue;
+          if (links) {
+            const ident = identityKey(await fs.stat(folder));
+            if (seen.has(ident)) continue;
+            seen.add(ident);
+          }
           const path = P.join(folder, `${id}.jsonl`);
           const st = await fs.lstat(path);
           if (st.type === "file") hits.push({ slug, path, ms: Math.floor(st.mtimeMs) });
