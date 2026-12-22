@@ -4,6 +4,7 @@ package multiaccount
 
 import (
 	"errors"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -126,29 +127,65 @@ func TestHomeThatCannotBeListed(t *testing.T) {
 // On every machine Detect, SelectAccounts and AccountAt describe a directory in the same way, and ~/.claude is only
 // exported when this process has it so.
 func TestOneDescription(t *testing.T) {
-	const h = "/home/p"
-	homes := h + "/.local/share/claude-code-multi-account/homes/"
-	file, dir := MemEntry{Type: "file"}, MemEntry{Type: "dir"}
-	link := func(to string) MemEntry { return MemEntry{Type: "symlink", Target: to} }
+	for _, platform := range []string{PlatformLinux, PlatformDarwin, PlatformWin32} {
+		t.Run(platform, func(t *testing.T) {
+			t.Parallel()
+			oneDescription(t, platform)
+		})
+	}
+}
+
+// oneDescription makes machines from every combination of what can be at a few paths, and checks that the operations
+// that return account objects agree on each. A run takes a fixed sample of them; MULTIACCOUNT_LONG=1 takes all.
+func oneDescription(t *testing.T, platform string) {
+	win := platform == PlatformWin32
+	h, root := "/home/p", "/"
+	if win {
+		h, root = `C:\Users\p`, `C:\`
+	}
+	p := flavorFor(platform)
+	in := Inputs{Cwd: h, Home: h, Platform: platform, CaseInsensitive: platform != PlatformLinux, Clock: FixedClock(time.Unix(0, 0))}
+	data := OSDirs(in).Data
+	home, homes := p.join(h, ".claude"), p.join(data, "homes")
+	aa, work, cc, x := p.join(homes, "h.aaaaaaaaaaaa"), p.join(h, ".claude-work"), p.join(root, "srv", "cc"), p.join(root, "mnt", "x")
+	file, dir, closed := MemEntry{Type: "file"}, MemEntry{Type: "dir"}, MemEntry{Type: "dir", Unreadable: true}
+	link := func(to string) MemEntry { // to a directory
+		if win {
+			return MemEntry{Type: "junction", Target: to}
+		}
+		return MemEntry{Type: "symlink", Target: to}
+	}
+	fileLink := func(to ...string) MemEntry { return MemEntry{Type: "symlink", Target: p.join(to...)} }
 	choices := []struct {
 		path    string
 		entries []MemEntry
 	}{
-		{h + "/.claude", []MemEntry{{}, dir, link(h + "/.claude-work"), link(homes + "h.aaaaaaaaaaaa"), link("/mnt/x"), {Type: "dir", Unreadable: true}}},
-		{h + "/.claude.json", []MemEntry{{}, file, link(h + "/.claude-work/.claude.json"), link(homes + "h.aaaaaaaaaaaa/.claude.json")}},
-		{h + "/.claude-work", []MemEntry{{}, dir, link(homes + "h.aaaaaaaaaaaa"), link("/mnt/x"), link("/srv/cc"), {Type: "dir", Unreadable: true}}},
-		{h + "/.claude-abc", []MemEntry{{}, link(h + "/.claude-work"), link("/srv/cc")}},
-		{homes + "h.aaaaaaaaaaaa", []MemEntry{{}, dir, {Type: "dir", Unreadable: true}}},
-		{"/srv/cc/.claude.json", []MemEntry{file}},
-		{h + "/.claude-Big/.claude.json", []MemEntry{file}},
+		{home, []MemEntry{{}, dir, link(work), link(aa), link(x), closed}},
+		{p.join(h, ".claude.json"), []MemEntry{{}, file, fileLink(work, ".claude.json"), fileLink(aa, ".claude.json")}},
+		{work, []MemEntry{{}, dir, link(aa), link(x), link(cc), closed}},
+		{p.join(h, ".claude-abc"), []MemEntry{{}, link(work), link(cc)}},
+		{aa, []MemEntry{{}, dir, closed}},
+		{p.join(homes, "h.bbbbbbbbbbbb"), []MemEntry{{}, link(x)}},
+		{p.join(cc, ".claude.json"), []MemEntry{file}},
+		{p.join(h, ".claude-Big", ".claude.json"), []MemEntry{file}},
 	}
-	in := Inputs{Cwd: h, Home: h, Platform: PlatformLinux, Clock: FixedClock(time.Unix(0, 0))}
-	paths := []string{h + "/.claude", h + "/.claude-work", h + "/.claude-abc", h + "/.claude-Big", h + "/.claude-none", homes + "h.aaaaaaaaaaaa", "/srv/cc", "/mnt/x"}
+	if platform == PlatformDarwin {
+		choices = append(choices, struct {
+			path    string
+			entries []MemEntry
+		}{p.join(data, "aliases", "job"), []MemEntry{{}, {Type: "file", Content: "h.aaaaaaaaaaaa"}}})
+	}
+	paths := []string{home, work, p.join(h, ".claude-abc"), p.join(h, ".claude-Big"), p.join(h, ".claude-none"), aa, cc, x}
 	machines := 1
 	for _, c := range choices {
 		machines *= len(c.entries)
 	}
-	for m := range machines {
+	run := rand.New(rand.NewPCG(1, 2)).Perm(machines)
+	if os.Getenv("MULTIACCOUNT_LONG") == "" {
+		run = run[:40]
+	}
+	kinds := map[string]bool{}
+	for _, m := range run {
 		fs := map[string]MemEntry{h: dir}
 		n := m
 		for _, c := range choices {
@@ -157,25 +194,29 @@ func TestOneDescription(t *testing.T) {
 			}
 			n /= len(c.entries)
 		}
-		if e := fs[h+"/.claude-work"]; e.Type == "dir" && m%2 == 0 {
-			fs[h+"/.claude-work/.claude.json"] = file
+		if e := fs[work]; e.Type == "dir" && m%2 == 0 {
+			fs[p.join(work, ".claude.json")] = file
 		}
-		mem := NewMemFS(PlatformLinux, false, time.Unix(0, 0))
+		mem := NewMemFS(platform, in.CaseInsensitive, time.Unix(0, 0))
 		if err := mem.Load(fs); err != nil {
 			t.Fatal(err)
 		}
 		in.FS = mem
-		for _, value := range []string{"", h + "/.claude", h + "/.claude-work", "/srv/cc"} {
+		for _, value := range []string{"", home, work, cc} {
 			in.Env = map[string]string{EnvConfigDir: value}
 			d, err := Detect(in, DetectOptions{})
+			var e *Error
+			if asError(err, &e) && e.Code == CodeClaudeNotFound {
+				continue
+			}
 			if err != nil {
-				t.Fatalf("%v: %v", fs, err) // there is always one
+				t.Fatalf("%v: %v", fs, err)
 			}
 			fail := func(what string, got, want any) {
 				t.Fatalf("machine %v\nwith CLAUDE_CONFIG_DIR=%q\n%s\n%+v\n%+v", fs, value, what, got, want)
 			}
 			exported := func(a DetectedAccount) {
-				if a.LaunchEnv.Set[EnvConfigDir] == h+"/.claude" && value != h+"/.claude" {
+				if a.LaunchEnv.Set[EnvConfigDir] == home && value != home {
 					fail("exports ~/.claude", a, nil)
 				}
 			}
@@ -185,14 +226,15 @@ func TestOneDescription(t *testing.T) {
 			}
 			keys := map[string]bool{}
 			for _, a := range d.Accounts {
+				kinds[a.Kind] = true
 				if keys[a.Key] {
 					fail("listed twice", a, d.Accounts)
 				}
 				keys[a.Key] = true
 				exported(a)
-				for _, p := range slices.Compact([]string{a.ConfigDir, a.Key}) {
-					if got, err := AccountAt(in, p, DetectOptions{}); err != nil || !reflect.DeepEqual(*got, a) {
-						fail("AccountAt "+p, got, a)
+				for _, path := range slices.Compact([]string{a.ConfigDir, a.Key}) {
+					if got, err := AccountAt(in, path, DetectOptions{}); err != nil || !reflect.DeepEqual(*got, a) {
+						fail("AccountAt "+path, got, a)
 					}
 				}
 				for _, n := range a.Aliases {
@@ -202,18 +244,39 @@ func TestOneDescription(t *testing.T) {
 				}
 			}
 			for _, a := range d.Unavailable {
-				if got, err := AccountAt(in, a.ConfigDir, DetectOptions{}); err != nil || got.Key != a.Key || got.Name != a.Name && got.Name != "work" && got.Name != "abc" {
+				// one directory can be in both lists, and then it is the account
+				if got, err := AccountAt(in, a.ConfigDir, DetectOptions{}); err != nil || got.Key != a.Key || !keys[a.Key] && got.Name != a.Name && !slices.Contains([]string{"work", "abc", "job"}, got.Name) {
 					fail("AccountAt of an unavailable one", got, a)
 				}
 			}
-			for _, p := range paths {
-				got, err := AccountAt(in, p, DetectOptions{})
+			if d.Complete && (len(d.Unavailable) > 0 || slices.ContainsFunc(d.Warnings, func(w Warning) bool { return w.Code == WarnConfigDirMissing })) {
+				fail("complete", d, nil)
+			}
+			for _, path := range paths {
+				got, err := AccountAt(in, path, DetectOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
 				exported(*got)
 			}
 		}
+	}
+	for _, k := range []string{KindDefault, KindPlain, KindManaged, KindCustom} {
+		if !kinds[k] {
+			t.Errorf("no machine of the sample has an account of kind %s", k)
+		}
+	}
+}
+
+func TestNotFoundNamesConfigDir(t *testing.T) {
+	m := NewMemFS(PlatformLinux, false, time.Unix(0, 0))
+	if err := m.Load(map[string]MemEntry{"/home/p": {Type: "dir"}}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Detect(Inputs{Env: map[string]string{EnvConfigDir: "/srv/gone"}, Cwd: "/home/p", Home: "/home/p", Platform: PlatformLinux, FS: m}, DetectOptions{})
+	var e *Error
+	if !asError(err, &e) || e.Code != CodeClaudeNotFound || !strings.Contains(e.Message, "/srv/gone") {
+		t.Errorf("Detect = %v", err)
 	}
 }
 

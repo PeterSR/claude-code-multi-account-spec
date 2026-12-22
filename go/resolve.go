@@ -1,6 +1,9 @@
 package multiaccount
 
-import "slices"
+import (
+	"errors"
+	"slices"
+)
 
 // Sources of a resolution.
 const (
@@ -90,7 +93,14 @@ func (w *world) decide(opts ResolveOptions) (*Resolution, error) {
 	}
 	if hasV {
 		mp := w.mapConfigDir(v)
-		if hasM && !(mp.account != "" && w.means(m, mp.account)) {
+		agree := false
+		if hasM {
+			var err error
+			if agree, err = w.means(m, mp.account); err != nil {
+				return nil, err
+			}
+		}
+		if hasM && !agree {
 			if m != DefaultName && w.p.isAbs(v) && nfc(w.p.normalize(v)) == w.configHome(m) {
 				if _, err := w.gate(m); err != nil {
 					return nil, err
@@ -153,10 +163,26 @@ func (w *world) resolveConfigDir(v string, mp mapping, warnings []Warning) (*Res
 	return r, nil
 }
 
-// means reports whether a reference leads to the account of that name.
-func (w *world) means(ref, name string) bool {
+// means reports whether a reference leads to the account of that name, "" for none. The error is that the
+// reference cannot be followed because something cannot be listed.
+func (w *world) means(ref, name string) (bool, error) {
+	if ref == name {
+		return true, nil
+	}
 	homes, err := w.lookup(ref, "")
-	return ref == name || err == nil && slices.ContainsFunc(homes, func(a *acct) bool { return w.sameAccount(a.name, name) })
+	if err != nil {
+		return false, ioOnly(err)
+	}
+	return slices.ContainsFunc(homes, func(a *acct) bool { return w.sameAccount(a.name, name) }), nil
+}
+
+// ioOnly keeps an IO_ERROR and drops any other error of a lookup.
+func ioOnly(err error) error {
+	var e *Error
+	if errors.As(err, &e) && e.Code == CodeIOError {
+		return err
+	}
+	return nil
 }
 
 func loginWarnings(result int, path string) []Warning {
@@ -234,9 +260,12 @@ func (w *world) bind(names []string, source, matched string, warnings []Warning,
 
 // usable reports whether a reference leads to one home that can be used now: it exists, and the login it is
 // meant for has not been replaced by another.
-func (w *world) usable(ref string) bool {
+func (w *world) usable(ref string) (bool, error) {
 	a, err := w.gate(ref)
-	return err == nil && !w.isOtherLogin(a)
+	if err != nil {
+		return false, ioOnly(err)
+	}
+	return !w.isOtherLogin(a), nil
 }
 
 // walk is A4 step 2 and step 3.

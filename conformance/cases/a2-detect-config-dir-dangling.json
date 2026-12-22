@@ -72,7 +72,7 @@
       ],
       "current": null,
       "unavailable": [],
-      "complete": true,
+      "complete": false,
       "warnings": [
         "CONFIG_DIR_MISSING"
       ]

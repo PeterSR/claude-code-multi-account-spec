@@ -7,7 +7,8 @@ import (
 	"strings"
 )
 
-// LaunchResult is the result of [LaunchEnv].
+// LaunchResult is the result of [LaunchEnv]. A struct that embeds it takes over its MarshalJSON, and loses its own
+// fields in JSON.
 type LaunchResult struct {
 	// EnvDelta is the change to the environment. Give it to [ApplyEnv].
 	EnvDelta
@@ -161,7 +162,7 @@ func ApplyEnv(platform string, env []string, change EnvDelta) []string {
 	out := make([]string, 0, len(env)+len(set))
 	for _, kv := range env {
 		// the names of Windows' own entries, such as =C:=C:\x, start with =
-		if name, _, ok := strings.Cut(kv, "="); ok && name != "" && changed[norm(name)] {
+		if name, _, ok := strings.Cut(kv, "="); ok && changed[norm(name)] {
 			continue
 		}
 		out = append(out, kv)
