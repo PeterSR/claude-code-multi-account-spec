@@ -15,7 +15,7 @@ _MAX_HOPS = 40
 
 
 class _Node:
-    __slots__ = ("type", "children", "content", "target", "dev", "ino", "mode", "mtime", "unreadable", "unlistable")
+    __slots__ = ("type", "children", "content", "target", "dev", "ino", "mode", "mtime", "unreadable", "unlistable", "unsearchable")
 
     def __init__(self, type_: str, dev: int, ino: int, mode: int, mtime: float) -> None:
         self.type = type_
@@ -28,6 +28,7 @@ class _Node:
         self.mtime = mtime
         self.unreadable = False
         self.unlistable = False
+        self.unsearchable = False
 
 
 class _Root:
@@ -125,6 +126,7 @@ class MemoryFs:
         node = _Node(type_, dev, ino, mode, mtime)
         node.unreadable = bool(e.get("unreadable", False))
         node.unlistable = bool(e.get("unlistable", False))
+        node.unsearchable = bool(e.get("unsearchable", False))
         if "inode" in e:
             self._by_inode[(dev, ino)] = node
         if type_ == FILE:
@@ -162,7 +164,7 @@ class MemoryFs:
             cur = stack[-1][1]
             if cur.type != DIR:
                 raise FsError("ENOTDIR", path)
-            if cur.unreadable:
+            if cur.unreadable or cur.unsearchable:
                 raise FsError("EACCES", path)
             hit = self._find(cur, comp)
             if hit is None:
@@ -196,6 +198,8 @@ class MemoryFs:
         pn = self._node(parent)
         if pn.type != DIR:
             raise FsError("ENOTDIR", path)
+        if pn.unsearchable:
+            raise FsError("EACCES", path)
         return pn, self.P.split(norm)[1][-1]
 
     def _must_not_exist(self, path: str) -> None:

@@ -66,7 +66,7 @@ def _global_config_for(ctx: Context, value: str) -> str | None:
 
 def _from_config_dir(ctx: Context, value: str, selected: str | None, warnings: list[SpecWarning]) -> Resolution:
     account, canonical, reason = map_config_dir_in(ctx, value)
-    if selected is not None and not (account is not None and means(ctx, selected, account)):
+    if selected is not None and not means(ctx, selected, account):
         if selected != "default" and ctx.P.is_abs(value) and nfc(ctx.P.normalize(value)) == ctx.config_home(selected):
             ctx.gate(selected)  # the variables agree, so the account is the problem
         raise MultiAccountError(E.ENV_CONFLICT, f"CLAUDE_CODE_MULTI_ACCOUNT={selected} disagrees with CLAUDE_CONFIG_DIR")
@@ -215,7 +215,7 @@ def _bind(ctx: Context, refs: list[str], marker_path: str, warnings: list[SpecWa
     for later in refs[1:]:
         try:
             entry = ctx.gate(later)
-        except MultiAccountError:
+        except (MultiAccountError, FsError):  # also one that cannot be followed
             warns.append(SpecWarning(E.CANDIDATE_UNAVAILABLE, ctx.entry_path(later) if is_valid_name(later) else None))
         else:
             warns += login_warnings(check_login(ctx, entry, ctx.global_config_path(entry.name)), entry.dir)

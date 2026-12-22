@@ -9,10 +9,11 @@ from .authvars import redirect_warnings
 from .context import SPEC_FILE, Context, Entry
 from .detect import detected, other_entries
 from .errors import MultiAccountError
+from .homes import lookup
 from .fs import FsError
 from .inputs import Inputs
 from .ioerr import io_errors
-from .models import Account, AccountList, Conflict, DetectedAccount, SpecError, SpecWarning, sort_warnings
+from .models import Account, AccountList, Conflict, DetectedAccount, Login, SpecError, SpecWarning, sort_warnings
 
 
 @io_errors
@@ -53,8 +54,17 @@ def list_accounts(inp: Inputs) -> AccountList:
 def chosen(ctx: Context, refs: Sequence[str]) -> list[Entry]:
     """The accounts that references mean, each directory once. One that cannot be reached is an error."""
     out: list[Entry] = []
+
+    def shown_login(e: Entry) -> Login | None:
+        """The login in the account object, which follows the environment where an operation by name does not (B1)."""
+        left, ctx.no_logins = ctx.no_logins, False
+        try:
+            return detected(ctx, e).login
+        finally:
+            ctx.no_logins = left
+
     for ref in refs:
-        for e in ctx.lookup(ref):
+        for e in lookup(ctx, ref, login_of=shown_login):
             if e.state != "ok":  # only default gets this far
                 raise MultiAccountError(E.ACCOUNT_UNAVAILABLE, f"account {e.name!r} is {e.state}", e.dir)
             if e.rep not in out:

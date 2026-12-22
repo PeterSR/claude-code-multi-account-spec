@@ -107,7 +107,8 @@ def locate_among(ctx: Context, session_id: str, search: list[Entry]) -> list[tup
 @io_errors
 def locate_session(inp: Inputs, session_id: str, accounts: Sequence[str] | None = None) -> list[SessionLocation]:
     """Find `session_id` in every account that is in use, or in the given `accounts` (references), which can be new.
-    Each directory is searched once, under the name of its group's representative.
+    Each directory is searched once, under the name of its group's representative. Without `accounts`, a home directory
+    that cannot be listed is `IO_ERROR`.
 
     One entry per project folder that holds `<id>.jsonl` as a regular file. Folders and transcripts
     that are links are skipped. Newest transcript first, then account, then folder. No match is an
@@ -117,5 +118,9 @@ def locate_session(inp: Inputs, session_id: str, accounts: Sequence[str] | None 
     if not isinstance(session_id, str) or SESSION_ID_RE.fullmatch(session_id) is None:
         raise MultiAccountError(E.INVALID_SESSION_ID, f"invalid session id {session_id!r}")
     ctx = Context(inp)
-    search = ctx.counted() if accounts is None else chosen(ctx, accounts)
+    if accounts is None:
+        ctx.require_listed(ctx.name_dirs())
+        search = ctx.counted()
+    else:
+        search = chosen(ctx, accounts)
     return [loc for loc, _ in locate_among(ctx, session_id, search)]

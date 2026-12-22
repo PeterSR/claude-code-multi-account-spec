@@ -103,6 +103,11 @@ def next_from(inp: Inputs, candidates: list[str], current: str, model: str | Non
     """
     ctx = Context(inp)
     _check_all(ctx, candidates)
+    for ref in (current, *candidates):  # every one is compared with current, so none may be left unknown
+        try:
+            ctx.gate(ref)  # one that cannot be followed is IO_ERROR, any other failure is found again below
+        except MultiAccountError:
+            pass
 
     def same(c: str) -> bool:
         return c == current or ctx.same_account(known(ctx, c), known(ctx, current))

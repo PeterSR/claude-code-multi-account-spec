@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from . import errors as E
 from .authvars import settings_replace_login
 from .context import Context, Entry
@@ -23,9 +25,15 @@ def _failure(code: str, path: str | None, message: str) -> MultiAccountError:
     return MultiAccountError(code, message, path or None)
 
 
-def lookup(ctx: Context, ref: str, bind_path: str | None = None) -> list[Entry]:
+def lookup(
+    ctx: Context, ref: str, bind_path: str | None = None, login_of: Callable[[Entry], Login | None] | None = None
+) -> list[Entry]:
     """The homes a reference means: one for a name or a home id, and every home signed in to it for an
-    account. A home whose settings replace the login is not found by account."""
+    account. A home whose settings replace the login is not found by account. `login_of` gives the login a home is
+    found by, when it is not the one an operation by name reads.
+
+    A reference that cannot be followed because a directory cannot be listed is an `FsError`, which becomes
+    `IO_ERROR` (A2). It is not a `MultiAccountError`, so that what skips unusable references does not skip it."""
     if is_valid_name(ref):
         return [by_name(ctx, ref, bind_path)]
     if valid_home_id(ref):
@@ -34,10 +42,11 @@ def lookup(ctx: Context, ref: str, bind_path: str | None = None) -> list[Entry]:
     if parsed is None:
         raise MultiAccountError(E.INVALID_NAME, f"invalid account reference {ref!r}")
     account, org = parsed
+    ctx.require_listed(ctx.account_dirs())  # also when one is found: there may be another
     out: list[Entry] = []
     login: Login | None = None
     for e in all_homes(ctx):
-        found = config_login(ctx.read_json(ctx.global_config_path(e.name)))
+        found = login_of(e) if login_of else config_login(ctx.read_json(ctx.global_config_path(e.name)))
         if found is None or found.account_uuid != account or (org is not None and found.organization_uuid != org):
             continue
         if settings_replace_login(ctx, e.dir):
@@ -60,6 +69,7 @@ def by_name(ctx: Context, name: str, bind_path: str | None = None) -> Entry:
         assert e is not None
         return e
     if e is None:
+        ctx.require_listed(ctx.name_dirs())
         raise _failure(E.ACCOUNT_NOT_FOUND, bind_path or path, f"account {name!r} not found")
     if e.state == "conflict":
         raise _failure(E.ALIAS_CONFLICT, path, f"{name!r} is both an alias and another entry in the home directory")
@@ -83,8 +93,9 @@ def by_home(ctx: Context, home: str, bind_path: str | None = None) -> Entry:
     state = ctx.dir_state(directory)
     if state == "ok":
         return ctx.extra(home, directory)
-    if state == "unreadable":
-        raise _failure(E.ACCOUNT_UNAVAILABLE, directory, f"home {home} is unreadable")
+    if state == "unreadable" or ctx.is_link(directory):
+        raise _failure(E.ACCOUNT_UNAVAILABLE, directory, f"home {home} is {state}")
+    ctx.require_listed(ctx.account_dirs())
     raise _failure(E.ACCOUNT_NOT_FOUND, bind_path or directory, f"home {home} not found")
 
 
@@ -103,7 +114,7 @@ def unnamed_homes(ctx: Context) -> list[Entry]:
     out: list[Entry] = []
     for hid in ctx.names_in(ctx.homes_dir):
         directory = ctx.P.join(ctx.homes_dir, hid)
-        if not valid_home_id(hid) or hid in known or ctx.dir_state(directory) == "dangling":
+        if not valid_home_id(hid) or hid in known or not _is_home_entry(ctx, directory):
             continue
         ident = ctx.ident(directory)
         if ident is not None:
@@ -112,6 +123,15 @@ def unnamed_homes(ctx: Context) -> list[Entry]:
             seen.add(ident)
         out.append(ctx.extra(hid, directory))
     return out
+
+
+def _is_home_entry(ctx: Context, directory: str) -> bool:
+    """Whether an entry of the homes directory is a home: a directory, one that cannot be looked at, or a link that
+    leads nowhere. A file there is not."""
+    state, is_dir = ctx.entry_state(directory)
+    if state == "ok":
+        return is_dir
+    return state != "dangling" or ctx.is_link(directory)
 
 
 def names_of_home(ctx: Context, home: str) -> list[str]:
@@ -142,12 +162,13 @@ def known(ctx: Context, ref: str) -> str:
         return ref
 
 
-def means(ctx: Context, ref: str, name: str) -> bool:
-    """Whether a reference leads to the account of that name."""
+def means(ctx: Context, ref: str, name: str | None) -> bool:
+    """Whether a reference leads to the account of that name. An `FsError` when the reference cannot be followed."""
     if ref == name:
         return True
     try:
-        return any(ctx.same_account(e.name, name) for e in ctx.lookup(ref))
+        found = ctx.lookup(ref)
+        return name is not None and any(ctx.same_account(e.name, name) for e in found)
     except MultiAccountError:
         return False
 

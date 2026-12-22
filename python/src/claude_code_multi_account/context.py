@@ -350,6 +350,12 @@ class Context:
             return ia == ib
         return self.fold_eq(self.P.normalize(a), self.P.normalize(b))
 
+    def is_link(self, path: str) -> bool:
+        try:
+            return self.fs.lstat(path).type in LINK_TYPES
+        except FsError:
+            return False
+
     def is_there(self, path: str) -> bool:
         try:
             self.fs.lstat(path)
@@ -403,9 +409,32 @@ class Context:
                 found = (self.fs.readdir(directory), None)
             except FsError as e:
                 missing = e.code == "ENOENT" or (e.code == "ENOTDIR" and directory != self.home)
+                missing = missing and not self.behind_dead_link(directory)
                 found = ([], None if missing else FsError(e.code, directory))
+            # alias files that are listed and cannot be reached must not be passed over
+            if found[0] and self.uses_alias_files and directory == self.aliases_dir and self.closed(directory):
+                found = ([], FsError("EACCES", directory))
             self._listings[directory] = found
         return found[0]
+
+    def behind_dead_link(self, path: str) -> bool:
+        """Whether a part of `path` is a link that leads nowhere. What is behind it may well be there."""
+        root, comps = self.P.split(path)
+        if root is None:
+            return False
+        at = root
+        for c in comps:
+            at = self.P.join(at, c)
+            try:
+                link = self.fs.lstat(at).type in LINK_TYPES
+            except FsError:
+                return False
+            if link:
+                try:
+                    self.fs.stat(at)
+                except FsError:
+                    return True
+        return False
 
     def name_dirs(self) -> list[str]:
         """The directories that hold the names of accounts."""
@@ -420,6 +449,7 @@ class Context:
         return self._listings[directory][1]
 
     def require_listed(self, directories: list[str]) -> None:
+        """The first of the directories that cannot be listed as an error, which becomes `IO_ERROR`."""
         for d in directories:
             error = self.list_error(d)
             if error is not None:

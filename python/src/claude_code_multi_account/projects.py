@@ -92,6 +92,7 @@ def sessions_for_all(inp: Inputs, cwd: str) -> list[AccountSession]:
     """
     ctx = Context(inp)
     rows: list[tuple[int, str, str | None, str]] = []
+    ctx.require_listed(ctx.name_dirs())
     for acct in ctx.counted():
         rows += [(ms, acct.name, acct.home, sid) for ms, sid in sessions_in(ctx, acct.dir, cwd)]
     rows.sort(key=lambda t: (-t[0], t[1], t[3]))

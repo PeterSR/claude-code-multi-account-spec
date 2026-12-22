@@ -181,7 +181,11 @@ def _detect(ctx: Context) -> tuple[Detected, bool]:
     if not ctx.no_logins:
         for a in accounts:
             warnings += redirect_warnings(ctx, a.config_dir)
-    complete = not unavailable and all(ctx.list_error(d) is None for d in ctx.account_dirs())
+    complete = (
+        not unavailable
+        and all(ctx.list_error(d) is None for d in ctx.account_dirs())
+        and not any(w.code == E.CONFIG_DIR_MISSING for w in warnings)
+    )
     seen = seen or bool(accounts) or (current is not None and ctx.is_there(current.config_dir))
     return Detected(accounts, current, unavailable, complete, sort_warnings(warnings)), seen
 
@@ -253,10 +257,10 @@ def detect(inp: Inputs, logins: bool = True) -> Detected:
     if not seen:
         ctx.require_listed(ctx.account_dirs())
         if not result.unavailable:
-            raise MultiAccountError(
-                E.CLAUDE_NOT_FOUND, "Claude Code has not been used here: there is no ~/.claude and no other account",
-                ctx.config_home("default"),
-            )
+            message = "Claude Code has not been used here: there is no ~/.claude and no other account"
+            if value := ctx.env.get("CLAUDE_CONFIG_DIR", ""):
+                message += f", and CLAUDE_CONFIG_DIR, {value!r}, is no directory"
+            raise MultiAccountError(E.CLAUDE_NOT_FOUND, message, ctx.config_home("default"))
     return result
 
 

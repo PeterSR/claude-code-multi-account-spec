@@ -235,9 +235,14 @@ class Detected:
 
     `accounts` are the accounts to read, each directory once. `current` is the account this process runs on, None
     when it is on none; its directory is in `accounts` too, or in `unavailable`, and its `global_config`, `login`
-    and `launch_env` are the ones in use now. `complete` says that everything could be listed and `unavailable` is
-    empty: delete stored data only when it is True, and even then only what is missing from a directory you have
-    read yourself. It says nothing about custom directories, except the one this process runs on.
+    and `launch_env` are the ones in use now. `complete` says that everything could be listed, `unavailable` is empty
+    and `CLAUDE_CONFIG_DIR` does not name a missing directory. It says nothing about custom directories, except the
+    one this process runs on.
+
+    Delete a record you have stored when you have just read the directory it came from and the record is not in it.
+    An account that is not in `accounts` is no reason to delete, since the empty mount point of a drive that is not
+    mounted cannot be told from a directory that has not been used. For data you cannot tie to a directory you read,
+    `complete` must be True as well.
     """
 
     accounts: list[DetectedAccount]
