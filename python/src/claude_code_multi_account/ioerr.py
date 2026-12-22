@@ -22,6 +22,6 @@ def io_errors(fn: Callable[_P, _R]) -> Callable[_P, _R]:
         try:
             return fn(*args, **kwargs)
         except FsError as e:
-            raise MultiAccountError(E.IO_ERROR, e.message or f"unexpected filesystem error {e.code}", e.path) from e
+            raise MultiAccountError(E.IO_ERROR, e.message or f"filesystem error {e.code} at {e.path}", e.path) from e
 
     return wrapper

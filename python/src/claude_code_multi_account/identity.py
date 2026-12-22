@@ -80,7 +80,6 @@ def _usage_at(inp: Inputs, account: object) -> Usage | None:
     if place is None:
         return None
     ctx = Context(inp)
-    ctx.now()  # a clock is needed, also when there is nothing to report
     return usage_from(ctx, inp, ctx.read_json(place.global_config), place.name)
 
 

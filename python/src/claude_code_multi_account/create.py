@@ -37,6 +37,9 @@ def create(inp: Inputs, name: str) -> Created:
             write_file_atomic(ctx.fs, ctx.P, target, json.dumps({"version": 1, "createdAt": format_time(now)}, indent=2).encode("utf-8"))
         write_alias(ctx, home_id, home, name)
     except (FsError, MultiAccountError):
-        remove_all(ctx, home)  # made above, and nothing leads to it
+        try:
+            remove_all(ctx, home)  # made above, and nothing leads to it
+        except FsError:  # the failure that is being reported comes first
+            pass
         raise
     return Created(name, home_id, home)

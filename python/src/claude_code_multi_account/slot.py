@@ -34,13 +34,6 @@ def _unsupported(ctx: Context) -> bool:
     return False
 
 
-def _lstat_type(ctx: Context, path: str) -> str | None:
-    try:
-        return ctx.fs.lstat(path).type
-    except FsError:
-        return None
-
-
 def slot_in(ctx: Context) -> SlotState:
     """Compute the slot state (B7) from the filesystem."""
     P, fs = ctx.P, ctx.fs
@@ -81,7 +74,7 @@ def slot_in(ctx: Context) -> SlotState:
         except FsError as e:
             if e.code not in _MISSING:
                 return SlotState("broken")
-        if _lstat_type(ctx, P.join(target, ".credentials.json")) in (SYMLINK, JUNCTION):
+        if ctx.lstat_type(P.join(target, ".credentials.json")) in (SYMLINK, JUNCTION):
             return SlotState("broken")
     except FsError:
         return SlotState("broken")
@@ -156,7 +149,7 @@ def adopt(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[int
     link = P.join(ctx.home, ".claude")
     json_link = P.join(ctx.home, ".claude.json")
     inner = P.join(link, ".claude.json")
-    outer_type, inner_type = _lstat_type(ctx, json_link), _lstat_type(ctx, inner)
+    outer_type, inner_type = ctx.lstat_type(json_link), ctx.lstat_type(inner)
     if outer_type is not None and inner_type is not None:
         raise MultiAccountError(E.SLOT_CONFLICT, "both ~/.claude.json and ~/.claude/.claude.json exist", inner)
     if outer_type not in (None, FILE):
@@ -164,17 +157,17 @@ def adopt(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[int
     if outer_type is None and inner_type not in (None, FILE):
         raise MultiAccountError(E.SLOT_TARGET_INVALID, f"{inner} is not a regular file", inner)
     creds = P.join(link, ".credentials.json")
-    if _lstat_type(ctx, creds) in (SYMLINK, JUNCTION):
+    if ctx.lstat_type(creds) in (SYMLINK, JUNCTION):
         raise MultiAccountError(E.SLOT_TARGET_INVALID, f"{creds} is a link", creds)
     assert inp.clock is not None
     with lock_dir(fs, P.join(ctx.home, ".claude-slot.lock"), inp.clock, inp.lock_wait):
-        if any(blocks(s.status, force) for s in live_sessions_in(ctx, ctx.config_home("default")) if s.pid not in exempt):
+        if any(blocks(s.status, force) for s in live_sessions_in(ctx, ctx.config_home("default"), gate=True) if s.pid not in exempt):
             raise MultiAccountError(E.SESSION_LIVE, "default has a live or unknown session")
         _probe_links(ctx)
         home_id, account = new_home_dir(ctx)
         undo: list[Callable[[], None]] = []
         try:
-            if _lstat_type(ctx, link) is not None:
+            if ctx.lstat_type(link) is not None:
                 fs.rename(link, account)
                 undo.append(lambda: fs.rename(account, link))
             else:
@@ -217,15 +210,15 @@ def activate(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[
     account = ctx.real_dir(target)
     creds = P.join(account, ".credentials.json")
     target_json = P.join(account, ".claude.json")
-    if _lstat_type(ctx, creds) in (SYMLINK, JUNCTION):
+    if ctx.lstat_type(creds) in (SYMLINK, JUNCTION):
         raise MultiAccountError(E.SLOT_TARGET_INVALID, f"{creds} is a link", creds)
-    if _lstat_type(ctx, target_json) not in (None, FILE):
+    if ctx.lstat_type(target_json) not in (None, FILE):
         raise MultiAccountError(E.SLOT_TARGET_INVALID, f"{target_json} is not a regular file", target_json)
     link = P.join(ctx.home, ".claude")
     json_link = P.join(ctx.home, ".claude.json")
     assert inp.clock is not None
     with lock_dir(fs, P.join(ctx.home, ".claude-slot.lock"), inp.clock, inp.lock_wait):
-        if any(blocks(s.status, force) for s in live_sessions_in(ctx, ctx.config_home(state.name)) if s.pid not in exempt):
+        if any(blocks(s.status, force) for s in live_sessions_in(ctx, ctx.config_home(state.name), gate=True) if s.pid not in exempt):
             raise MultiAccountError(E.SESSION_LIVE, f"{state.name!r} has a live or unknown session")
         tmp = _temp(json_link)
         fs.symlink(target_json, tmp, "file")

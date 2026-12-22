@@ -347,10 +347,20 @@ class _Failing(MemoryFs):
         self._next(path)
         return super().read_file(path, cap, nofollow=nofollow)
 
-    def _write(self, path: str, *args: object) -> None:
+    def mkdir(self, path: str, mode: int) -> None:
         self.written.append(path)
 
-    mkdir = write_new = rename = rmdir = unlink = _write
+    def write_new(self, path: str, data: bytes, mode: int) -> None:
+        self.written.append(path)
+
+    def rename(self, src: str, dst: str) -> None:
+        self.written.append(src)
+
+    def rmdir(self, path: str) -> None:
+        self.written.append(path)
+
+    def unlink(self, path: str) -> None:
+        self.written.append(path)
 
     def symlink(self, target: str, path: str, kind: str) -> None:
         self.written.append(path)

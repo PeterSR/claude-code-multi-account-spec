@@ -225,9 +225,7 @@ def clear_limited(inp: Inputs, name: AccountArg, window: str, model: str | None 
     ctx = Context(inp)
     file = _file_for(ctx, name)
     _check_clear(file)
-    try:
-        ctx.fs.lstat(file.path)
-    except FsError:
+    if ctx.lstat_type(file.path) is None:
         return Limits([])
     return _modify(ctx, file, lambda ls: [e for e in ls if _key(e) != (window, model)])
 

@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 from . import errors as E
 from .authvars import settings_replace_login
-from .context import SPEC_FILE, Context, Entry
+from .context import SPEC_FILE, Context, Entry, require_text
 from .errors import MultiAccountError
 from .inputs import Inputs
 from .ioerr import io_errors
@@ -34,6 +34,7 @@ def lookup(
 
     A reference that cannot be followed because a directory cannot be listed is an `FsError`, which becomes
     `IO_ERROR` (A2). It is not a `MultiAccountError`, so that what skips unusable references does not skip it."""
+    require_text(ref)
     if is_valid_name(ref):
         return [by_name(ctx, ref, bind_path)]
     if valid_home_id(ref):

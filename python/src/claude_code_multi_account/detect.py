@@ -25,7 +25,7 @@ from .models import (
     UnavailableAccount,
     sort_warnings,
 )
-from .paths import fold, is_valid_name
+from .paths import fold, is_valid_name, nfc
 
 
 def _login(ctx: Context, global_config: str) -> Login | None:
@@ -214,15 +214,29 @@ def _current(
         current = replace(
             current, name=e.name, home=e.home, kind=e.kind, aliases=e.aliases, launch_env=kept_delta(ctx, mapped, value)
         )
+    # the key of the account that the value means, which can be another spelling of its directory
+    key = current.key
+    if mapped is not None:
+        e = ctx.entry(mapped)
+        assert e is not None
+        key = ctx.key(e.rep.dir)
     for a in accounts:
-        if a.key != current.key and not ctx.same_dir(a.config_dir, value):
+        if a.key not in (current.key, key) and not ctx.same_dir(a.config_dir, value):
             continue
         current = replace(current, key=a.key)
         if mapped is None:
             current = replace(current, name=a.name, home=a.home, kind=a.kind, aliases=a.aliases)
         return current
     found, aliases = _unavailable_at(unavailable, current.key)
+    if found is None:
+        found, aliases = _unavailable_at(unavailable, key)
+    # one that is not ok is not mapped to, so it is looked for under the NFC form, which Claude Code reads
+    if found is None and mapped is None:
+        other, other_aliases = _unavailable_at(unavailable, ctx.key(nfc(ctx.P.normalize(value))))
+        if other is not None and other.name is not None:
+            found, aliases = other, other_aliases
     if found is not None:
+        current = replace(current, key=found.key)
         if mapped is None:
             current = replace(current, name=found.name, home=found.home, kind=found.kind, aliases=aliases)
         return current

@@ -91,6 +91,29 @@ def platform_name() -> str:
     return "linux"
 
 
+# The variables that the library reads, as they are usually spelled.
+_READ_VARIABLES = (
+    "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "APPDATA", "CLAUDECODE",
+    "CLAUDE_CODE_CUSTOM_OAUTH_URL", "CLAUDE_CODE_FORCE_WINDOWS_CREDMAN", "CLAUDE_CODE_MULTI_ACCOUNT",
+    "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR",
+    "LOCALAPPDATA", "USER", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
+)
+
+
+def _usual_spelling(env: Mapping[str, str]) -> dict[str, str]:
+    """Windows finds a variable whatever its case, and a copy of the environment does not. Gives the variables that
+    the library reads their usual spelling. Of several spellings the usual one wins."""
+    out = dict(env)
+    usual = {name: name for name in _READ_VARIABLES}
+    for key, value in env.items():
+        name = usual.get(key.upper())
+        if name is not None and name != key:
+            out.setdefault(name, value)
+            del out[key]
+    return out
+
+
 def from_process(env: Mapping[str, str] | None = None) -> Inputs:
     """Build `Inputs` from the running process: environment, physical cwd, home, real FS and clock.
 
@@ -103,6 +126,7 @@ def from_process(env: Mapping[str, str] | None = None) -> Inputs:
     from .process import (
         OsProcessTable,
         os_pid_domain,
+        os_user_home,
         os_user_name,
         probe_symlinks,
     )
@@ -110,9 +134,14 @@ def from_process(env: Mapping[str, str] | None = None) -> Inputs:
 
     environ = dict(os.environ if env is None else env)
     platform = platform_name()
-    home = environ.get("USERPROFILE") if platform == "win32" else environ.get("HOME")
+    if platform == "win32":
+        environ = _usual_spelling(environ)
+    variable = "USERPROFILE" if platform == "win32" else "HOME"
+    home = environ.get(variable)
+    if home is None and platform == "win32":
+        home = next((v for k, v in environ.items() if k.upper() == variable), None)
     if not home:
-        home = os.path.expanduser("~")
+        home = os_user_home()
     fs = OsFs()
     cwd: str | None
     try:

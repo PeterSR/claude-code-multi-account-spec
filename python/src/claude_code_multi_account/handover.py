@@ -28,18 +28,11 @@ class _Plan:
     skipped: list[str] = field(default_factory=list)
 
 
-def _lstat_type(ctx: Context, path: str) -> str | None:
-    try:
-        return ctx.fs.lstat(path).type
-    except FsError:
-        return None
-
-
 _KINDS = ("file-history", "session-env", "tasks")
 
 
 def _plain_dir(ctx: Context, path: str) -> bool:
-    return _lstat_type(ctx, path) == DIR
+    return ctx.lstat_type(path) == DIR
 
 
 def _slugs(ctx: Context, root: str) -> list[str]:
@@ -49,20 +42,22 @@ def _slugs(ctx: Context, root: str) -> list[str]:
         return []
     try:
         return ctx.fs.readdir(projects)
-    except FsError:
-        return []
+    except FsError as e:
+        if e.code in ("ENOENT", "ENOTDIR"):  # it has just been removed
+            return []
+        raise
 
 
 def _bad_parents(ctx: Context, root: str) -> list[str]:
     """Relative parents that exist but are not plain directories (links, files): never locations."""
     out: list[str] = []
     for rel in ["projects", *_KINDS]:
-        t = _lstat_type(ctx, _abs(ctx, root, rel))
+        t = ctx.lstat_type(_abs(ctx, root, rel))
         if t is not None and t != DIR:
             out.append(rel)
     if _plain_dir(ctx, ctx.P.join(root, "projects")):
         for slug in _slugs(ctx, root):
-            t = _lstat_type(ctx, _abs(ctx, root, f"projects/{slug}"))
+            t = ctx.lstat_type(_abs(ctx, root, f"projects/{slug}"))
             if t is not None and t != DIR:
                 out.append(f"projects/{slug}")
     return out
@@ -102,7 +97,7 @@ def _scan(ctx: Context, root: str, rel: str, plan: _Plan) -> None:
 
 def remove_all(ctx: Context, path: str) -> None:
     """Remove a location; a link is unlinked and its target left alone."""
-    kind = _lstat_type(ctx, path)
+    kind = ctx.lstat_type(path)
     if kind == DIR:
         for child in ctx.fs.readdir(path):
             remove_all(ctx, ctx.P.join(path, child))
@@ -114,7 +109,7 @@ def remove_all(ctx: Context, path: str) -> None:
 
 
 def _mkdirs(ctx: Context, path: str) -> None:
-    if _lstat_type(ctx, path) is not None:
+    if ctx.lstat_type(path) is not None:
         return
     parent = ctx.P.parent(path)
     if parent is not None:
@@ -166,7 +161,7 @@ def survey(ctx: Context, session_id: str, src: str, dst: str) -> Survey:
     for r in rels:
         if not _inside(ctx, dst, _abs(ctx, dst, r)):
             raise MultiAccountError(E.INVALID_SESSION_ID, "session location escapes the config home")
-    existing = [r for r in rels if _lstat_type(ctx, _abs(ctx, dst, r)) is not None]
+    existing = [r for r in rels if ctx.lstat_type(_abs(ctx, dst, r)) is not None]
     return Survey(blocked_src, src_slugs, rels, src_rels, existing)
 
 
@@ -183,7 +178,7 @@ def fast_forward_state(
     for slug in sorted(src_slugs):
         rel = f"projects/{slug}/{session_id}.jsonl"
         src_path, dst_path = _abs(ctx, src, rel), _abs(ctx, dst, rel)
-        if _lstat_type(ctx, src_path) != FILE or _lstat_type(ctx, dst_path) != FILE:
+        if ctx.lstat_type(src_path) != FILE or ctx.lstat_type(dst_path) != FILE:
             continue
         pairs += 1
         source_bytes = ctx.fs.read_file(src_path, nofollow=True)
@@ -229,28 +224,28 @@ def handover_session(
     src, dst = ctx.config_home(from_name), ctx.config_home(to_name)
     sv = survey(ctx, session_id, src, dst)
     blocked_src, src_slugs, rels, src_rels, existing = sv.blocked_src, sv.src_slugs, sv.rels, sv.src_rels, sv.existing
-    found = [r for r in src_rels if _lstat_type(ctx, _abs(ctx, src, r)) is not None]
-    if not any(_lstat_type(ctx, _abs(ctx, src, r)) in (FILE, DIR) for r in found):
+    found = [r for r in src_rels if ctx.lstat_type(_abs(ctx, src, r)) is not None]
+    if not any(ctx.lstat_type(_abs(ctx, src, r)) in (FILE, DIR) for r in found):
         raise MultiAccountError(E.SESSION_NOT_FOUND, f"no session {session_id!r} in {from_name!r}")
-    for s in live_sessions_in(ctx, ctx.config_home(from_name)):
+    for s in live_sessions_in(ctx, ctx.config_home(from_name), gate=True):
         if s.session_id == session_id and blocks(s.status, force):
             raise MultiAccountError(E.SESSION_LIVE, f"session {session_id!r} is {s.status} in {from_name!r}")
     if fast_forward and not overwrite:
         # the target's copy is about to be replaced: refuse while it is in use, and refuse a transcript
         # under a slug where the source has none (it would be deleted without being compared)
-        for s in live_sessions_in(ctx, ctx.config_home(to_name)):
+        for s in live_sessions_in(ctx, ctx.config_home(to_name), gate=True):
             if s.session_id == session_id and blocks(s.status, force):
                 raise MultiAccountError(E.SESSION_LIVE, f"session {session_id!r} is {s.status} in {to_name!r}")
         bad_dst = set(_bad_parents(ctx, dst))
         for slug in sorted(n for n in _slugs(ctx, dst) if f"projects/{n}" not in bad_dst):
             rel = f"projects/{slug}/{session_id}.jsonl"
-            if _lstat_type(ctx, _abs(ctx, dst, rel)) == FILE and _lstat_type(ctx, _abs(ctx, src, rel)) != FILE:
+            if ctx.lstat_type(_abs(ctx, dst, rel)) == FILE and ctx.lstat_type(_abs(ctx, src, rel)) != FILE:
                 raise MultiAccountError(E.SESSION_EXISTS, f"{to_name!r} holds {rel!r} and {from_name!r} has no such transcript")
     for r in found:
         parts = r.split("/")
         needed = ["projects", f"projects/{parts[1]}"] if parts[0] == "projects" else [parts[0]]
         for parent in needed:
-            kind = _lstat_type(ctx, _abs(ctx, dst, parent))
+            kind = ctx.lstat_type(_abs(ctx, dst, parent))
             if kind is not None and kind != DIR:
                 path = _abs(ctx, dst, parent)
                 raise MultiAccountError(E.DESTINATION_BLOCKED, f"{path} is not a plain directory", path)
@@ -273,7 +268,10 @@ def handover_session(
             _stage(ctx, dst, rel, plan, staged)
     except FsError:
         for _, tmp in staged:
-            remove_all(ctx, tmp)
+            try:
+                remove_all(ctx, tmp)
+            except FsError:  # the failure that is being reported comes first
+                pass
         raise
     for rel in existing:
         remove_all(ctx, _abs(ctx, dst, rel))

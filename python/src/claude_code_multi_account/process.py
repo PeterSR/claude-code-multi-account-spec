@@ -156,6 +156,23 @@ def os_user_name() -> str | None:
         return None
 
 
+def os_user_home() -> str:
+    """The home directory in the OS user database, for when the environment names none. `""` when there is none."""
+    if sys.platform == "win32":  # pragma: no cover - Windows only
+        import ctypes
+
+        buf = ctypes.create_unicode_buffer(32768)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 40, None, 0, buf) == 0:  # CSIDL_PROFILE
+            return buf.value
+        return ""
+    try:
+        import pwd
+
+        return pwd.getpwuid(os.getuid()).pw_dir
+    except (ImportError, KeyError):
+        return ""
+
+
 def probe_symlinks(fs: Fs, home: str) -> bool:
     """True when a file symlink can be created (and removed) in `home`."""
     probe = os.path.join(home, f".claude-symlink-probe.tmp.{os.getpid()}.{secrets.token_hex(6)}")

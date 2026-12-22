@@ -77,12 +77,19 @@ class SpecFile:
     data: dict[str, Any] | None = None
 
 
+def require_text(ref: object) -> None:
+    """A clear error for an account object given where only a name or another reference will do."""
+    if not isinstance(ref, str):
+        raise TypeError(f"a name or another reference is needed here, not a {type(ref).__name__}")
+
+
 class Context:
     """Wraps `Inputs` for one operation; caches discovery and spec files."""
 
     def __init__(self, inp: Inputs) -> None:
         self.inp = inp
-        self.fs: Fs = inp.fs
+        for_operation = getattr(inp.fs, "for_operation", None)  # a file system that can remember what it listed
+        self.fs: Fs = for_operation() if for_operation is not None else inp.fs
         self.P = PathOps(inp.platform)
         self.home = inp.home
         self.env = inp.env  # `resolve` replaces it with the environment after step 0
@@ -118,6 +125,7 @@ class Context:
         return self.P.join(self.home, ".claude-" + name)
 
     def check_reference(self, ref: str) -> None:
+        require_text(ref)
         if not valid_reference(ref):
             raise MultiAccountError(E.INVALID_NAME, f"invalid account reference {ref!r}")
 
@@ -182,6 +190,7 @@ class Context:
         default = self.entries()[0]
         if default.home == home:  # the slot holds it
             e.group, e.representative = [*default.group, e], default.representative
+            e.alias_of = e.rep.name
         self.extras.append(e)
         self._by_name[home] = e
         return e
@@ -350,6 +359,25 @@ class Context:
             return ia == ib
         return self.fold_eq(self.P.normalize(a), self.P.normalize(b))
 
+    def lstat_type(self, path: str) -> str | None:
+        """What `lstat` says is there, None when nothing is. That it cannot be told is an `FsError`: what is only
+        hidden must not be taken for missing where something is moved, removed or checked."""
+        try:
+            return self.fs.lstat(path).type
+        except FsError as e:
+            if e.code in _MISSING:
+                return None
+            raise
+
+    def link_at(self, path: str) -> str | None:
+        """The target of the link at `path`, None when no link is there. That it cannot be told is an `FsError`."""
+        try:
+            return self.fs.readlink(path)
+        except FsError as e:
+            if e.code in (*_MISSING, "EINVAL"):
+                return None
+            raise
+
     def is_link(self, path: str) -> bool:
         try:
             return self.fs.lstat(path).type in LINK_TYPES
@@ -408,7 +436,7 @@ class Context:
             try:
                 found = (self.fs.readdir(directory), None)
             except FsError as e:
-                error: FsError | None = FsError(e.code, directory)
+                error: FsError | None = FsError(e.code, directory, f"cannot list {directory}: {e.code}")
                 if e.code == "ENOENT" or (e.code == "ENOTDIR" and directory != self.home):
                     link = self.dead_link(directory)
                     if link is None:
@@ -419,7 +447,7 @@ class Context:
                 found = ([], error)
             # alias files that are listed and cannot be reached must not be passed over
             if found[0] and self.uses_alias_files and directory == self.aliases_dir and self.closed(directory):
-                found = ([], FsError("EACCES", directory))
+                found = ([], FsError("EACCES", directory, f"cannot list {directory}: EACCES"))
             self._listings[directory] = found
         return found[0]
 
@@ -524,6 +552,8 @@ class Context:
             if target is not None and (hid := self.managed_home(target)) is not None:
                 home, directory = hid, target
         state, is_dir = self.entry_state(path)
+        if name == "code-multi-account" and state == "dangling":  # the marker file, on a drive that is not there
+            return None
         if not is_dir:
             if state == "ok" and name != "code-multi-account":  # the marker file, ours, in the home directory
                 self._top_warnings.append(SpecWarning(E.NOT_A_DIRECTORY, path))

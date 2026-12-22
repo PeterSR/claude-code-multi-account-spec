@@ -10,7 +10,7 @@ from . import errors as E
 from .atomic import lock_dir
 from .context import Context, Entry
 from .errors import MultiAccountError
-from .fs import JUNCTION, FsError
+from .fs import JUNCTION, LINK_TYPES, FsError
 from .homes import names_of_home
 from .inputs import Inputs
 from .ioerr import io_errors
@@ -31,11 +31,8 @@ def taken(ctx: Context, name: str) -> str | None:
     """The entry that already has a name, None when it is free. Any entry counts, a dangling link too."""
     paths = [ctx.entry_path(name)] + ([ctx.alias_file(name)] if ctx.uses_alias_files else [])
     for path in paths:
-        try:
-            ctx.fs.lstat(path)
-        except FsError:
-            continue
-        return path
+        if ctx.lstat_type(path) is not None:
+            return path
     return None
 
 
@@ -51,10 +48,11 @@ def _write_alias_file(ctx: Context, home_id: str, name: str) -> None:
     path = ctx.alias_file(name)
     directory = ctx.P.dirname(path)
     mkdir_state(ctx, directory, ctx.P.dirname(directory), directory)
+    there = ctx.lstat_type(path) is not None
     try:
         ctx.fs.write_new(path, (home_id + "\n").encode("ascii"), 0o600)
     except FsError as e:
-        if e.code != "EEXIST":  # a file that was there is not ours to remove
+        if not there and e.code != "EEXIST":  # a file that was there is not ours to remove
             _quietly(ctx.fs.unlink, path)
         raise
 
@@ -110,7 +108,10 @@ def _alias_lock(ctx: Context, home_dir: str) -> Iterator[None]:
     lock = ctx.P.join(ctx.P.dirname(ctx.P.dirname(home_dir)), "aliases.lock")
     try:
         ctx.fs.stat(ctx.P.dirname(lock))
-    except FsError:  # the data directory is gone, so there is nothing to protect
+    except FsError as e:
+        if e.code not in ("ENOENT", "ENOTDIR"):
+            raise
+        # the data directory is gone, so there is nothing to protect
         yield
         return
     with lock_dir(ctx.fs, lock, ctx.clock, ctx.inp.lock_wait):
@@ -124,11 +125,8 @@ def _not_managed(name: str) -> MultiAccountError:
 def _through_slot(ctx: Context, name: str) -> None:
     """Refuses to take a name away that `~/.claude` goes through."""
     link = ctx.P.join(ctx.home, ".claude")
-    try:
-        target = ctx.link_target(ctx.fs.readlink(link))
-    except FsError:
-        return
-    if target == ctx.entry_path(name):
+    target = ctx.link_at(link)
+    if target is not None and ctx.link_target(target) == ctx.entry_path(name):
         raise MultiAccountError(E.SLOT_STATE, f"~/.claude goes through {name!r}: activate it again first", link)
 
 
@@ -138,19 +136,13 @@ def _through_alias(ctx: Context, name: str) -> None:
         if entry.name in (name, "default"):
             continue
         path = ctx.entry_path(entry.name)
-        try:
-            target = ctx.link_target(ctx.fs.readlink(path))
-        except FsError:
-            continue
-        if target == ctx.entry_path(name):
+        target = ctx.link_at(path)
+        if target is not None and ctx.link_target(target) == ctx.entry_path(name):
             raise MultiAccountError(E.ALIAS_IN_USE, f"{entry.name!r} links to {name!r}: remove or rename it first", path)
 
 
 def _has_link(ctx: Context, name: str) -> bool:
-    try:
-        return ctx.fs.lstat(ctx.entry_path(name)).is_link
-    except FsError:
-        return False
+    return ctx.lstat_type(ctx.entry_path(name)) in LINK_TYPES
 
 
 def _result(inp: Inputs, home_id: str) -> AliasResult:

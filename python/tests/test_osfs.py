@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
 from claude_code_multi_account import FsError, Inputs, OsFs, ResolveOptions, from_process, list_accounts, parse_marker, resolve
-from claude_code_multi_account import osfs as osfs_module
 from claude_code_multi_account.inputs import platform_name
 
 WIN = sys.platform == "win32"
@@ -75,8 +75,8 @@ def test_a_directory_link_is_removed_without_its_target(tmp_path: Path, fs: OsFs
 )
 def test_readlink_drops_the_extended_prefix_of_a_junction(monkeypatch: pytest.MonkeyPatch, stored: str, given: str) -> None:
     with monkeypatch.context() as m:
-        m.setattr(osfs_module.os, "readlink", lambda path: stored)
-        m.setattr(osfs_module.sys, "platform", "win32")
+        m.setattr(os, "readlink", lambda path: stored)
+        m.setattr(sys, "platform", "win32")
         assert OsFs().readlink("x") == given
 
 
@@ -102,7 +102,9 @@ def test_read_file_nofollow(tmp_path: Path, fs: OsFs) -> None:
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFOs on this platform")
 def test_read_file_fifo_does_not_block(tmp_path: Path, fs: OsFs) -> None:
     os.mkfifo(tmp_path / "fifo")
-    assert fs.read_file(str(tmp_path / "fifo"), 16) == b""
+    # in a process of its own, so that a read that blocks fails here and does not stop the tests
+    program = "import sys\nfrom claude_code_multi_account import OsFs\nassert OsFs().read_file(sys.argv[1], 16) == b''\n"
+    subprocess.run([sys.executable, "-c", program, str(tmp_path / "fifo")], check=True, timeout=20)
 
 
 def test_files_are_read_and_written_byte_for_byte(tmp_path: Path, fs: OsFs) -> None:

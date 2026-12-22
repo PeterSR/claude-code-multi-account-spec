@@ -19,20 +19,26 @@ def blocks(status: str, force: bool) -> bool:
     return status == "live" or (status == "unknown" and not force)
 
 
-def live_sessions_in(ctx: Context, config_dir: str) -> list[Session]:
-    """Sessions registered under `<config dir>/sessions`, sorted by pid (no account gate)."""
+def live_sessions_in(ctx: Context, config_dir: str, gate: bool = False) -> list[Session]:
+    """Sessions registered under `<config dir>/sessions`, sorted by pid (no account gate). With `gate`, for a check
+    before something is changed, records that cannot be looked at are an `FsError` and not no session."""
     inp = ctx.inp
     sessions_dir = ctx.P.join(config_dir, "sessions")
     try:
         names = ctx.fs.readdir(sessions_dir)
-    except FsError:
+    except FsError as e:
+        if gate and e.code not in ("ENOENT", "ENOTDIR"):
+            raise
         return []
     out: list[Session] = []
     for fname in names:
         m = _SESSION_FILE.fullmatch(fname)
         if not m:
             continue
-        data = ctx.read_json(ctx.P.join(sessions_dir, fname))
+        path = ctx.P.join(sessions_dir, fname)
+        if gate:
+            ctx.lstat_type(path)
+        data = ctx.read_json(path)
         if not isinstance(data, dict):
             continue
         pid = int(m.group(1))
