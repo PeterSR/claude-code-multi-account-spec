@@ -54,7 +54,7 @@ interfaces SPEC.md requires.
 3. Any array stored under a key named `warnings`, at any depth, is compared as a sorted list of
    `code` strings. Elements may be strings or objects with `code`; only the code counts, and the `target` when there is one: such a
    warning compares as the code, a space and the target. Expected values in cases are written as plain code strings, and
-   `CONFIG_DIR_REDIRECTED`, the one warning with a `target`, as `{"code", "target"}`.
+   `CONFIG_DIR_REDIRECTED`, the one warning with a `target`, as `{"code", "target"}`, or as a code when it has none.
 4. For errors only `code` is compared, plus `path` if (and only if) the expected error has a `path`
    key. An expected `"path": null` means the actual path must be null or absent. `message` is never
    compared.
@@ -293,6 +293,10 @@ given value, key order irrelevant). Paths not listed are not checked, except for
   failure. A missing file, a non-file, a read error or a parse failure all count as "no data" for B2 reads
   (result `null`), and as invalid for spec files (A3). Spec files and state files are also invalid
   when nested deeper than 100 levels (the top-level object is level 1).
+- **Reading `settings.json`** is the exception: a leading `EF BB BF` is dropped once, after a leading `FF FE` the rest is UTF-16LE, and invalid bytes are
+  replaced by U+FFFD. The file is ignored as a whole when it is no JSON object, has an `env` that is no object or an `apiKeyHelper` that is no string (`null` is
+  neither). The **text** of a value `v` in `env`: a string as it is; `true`, `false` and `null` as those words; a number `1` when it equals 1, else any
+  text that is not empty and no word for yes; a list the texts of its entries joined by `,`, where an entry `null` is empty; an object not empty.
 - **Time**: instants are compared as instants. `now` is only whole seconds. When this suite writes
   a time it uses `YYYY-MM-DDTHH:MM:SSZ`, except `usage.fetchedAt` and `credentials.expiresAt`, which are
   `YYYY-MM-DDTHH:MM:SS.mmmZ`. An **RFC 3339 instant** (B5 `until`) matches
@@ -470,8 +474,8 @@ Result fields by source:
   including foreign), `MARKER_IGNORED_IN_REPO` (one per ignored marker), `ENV_NOT_APPLIED`, `CANDIDATE_UNAVAILABLE` (one per unavailable later list entry; the warning's path
   is that entry's account path, compared by code only), and
   `RESERVED_NAME` when the resolved account is a named account whose name is reserved,
-  `CONFIG_DIR_REDIRECTED` when `env.CLAUDE_CONFIG_DIR` in `<configDir>/settings.json` is a non-empty string that is relative or whose key
-  is not that of `configDir`, and `CWD_UNAVAILABLE`.
+  `CONFIG_DIR_REDIRECTED` when `env.CLAUDE_CONFIG_DIR` in `<configDir>/settings.json` has a text (section 4) that is not empty and is relative or whose key
+  is not that of `configDir` (with a `target` only when the value is a string), and `CWD_UNAVAILABLE`.
   `NOT_A_DIRECTORY` is never emitted by `resolve`.
 
 **`map_config_dir`** args `{"value": "<V>"}`. The A4 mapping table on its own. Result
@@ -606,6 +610,11 @@ folded, a trailing newline fails. Result `{"account": str, "sessionId": str}`.
    each later entry that is not a discovered `ok` account (undiscovered, dangling, unreadable) adds one
    `CANDIDATE_UNAVAILABLE` warning and no error.
 7. No binding at any level: step 3.
+8. The login of the account, for every source ("The login it is meant for", SPEC.md A4). Its spec file invalid: for `marker-file` and
+   `claim` `SPEC_FILE_INVALID` (path = the spec file), before anything about the login or the settings is looked at; for `env`,
+   `config-dir` and `default` the warning `LOGIN_UNKNOWN`. Else, when the spec file has a `login` and the settings do not replace the login:
+   another login in the global config is `LOGIN_MISMATCH` (path = the spec file), an error for the first two sources and a warning for the others; a global
+   config that is there but is no readable JSON object is the warning `LOGIN_UNKNOWN`. A later entry of a list only ever gives the warning.
 
 ### Part B
 
@@ -635,10 +644,10 @@ duplicates. `INVALID_NAME` for a bad name. `overriddenBy`: the following, in thi
 apply: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
 `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `ANTHROPIC_PROFILE`
 (each if its value in `env` is non-empty, for the three `USE_*` truthy, i.e. trimmed lower-case
-`1`, `true`, `yes` or `on`, and the variable is not cleared; or if the same holds for a string value
-under `env` in `<config home>/settings.json`, which clearing does not remove), then
+`1`, `true`, `yes` or `on`, and the variable is not cleared. When `env` in `<config home>/settings.json` has the variable, only the text (section 4) of
+the value there counts, whatever `env` has, and clearing does not remove it), then
 `CLAUDE_SECURESTORAGE_CONFIG_DIR` (if present in `env`, even empty), `CLAUDE_CODE_CUSTOM_OAUTH_URL`
-(if non-empty in `env`), `apiKeyHelper` (if `<config home>/settings.json` parses as a JSON object
+(if non-empty in `env`), `apiKeyHelper` (if `<config home>/settings.json` is not ignored and is a JSON object
 whose `apiKeyHelper` is a non-empty string). Each name at most once.
 
 **`credential_locations`** args `{name}`. Reads where the name leads, and on win32 the global config. An account that only plain `claude`
@@ -859,7 +868,7 @@ move behind the others, keeping the order; this also holds for `next_from`.
 
 **`pick_from`** args `{candidates: [names], model?}`. Result `{"account": str|null}`. Every candidate
 name is validated first (`INVALID_NAME`); a candidate that is not `default` or an `ok` account
-(undiscovered, dangling, unreadable) is never available and is skipped, no error. Result is the first available candidate (B5 with `now` and `model`), else
+(undiscovered, dangling, unreadable), or that has an invalid spec file or another login than recorded (step 8 of the walk), is never available and is skipped, no error. Result is the first available candidate (B5 with `now` and `model`), else
 null; an empty list gives null. Duplicates are not an error.
 
 **`next_from`** args `{candidates, current, model?}`. Result `{"account": str|null}`. Gate as

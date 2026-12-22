@@ -91,7 +91,8 @@ type Warning struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 	Path    string `json:"path,omitempty"`
-	// Target is where the sessions of the account are, for CONFIG_DIR_REDIRECTED: the value in its settings.
+	// Target is where the sessions of the account are, for CONFIG_DIR_REDIRECTED: the value in its settings,
+	// empty when that is no string.
 	Target string `json:"target,omitempty"`
 }
 

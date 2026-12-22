@@ -1,6 +1,6 @@
 # Cases changed for 0.5
 
-2850 cases, 1069 of them new. 211 of the 1781 earlier ones changed: 201 of `discover`, `homes`, `locate_session`, `select_accounts` and
+2928 cases, 1147 of them new. 211 of the 1781 earlier ones changed: 201 of `discover`, `homes`, `locate_session`, `select_accounts` and
 `sessions_for_all`, five of `resolve`, and five of `sessions_for` and `handover_session` (all below). None was removed, and seven have a new name. The cases of the other operations still use empty directories as accounts, which shows that an account that is named is not
 checked.
 
@@ -141,6 +141,14 @@ The new tables are in `conformance/gen/gen_v5.py`. A `*` stands for the rest of 
 | Taking over a stale lock | `a3-takeover-*`, by hand `TestTakeoverTwiceAtOnce` |
 | A first look that fails | `b7-first-look-*`, by hand `TestActivateManyAtOnce` |
 | What `adopt` has moved, a name taken meanwhile, one bound for all locks | By hand `TestAdoptThatStandsStill`, `TestNameTakenMeanwhile`, `TestLinkOfAnAliasTakenMeanwhile`, `TestLockWaitIsForAll` |
+
+| What does not switch off the check of the login (`conformance/gen/gen_v12.py`) | Cases |
+|---|---|
+| An invalid spec file of the account that was chosen | `a4-login-spec-*`, `b1-launch-spec-invalid-*`, `b6-*-spec-invalid*`, `a2-detect-spec-invalid*`, the path by hand in `TestLoginWarningPaths` |
+| Values in the `env` of `settings.json` that are no string, and which value goes first | `b1-env-settings-value-*`, `b1-env-settings-wins*`, `b1-env-settings-clear`, `b1-launch-settings-*` |
+| A `settings.json` that Claude Code ignores, and one that it reads all the same | `b1-env-settings-helper-*`, `b1-env-settings-env-*`, `b1-env-settings-byte-order-mark*`, `b1-env-settings-utf-16`, `b1-env-settings-invalid-utf-8` |
+| What depends on it | `a4-login-replaced-by-number`, `a4-login-settings-*ignored`, `a2-ref-account-*-by-number`, `a2-ref-account-settings-ignored`, `b5-login-replaced-number`, `b5-login-replaced-ignored`, `a2-detect-settings-number` |
+| `CONFIG_DIR_REDIRECTED` for a value that is no string | `a2-detect-redirected-*`. It is then written as a code, without a `target` |
 
 ## Account objects and links to projects
 

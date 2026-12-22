@@ -100,7 +100,8 @@ FSPEC = {**FOLLOWS, wl('.claude-work', '.' + N + '.json'): F(spec(directories=['
 start('follows-claim', 'a claim belongs to the account', 'work', 'claim', GO_WORK, {**FSPEC, CW: D()}, cwd=CW)
 start('follows-pool', 'and so does a pool', 'work', 'marker-file', GO_WORK, {**FSPEC, **marker('@team')}, cwd=CW)
 start('follows-nothing', 'nothing decides', 'work', 'default', GO_WORK, FOLLOWS, ['default'])
-start('follows-closed', 'one warning for ~/.claude and one for the account', 'default', 'default', NONE, FCLOSED, warnings=['ACCOUNT_UNAVAILABLE', 'ACCOUNT_UNAVAILABLE'])
+start('follows-closed', 'one warning for ~/.claude and one for the account, and its spec file cannot be read', 'default', 'default', NONE, FCLOSED,
+      warnings=['ACCOUNT_UNAVAILABLE', 'ACCOUNT_UNAVAILABLE', 'LOGIN_UNKNOWN'])
 mk('b6-members-follows', 'the pool has the account once', 'B6', op('pool_members', pool='team'), ok({'members': ['work']}), fs=FSPEC)
 
 

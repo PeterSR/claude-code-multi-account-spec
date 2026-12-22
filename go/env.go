@@ -1,9 +1,14 @@
 package multiaccount
 
 import (
+	"bytes"
+	"encoding/binary"
+	"encoding/json"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode/utf16"
 )
 
 // EnvDelta is a change to the environment that starts Claude Code on an account. Give it to [ApplyEnv].
@@ -91,15 +96,15 @@ func (w *world) configAfter(d EnvDelta) string {
 	return w.ownGlobalConfigPath(DefaultName)
 }
 
-// settings is what a settings.json says about the login.
+// settings is what a settings.json says about the login. The values of env are as in the file, see settingsText.
 type settings struct {
-	env    map[string]string
+	env    map[string]any
 	helper bool
 }
 
-// settingsEnv reads the string values of the env object and the apiKeyHelper of a settings.json
-// in the config home cfg, once in a call. An unparseable file gives nothing.
-func (w *world) settingsEnv(cfg string) (env map[string]string, helper bool) {
+// settingsEnv reads the env object and the apiKeyHelper of a settings.json in the config home cfg, once in a
+// call. A file that Claude Code does not use gives nothing.
+func (w *world) settingsEnv(cfg string) (env map[string]any, helper bool) {
 	s, ok := w.settings[cfg]
 	if !ok {
 		s.env, s.helper = w.readSettings(cfg)
@@ -111,38 +116,79 @@ func (w *world) settingsEnv(cfg string) (env map[string]string, helper bool) {
 	return s.env, s.helper
 }
 
-func (w *world) readSettings(cfg string) (env map[string]string, helper bool) {
-	env = map[string]string{}
+func (w *world) readSettings(cfg string) (env map[string]any, helper bool) {
 	if cfg == "" || !w.p.isAbs(cfg) {
-		return env, false
+		return nil, false
 	}
-	d, ok := w.readJSONObject(w.p.join(cfg, "settings.json"))
+	b, ok := w.readFile(w.p.join(cfg, "settings.json"))
 	if !ok {
-		return env, false
+		return nil, false
 	}
-	if e, ok := d["env"].(map[string]any); ok {
-		for k, v := range e {
-			if s, ok := v.(string); ok {
-				env[k] = s
+	v, _ := decodeJSON(settingsUTF8(b))
+	d, _ := v.(map[string]any)
+	// one of these with another type, null too, makes Claude Code ignore the whole file
+	e, isObject := d["env"].(map[string]any)
+	h, isString := d["apiKeyHelper"].(string)
+	if _, set := d["env"]; set && !isObject {
+		return nil, false
+	}
+	if _, set := d["apiKeyHelper"]; set && !isString {
+		return nil, false
+	}
+	return e, h != ""
+}
+
+// settingsUTF8 decodes a settings.json as Claude Code does: UTF-16LE or UTF-8 by its byte order mark, and with a
+// replacement for bytes that are not valid.
+func settingsUTF8(b []byte) []byte {
+	if u, ok := bytes.CutPrefix(b, []byte("\xff\xfe")); ok {
+		units := make([]uint16, len(u)/2)
+		for i := range units {
+			units[i] = binary.LittleEndian.Uint16(u[2*i:])
+		}
+		return []byte(string(utf16.Decode(units)))
+	}
+	return bytes.ToValidUTF8(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), []byte("\uFFFD"))
+}
+
+// settingsText is a value in the env object of a settings.json as Claude Code puts it in its environment, which is
+// what JavaScript makes of it. Only whether it is empty or a word for yes counts, so every number but 1 is "0".
+func settingsText(v any) string {
+	switch v := v.(type) {
+	case nil:
+		return "null"
+	case string:
+		return v
+	case bool:
+		return strconv.FormatBool(v)
+	case json.Number:
+		if f, ok := numberValue(v); ok && f == 1 {
+			return "1"
+		}
+		return "0"
+	case []any:
+		texts := make([]string, len(v))
+		for i, x := range v {
+			if x != nil {
+				texts[i] = settingsText(x)
 			}
 		}
+		return strings.Join(texts, ",")
 	}
-	h, _ := d["apiKeyHelper"].(string)
-	return env, h != ""
+	return "[object Object]"
 }
 
 // settingsReplaceLogin says whether the account's own settings.json makes Claude Code use something else than
 // the login. Unlike a variable, that holds for every program that asks.
 func (w *world) settingsReplaceLogin(cfg string) bool {
 	senv, helper := w.settingsEnv(cfg)
-	return helper || slices.ContainsFunc(authClearable, func(k string) bool { return authVarApplies(senv, k) })
+	return helper || slices.ContainsFunc(authClearable, func(k string) bool {
+		v, set := senv[k]
+		return set && authVarApplies(k, settingsText(v))
+	})
 }
 
-func authVarApplies(src map[string]string, k string) bool {
-	v, ok := src[k]
-	if !ok {
-		return false
-	}
+func authVarApplies(k, v string) bool {
 	if slices.Contains(truthyOnlyVars, k) {
 		switch strings.ToLower(strings.TrimSpace(v)) {
 		case "1", "true", "yes", "on":
@@ -155,12 +201,20 @@ func authVarApplies(src map[string]string, k string) bool {
 
 // overriddenBy lists what replaces the account's login (A4 overriddenBy), in a fixed order. cfg is
 // the config home whose settings.json is consulted; empty skips it. clear drops the variables
-// that clearAuthOverrides unsets from the process env, but not those set in settings.json.
+// that clearAuthOverrides unsets from the process env, but not those set in settings.json. A variable that is set in
+// settings.json has that value, whatever the process has.
 func (w *world) overriddenBy(cfg string, clear bool) []string {
 	senv, helper := w.settingsEnv(cfg)
 	out := []string{}
 	for _, k := range authClearable {
-		if (!clear && authVarApplies(w.env, k)) || authVarApplies(senv, k) {
+		v := w.env[k]
+		if clear {
+			v = ""
+		}
+		if s, set := senv[k]; set {
+			v = settingsText(s)
+		}
+		if authVarApplies(k, v) {
 			out = append(out, k)
 		}
 	}
