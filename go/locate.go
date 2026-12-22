@@ -144,7 +144,7 @@ func LocateSessionWith(in Inputs, id string, opts LocateOptions) (res []SessionL
 	if err != nil {
 		return nil, err
 	}
-	located, err := w.locateAmong(id, search, opts.NoScan, w.leadsToDir)
+	located, err := w.locateAmong(id, search, opts.NoScan, true)
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +226,7 @@ func (w *world) locateIn(id, name string) ([]located, error) {
 			return nil, err
 		}
 	}
-	return w.locateAmong(id, search, false, w.isPlainDir)
+	return w.locateAmong(id, search, false, false)
 }
 
 // isPlainDir says whether path itself is a directory and no link to one.
@@ -235,8 +235,13 @@ func (w *world) isPlainDir(path string) bool {
 	return err == nil && fi.Type == TypeDir
 }
 
-// locateAmong looks in projects and its folders where isFolder allows it: leadsToDir or isPlainDir.
-func (w *world) locateAmong(id string, search []searched, noScan bool, isFolder func(string) bool) ([]located, error) {
+// locateAmong finds a session in directories. With links it goes through a projects and project folders that are links,
+// and gives a folder that an account has under several names once, as AllSessions does.
+func (w *world) locateAmong(id string, search []searched, noScan, links bool) ([]located, error) {
+	isFolder := w.isPlainDir
+	if links {
+		isFolder = w.leadsToDir
+	}
 	type row struct {
 		ms int64
 		l  located
@@ -256,11 +261,16 @@ func (w *world) locateAmong(id string, search []searched, noScan bool, isFolder 
 			fi         FileInfo
 		}
 		var hits []hit
+		seen := dirSet{}
+		if links {
+			slugs = w.foldersFirst(projects, slugs)
+		}
 		for _, slug := range slugs {
 			folder := w.p.join(projects, slug)
-			if !isFolder(folder) {
+			if !isFolder(folder) || links && seen.has(w, folder) {
 				continue
 			}
+			seen.add(w, folder)
 			path := w.p.join(folder, id+".jsonl")
 			if fi, err := w.fs.Lstat(path); err == nil && fi.Type == TypeFile {
 				hits = append(hits, hit{slug, path, fi})

@@ -628,7 +628,8 @@ There are three candidates. The path is normalised lexically first, and split at
   `<dir>/projects/<slug>/<id>/subagents/` and ends in `.jsonl`. `<slug>` begins with `-`, or with a letter and `--` as on Windows, and
   `<id>` fits the session id grammar (B4). When several `projects` fit, it is the last one. `projects` and `subagents` are compared
   exactly.
-- **Shared.** The account whose `projectsDir` the real path is below. Of nested ones the deepest. Of several accounts with that
+- **Shared.** The account whose `projectsDir` the path is below. It is looked for with the real path, and then with the path as written: a
+  project folder in a shared `projects` can be a link itself, and then the real path is elsewhere. Of nested ones the deepest. Of several accounts with that
   `projectsDir`, the one of `current` when it is among them, else the first in the order of `accounts`.
 
 The first row that matches decides:
@@ -636,7 +637,8 @@ The first row that matches decides:
 | | The account |
 |---|---|
 | Inside was found, and by form does not give a directory below it. When inside was found with the real path, the form of the real path is taken here | Inside |
-| Shared was found, and the form of the real path does not give a directory below the parent of that `projectsDir` | Shared |
+| Shared was found with the real path, and the form of the real path does not give a directory below the parent of that `projectsDir` | Shared |
+| Shared was found with the path as written, and by form does not give a directory below the parent of that `projectsDir` | Shared |
 | By form was found | By form |
 | Else | `null` |
 
@@ -1230,7 +1232,7 @@ without a path come first, in the order they are found, and those that name a pa
 | `INVALID_SESSION_ID` | error | none | B4 |
 | `SAME_ACCOUNT` | error | none | B4 |
 | `SESSION_NOT_FOUND` | error | none | B4 |
-| `SOURCE_BLOCKED` | error | the link in the source | B4 step 4: the session is only reachable through a link |
+| `SOURCE_BLOCKED` | error | the link in the source | B4 step 4: the session, or its newest copy, is behind a link |
 | `SESSION_LIVE` | error | none | B4, B7: a live session, or an unknown one without `force` |
 | `SESSION_EXISTS` | error | none | B4 |
 | `DESTINATION_BLOCKED` | error | the destination parent | B4 step 6 |
@@ -1302,7 +1304,8 @@ name and `\` is not valid in an id).
 - Both are pure: they never touch the filesystem and do not apply reservation.
 
 When `<account>` is an account with several homes, it means the one that holds `<id>.jsonl` and not behind a link (B4 step 4): none is
-`SOURCE_BLOCKED` when one has it behind a link, else `SESSION_NOT_FOUND`, and several are `REFERENCE_AMBIGUOUS`. Within an alias group (A2, B7) `default:<id>` and
+`SOURCE_BLOCKED` when one has it behind a link, else `SESSION_NOT_FOUND`, or `IO_ERROR` when that cannot be seen. For `planMove` and
+`moveSession` it is `SOURCE_BLOCKED` too when another home of the account has a newer one behind a link. Several are `REFERENCE_AMBIGUOUS`. Within an alias group (A2, B7) `default:<id>` and
 `<slot account>:<id>` name the same file, so a tool that stores a session reference SHOULD use the home id, or else the group
 representative's name, and the account and organization uuids it knows (B8 does). A reference is
 never used as a file name, because `:` is not allowed in Windows file names.
@@ -1656,13 +1659,17 @@ works under another account. Copy, never move. Checks run in this order.
    itself reads and writes transcripts through a linked `projects` or project folder. Nothing under it is read from the source, and a source parent that is
    a link has its relative path listed in `skipped`. Nothing is ever written through a link in the
    destination (step 6). The source slugs are the real
-   directories under `projects/` of `from`. When none of them has `<id>.jsonl` as a regular file, it is
-   looked for behind the links: a linked `projects`, and linked folders in it. When it is there, it is
-   `SOURCE_BLOCKED` (path: the link, `projects` before a folder, and of several folders the first
-   bytewise). The message says that the session is reached through this link and that sessions are not
+   directories under `projects/` of `from`. Then `<id>.jsonl` as a regular file
+   is looked for behind the links: a linked `projects`, and linked folders in it. It is `SOURCE_BLOCKED` when one there
+   is newer (`mtime`, in milliseconds) than each one in the real folders and is not the same file (device and inode) as one of
+   them, or when the real folders have none. Taking the older copy would lose what came after it. A link to a real folder of the
+   same account is no reason, and neither is an older copy. The path is the link, and of several folders the first
+   bytewise for which this holds. The message says that the session is reached through this link and that sessions are not
    moved through links. When the same file is reached in `to` under the same folder name, it says
    instead that `to` already has the session, so that nothing needs to be moved. So does the message
-   of `DESTINATION_BLOCKED` (6) when only `to` has the link. Otherwise, if no source location is a
+   of `DESTINATION_BLOCKED` (6) when only `to` has the link. When the real folders have none and what is behind a link cannot be
+   looked at, it is `IO_ERROR` (path: what could not be looked at; the message names the link), since the session may be there. A link that
+   has the session goes before that, and a link that leads nowhere has nothing. Otherwise, if no source location is a
    regular file or a directory: `SESSION_NOT_FOUND`.
 5. `SESSION_LIVE` while B3 reports a session with this id in `from` as `live`, or as `unknown`
    unless `force` is set, since the copy would be torn. `force` overrides `unknown` only, never
@@ -1702,7 +1709,7 @@ another project folder is the same error, before anything is replaced.
 A folder that is closed in both is only passed over. The first of these is decided before `to` is looked at, and folders are taken in
 bytewise order. Before old locations in `to` are replaced or removed, every directory in them must be listable, else it is `IO_ERROR`
 (path: that directory) with nothing changed: it could not be removed afterwards. All this holds for `handoverSession`, `planMove` and
-`moveSession`, except that `planMove` does not look inside the old locations. Operations that only read are lenient: `locateSession`,
+`moveSession`. Operations that only read are lenient: `locateSession`,
 `sessionsFor`, `sessionsForAll` and `ancestors` pass over what they cannot look at, and `allSessions` names it in `unread`.
 
 The copy takes regular files and directories only, decided by `lstat`. Links, FIFOs and devices
@@ -1804,7 +1811,8 @@ errors, and the objects as they are. A directory that is given twice is searched
 evidence: a session can be moved to an account that Claude Code has not run on yet.
 In each, every folder under `projects/` that holds `<id>.jsonl` as a regular file (by `lstat`) gives one entry. As in `sessionsFor`,
 `projects` and the folder can be links to directories, and a transcript that is a link is not found. A folder that two accounts share gives
-an entry for each of them, since each can resume the session. `handoverSession`, `planMove` and `moveSession` do not go through such a link
+an entry for each of them, since each can resume the session. Within one account a folder that is reached twice (device and inode) gives one
+entry: under its own name before that of a link to it, else under the first name bytewise. `handoverSession`, `planMove` and `moveSession` do not go through such a link
 (step 4), and neither does `ancestors`.
 
 ```
@@ -1850,10 +1858,13 @@ bytewise. No transcript is opened and no login is read.
 
 - `allSessions` looks in every folder in `projects`, with the rules of `sessionsFor`. It looks at nothing below such a folder, so
   transcripts of subagents are not in it.
-- A folder that is reached twice, by device and inode, is listed once: for the account of `current` when that is one of them, else for the
+- A `projects` or a project folder that is reached twice, by device and inode, is listed once. The two are counted apart, since the `projects`
+  of one account can be a project folder of another one. It is listed for the account of `current` when that is one of them, else for the
   first in the order of `accounts`. Within one account it is listed under its own name before that of a link to it, else under the first
   name bytewise. A copy of a session in two accounts is two files, and two entries.
-- `unread` has the paths that may hold more, sorted bytewise, each once. Empty means that nothing was left out. In it are:
+- `unread` has the paths that may hold more, sorted bytewise, each once. When it is empty, everything that can hold sessions of an account was read. Two things
+  are not in it: a transcript that is itself a link, which is never listed, and an account whose settings send its sessions to another
+  directory. `detect` has the warning `CONFIG_DIR_REDIRECTED` for that one. In it are:
   - the paths of the warnings `LISTING_FAILED` and `CONFIG_DIR_MISSING` of `detect`, and the `configDir` of each entry in `unavailable`;
   - a `projects`, or an entry in it, that cannot be looked at, cannot be listed, or is a link that leads nowhere. One that is listed twice
     is named once, as above. A `projects` that is missing, and a file, are not in it;
@@ -2099,16 +2110,27 @@ which Claude Code warns about. A conforming tool MUST have the user's explicit c
 acts on a plan whose `crossesOrg` is not `false`. This spec does not store that choice.
 
 - `planMove(ref, to)` describes a hop without changing anything. `ref` is parsed (A6), then the
-  account gate for its account and for `to`, then `SAME_ACCOUNT`, then `SOURCE_BLOCKED` or `SESSION_NOT_FOUND` when the
-  source holds no `<id>.jsonl` (the `locateSession` entries of the source account that are not behind a link, B4 step 4). It never fails
-  on liveness. The newest source entry (as `locateSession` orders them) is the source. Result:
+  account gate for its account and for `to`, then `SAME_ACCOUNT`.
+
+  **From there on a plan gives each error that `moveSession` would give before it writes something.** So a plan that is returned
+  describes a move that can be made, as far as can be seen by looking. What the result can say itself is no error:
+  - `SESSION_LIVE` is `sourceStatus` and `targetStatus`. The errors after it are given also when the session is live;
+  - `SESSION_DIVERGED` is `diverged` in `targetHolds`, and `SESSION_EXISTS` is `other`.
+
+  In order: `IO_ERROR` and `DESTINATION_BLOCKED` for what cannot be looked at and for one folder under two names, `SOURCE_BLOCKED` or
+  `SESSION_NOT_FOUND` (B4 step 4; `SESSION_NOT_FOUND` also when `from` has other files of the session and no `<id>.jsonl`),
+  `DESTINATION_BLOCKED` (B4 step 6) unless `to` has a transcript under a slug where the source has none, and `IO_ERROR` for an old
+  location that would be replaced and that has a directory that cannot be listed. An error that shows only while something is written, such
+  as a full disk or a file that cannot be read, is not in a plan.
+
+  The newest source entry (the `locateSession` entries that are not behind a link, in their order) is the source. Result:
   - `sourceStatus`: the entry's `status`. It is at least `unknown` when `sessions` cannot be listed or a record cannot be read (B3,
     "Before something is changed"); `live` still wins. `locateSession` itself passes over them.
   - `targetStatus`: B3's status for this session id in `to` (`live`, `unknown`, `dead` or
     `none`), since `moveSession` refuses a target copy that is in use. At least `unknown` in the same way.
   - `targetHolds`: `none` when `to` holds no location of the id; `prefix` when `fastForward` would
-    replace it (liveness aside); `diverged` when it would fail with `SESSION_DIVERGED`; `other` when locations exist
-    but no transcript in a source slug (B4 step 7 would refuse).
+    replace it (liveness aside); `diverged` when it would fail with `SESSION_DIVERGED`; `other` when it would fail with
+    `SESSION_EXISTS`: `to` has a transcript under a slug where the source has none, or no transcript at all but other files.
   - `loginsDiffer`: whether the source `owner` and `login(to)` (B2) are different logins: `true` or
     `false`, or `"unknown"` when `login(to)` is `null` or `owner` is not a known login. The same person in another
     organization is a different login.
@@ -2369,7 +2391,9 @@ elsewhere are not looked for. A program that is started on one still finds it, a
   same entries, so also `slug` and `transcriptPath`.
 - B4: breaking: `sessionsFor`, `sessionsForAll` and `locateSession` follow a `projects` and a project folder that are links, as Claude Code
   does. Before, they said that there are no sessions. `sessionsForAll` lists a folder that accounts share once.
-- B4, B8: breaking: a session that is only reachable through such a link is `SOURCE_BLOCKED` for `handoverSession`, `planMove` and
+- B8: breaking: `planMove` gives `DESTINATION_BLOCKED` and the other errors that the move would give. `targetHolds` is `other`, not `prefix`,
+  when `to` also has a transcript under a slug where the source has none.
+- B4, B8: breaking: a session that is only reachable through such a link, or whose newest copy is, is `SOURCE_BLOCKED` for `handoverSession`, `planMove` and
   `moveSession`, not `SESSION_NOT_FOUND`. This also holds when the account has other files of the session: before, those were copied
   without the transcript.
 - B4: breaking: the `cwd` of `sessionsFor` and `sessionsForAll` must be absolute, and its links are followed, as Claude Code does. Before, a

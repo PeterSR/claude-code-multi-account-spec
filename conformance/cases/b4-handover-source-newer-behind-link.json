@@ -1,0 +1,62 @@
+{
+  "id": "b4-handover-source-newer-behind-link",
+  "description": "the account has a newer copy behind a link: the older one is not taken for it",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-p/sess-1.jsonl": {
+      "type": "file",
+      "content": "1\n",
+      "mtime": "2026-10-01T10:00:00.000Z"
+    },
+    "/home/p/.claude-a/projects/-q": {
+      "type": "symlink",
+      "target": "/far/-q"
+    },
+    "/far/-q/sess-1.jsonl": {
+      "type": "file",
+      "content": "1\n2\n",
+      "mtime": "2026-10-02T10:00:00.000Z"
+    }
+  },
+  "op": {
+    "name": "handover_session",
+    "args": {
+      "id": "sess-1",
+      "from": "a",
+      "to": "b"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "SOURCE_BLOCKED",
+      "path": "/home/p/.claude-a/projects/-q"
+    }
+  },
+  "expectFs": {
+    "/far/-q/sess-1.jsonl": {
+      "content": "1\n2\n"
+    },
+    "/home/p/.claude-a/projects/-p/sess-1.jsonl": {
+      "content": "1\n"
+    },
+    "/home/p/.claude-b/projects": null
+  }
+}

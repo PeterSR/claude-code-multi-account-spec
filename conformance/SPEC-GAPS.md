@@ -105,3 +105,5 @@ is sufficient on its own. What is left:
   `tasks`. Transcripts are files that end in `.jsonl`, and these do not.
 - Two processes at once, and a file system that changes between two looks, cannot be expressed in a case: the second look under a lock (A3),
   the moments that remain in the swap (B4), and undoing `adopt` and `activate` (B7). Each library has its own tests for them.
+- When an account's `projects` is a link and its target cannot be entered, `accountOfFile` gives a `custom` account with the state `unreadable` for
+  the real path of a transcript there. A program cannot find such a path by itself, so nothing is done about it.

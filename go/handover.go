@@ -2,6 +2,7 @@ package multiaccount
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"regexp"
 	"slices"
@@ -118,32 +119,6 @@ func blockedParent(path string) error {
 	return newError(CodeDestinationBlocked, path, "destination %s is not a plain directory", path)
 }
 
-// behindLink finds a transcript that is only reachable through a link in one config home: the first such link and the
-// path of the transcript, both relative. It only looks, and is for saying why a session is not moved.
-func (w *world) behindLink(root, id string) (link, rel string) {
-	projects := w.relPath(root, "projects")
-	fi, err := w.fs.Lstat(projects)
-	if err != nil {
-		return "", ""
-	}
-	names, _ := w.fs.ReadDir(projects)
-	for _, n := range sorted(names) {
-		folder := "projects/" + n
-		link = "projects"
-		if !fi.Type.IsLink() {
-			link = folder
-			if f, err := w.fs.Lstat(w.relPath(root, folder)); err != nil || !f.Type.IsLink() {
-				continue
-			}
-		}
-		t := transcriptRel(n, id)
-		if f, err := w.fs.Lstat(w.relPath(root, t)); err == nil && f.Type == TypeFile {
-			return link, t
-		}
-	}
-	return "", ""
-}
-
 // sameFile says whether the config homes have one and the same file at rel, whichever links lead to it.
 func (w *world) sameFile(a, b, rel string) bool {
 	x, ea := w.fs.Stat(w.relPath(a, rel))
@@ -156,17 +131,75 @@ func isSourceBlocked(err error) bool {
 	return ok && e.Code == CodeSourceBlocked
 }
 
-// notMoved is the error for a session without a transcript to copy in the config home src. dst can be empty.
-func (w *world) notMoved(id, from, src, to, dst string) error {
-	link, rel := w.behindLink(src, id)
-	if link == "" {
-		return newError(CodeSessionNotFound, "", "session %q not found in %q", id, from)
+// sourceBlocked is the error for a session whose newest transcript in the config home src is behind a link: none of have,
+// the transcripts that are not, is as new, and it is none of them. When there are none and it cannot be seen whether there is one
+// behind a link, that is an IO_ERROR. dst can be empty.
+func (w *world) sourceBlocked(id, from, src string, have []FileInfo, to, dst string) error {
+	projects := w.relPath(src, "projects")
+	top, err := w.fs.Lstat(projects)
+	if err != nil {
+		return nil
 	}
-	path := w.relPath(src, link)
-	if dst != "" && w.sameFile(src, dst, rel) {
-		return newError(CodeSourceBlocked, path, "%s is a link, and %q already has session %q: both accounts use the same folder, so there is nothing to move", path, to, id)
+	var closed error
+	cannot := func(err error, path, link string) {
+		if closed == nil && !isErrno(err, ENOENT, ENOTDIR) {
+			closed = &Error{Code: CodeIOError, Path: path, Message: fmt.Sprintf("it cannot be seen whether session %q is behind the link %s: %v", id, link, err), cause: err}
+		}
 	}
-	return newError(CodeSourceBlocked, path, "session %q of %q is behind the link %s, and this library does not move sessions through links", id, from, path)
+	names, err := w.fs.ReadDir(projects)
+	if err != nil && top.Type.IsLink() {
+		cannot(err, projects, projects)
+	}
+	for _, n := range sorted(names) {
+		link := projects
+		if !top.Type.IsLink() {
+			link = w.p.join(projects, n)
+			if f, err := w.fs.Lstat(link); err != nil || !f.Type.IsLink() {
+				continue
+			}
+		}
+		rel := transcriptRel(n, id)
+		f, err := w.fs.Lstat(w.relPath(src, rel))
+		if err != nil {
+			cannot(err, w.relPath(src, rel), link)
+			continue
+		}
+		if f.Type != TypeFile || slices.ContainsFunc(have, func(h FileInfo) bool { return h.Same(f) || h.Mtime.UnixMilli() >= f.Mtime.UnixMilli() }) {
+			continue
+		}
+		switch {
+		case dst != "" && w.sameFile(src, dst, rel):
+			return newError(CodeSourceBlocked, link, "%s is a link, and %q already has session %q: both accounts use the same folder, so there is nothing to move", link, to, id)
+		case have != nil:
+			return newError(CodeSourceBlocked, link, "a newer copy of session %q of %q is behind the link %s, and this library does not move sessions through links", id, from, link)
+		}
+		return newError(CodeSourceBlocked, link, "session %q of %q is behind the link %s, and this library does not move sessions through links", id, from, link)
+	}
+	if have != nil {
+		return nil
+	}
+	return closed
+}
+
+// looksAt gives what is at each path, without those that are gone.
+func (w *world) looksAt(paths ...string) (out []FileInfo) {
+	for _, p := range paths {
+		if fi, err := w.fs.Lstat(p); err == nil {
+			out = append(out, fi)
+		}
+	}
+	return out
+}
+
+func (sv homeSurvey) paths(w *world, id string) (out []string) {
+	for _, slug := range sv.transcripts(id) {
+		out = append(out, w.relPath(sv.root, transcriptRel(slug, id)))
+	}
+	return out
+}
+
+func sessionNotFound(id, from string) error {
+	return newError(CodeSessionNotFound, "", "session %q not found in %q", id, from)
 }
 
 func transcriptRel(slug, id string) string { return "projects/" + slug + "/" + id + ".jsonl" }
@@ -574,6 +607,9 @@ func (w *world) fastForwardState(id string, sv handoverSurvey) (holds, divergedP
 	if len(sv.dst.locs) == 0 {
 		return HoldsNone, "", nil
 	}
+	if _, ok := sv.unpaired(id); ok {
+		return HoldsOther, "", nil
+	}
 	pairs := 0
 	for _, slug := range sv.src.transcripts(id) {
 		rel := transcriptRel(slug, id)
@@ -594,14 +630,51 @@ func (w *world) fastForwardState(id string, sv handoverSurvey) (holds, divergedP
 	return HoldsPrefix, "", nil
 }
 
+// unpaired gives a project folder in which only the destination has a transcript. A fast-forward would delete it
+// without comparing it with anything.
+func (sv handoverSurvey) unpaired(id string) (slug string, ok bool) {
+	for _, slug := range sv.dst.transcripts(id) {
+		if !slices.Contains(sv.src.transcripts(id), slug) {
+			return slug, true
+		}
+	}
+	return "", false
+}
+
+// targetBlocked is the error for a destination parent that is no plain directory and would receive a location.
+func (w *world) targetBlocked(id, to string, sv handoverSurvey) error {
+	for _, l := range sv.src.locs {
+		for _, par := range parentsOf(l.rel) {
+			if !sv.dst.blocked[par] {
+				continue
+			}
+			path := w.relPath(sv.dst.root, par)
+			if slices.ContainsFunc(sv.src.transcripts(id), func(slug string) bool { return w.sameFile(sv.src.root, sv.dst.root, transcriptRel(slug, id)) }) {
+				return newError(CodeDestinationBlocked, path, "%s is a link, and %q already has session %q: both accounts use the same folder, so there is nothing to move", path, to, id)
+			}
+			return blockedParent(path)
+		}
+	}
+	return nil
+}
+
+// canReplace fails when a location in the destination cannot be taken away or replaced as a whole.
+func (w *world) canReplace(dst homeSurvey) error {
+	for _, l := range dst.locs {
+		if err := w.canList(w.relPath(dst.root, l.rel)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // HandoverSession copies a conversation from one account to another so claude --resume works under
 // the destination (B4). It copies, never moves, and never touches the source.
 //
 // Checks run in this order: the id grammar (INVALID_SESSION_ID), the account gate for from then to,
-// SAME_ACCOUNT, IO_ERROR when it cannot be seen what there is to copy or to replace, SOURCE_BLOCKED for a session that
-// is only reachable through a link (Path), SESSION_NOT_FOUND,
-// SESSION_LIVE (a live session with this id in from, or an unknown
-// one unless Force) and SESSION_EXISTS (unless Overwrite). Only regular files and directories are
+// SAME_ACCOUNT, IO_ERROR when it cannot be seen what there is to copy or to replace, SOURCE_BLOCKED for a session whose
+// newest transcript is behind a link (Path), SESSION_NOT_FOUND, SESSION_LIVE (a live session with this id in from, or an
+// unknown one unless Force), DESTINATION_BLOCKED and SESSION_EXISTS (unless Overwrite). Only regular files and directories are
 // copied; everything else is listed in Skipped. Each destination location is built under a
 // temporary name. Then the old ones step aside, as <location>.old.<suffix>, the new ones are renamed in and the old
 // ones are removed. A failure (IO_ERROR) leaves the destination as it was. An old one that cannot be removed stays
@@ -634,10 +707,11 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 	for _, l := range srcLocs {
 		found = found || l.typ == TypeFile || l.typ == TypeDir
 	}
-	if len(sv.src.transcripts(id)) == 0 {
-		if err := w.notMoved(id, from, src, to, dst); !found || isSourceBlocked(err) {
-			return nil, err
-		}
+	if err := w.sourceBlocked(id, from, src, w.looksAt(sv.src.paths(w, id)...), to, dst); err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, sessionNotFound(id, from)
 	}
 	if err := w.notInUse(src, opts.Force, nil, &id); err != nil {
 		return nil, err
@@ -648,23 +722,12 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 		if err := w.notInUse(dst, opts.Force, nil, &id); err != nil {
 			return nil, err
 		}
-		for _, slug := range sv.dst.transcripts(id) {
-			if !slices.Contains(sv.src.transcripts(id), slug) {
-				return nil, newError(CodeSessionExists, "", "session %q has a transcript in %q under project %q that %q lacks", id, to, slug, from)
-			}
+		if slug, ok := sv.unpaired(id); ok {
+			return nil, newError(CodeSessionExists, "", "session %q has a transcript in %q under project %q that %q lacks", id, to, slug, from)
 		}
 	}
-	// a destination parent that is a link (or file) and would receive a location is an error
-	for _, l := range srcLocs {
-		for _, par := range parentsOf(l.rel) {
-			if sv.dst.blocked[par] {
-				path := w.relPath(dst, par)
-				if slices.ContainsFunc(sv.src.transcripts(id), func(slug string) bool { return w.sameFile(src, dst, transcriptRel(slug, id)) }) {
-					return nil, newError(CodeDestinationBlocked, path, "%s is a link, and %q already has session %q: both accounts use the same folder, so there is nothing to move", path, to, id)
-				}
-				return nil, blockedParent(path)
-			}
-		}
+	if err := w.targetBlocked(id, to, sv); err != nil {
+		return nil, err
 	}
 	overwrite := opts.Overwrite
 	if len(dstLocs) > 0 && !overwrite && opts.FastForward {
@@ -680,10 +743,8 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 	if len(dstLocs) > 0 && !overwrite {
 		return nil, newError(CodeSessionExists, "", "session %q already exists in %q: FastForward goes on when the source continues it, also after an interrupted handover, and Overwrite replaces it", id, to)
 	}
-	for _, l := range dstLocs { // each is taken away or replaced: all of it or nothing
-		if err := w.canList(w.relPath(dst, l.rel)); err != nil {
-			return nil, err
-		}
+	if err := w.canReplace(sv.dst); err != nil {
+		return nil, err
 	}
 	copied, skipped := []string{}, []string{}
 	for k, is := range sv.src.blocked {

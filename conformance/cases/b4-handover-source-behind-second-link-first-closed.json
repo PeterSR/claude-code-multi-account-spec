@@ -1,6 +1,6 @@
 {
-  "id": "b4-handover-source-linked-project-skipped",
-  "description": "the rest of a session is not copied when its transcript is behind a link",
+  "id": "b4-handover-source-behind-second-link-first-closed",
+  "description": "a link that has the session goes before one that is closed",
   "spec": [
     "B4"
   ],
@@ -21,17 +21,25 @@
     "/home/p/.claude-b": {
       "type": "dir"
     },
-    "/home/p/.claude-a/projects/-x": {
+    "/home/p/.claude-a/projects/-p": {
       "type": "symlink",
-      "target": "/data/x"
+      "target": "/far/-p"
     },
-    "/data/x/sess-1.jsonl": {
-      "type": "file",
-      "content": "secret"
+    "/far/-p": {
+      "type": "dir",
+      "unsearchable": true
     },
-    "/home/p/.claude-a/tasks/sess-1/t.json": {
+    "/far/-p/sess-1.jsonl": {
       "type": "file",
-      "content": "{}"
+      "content": ""
+    },
+    "/home/p/.claude-a/projects/-q": {
+      "type": "symlink",
+      "target": "/far/-q"
+    },
+    "/far/-q/sess-1.jsonl": {
+      "type": "file",
+      "content": ""
     }
   },
   "op": {
@@ -45,11 +53,10 @@
   "expect": {
     "error": {
       "code": "SOURCE_BLOCKED",
-      "path": "/home/p/.claude-a/projects/-x"
+      "path": "/home/p/.claude-a/projects/-q"
     }
   },
   "expectFs": {
-    "/home/p/.claude-b/projects": null,
-    "/home/p/.claude-b/tasks": null
+    "/home/p/.claude-b/projects": null
   }
 }

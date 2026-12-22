@@ -1,0 +1,76 @@
+{
+  "id": "b4-all-sessions-folder-as-projects",
+  "description": "and the other way round",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\"}}"
+    },
+    "/home/p/.claude-a/projects/-p/s-a.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-01T10:00:00.000Z"
+    },
+    "/home/p/.claude-a/projects/b/-q/s-b.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-01T10:00:00.000Z"
+    },
+    "/home/p/.claude-b/projects": {
+      "type": "symlink",
+      "target": "/home/p/.claude-a/projects/b"
+    }
+  },
+  "op": {
+    "name": "all_sessions",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "sessions": [
+        {
+          "account": "a",
+          "home": null,
+          "configDir": "/home/p/.claude-a",
+          "slug": "-p",
+          "id": "s-a",
+          "transcriptPath": "/home/p/.claude-a/projects/-p/s-a.jsonl",
+          "mtime": "2026-10-01T10:00:00.000Z"
+        },
+        {
+          "account": "b",
+          "home": null,
+          "configDir": "/home/p/.claude-b",
+          "slug": "-q",
+          "id": "s-b",
+          "transcriptPath": "/home/p/.claude-b/projects/-q/s-b.jsonl",
+          "mtime": "2026-10-01T10:00:00.000Z"
+        }
+      ],
+      "unread": []
+    }
+  }
+}
