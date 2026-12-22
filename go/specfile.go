@@ -148,6 +148,11 @@ func (w *world) sameDir(a, b string) bool {
 	if ea == nil && eb == nil {
 		return sa.Same(sb)
 	}
+	return w.samePath(a, b)
+}
+
+// samePath compares two paths as texts, normalised, and folded on a case-insensitive filesystem.
+func (w *world) samePath(a, b string) bool {
 	a, b = w.p.normalize(a), w.p.normalize(b)
 	if w.in.CaseInsensitive {
 		a, b = fold(a), fold(b)
