@@ -1,0 +1,42 @@
+{
+  "id": "a2-kind-custom-slot",
+  "description": "it cannot be in the slot",
+  "spec": [
+    "A1 Setups of your own"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/srv/cc/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\"}}"
+    }
+  },
+  "op": {
+    "name": "activate",
+    "args": {
+      "name": "/srv/cc"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "INVALID_NAME",
+      "path": null
+    }
+  }
+}

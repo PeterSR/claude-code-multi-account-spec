@@ -66,7 +66,7 @@
         {
           "name": null,
           "home": null,
-          "kind": "foreign",
+          "kind": "custom",
           "aliases": [],
           "configDir": "/home/p/.claude-clientA",
           "globalConfig": "/home/p/.claude-clientA/.claude.json",
@@ -113,6 +113,7 @@
         }
       },
       "unavailable": [],
+      "complete": true,
       "warnings": []
     }
   }

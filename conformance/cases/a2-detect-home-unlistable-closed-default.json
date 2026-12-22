@@ -1,0 +1,69 @@
+{
+  "id": "a2-detect-home-unlistable-closed-default",
+  "description": "default is there and cannot be looked into",
+  "spec": [
+    "A2 detect"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir",
+      "unlistable": true
+    },
+    "/home/p/.claude": {
+      "type": "dir",
+      "unreadable": true
+    }
+  },
+  "op": {
+    "name": "detect",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "accounts": [],
+      "current": {
+        "name": "default",
+        "home": null,
+        "kind": "default",
+        "aliases": [
+          "default"
+        ],
+        "configDir": "/home/p/.claude",
+        "globalConfig": "/home/p/.claude.json",
+        "login": null,
+        "key": "/home/p/.claude",
+        "launchEnv": {
+          "set": {
+            "CLAUDE_CODE_MULTI_ACCOUNT": "default"
+          },
+          "unset": [
+            "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+            "CLAUDE_CONFIG_DIR",
+            "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+          ]
+        }
+      },
+      "unavailable": [
+        {
+          "name": "default",
+          "home": null,
+          "kind": "default",
+          "configDir": "/home/p/.claude",
+          "key": "/home/p/.claude",
+          "state": "unreadable"
+        }
+      ],
+      "complete": false,
+      "warnings": [
+        "LISTING_FAILED"
+      ]
+    }
+  }
+}

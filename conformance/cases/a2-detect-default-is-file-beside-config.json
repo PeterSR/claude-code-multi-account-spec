@@ -83,6 +83,7 @@
         }
       },
       "unavailable": [],
+      "complete": true,
       "warnings": [
         "NOT_A_DIRECTORY"
       ]

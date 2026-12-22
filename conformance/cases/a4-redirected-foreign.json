@@ -45,7 +45,10 @@
       "overriddenBy": [],
       "ignoredMarkers": [],
       "warnings": [
-        "CONFIG_DIR_REDIRECTED",
+        {
+          "code": "CONFIG_DIR_REDIRECTED",
+          "target": "relative"
+        },
         "NON_CANONICAL_CONFIG_DIR"
       ]
     }

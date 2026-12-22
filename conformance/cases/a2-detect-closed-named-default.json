@@ -89,12 +89,13 @@
         {
           "name": null,
           "home": null,
-          "kind": "foreign",
+          "kind": "custom",
           "configDir": "/home/p/.claude-default",
           "key": "/home/p/.claude-default",
           "state": "unreadable"
         }
       ],
+      "complete": false,
       "warnings": []
     }
   }

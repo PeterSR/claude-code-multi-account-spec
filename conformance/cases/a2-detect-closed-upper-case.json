@@ -1,6 +1,6 @@
 {
   "id": "a2-detect-closed-upper-case",
-  "description": "a foreign one too, others are left out",
+  "description": "a custom one too, others are left out",
   "spec": [
     "A2 detect"
   ],
@@ -93,12 +93,13 @@
         {
           "name": null,
           "home": null,
-          "kind": "foreign",
+          "kind": "custom",
           "configDir": "/home/p/.claude-clientA",
           "key": "/home/p/.claude-clientA",
           "state": "unreadable"
         }
       ],
+      "complete": false,
       "warnings": []
     }
   }

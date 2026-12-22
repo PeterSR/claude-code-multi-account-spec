@@ -58,6 +58,8 @@ const (
 	WarnNameNotUsable         = "NAME_NOT_USABLE"
 	WarnConfigDirRedirected   = "CONFIG_DIR_REDIRECTED"
 	WarnDefaultUnused         = "DEFAULT_UNUSED"
+	WarnListingFailed         = "LISTING_FAILED"
+	WarnConfigDirMissing      = "CONFIG_DIR_MISSING"
 )
 
 // Error is the one error type of the library. Path is empty when not relevant.
@@ -82,11 +84,13 @@ func newError(code, path, format string, args ...any) *Error {
 	return &Error{Code: code, Path: path, Message: fmt.Sprintf(format, args...)}
 }
 
-// Warning is a non-fatal finding: {code, message, path?}. Path is empty when not relevant.
+// Warning is a non-fatal finding: {code, message, path?, target?}. Path is empty when not relevant.
 type Warning struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 	Path    string `json:"path,omitempty"`
+	// Target is where the sessions of the account are, for CONFIG_DIR_REDIRECTED: the value in its settings.
+	Target string `json:"target,omitempty"`
 }
 
 var warningMessages = map[string]string{
@@ -102,6 +106,8 @@ var warningMessages = map[string]string{
 	WarnCwdUnavailable:        "the working directory is gone, so which account it belongs to is not known",
 	WarnAccountUnavailable:    "this account cannot be looked into, so whether it claims the working directory is not known",
 	WarnNameNotUsable:         "Claude Code has run on this directory, but its name cannot be the name of an account",
+	WarnListingFailed:         "this directory cannot be listed, so accounts may be missing",
+	WarnConfigDirMissing:      "CLAUDE_CONFIG_DIR does not name a directory that is there",
 	WarnDefaultUnused:         "no account applies and ~/.claude is not in use: Claude Code will ask for a sign-in",
 }
 

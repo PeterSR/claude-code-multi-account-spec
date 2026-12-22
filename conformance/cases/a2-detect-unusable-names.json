@@ -93,6 +93,7 @@
         }
       },
       "unavailable": [],
+      "complete": true,
       "warnings": [
         "NAME_NOT_USABLE",
         "NAME_NOT_USABLE"

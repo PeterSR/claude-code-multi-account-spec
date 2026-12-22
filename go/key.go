@@ -5,10 +5,17 @@ package multiaccount
 // such as a setting of your own. The directory can be missing. A path that is not absolute is INVALID_ENTRY.
 func ConfigDirKey(in Inputs, dir string) (string, error) {
 	w := newWorld(in)
-	if !w.p.isAbs(dir) {
-		return "", newError(CodeInvalidEntry, "", "the directory must be an absolute path, got %q", dir)
+	if err := w.checkAbs(dir); err != nil {
+		return "", err
 	}
 	return w.key(dir), nil
+}
+
+func (w *world) checkAbs(dir string) error {
+	if !w.p.isAbs(dir) {
+		return newError(CodeInvalidEntry, "", "the directory must be an absolute path, got %q", dir)
+	}
+	return nil
 }
 
 // key is the real path of dir. Links are followed as far as they lead, so that a directory on a drive that is not

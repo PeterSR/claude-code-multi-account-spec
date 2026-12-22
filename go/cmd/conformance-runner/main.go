@@ -173,6 +173,7 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		Env                map[string]string          `json:"env"`
 		Change             ma.EnvDelta                `json:"change"`
 		Detect             string                     `json:"detect"`
+		At                 string                     `json:"at"`
 		Source             map[string]*ma.UsageReport `json:"source"`
 	}
 	if len(raw) > 0 {
@@ -188,9 +189,10 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 			return a.Source[l.Login.AccountUUID+"."+l.Login.OrganizationUUID], nil
 		}
 	}
-	if a.Detect != "" {
-		return runDetected(in, a.Detect, now, op, a.Window, a.Model, a.Cwd, a.Entry)
+	if a.Detect != "" || a.At != "" {
+		return runDetected(in, a.Detect, a.At, now, op, a.Window, a.Model, a.Cwd, a.Entry)
 	}
+	list := ma.DetectOptions{NoLogins: a.Logins != nil && !*a.Logins}
 	model := ""
 	if a.Model != nil {
 		model = *a.Model
@@ -207,15 +209,20 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 	case "resolve":
 		return ma.Resolve(in, opts)
 	case "detect":
-		return ma.Detect(in, ma.DetectOptions{NoLogins: a.Logins != nil && !*a.Logins})
+		return ma.Detect(in, list)
+	case "account_at":
+		return ma.AccountAt(in, a.Dir, list)
 	case "launch_env":
 		return ma.LaunchEnv(in, opts)
 	case "apply_env":
-		in.Env = a.Env
+		before := []string{}
+		for k, v := range a.Env {
+			before = append(before, k+"="+v)
+		}
 		env := map[string]string{}
-		for _, kv := range ma.ApplyEnv(in, a.Change) {
-			k, v, _ := strings.Cut(kv, "=")
-			env[k] = v
+		for _, kv := range ma.ApplyEnv(in.Platform, before, a.Change) {
+			i := 1 + strings.IndexByte(kv[1:], '=') // a name on Windows can start with =
+			env[kv[:i]] = kv[i+1:]
 		}
 		return map[string]any{"env": env}, nil
 	case "config_dir_key":
@@ -298,7 +305,7 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		}
 		return map[string]any{"sessions": sessions}, nil
 	case "select_accounts":
-		accounts, err := ma.SelectAccounts(in, a.Names)
+		accounts, err := ma.SelectAccounts(in, a.Names, list)
 		if err != nil {
 			return nil, err
 		}
@@ -386,20 +393,12 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 	return nil, &ma.Error{Code: "UNSUPPORTED_OP", Message: "op not implemented: " + op}
 }
 
-// runDetected runs an op on an account from Detect: the current one, or the one with the given key.
-func runDetected(in ma.Inputs, which string, now time.Time, op, window string, model *string, cwd string, entry map[string]any) (any, error) {
-	d, err := ma.Detect(in, ma.DetectOptions{})
+// runDetected runs an op on an account from AccountAt when at is given, else from Detect: the current one, or the one
+// with the given key.
+func runDetected(in ma.Inputs, which, at string, now time.Time, op, window string, model *string, cwd string, entry map[string]any) (any, error) {
+	acc, err := detected(in, which, at)
 	if err != nil {
 		return nil, err
-	}
-	var acc *ma.DetectedAccount
-	if which == "current" {
-		acc = d.Current
-	}
-	for i := range d.Accounts {
-		if d.Accounts[i].Key == which {
-			acc = &d.Accounts[i]
-		}
 	}
 	m := ""
 	if model != nil {
@@ -430,6 +429,25 @@ func runDetected(in ma.Inputs, which string, now time.Time, op, window string, m
 		return ma.SessionsForAccount(in, acc, cwd)
 	}
 	return nil, &ma.Error{Code: "UNSUPPORTED_OP", Message: "op does not take an account: " + op}
+}
+
+func detected(in ma.Inputs, which, at string) (acc *ma.DetectedAccount, err error) {
+	if at != "" {
+		return ma.AccountAt(in, at, ma.DetectOptions{})
+	}
+	d, err := ma.Detect(in, ma.DetectOptions{})
+	if err != nil {
+		return nil, err
+	}
+	if which == "current" {
+		return d.Current, nil
+	}
+	for i := range d.Accounts {
+		if d.Accounts[i].Key == which {
+			acc = &d.Accounts[i]
+		}
+	}
+	return acc, nil
 }
 
 // signalEntries writes limit entries the way the cases spell them: window, model, until, reason.

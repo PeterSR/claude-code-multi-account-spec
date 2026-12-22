@@ -93,6 +93,130 @@ func TestHomeWithoutPermissions(t *testing.T) {
 	}
 }
 
+// The home directory can be entered and not listed, so ~/.claude is found and its other accounts are not.
+func TestHomeThatCannotBeListed(t *testing.T) {
+	in := machine(t, ".claude.json", "{}", ".claude", "dir", ".claude-work/.claude.json", "{}")
+	close000(t, in.Home)
+	if err := os.Chmod(in.Home, 0o311); err != nil {
+		t.Fatal(err)
+	}
+	d, err := Detect(in, DetectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := names(d); !slices.Equal(ok, []string{"default"}) || d.Complete || d.Current == nil || len(d.Warnings) != 1 ||
+		d.Warnings[0].Code != WarnListingFailed || d.Warnings[0].Path != in.Home {
+		t.Errorf("Detect = %+v", d)
+	}
+	var e *Error
+	if _, err := SelectAccounts(in, nil, DetectOptions{}); !asError(err, &e) || e.Code != CodeIOError || e.Path != in.Home {
+		t.Errorf("SelectAccounts error = %v", err)
+	}
+	if _, err := Homes(in); !asError(err, &e) || e.Code != CodeIOError {
+		t.Errorf("Homes error = %v", err)
+	}
+	if l, err := List(in); err != nil || len(l.Accounts) != 1 || len(l.Warnings) != 1 {
+		t.Errorf("List = %+v, %v", l, err)
+	}
+	if a, err := AccountAt(in, filepath.Join(in.Home, ".claude"), DetectOptions{}); err != nil || a.Name != DefaultName || len(a.LaunchEnv.Unset) != 3 {
+		t.Errorf("AccountAt = %+v, %v", a, err)
+	}
+}
+
+// On every machine Detect, SelectAccounts and AccountAt describe a directory in the same way, and ~/.claude is only
+// exported when this process has it so.
+func TestOneDescription(t *testing.T) {
+	const h = "/home/p"
+	homes := h + "/.local/share/claude-code-multi-account/homes/"
+	file, dir := MemEntry{Type: "file"}, MemEntry{Type: "dir"}
+	link := func(to string) MemEntry { return MemEntry{Type: "symlink", Target: to} }
+	choices := []struct {
+		path    string
+		entries []MemEntry
+	}{
+		{h + "/.claude", []MemEntry{{}, dir, link(h + "/.claude-work"), link(homes + "h.aaaaaaaaaaaa"), link("/mnt/x"), {Type: "dir", Unreadable: true}}},
+		{h + "/.claude.json", []MemEntry{{}, file, link(h + "/.claude-work/.claude.json"), link(homes + "h.aaaaaaaaaaaa/.claude.json")}},
+		{h + "/.claude-work", []MemEntry{{}, dir, link(homes + "h.aaaaaaaaaaaa"), link("/mnt/x"), link("/srv/cc"), {Type: "dir", Unreadable: true}}},
+		{h + "/.claude-abc", []MemEntry{{}, link(h + "/.claude-work"), link("/srv/cc")}},
+		{homes + "h.aaaaaaaaaaaa", []MemEntry{{}, dir, {Type: "dir", Unreadable: true}}},
+		{"/srv/cc/.claude.json", []MemEntry{file}},
+		{h + "/.claude-Big/.claude.json", []MemEntry{file}},
+	}
+	in := Inputs{Cwd: h, Home: h, Platform: PlatformLinux, Clock: FixedClock(time.Unix(0, 0))}
+	paths := []string{h + "/.claude", h + "/.claude-work", h + "/.claude-abc", h + "/.claude-Big", h + "/.claude-none", homes + "h.aaaaaaaaaaaa", "/srv/cc", "/mnt/x"}
+	machines := 1
+	for _, c := range choices {
+		machines *= len(c.entries)
+	}
+	for m := range machines {
+		fs := map[string]MemEntry{h: dir}
+		n := m
+		for _, c := range choices {
+			if e := c.entries[n%len(c.entries)]; e.Type != "" {
+				fs[c.path] = e
+			}
+			n /= len(c.entries)
+		}
+		if e := fs[h+"/.claude-work"]; e.Type == "dir" && m%2 == 0 {
+			fs[h+"/.claude-work/.claude.json"] = file
+		}
+		mem := NewMemFS(PlatformLinux, false, time.Unix(0, 0))
+		if err := mem.Load(fs); err != nil {
+			t.Fatal(err)
+		}
+		in.FS = mem
+		for _, value := range []string{"", h + "/.claude", h + "/.claude-work", "/srv/cc"} {
+			in.Env = map[string]string{EnvConfigDir: value}
+			d, err := Detect(in, DetectOptions{})
+			if err != nil {
+				t.Fatalf("%v: %v", fs, err) // there is always one
+			}
+			fail := func(what string, got, want any) {
+				t.Fatalf("machine %v\nwith CLAUDE_CONFIG_DIR=%q\n%s\n%+v\n%+v", fs, value, what, got, want)
+			}
+			exported := func(a DetectedAccount) {
+				if a.LaunchEnv.Set[EnvConfigDir] == h+"/.claude" && value != h+"/.claude" {
+					fail("exports ~/.claude", a, nil)
+				}
+			}
+			listed, err := SelectAccounts(in, nil, DetectOptions{})
+			if err != nil || len(listed) > len(d.Accounts) || !reflect.DeepEqual(listed, append([]DetectedAccount{}, d.Accounts[:len(listed)]...)) {
+				fail("SelectAccounts", listed, d.Accounts)
+			}
+			keys := map[string]bool{}
+			for _, a := range d.Accounts {
+				if keys[a.Key] {
+					fail("listed twice", a, d.Accounts)
+				}
+				keys[a.Key] = true
+				exported(a)
+				for _, p := range slices.Compact([]string{a.ConfigDir, a.Key}) {
+					if got, err := AccountAt(in, p, DetectOptions{}); err != nil || !reflect.DeepEqual(*got, a) {
+						fail("AccountAt "+p, got, a)
+					}
+				}
+				for _, n := range a.Aliases {
+					if got, err := SelectAccounts(in, []string{n}, DetectOptions{}); err != nil || !reflect.DeepEqual(got, []DetectedAccount{a}) {
+						fail("SelectAccounts by name "+n, got, a)
+					}
+				}
+			}
+			for _, a := range d.Unavailable {
+				if got, err := AccountAt(in, a.ConfigDir, DetectOptions{}); err != nil || got.Key != a.Key || got.Name != a.Name && got.Name != "work" && got.Name != "abc" {
+					fail("AccountAt of an unavailable one", got, a)
+				}
+			}
+			for _, p := range paths {
+				got, err := AccountAt(in, p, DetectOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				exported(*got)
+			}
+		}
+	}
+}
+
 func asError(err error, e **Error) bool {
 	var ok bool
 	*e, ok = err.(*Error)
@@ -334,10 +458,20 @@ func TestFileSystemThatGoesAway(t *testing.T) {
 }
 
 func TestApplyEnvForExec(t *testing.T) {
-	in := Inputs{Env: map[string]string{"B": "2", "A": "1"}, Platform: PlatformLinux}
-	got := ApplyEnv(in, EnvDelta{Set: map[string]string{"C": "3"}, Unset: []string{"A"}})
-	if !reflect.DeepEqual(got, []string{"B=2", "C=3"}) || len(in.Env) != 2 {
-		t.Errorf("ApplyEnv = %v, env now %v", got, in.Env)
+	env := []string{"B=2", "A=1", "not a variable", "D=x=y", ""}
+	got := ApplyEnv(PlatformLinux, env, EnvDelta{Set: map[string]string{"D": "4", "C": "3"}, Unset: []string{"A"}})
+	if want := []string{"B=2", "not a variable", "", "C=3", "D=4"}; !slices.Equal(got, want) {
+		t.Errorf("ApplyEnv = %q, want %q", got, want)
+	}
+	if !slices.Equal(env, []string{"B=2", "A=1", "not a variable", "D=x=y", ""}) {
+		t.Errorf("env was changed: %q", env)
+	}
+	got = ApplyEnv(PlatformWin32, []string{"=::=::\\", "=C:=C:\\x", "Path=p", "claude_config_dir=y"}, EnvDelta{Unset: []string{EnvConfigDir}})
+	if want := []string{"=::=::\\", "=C:=C:\\x", "Path=p"}; !slices.Equal(got, want) {
+		t.Errorf("ApplyEnv on Windows = %q, want %q", got, want)
+	}
+	if ApplyEnv(PlatformLinux, nil, EnvDelta{}) == nil {
+		t.Error("nil would make exec.Cmd take the environment of this process")
 	}
 }
 
@@ -356,7 +490,7 @@ func TestNoAccountGiven(t *testing.T) {
 	}
 }
 
-// A home directory with thousands of directories that are foreign by case is still quick to look through.
+// A home directory with thousands of custom directories is still quick to look through.
 func TestManyOtherEntries(t *testing.T) {
 	in := machine(t, ".claude.json", "{}")
 	for i := range 3000 {

@@ -61,7 +61,10 @@
       "overriddenBy": [],
       "ignoredMarkers": [],
       "warnings": [
-        "CONFIG_DIR_REDIRECTED"
+        {
+          "code": "CONFIG_DIR_REDIRECTED",
+          "target": "/srv/s"
+        }
       ]
     }
   }

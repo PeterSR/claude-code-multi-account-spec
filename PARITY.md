@@ -33,8 +33,9 @@ Names below record the current library APIs; the libraries must match this table
 |---|---|---|---|---|---|
 | canonical path | `canonical_path` | A2 | `CanonicalPath(in, name)` | `canonicalPath(home, name, platform)` | `canonical_path(home, name, platform)` |
 | the accounts on this machine and the current one (`logins: false` leaves out the logins) | `detect` | A2 | `Detect(in, DetectOptions{NoLogins})` returns `*Detected` | `detect(in, {logins})` | `detect(inp, logins=True)` |
+| the account of a directory (`logins: false` leaves out the login) | `account_at` | A2 | `AccountAt(in, dir, DetectOptions{NoLogins})` returns `*DetectedAccount` | `accountAt(in, dir, {logins})` | `account_at(inp, dir, logins=True)` |
 | how to start Claude Code here | `launch_env` | B1 | `LaunchEnv(in, opts)` returns `*LaunchResult` | `launchEnv(in, opts)` | `launch_env(inp, opts)` |
-| the environment with a change made (pure; case result `{env}`) | `apply_env` | B1 | `ApplyEnv(in, EnvDelta)` returns `[]string` for `exec.Cmd.Env`, from `in.Env` | `applyEnv(env, change, platform?)` | `apply_env(env, change, platform=None)` |
+| the environment with a change made (pure; case result `{env}`) | `apply_env` | B1 | `ApplyEnv(platform, env, EnvDelta)` takes the `[]string` of `os.Environ()` and returns the one for `exec.Cmd.Env` | `applyEnv(env, change, platform?)` | `apply_env(env, change, platform=None)` |
 | what to store data about a config directory under (case result `{key}`) | `config_dir_key` | A2 | `ConfigDirKey(in, dir)` | `configDirKey(in, dir)` | `config_dir_key(inp, dir)` |
 | list accounts | `discover` | A2 | `List(in)` | `list(in)` | `list_accounts(in)` |
 | what a reference means (`homes`, `login`) | `resolve_reference` | A2 | `ResolveReference(in, ref)` | `resolveReference(in, ref)` | `resolve_reference(inp, ref)` |
@@ -85,7 +86,7 @@ Names below record the current library APIs; the libraries must match this table
 | ancestry of a session, oldest first (case result `{entries}`; the libraries return the list) | `ancestors` | B8 | `Ancestors(in, ref)` returns `[]Ancestor` | `ancestors(in, ref)` returns `Ancestor[]` | `ancestors(inp, ref)` returns `list[Ancestor]` |
 | limit entries from a status line payload (pure, never fails; case result `{entries}`, the libraries return the list) | `limit_from_status_line` | B5 | `LimitFromStatusLine(payload, now)` returns `[]LimitEntry` | `limitFromStatusLine(payload, now)` returns `LimitInput[]` | `limit_from_status_line(payload, now)` returns `list[LimitEntry]` |
 | limit entries from cached usage (pure; the result of `usage` or null) | `limit_from_usage` | B5 | `LimitFromUsage(usage, now)` returns `[]LimitEntry` | `limitFromUsage(usage, now)` returns `LimitInput[]` | `limit_from_usage(usage, now)` returns `list[LimitEntry]` |
-| all or some accounts to look in, each directory once, with its login (case result `{accounts}`; the libraries return the list) | `select_accounts` | B1 | `SelectAccounts(in, names)` returns `[]AccountDir`; `nil` is all | `selectAccounts(in, names?)` returns `AccountDir[]` | `select_accounts(inp, names=None)` returns `list[AccountDir]` |
+| all or some accounts to look in, each directory once, as `detect` describes them (`logins: false` leaves out the logins; case result `{accounts}`; the libraries return the list) | `select_accounts` | B1 | `SelectAccounts(in, names, DetectOptions{NoLogins})` returns `[]DetectedAccount`; `nil` is all | `selectAccounts(in, names?, {logins})` returns `DetectedAccount[]` | `select_accounts(inp, names=None, logins=True)` returns `list[DetectedAccount]` |
 | read the validated spec file | `spec_file` | A3 | `SpecFile(in, name)` | `specFile(in, name)` | `spec_file(in, name)` |
 | merge keys into the spec file | `update_spec_file` | A3 | `UpdateSpecFile(in, name, patch)` | `updateSpecFile(in, name, patch)` | `update_spec_file(in, name, patch)` |
 | claim a directory | `claim` | A3 | `Claim(in, name, dir)` | `claim(in, name, dir)` | `claim(in, name, dir)` |
@@ -99,13 +100,15 @@ Go note: `MarkLimited` takes a typed `LimitEntry` (`Window string`, `Model *stri
 RFC 3339 UTC. Where PARITY names `...For(in, res)`, TypeScript and Python may also keep accepting a resolution in
 `identity`/`usage`.
 
-**An account in place of a name** (case arg `detect`, SPEC B1). The argument is an account from `detect` or a resolution. In Go it is an
+**An account in place of a name** (case args `detect` and `at`, SPEC B1). The argument is an account from `detect`, `selectAccounts` or
+`accountAt`, or a resolution. In Go it is an
 `AccountPlace`, which `DetectedAccount`, `*DetectedAccount` and `*Resolution` are, and each operation has a function of its own: `LoginFor`,
 `IdentityFor`, `UsageFor`, `CredentialsFor`, `LimitsFor`, `AvailableFor`, `AvailableAtFor`, `MarkLimitedFor`, `ClearLimitedFor`,
 `LiveSessionsFor` and `SessionsForAccount`. In TypeScript and Python the operation itself takes it where it takes a name.
 
-**Status of 0.5.** `detect`, `launch_env`, `apply_env`, `config_dir_key`, accounts as arguments, the `accounts` of `locate_session`, a `cwd` that
-is gone and the evidence rule are built in Go only. The TypeScript and Python names above are what those libraries will use.
+**Status of 0.5.** `detect`, `account_at`, the new fields and the `logins` of `select_accounts`, `launch_env`, `apply_env`,
+`config_dir_key`, accounts as arguments, the `accounts` of `locate_session`, a `cwd` that is gone and the evidence rule are built in Go
+only. The TypeScript and Python names above are what those libraries will use.
 
 Errors are one type per language carrying `code`, `message`, `path` (`Error`, `MultiAccountError`,
 `MultiAccountError`). `code` strings are the spec's, identical in all three, and every unexpected
@@ -129,9 +132,10 @@ Since spec v0.4: every `name` argument is a reference; `home` is in the results 
 `resolve_reference`, `homes`, `add_alias`, `rename_alias`, `remove_alias`, `confirm_login` and `login` are new suite ops; `publish_usage` takes `login`; `select_accounts`
 returns `login`; `identity` returns `emailAddress`, `organizationName` and `organizationUuid`; limits are kept per login;
 `plan_move` returns `loginsDiffer`; `usage` returns `limits`; `mark_limited` takes `resolve`.
-Since spec v0.5: `detect`, `launch_env`, `apply_env` and `config_dir_key` are new suite ops; `discover`, `homes`, `select_accounts`,
+Since spec v0.5: `detect`, `account_at`, `launch_env`, `apply_env` and `config_dir_key` are new suite ops; `discover`, `homes`, `select_accounts`,
 `locate_session` and `sessions_for_all` leave out directories that Claude Code has not used; `locate_session` takes `accounts`; `cwd` can be
-`null`; the operations on the data of one account take `detect`. In Go the type `LaunchEnv` is now `EnvDelta`, and `Inputs.Cwd` is empty when
+`null`; the operations on the data of one account take `detect` or `at`; `CONFIG_DIR_REDIRECTED` has a `target`; `select_accounts` returns
+the accounts of `detect`. In Go the type `LaunchEnv` is now `EnvDelta`, and `Inputs.Cwd` is empty when
 the working directory is gone.
 
 ## Rules

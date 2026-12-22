@@ -1,0 +1,51 @@
+{
+  "id": "a2-account-at-file",
+  "description": "not a directory at all",
+  "spec": [
+    "A2 accountAt"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/srv/f": {
+      "type": "file",
+      "content": ""
+    }
+  },
+  "op": {
+    "name": "account_at",
+    "args": {
+      "dir": "/srv/f"
+    }
+  },
+  "expect": {
+    "result": {
+      "name": null,
+      "home": null,
+      "kind": "custom",
+      "aliases": [],
+      "configDir": "/srv/f",
+      "globalConfig": "/srv/f/.claude.json",
+      "login": null,
+      "key": "/srv/f",
+      "launchEnv": {
+        "set": {
+          "CLAUDE_CONFIG_DIR": "/srv/f"
+        },
+        "unset": [
+          "CLAUDE_CODE_MULTI_ACCOUNT",
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+        ]
+      }
+    }
+  }
+}

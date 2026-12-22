@@ -41,16 +41,18 @@ type world struct {
 	accts  []*acct
 	extras []*acct // managed homes without a name
 	warns  []Warning
+	lists  map[string]listing
 	specs  map[string]*specResult
 
 	slotState   string
-	hookDropped bool // ignoreHookEnv had something to drop
-	noLogins    bool // leave out what takes reading a file of each account
-	needHome    bool // a home directory that cannot be read is an error when claims are searched
+	hookDropped bool    // ignoreHookEnv had something to drop
+	noLogins    bool    // leave out what takes reading a file of each account
+	needNames   bool    // not knowing which accounts there are is an error when claims are searched
+	viaDefault  *string // see defaultVia
 }
 
 func newWorld(in Inputs) *world {
-	w := &world{in: in, p: flavorFor(in.Platform), fs: in.FS, env: in.Env, reserved: in.Reserved, specs: map[string]*specResult{}}
+	w := &world{in: in, p: flavorFor(in.Platform), fs: in.FS, env: in.Env, reserved: in.Reserved, specs: map[string]*specResult{}, lists: map[string]listing{}}
 	if w.env == nil {
 		w.env = map[string]string{}
 	}
@@ -255,16 +257,63 @@ func (w *world) usesDefaultConfig(a *acct) bool {
 	return w.leadsToDefault(a) && !w.hasOwnConfig(a.dir) && !w.slotManaged()
 }
 
-// homeReadable fails when the home directory is there but cannot be read, for operations that must not take
-// that for a machine without accounts.
-func (w *world) homeReadable() error {
-	if !w.needHome {
-		return nil
+// listing is what a directory held when it was first looked at.
+type listing struct {
+	names []string
+	err   error
+}
+
+// list gives the entries of a directory that says which accounts there are. It is read once, so that every part of
+// an operation sees the same. A directory that is not there has none, and one that cannot be listed has none and an
+// error for listError.
+func (w *world) list(dir string) []string {
+	l, ok := w.lists[dir]
+	if !ok {
+		l.names, l.err = w.fs.ReadDir(dir)
+		if isErrno(l.err, ENOENT) || dir != w.in.Home && isErrno(l.err, ENOTDIR) {
+			l.err = nil
+		}
+		w.lists[dir] = l
 	}
-	if _, err := w.fs.ReadDir(w.in.Home); err != nil && !isErrno(err, ENOENT) {
-		return err
+	return l.names
+}
+
+// nameDirs are the directories that hold the names of accounts.
+func (w *world) nameDirs() []string {
+	if w.usesAliasFiles() {
+		return []string{w.in.Home, w.aliasesDir()}
+	}
+	return []string{w.in.Home}
+}
+
+// listError is why one of the directories cannot be listed, nil when all can.
+func (w *world) listError(dirs ...string) error {
+	for _, d := range dirs {
+		w.list(d)
+		if err := w.lists[d].err; err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+func (w *world) listingWarnings(dirs ...string) []Warning {
+	out := []Warning{}
+	for _, d := range dirs {
+		if w.listError(d) != nil {
+			out = append(out, warn(WarnListingFailed, d))
+		}
+	}
+	return out
+}
+
+// claimsKnown fails when it cannot be found out which accounts there are, for operations that must not take that
+// for a machine without claims.
+func (w *world) claimsKnown() error {
+	if !w.needNames {
+		return nil
+	}
+	return w.listError(w.nameDirs()...)
 }
 
 func (w *world) slotManaged() bool {

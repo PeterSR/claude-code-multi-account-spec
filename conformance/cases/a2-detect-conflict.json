@@ -76,6 +76,7 @@
           "state": "conflict"
         }
       ],
+      "complete": false,
       "warnings": []
     }
   }

@@ -1,0 +1,129 @@
+{
+  "id": "a2-detect-aliases-unlistable",
+  "description": "on macOS the names are in another directory",
+  "spec": [
+    "A2 detect"
+  ],
+  "platform": "darwin",
+  "caseInsensitive": true,
+  "home": "/Users/p",
+  "cwd": "/Users/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/Users/p": {
+      "type": "dir"
+    },
+    "/Users/p/.claude": {
+      "type": "dir"
+    },
+    "/Users/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/aliases/work": {
+      "type": "file",
+      "content": "h.aaaaaaaaaaaa\n"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\"}}"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/aliases": {
+      "type": "dir",
+      "unlistable": true
+    }
+  },
+  "op": {
+    "name": "detect",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "accounts": [
+        {
+          "name": "default",
+          "home": null,
+          "kind": "default",
+          "aliases": [
+            "default"
+          ],
+          "configDir": "/Users/p/.claude",
+          "globalConfig": "/Users/p/.claude.json",
+          "login": {
+            "accountUuid": "11111111-1111-4111-8111-111111111111",
+            "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+          },
+          "key": "/Users/p/.claude",
+          "launchEnv": {
+            "set": {
+              "CLAUDE_CODE_MULTI_ACCOUNT": "default"
+            },
+            "unset": [
+              "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+              "CLAUDE_CONFIG_DIR",
+              "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+            ]
+          }
+        },
+        {
+          "name": "h.aaaaaaaaaaaa",
+          "home": "h.aaaaaaaaaaaa",
+          "kind": "managed",
+          "aliases": [],
+          "configDir": "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa",
+          "globalConfig": "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json",
+          "login": {
+            "accountUuid": "11111111-1111-4111-8111-111111111111",
+            "organizationUuid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+          },
+          "key": "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa",
+          "launchEnv": {
+            "set": {
+              "CLAUDE_CONFIG_DIR": "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+            },
+            "unset": [
+              "CLAUDE_CODE_MULTI_ACCOUNT",
+              "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+              "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+            ]
+          }
+        }
+      ],
+      "current": {
+        "name": "default",
+        "home": null,
+        "kind": "default",
+        "aliases": [
+          "default"
+        ],
+        "configDir": "/Users/p/.claude",
+        "globalConfig": "/Users/p/.claude.json",
+        "login": {
+          "accountUuid": "11111111-1111-4111-8111-111111111111",
+          "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        },
+        "key": "/Users/p/.claude",
+        "launchEnv": {
+          "set": {
+            "CLAUDE_CODE_MULTI_ACCOUNT": "default"
+          },
+          "unset": [
+            "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+            "CLAUDE_CONFIG_DIR",
+            "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+          ]
+        }
+      },
+      "unavailable": [],
+      "complete": false,
+      "warnings": [
+        "LISTING_FAILED"
+      ]
+    }
+  }
+}

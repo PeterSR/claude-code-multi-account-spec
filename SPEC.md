@@ -55,7 +55,7 @@ prefix by choice; a collision is unlikely and accepted (A5).
 Several homes can hold one login, and a home has one login at a time or none. A name means nothing on another
 machine. Where this spec says **account**, it means a home as reached by one of its names.
 
-**The entries `~/.claude` and `~/.claude-<name>` say which accounts there are.** There is no second source. This is the layout that
+**The entries `~/.claude` and `~/.claude-<name>` say which accounts have a name.** There is no second source. This is the layout that
 Anthropic's documentation shows ("Prior art" below), so an account set up by it is found as it is. Every account has a **kind**:
 
 | Kind | What it is |
@@ -63,22 +63,44 @@ Anthropic's documentation shows ("Prior art" below), so an account set up by it 
 | `default` | `~/.claude` |
 | `plain` | Any other `~/.claude-<name>` that is a directory, or a link to one outside the homes directory. Its name is its directory. |
 | `managed` | A home at a fixed place under a meaningless id (A2). An entry that links to it is a name of it. It can have several. |
-
-A directory that a program runs on and that has no such entry is `foreign`. It has no name.
+| `custom` | A directory in a place of the user's own choosing, with no such entry. It has no name. See "Setups of your own" below. |
 
 The kind belongs to the account and not to the machine. One machine can have all of them, there is one contract for all, and most
 tools never look at the kind:
 
-| Capability | `managed` | `plain` | `default` |
-|---|---|---|---|
-| Find, read sessions, launch | Yes | Yes | Yes |
-| Login, usage, limits (kept per login, B5) | Yes | Yes | Yes |
-| Claims, markers, pools (the spec file is made when first needed) | Yes | Yes | Yes |
-| Move a session to another account (B4, B8) | Yes | Yes | Yes |
-| Be in the slot (B7, not on macOS), once the slot is managed | Yes | Yes | It is the slot, and `adopt` makes it managed |
-| Several names (`addAlias`, `removeAlias`) | Yes | `HOME_NOT_MANAGED`; links made by hand work | `HOME_NOT_MANAGED` |
-| Rename (`renameAlias`) | Yes, nothing moves | `HOME_NOT_MANAGED` (A2) | No |
-| An id that survives a rename | Yes | No, its path is its identity | Not needed |
+| Capability | `managed` | `plain` | `default` | `custom` |
+|---|---|---|---|---|
+| Find | Yes | Yes | Yes | No, it has to be given (below) |
+| Read sessions, launch | Yes | Yes | Yes | Yes, with the account object |
+| Login, usage, limits (kept per login, B5) | Yes | Yes | Yes | Yes, with the account object |
+| Claims, markers, pools (the spec file is made when first needed) | Yes | Yes | Yes | No: `INVALID_NAME`, and `MARKER_INVALID` for a path in a marker |
+| Move a session to another account (B4, B8) | Yes | Yes | Yes | No, neither from it nor to it: `INVALID_NAME`, and `INVALID_SESSION_REF` for a path in a session reference |
+| Be in the slot (B7, not on macOS), once the slot is managed | Yes | Yes | It is the slot, and `adopt` makes it managed | No: `INVALID_NAME` |
+| Several names (`addAlias`, `removeAlias`) | Yes | `HOME_NOT_MANAGED`; links made by hand work | `HOME_NOT_MANAGED` | No: `INVALID_NAME` |
+| Rename (`renameAlias`) | Yes, nothing moves | `HOME_NOT_MANAGED` (A2) | No | No: `INVALID_NAME` |
+| An id that survives a rename | Yes | No, its path is its identity | Not needed | No, its path is its identity |
+
+### Setups of your own
+
+A `custom` directory works, but nothing can discover it: no entry in the home directory leads to it. It is reached in one of these
+ways:
+
+- **The program was started on it**, with `CLAUDE_CONFIG_DIR`. It is then `current` and in `accounts` of `detect` (A2).
+- **A tool has its path**, from its own settings for example. `accountAt(dir)` (A2) gives its account object, which works in every
+  operation that takes one (B1).
+- **The user makes a link `~/.claude-<name>` to it.** From then on it is a `plain` account with a name. Every tool finds it, and it can
+  have claims and pools and have sessions moved. On macOS the login belongs to the text of the path (A2), so starting it through the
+  link asks for one more sign-in.
+
+There is deliberately no file that lists such directories (A5). The link is the declaration.
+
+An operation that needs a name does not take a path. The spec file of a custom directory is not read, so claims and a pool in it do not
+count, and a reference by login (A2) does not find it. Directories such as `~/.claude-clientA`, whose name does not match the grammar,
+are `custom` too. `detect` is the one operation that finds those.
+
+`custom` is a kind of account, and `foreign` in the mapping of `CLAUDE_CONFIG_DIR` (A4) is the answer that no usable account has that
+path. Every custom directory is `foreign` there. A `foreign` value is not always a custom directory: `detect` also knows accounts that
+cannot be looked into, and gives their name.
 
 So, throughout this spec:
 
@@ -129,7 +151,7 @@ exceptions a conforming tool MUST know about:
   looks in `~/.claude/ide`. These are shared by every account.
 - **An account can send its sessions elsewhere.** When the `env` object of the account's own `settings.json` sets
   `CLAUDE_CONFIG_DIR`, Claude Code keeps its sessions in that other directory, and its global config where it was. This spec does
-  not follow it. It is reported with the warning `CONFIG_DIR_REDIRECTED` (path: the settings file, the target in the message),
+  not follow it. It is reported with the warning `CONFIG_DIR_REDIRECTED` (path: the settings file, `target`: the value as it is there),
   when the value is a non-empty string and does not lead to the account's own config dir.
 - **Variables and settings that replace the login entirely:** `CLAUDE_CODE_OAUTH_TOKEN`,
   `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
@@ -207,10 +229,10 @@ account, claims nothing and is in no pool, but its id is a reference to it, and 
   by other tools. A reserved name blocks **creation** only. A directory that already exists under a
   name reserved later is still discovered, with a `RESERVED_NAME` warning, and resolves with that
   warning too.
-- **`default` is never a name taken from an entry in the home directory.** `~/.claude-default` is not `default` and has no name. It is like a
-  directory whose name does not match the grammar: `detect` has it as `foreign` and `list` gives `NAME_NOT_USABLE` (both below), it claims
-  nothing, is in no pool and cannot be named. A macOS alias file named `default` is ignored. `create`, `addAlias` and `renameAlias` refuse
-  it as a new name with `RESERVED_NAME`, whatever the list of reserved names holds.
+- **`default` is never a name taken from an entry in the home directory.** `~/.claude-default` is not `default` and has no name. It is
+  like a directory whose name does not match the grammar: `detect` has it as `custom` and `list` gives `NAME_NOT_USABLE` (both below),
+  it claims nothing, is in no pool and cannot be named. A macOS alias file named `default` is ignored. `create`, `addAlias` and
+  `renameAlias` refuse it as a new name with `RESERVED_NAME`, whatever the list of reserved names holds.
 - **Case folding** where this spec compares paths case-insensitively (case-insensitive filesystems
   and Windows) is ASCII-only: `A-Z` map to `a-z`, every other character compares exactly. Names are
   ASCII, so only the home part of a path can differ in non-ASCII case, which is not folded.
@@ -356,11 +378,14 @@ bytewise by name. A caller MUST NOT take `accounts[0]` for `default`. Each accou
   and for `~/.claude-default`.
   It is left out when that is the directory of an account or managed home that has a name or id.
 - `conflicts`: claim conflicts (A4 step 2). Each is `{path, accounts}`, sorted by `path`.
+- When the home directory is there but cannot be listed, `list` gives what can be found without, which is `default`, and the warning
+  `LISTING_FAILED` (path: the directory). On macOS the same holds for the directory with the alias files.
 
-`homes()` returns every home once, as `{id, kind, name, configDir, aliases, login, expectedLogin, state}`: `kind` is
-`managed`, `plain` or `default`; `name` a reference to it; `aliases` all its names, sorted bytewise, with `default` among them when
-`~/.claude` leads to it; `login` as in B2; `expectedLogin` the recorded one (A3). The order is that of `list()`, then managed homes
-without a name by id, also when their state is `unreadable`. An alias whose home is gone is listed by itself.
+`homes()` returns every home once, as `{id, kind, name, configDir, aliases, login, expectedLogin, state}`: `kind` is `managed`, `plain`
+or `default`; `name` a reference to it; `aliases` all its names, sorted bytewise, with `default` among them when `~/.claude` leads to
+it; `login` as in B2; `expectedLogin` the recorded one (A3). The order is that of `list()`, then managed homes without a name by id,
+also when their state is `unreadable`. An alias whose home is gone is listed by itself. The result is a plain list and cannot say that
+something is missing, so `homes` is `IO_ERROR` (path: the directory) when a directory that `detect` lists (below) cannot be listed.
 
 **A directory is given once**, also among the managed homes without a name: two entries are one directory when both lead, after following
 links, to the same device and inode. A home without a name is left out when its directory is that of a listed account (state `ok` or
@@ -370,16 +395,18 @@ login. A home that is a link is allowed, so a home can be moved.
 ### Detect
 
 `detect({logins})` answers which accounts a program has to deal with, on any machine: one account in the usual place, or several. It
-returns `{accounts, current, unavailable, warnings}`.
+returns `{accounts, current, unavailable, complete, warnings}`.
 
-**`accounts`** are the directories that are listed and can be read, each once:
+**`accounts`** are the directories that are listed and can be read, each once. An account without a name is `custom`, and a tool shows
+its directory instead. They are:
 
 1. those of `selectAccounts` (B1), in its order;
 2. managed homes without a name, by id, each directory once (above). They are left when somebody deletes the link. `name` is the id;
-3. `~/.claude-default`, and directories `~/.claude-<x>` where `<x>` does not match the name grammar but does once its upper case letters are
-   folded, such as `~/.claude-clientA`: those with evidence, all sorted bytewise together. They are `foreign`: they claim nothing and are in
-   no pool;
-4. the directory of `current`, when it is not one of these. It needs no evidence.
+3. `~/.claude-default`, and directories `~/.claude-<x>` where `<x>` does not match the name grammar but does once its upper case
+   letters are folded, such as `~/.claude-clientA`: those with evidence, all sorted bytewise together. They are `custom`: they claim
+   nothing and are in no pool;
+4. the directory of `current`, when it is not one of these. It needs no evidence. When it is that of an account with a name, the entry
+   is what `selectAccounts` gives for that name.
 
 Two directories are the same when their `key` is equal or their device and inode are. Each account is
 
@@ -387,8 +414,8 @@ Two directories are the same when their `key` is equal or their device and inode
 { name, home, kind, aliases, configDir, globalConfig, login, launchEnv, key }
 ```
 
-- `name`: a reference to it, `null` for `foreign`. `home`: the id of a managed home, else `null`. `kind`: A1.
-- `aliases`: all its names, sorted bytewise, with `default` among them when `~/.claude` leads to it. `[]` for `foreign` and for a
+- `name`: a reference to it, `null` for `custom`. `home`: the id of a managed home, else `null`. `kind`: A1.
+- `aliases`: all its names, sorted bytewise, with `default` among them when `~/.claude` leads to it. `[]` for `custom` and for a
   managed home without a name.
 - `globalConfig`: A1. `login`: as in B2, from that file.
 - `launchEnv`: the `{set, unset}` that starts Claude Code on it (B1). `configDir` MUST NOT be exported in its place.
@@ -402,7 +429,7 @@ Two directories are the same when their `key` is equal or their device and inode
 | Named `default`, unless the slot is `managed`. This row wins over `managed`: `~/.claude` can link by hand to a home with a global config of its own | Those of `default` | That of `env("default")` |
 | `~/.claude` leads to it and it has no global config of its own (above) | Those of `default` | That of `env("default")`. The name stays |
 | In a `managed` slot (B7) | Its own | By its own path. A managed home without another name has the name `default`, and its `configDir` is its own path |
-| `foreign` | Its own | Set `CLAUDE_CONFIG_DIR` to it, unset `CLAUDE_CODE_MULTI_ACCOUNT`, which would disagree, and what `env` always unsets |
+| `custom` | Its own | Set `CLAUDE_CONFIG_DIR` to it, unset `CLAUDE_CODE_MULTI_ACCOUNT`, which would disagree, and what `env` always unsets |
 
 **`current`** is the account this process runs on by Claude Code's own rule. Only `CLAUDE_CONFIG_DIR` is looked at (empty is unset), so a
 stale `CLAUDE_CODE_MULTI_ACCOUNT` cannot make `detect` fail.
@@ -410,31 +437,67 @@ stale `CLAUDE_CODE_MULTI_ACCOUNT` cannot make `detect` fail.
 - **Unset:** what plain `claude` uses. It is `null` when `default` is not used: neither is `~/.claude` a directory nor is there evidence
   for it in `$HOME`. In a `managed` slot it is that account. Otherwise it is the entry that `~/.claude` leads to, with `configDir`
   `~/.claude` and `default`'s `globalConfig`, `login` and `launchEnv`.
-- **Set:** `null` when it is relative or names no directory. Otherwise `configDir` is the value as given, `globalConfig` follows from it
-  (A1), and `launchEnv` sets it again. Name, home and kind are what the mapping of A4 gives, with the representative's name in place
-  of `default` when `~/.claude` leads to a named account. `CLAUDE_CODE_MULTI_ACCOUNT` is set to that name, and unset for a managed home
-  or a foreign directory. When the mapping says `foreign` and another entry has the same `key`, `current` has the name, home and kind
-  of that entry.
+- **Set:** `null` when it is relative or names no directory, with the warning `CONFIG_DIR_MISSING` (path: the value as given).
+  Otherwise `configDir` is the value as given, `globalConfig` follows from it (A1), and `launchEnv` sets it again. Name, home and kind
+  are what the mapping of A4 gives, with the representative's name in place of `default` when `~/.claude` leads to a named account.
+  `CLAUDE_CODE_MULTI_ACCOUNT` is set to that name, and unset for a managed home or a custom directory. When the mapping says `foreign`
+  and another entry has the same `key`, `current` has the name, home, kind and aliases of that entry, also of one in `unavailable`. Of
+  several there, a named account goes before `default`, and `default` before one without a name. `CLAUDE_CODE_MULTI_ACCOUNT` stays
+  unset for one in `unavailable`.
 
-Its fields can therefore differ from the entry with the same `key`. There is one exception. When `CLAUDE_CONFIG_DIR` means `~/.claude` and
-the slot is not `managed`, that entry takes `globalConfig`, `login` and `launchEnv` from `current`. Otherwise a machine with one account and
-`CLAUDE_CONFIG_DIR=$HOME/.claude`, as in Anthropic's development container, would look signed out.
+Its fields can therefore differ from the entry with the same `key`. There is one exception. When `CLAUDE_CONFIG_DIR` names a directory
+and means `~/.claude`, and the slot is not `managed`, that entry has the `globalConfig`, `login` and `launchEnv` of `current`. This
+holds for every operation that returns an account object. Otherwise a machine with one account and `CLAUDE_CONFIG_DIR=$HOME/.claude`,
+as in Anthropic's development container, would look signed out.
 
 **`unavailable`** has what cannot be looked into, as `{name, home, kind, configDir, state, key}`: the entries that are not `ok`, in the
 order of `list()`; managed homes without a name; directories like `~/.claude-clientA`; and the directory in `CLAUDE_CONFIG_DIR`, which
-is then `current` but not in `accounts`. A tool that deletes data about accounts it no longer finds MUST keep that of these.
+is then `current` but not in `accounts`.
 
-**`warnings`** holds `NOT_A_DIRECTORY`, `CONFIG_DIR_REDIRECTED`, and `NAME_NOT_USABLE` for the directories that `list()` gives it for and
-that are not the same directory as one in `accounts`, `current`'s included, whatever the path to it.
+**What cannot be listed.** `detect` lists the home directory, the homes directory and, on macOS, the directory with the alias files.
+One of them that is there but cannot be listed gives the warning `LISTING_FAILED` (path: the directory), and `detect` returns what it
+finds without: `default`, `current`, and what the others hold. A file in place of one of the last two is the same as no directory. Managed homes whose names cannot be found go by their id.
 
-Errors: `IO_ERROR` when the home directory or the homes directory is there but cannot be read, and `CLAUDE_NOT_FOUND` (path: `~/.claude`)
-when `accounts` and `unavailable` are both empty. The message says that Claude Code has not been used here, which is not the same as not
-installed. A working directory that is gone (A4) does not matter.
+**`complete`** is `true` only when all of them could be listed and `unavailable` is empty. A tool deletes stored data about an account
+that is no longer there only when `complete` is `true`, and even then only what is missing from a directory that it has read itself:
+the empty mount point of a drive that is not mounted cannot be told from a directory that has not been used. `complete` says nothing
+about custom directories elsewhere, since only the one that this process runs on is known.
+
+**`warnings`** holds `LISTING_FAILED`, `CONFIG_DIR_MISSING`, `NOT_A_DIRECTORY`, `CONFIG_DIR_REDIRECTED`, and `NAME_NOT_USABLE` for the
+directories that `list()` gives it for and that are not the same directory as one in `accounts`, `current`'s included, whatever the
+path to it.
+
+Errors, when nothing was found, which is when `accounts` and `unavailable` are both empty:
+
+- `CLAUDE_NOT_FOUND` (path: `~/.claude`) when everything could be listed. The message says that Claude Code has not been used here,
+  which is not the same as not installed.
+- `IO_ERROR` (path: the directory) when one could not be, the home directory first. For this error, `~/.claude` and the directory in
+  `CLAUDE_CONFIG_DIR` do not count as found when `lstat` of them fails, since they may not be there.
+
+A working directory that is gone (A4) does not matter.
 
 With `logins: false`, `login` is `null` everywhere, and no login or settings of an account are read, so `CONFIG_DIR_REDIRECTED` is not
 given. That is for programs that run on every repaint.
 
 There is no field for the kind of machine. One account in the list, or several, is the whole difference.
+
+### The account of a directory
+
+`accountAt(dir, {logins})` returns the account object of any directory, for a tool that stored a path earlier or has one in its own
+settings. The directory may be missing, or not be an account at all. The first row that applies decides:
+
+| The directory | The account |
+|---|---|
+| It is that of an entry in `accounts` of `detect`, by `key` or device and inode | That entry, with the `configDir` it has there |
+| The mapping of A4 gives an account for the path. This is one that is not listed, such as `~/.claude` or `~/.claude-work` before they are used | As `detect` would describe it, by its representative |
+| It has the `key` of an entry in `unavailable` that is not `default` (a named one first) | Name, home, kind, `configDir` and aliases of that entry. `launchEnv` sets `CLAUDE_CONFIG_DIR` to that `configDir` and unsets `CLAUDE_CODE_MULTI_ACCOUNT` |
+| It has the `key` of `~/.claude` (compared case-insensitively on such a filesystem) | `default` |
+| Any other, also one that is missing | `custom`: `configDir` is the path as given, and `launchEnv` sets `CLAUDE_CONFIG_DIR` to it |
+
+- `launchEnv` therefore never sets `CLAUDE_CONFIG_DIR` to `~/.claude`, unless this process itself has it set to that.
+- A path that is not absolute is `INVALID_ENTRY`. There is no other error of its own. When the home directory cannot be listed, a named
+  account can come out as `custom`, which starts the same directory.
+- With `logins: false`, `login` is `null` and not read.
 
 ### Keys
 
@@ -698,7 +761,7 @@ before `default`. A relative `v` matches no row and is `foreign`.
 
 Every non-canonical result carries the warning `NON_CANONICAL_CONFIG_DIR`: on macOS it is a
 different login than the canonical path, and `default-via-config-dir` also uses a different global
-config file. A foreign directory is reported, not rejected.
+config file. A foreign directory is reported, not rejected. `detect` calls its kind `custom` (A1).
 
 ### Step 2: directory binding
 
@@ -840,13 +903,15 @@ with a named account (the slot, B7) it carries `aliasOf: <that account>`.
   `claude` has used it is `default`'s. The login it is meant for is compared with that file.
 - `launchEnv` is the B1 delta for `account`; `null` for a pool or a foreign directory, which has no name to start by. It is
   always complete: a hook exports all of it and never `CLAUDE_CODE_MULTI_ACCOUNT` alone.
-- **`launchEnv` and `globalConfig` of one result lead to the same global config file.** A change leads to the file that A1 gives for the
-  `CLAUDE_CONFIG_DIR` it sets, and to that of `default` when it sets none. With `source: "config-dir"`, `launchEnv` is that of
-  `env(account)` when it leads to the same file as the value (compared by `key`, A2). Otherwise it is the one that `current` of `detect` has
-  for the value (A2), also when the directory is not there: set `CLAUDE_CONFIG_DIR` to the value as given, set
-  `CLAUDE_CODE_MULTI_ACCOUNT` to the name of `account`, or when that is `default` and `~/.claude` leads to a named account, to that name,
-  unset it for a managed home, and unset what `env` always unsets. So `CLAUDE_CONFIG_DIR=$HOME/.claude` is kept, except in a `managed` slot,
-  where plain `claude` reads the same file.
+- **`launchEnv` and `globalConfig` of one result lead to the same global config file.** A change leads to the file that A1 gives for
+  the `CLAUDE_CONFIG_DIR` it sets, and to that of `default` when it sets none. With `source: "config-dir"`, `launchEnv` is that of
+  `env(account)` when it leads to the same file as the value (compared by `key`, A2). Otherwise it is the one that `current` of
+  `detect` has for the value (A2), also when the directory is not there: set `CLAUDE_CONFIG_DIR` to the value as given, set
+  `CLAUDE_CODE_MULTI_ACCOUNT` to the name of `account`, or when that is `default` and `~/.claude` leads to a named account, to that
+  name, unset it for a managed home, and unset what `env` always unsets. So `CLAUDE_CONFIG_DIR=$HOME/.claude` is kept, except in a
+  `managed` slot, where plain `claude` reads the same file. On macOS the same global config file is not always the same login, since
+  the keychain item is named by the text of the path (A2). With `CLAUDE_CONFIG_DIR` set to an alias link or another spelling, this
+  `launchEnv` changes it to the canonical path, and so to another login. Use `launchEnv()` (B1) to stay on the login in use.
 - `overriddenBy` lists, in this fixed order, those that apply: `CLAUDE_CODE_OAUTH_TOKEN`,
   `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
   `CLAUDE_CODE_USE_FOUNDRY`, `ANTHROPIC_PROFILE`, `CLAUDE_SECURESTORAGE_CONFIG_DIR`,
@@ -863,9 +928,9 @@ with a named account (the slot, B7) it carries `aliasOf: <that account>`.
 
 ### Error and warning codes
 
-Errors carry `code`, a human `message` and, where relevant, `path`. A warning is an object
-`{code, message, path?}`; conformance compares warnings by `code` only. In every `warnings` list, those without a path come first, in the
-order they are found, and those that name a path follow, sorted bytewise by path and then by code.
+Errors carry `code`, a human `message` and, where relevant, `path`. A warning is an object `{code, message, path?, target?}`, where
+only `CONFIG_DIR_REDIRECTED` has a `target`; conformance compares warnings by `code` and `target`. In every `warnings` list, those
+without a path come first, in the order they are found, and those that name a path follow, sorted bytewise by path and then by code.
 
 | Code | Kind | `path` | When |
 |---|---|---|---|
@@ -896,7 +961,7 @@ order they are found, and those that name a path follow, sorted bytewise by path
 | `SESSION_DIVERGED` | error | the destination transcript | B4 `fastForward` |
 | `INVALID_SESSION_REF` | error | none | A6 |
 | `STATE_FILE_INVALID` | error | the state file | B5 |
-| `INVALID_ENTRY` | error | none | B5, A3, and `configDirKey` for a path that is not absolute (A2) |
+| `INVALID_ENTRY` | error | none | B5, A3, and `configDirKey` and `accountAt` for a path that is not absolute (A2) |
 | `SLOT_UNSUPPORTED` | error | none | B7 |
 | `SLOT_STATE` | error | none, `~/.claude` for an alias operation | B7, A2 |
 | `SLOT_CONFLICT` | error | `~/.claude/.claude.json` | B7 |
@@ -908,14 +973,16 @@ order they are found, and those that name a path follow, sorted bytewise by path
 | `NON_CANONICAL_CONFIG_DIR` | warning | | Step 1 mapping, any `reason` |
 | `NOT_A_DIRECTORY` | warning | the entry | Discovery |
 | `NAME_NOT_USABLE` | warning | the directory | `list`, `detect`: Claude Code has run on it and its name does not match the grammar or is `default` (A2) |
-| `CONFIG_DIR_REDIRECTED` | warning | the settings file | The account's settings set `CLAUDE_CONFIG_DIR` (A1): `list`, `detect`, `resolve`, `launchEnv` |
+| `CONFIG_DIR_REDIRECTED` | warning | the settings file | The account's settings set `CLAUDE_CONFIG_DIR` (A1), to `target`: `list`, `detect`, `resolve`, `launchEnv` |
+| `CONFIG_DIR_MISSING` | warning | the value as given | `detect`: `CLAUDE_CONFIG_DIR` is relative or names no directory (A2) |
+| `LISTING_FAILED` | warning | the directory | `detect`, `list`: it is there but cannot be listed, so accounts may be missing (A2) |
 | `DEFAULT_UNUSED` | warning | none | `launchEnv`: nothing decides, there are named accounts, and `default` is not used, so Claude Code will ask for a sign-in |
 | `MARKER_IGNORED_IN_REPO` | warning | | Step 2 |
 | `CANDIDATE_UNAVAILABLE` | warning | the entry's account path | Step 2, a later marker list entry that is not an `ok` account |
 
 ## A5. Why this and not the alternatives
 
-- **A config file listing arbitrary folder paths.** Every tool must find and parse the file before
+- **A config file listing arbitrary folder paths**, such as custom directories (A1). Every tool must find and parse the file before
   it can do anything, a name means nothing without it, and the file needs a home. The natural home,
   `~/.claude`, is the very directory being abstracted over, so any other location makes the scheme
   feel like a tool rather than part of Claude Code. Symlinks give the same flexibility with no file. Managed homes (A2) use
@@ -975,7 +1042,9 @@ account (`default` is always present). Below, `name` in a signature means such a
 
 ## B1. Env and paths
 
-`env(name)` returns the delta to launch as an account:
+`env(name)` returns the delta to launch as an account. It answers a question about the name and not about this process, so
+`CLAUDE_CONFIG_DIR` in the environment does not change it. The `launchEnv` of an account object does look at it (A2, development
+container).
 
 - plain account: set `CLAUDE_CONFIG_DIR` to the canonical path and `CLAUDE_CODE_MULTI_ACCOUNT` to the
   name;
@@ -1033,28 +1102,37 @@ that matches decides:
   with a global config of its own, plain `claude` reads the login of `default` while `account` is that name. For the login that will run, take
   `current` of `detect` (A2).
 - The two rows that say None change nothing else.
-- `account` is the name of the account by the rules of `detect`, `null` for a foreign directory. `source` is that of `resolve`. `candidates`
-  is that of `resolve`, and for a pool its members in pick order. A marker list gives its first entry, and `candidates` shows the caller
-  that there was a choice.
+- `account` is the name of the account by the rules of `detect`, `null` for a custom directory. `source` is that of `resolve`.
+  `candidates` is that of `resolve`, and for a pool its members in pick order. A marker list gives its first entry, and `candidates`
+  shows the caller that there was a choice.
 - `warnings` are those of `resolve` without `ENV_NOT_APPLIED`, since the change applies it, and those below. `overriddenBy` is what still
   replaces the login once the change is made, so never `CLAUDE_SECURESTORAGE_CONFIG_DIR`.
 - When `ignoreHookEnv` dropped the variables of a hook, every row also unsets `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_MULTI_ACCOUNT` and
   `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE`, unless it sets them. The child would inherit them otherwise.
-- **Nothing runs on the wrong login without a word.** A caller MUST NOT start Claude Code after an error. A home directory that is there
-  but cannot be read is `IO_ERROR` when claims have to be searched, a pool has to be read, or `cwd` is gone; `resolve` goes on. When nothing
-  decides, every entry that is not `ok` gives the warning `ACCOUNT_UNAVAILABLE` (path: the entry), since its claims could not be read. It is
-  not an error, or a missing drive would stop work that has nothing to do with it. When nothing decides, the slot is not `managed`,
-  `default` is not listed and a named account is, the warning is `DEFAULT_UNUSED`.
+- **Nothing runs on the wrong login without a word.** A caller MUST NOT start Claude Code after an error. A home directory that is
+  there but cannot be listed, and on macOS also the directory with the alias files, is `IO_ERROR` when claims have to be searched, a
+  pool has to be read, or `cwd` is gone; `resolve` goes on. When nothing decides, every entry that is not `ok` gives the warning
+  `ACCOUNT_UNAVAILABLE` (path: the entry), since its claims could not be read. It is not an error, or a missing drive would stop work
+  that has nothing to do with it. When nothing decides, the slot is not `managed`, `default` is not listed and a named account is, the
+  warning is `DEFAULT_UNUSED`.
 - Claude Code need not have run before.
+- **Why `default` is started in two ways.** When nothing decides, nothing is set, so a standard machine is left as it is, and a tool
+  inside comes to the same answer by itself. When `default` was chosen, by a name, a marker, a claim or the user picking it from a
+  list, the change sets `CLAUDE_CODE_MULTI_ACCOUNT=default`. Without it, a tool inside could find a marker or claim in the directory
+  and report an account that Claude Code is not running on.
 
-`applyEnv(env, change)` is a pure operation. It returns a copy of `env` without the variables in `unset` and with those in `set`. A name in
-both is set. On Windows, names compare without case (A2), and the result has the spelling of `set`.
+`applyEnv(env, change)` is a pure operation. It returns a copy of `env` without the variables in `unset` and with those in `set`. A
+name in both is set. On Windows, names compare without case (A2), and the result has the spelling of `set`. A library takes the
+environment in the form that its language has for it. Where that is a list of strings, entries that are not changed stay as they are
+and in their order, also those that are no variable, such as `=C:=C:\x` on Windows.
 
 So a tool that supports one account and several does this, and nothing else:
 
 ```
 claude = detect()
 for account in claude.accounts: read(account.configDir)
+for entry in claude.unavailable: say that (entry.name or entry.configDir) cannot be read: entry.state
+if claude.complete: delete what is stored about accounts that are gone, within the limits of A2
 
 change = launchEnv()
 run "claude" with applyEnv(env, change)
@@ -1062,32 +1140,34 @@ run "claude" with applyEnv(env, change)
 
 ### Accounts as arguments
 
-An account from `detect`, or a resolution (the result of `resolve()`), can be given in place of a reference to the operations that read or
-write the data of one account: `login`, `identity`, `usage`, `credentials`, `limits`, `available`, `availableAt`, `markLimited`,
-`clearLimited`, `liveSessions` and `sessionsFor`. They then use its `configDir` and `globalConfig`, with no lookup and no gate. A name would
-lead to another global config with `CLAUDE_CONFIG_DIR=$HOME/.claude`, and a foreign directory has no name.
+An account from `detect`, `selectAccounts` or `accountAt`, or a resolution (the result of `resolve()`), can be given in place of a
+reference to the operations that read or write the data of one account: `login`, `identity`, `usage`, `credentials`, `limits`,
+`available`, `availableAt`, `markLimited`, `clearLimited`, `liveSessions` and `sessionsFor`. They then use its `configDir` and
+`globalConfig`, with no lookup and no gate. A name would lead to another global config with `CLAUDE_CONFIG_DIR=$HOME/.claude`, and a
+custom directory has no name.
 
 Without a `globalConfig` (no account, a pool, a relative directory) `login`, `identity`, `usage` and `credentials` give `null`, and the
 others `ACCOUNT_NOT_FOUND`.
 
 ### Accounts to look in
 
-`selectAccounts(names)` is for tools that read what accounts hold (transcripts, sessions, settings) and
-should look in all of them, or in the ones a user chose. It returns
-`[{name, home, configDir, globalConfig, login}]` with every directory once.
+`selectAccounts(names, {logins})` is for tools that read what accounts hold (transcripts, sessions, settings) and should look in all of
+them, or in the ones a user chose. It returns a list of account objects with every directory once. They are those of `detect` (A2):
+named or not, the same directory in the same environment is described in the same way. It gives accounts with a name, or a managed home
+by its id, and never a `custom` one.
 
-- Without `names`: every account that is listed (A2) and whose state is `ok`, one per alias group (its representative),
-  `default` first, then by name bytewise. Accounts that cannot be reached are left out. A new account is
-  included the next time it is called, once Claude Code has run on it.
+- Without `names`: every account that is listed (A2) and whose state is `ok`, one per alias group (its representative), `default`
+  first, then by name bytewise. Accounts that cannot be reached are left out. A new account is included the next time it is called,
+  once Claude Code has run on it. When the home directory is there but cannot be listed, or on macOS the directory with the alias
+  files, that is `IO_ERROR` (path: the directory): a plain list cannot say that something is missing. `detect` can.
 - With `names`: evidence is not needed. Each name passes the account gate in the order given, is replaced by its group's
   representative, and is listed once, at its first place. An account gives all its homes. A chosen account that is missing or
   unreachable is an error: leaving it out silently would look like an account with nothing in it. An
   empty list gives an empty list.
 
-Two directories signed in to the same login are both listed, since each has its own sessions and history.
-Spec files are not read. `login` is B2's, `null` when there is none. `configDir` is the account's config home, which for `default` may not exist.
-`globalConfig` is the path of its global config file by A1's rule, whether or not the file exists: it is
-where Claude Code keeps the login and per-project trust, and for `default` it is outside `configDir`.
+Two directories signed in to the same login are both listed, since each has its own sessions and history. Spec files are not read.
+`configDir` may not exist for `default`, and `globalConfig` may not exist for any. With `logins: false`, `login` is `null` everywhere;
+an account that is asked for by its login is still looked up.
 
 ### OS directories
 
@@ -1790,6 +1870,9 @@ elsewhere are not looked for. A program that is started on one still finds it, a
 - A2: breaking: a plain directory is listed only when Claude Code or this spec has used it. `list`, `homes`, `selectAccounts` without names,
   `locateSession` and `sessionsForAll` no longer return other tools' directories, copies of `~/.claude` or empty directories. An account that
   is named still needs nothing.
+- B1: breaking: `selectAccounts` returns the account objects of `detect`. The fields of 0.4 are still there.
+- A2, B1: breaking: `homes`, and `selectAccounts` without names, fail with `IO_ERROR` when the home directory cannot be listed. `list`
+  warns.
 - A2: breaking: `default` is listed only when it is used, so `accounts[0]` need not be `default` and the list can be empty.
 - A2: breaking: a directory without permissions is `unreadable`, and `default` has a real state. Before, such a directory of another tool made
   `resolve` fail with `SPEC_FILE_INVALID`.
@@ -1803,18 +1886,22 @@ elsewhere are not looked for. A program that is started on one still finds it, a
 - B1: `credentialLocations` of an account that only plain `claude` has used gives those of `default`.
 - A2: `default` is refused as a new name also when the list of reserved names does not hold it.
 - A4: the order of `warnings`.
-- A2, B1: new `detect`, `configDirKey`, `launchEnv` and `applyEnv`. A tool that uses them needs nothing special for one account.
+- A2, B1: new `detect`, `accountAt`, `configDirKey`, `launchEnv` and `applyEnv`. A tool that uses them needs nothing special for one
+  account.
 - B1: the operations on the data of one account take an account from `detect`, or a resolution, in place of a reference.
-- A1: the kinds of account and what each can do. The entries in the home directory say which accounts there are.
+- A1: the kinds of account and what each can do, `custom` for setups of your own included. The entries in the home directory say which
+  accounts there are.
 - A2: what renaming a plain account involves. An implementation may accept it.
 - A3: `claim` and the other writers create `~/.claude` when only `~/.claude.json` exists. Before, it was `IO_ERROR`.
 - A4: the working directory can be gone: `CWD_UNAVAILABLE`. The process wrapper no longer fails then.
 - A4: an empty `CLAUDE_CONFIG_DIR` is unset for Claude Code too.
 - B4: `locateSession` takes the accounts to search.
 - B7: `exemptPids` also covers a process that otherwise does not follow the slot.
-- New codes: `CLAUDE_NOT_FOUND`, `CWD_UNAVAILABLE`, `NAME_NOT_USABLE`, `CONFIG_DIR_REDIRECTED`, `DEFAULT_UNUSED`, and `ACCOUNT_UNAVAILABLE` as a
+- New codes: `CLAUDE_NOT_FOUND`, `CWD_UNAVAILABLE`, `NAME_NOT_USABLE`, `CONFIG_DIR_REDIRECTED`, `CONFIG_DIR_MISSING`,
+  `LISTING_FAILED`, `DEFAULT_UNUSED`, and `ACCOUNT_UNAVAILABLE` as a
   warning.
-- Breaking in Go only: the type `LaunchEnv` is `EnvDelta`, since the function has the name.
+- Breaking in Go only: the type `LaunchEnv` is `EnvDelta`, since the function has the name, and `AccountDir` is gone: `SelectAccounts`
+  returns `DetectedAccount`, whose `Home` is a string, and takes options.
 
 **v0.4.0 (draft)**
 

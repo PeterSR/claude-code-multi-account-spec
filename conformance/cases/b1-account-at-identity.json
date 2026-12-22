@@ -1,0 +1,48 @@
+{
+  "id": "b1-account-at-identity",
+  "description": "and its details",
+  "spec": [
+    "B1 Accounts as arguments"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/srv/cc/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\"}}"
+    }
+  },
+  "op": {
+    "name": "identity",
+    "args": {
+      "at": "/srv/cc"
+    }
+  },
+  "expect": {
+    "result": {
+      "emailAddress": null,
+      "accountUuid": "11111111-1111-4111-8111-111111111111",
+      "organizationName": null,
+      "organizationUuid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "organizationType": null,
+      "billingType": null,
+      "userRateLimitTier": null,
+      "organizationRateLimitTier": null
+    }
+  }
+}

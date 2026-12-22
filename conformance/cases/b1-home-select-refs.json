@@ -69,6 +69,22 @@
           "login": {
             "accountUuid": "11111111-1111-4111-8111-111111111111",
             "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+          },
+          "kind": "managed",
+          "aliases": [
+            "abc",
+            "work"
+          ],
+          "key": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa",
+          "launchEnv": {
+            "set": {
+              "CLAUDE_CONFIG_DIR": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+            },
+            "unset": [
+              "CLAUDE_CODE_MULTI_ACCOUNT",
+              "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+              "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+            ]
           }
         },
         {
@@ -79,6 +95,21 @@
           "login": {
             "accountUuid": "11111111-1111-4111-8111-111111111111",
             "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+          },
+          "kind": "plain",
+          "aliases": [
+            "zed"
+          ],
+          "key": "/home/p/.claude-zed",
+          "launchEnv": {
+            "set": {
+              "CLAUDE_CONFIG_DIR": "/home/p/.claude-zed",
+              "CLAUDE_CODE_MULTI_ACCOUNT": "zed"
+            },
+            "unset": [
+              "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+              "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+            ]
           }
         },
         {
@@ -86,7 +117,20 @@
           "home": "h.bbbbbbbbbbbb",
           "configDir": "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb",
           "globalConfig": "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb/.claude.json",
-          "login": null
+          "login": null,
+          "kind": "managed",
+          "aliases": [],
+          "key": "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb",
+          "launchEnv": {
+            "set": {
+              "CLAUDE_CONFIG_DIR": "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb"
+            },
+            "unset": [
+              "CLAUDE_CODE_MULTI_ACCOUNT",
+              "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+              "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+            ]
+          }
         }
       ]
     }

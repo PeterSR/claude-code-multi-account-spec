@@ -17,13 +17,15 @@ type MemEntry struct {
 	Type    FileType `json:"type"`
 	Content string   `json:"content,omitempty"`
 	// ContentBase64 holds bytes that are not valid UTF-8. It excludes Content.
-	ContentBase64 string    `json:"contentBase64,omitempty"`
-	Mode          string    `json:"mode,omitempty"` // octal, e.g. "0700"
-	Target        string    `json:"target,omitempty"`
-	Inode         int       `json:"inode,omitempty"` // 1..999; entries with equal inode and dev are one object
-	Dev           int       `json:"dev,omitempty"`   // default 1
-	Unreadable    bool      `json:"unreadable,omitempty"`
-	Mtime         time.Time `json:"mtime,omitzero"` // default: the clock given to NewMemFS
+	ContentBase64 string `json:"contentBase64,omitempty"`
+	Mode          string `json:"mode,omitempty"` // octal, e.g. "0700"
+	Target        string `json:"target,omitempty"`
+	Inode         int    `json:"inode,omitempty"` // 1..999; entries with equal inode and dev are one object
+	Dev           int    `json:"dev,omitempty"`   // default 1
+	Unreadable    bool   `json:"unreadable,omitempty"`
+	// Unlistable makes only ReadDir of a directory fail, as without the r permission.
+	Unlistable bool      `json:"unlistable,omitempty"`
+	Mtime      time.Time `json:"mtime,omitzero"` // default: the clock given to NewMemFS
 }
 
 // MemDump is one entry of [MemFS.Dump].
@@ -45,6 +47,7 @@ type memNode struct {
 	mode       uint32
 	mtime      time.Time
 	unreadable bool
+	unlistable bool
 }
 
 type memFrame struct {
@@ -197,7 +200,7 @@ func (m *MemFS) load(key string, e MemEntry) error {
 	if mt.IsZero() {
 		mt = m.now
 	}
-	n := &memNode{typ: e.Type, mode: mode, mtime: mt, dev: dev, unreadable: e.Unreadable}
+	n := &memNode{typ: e.Type, mode: mode, mtime: mt, dev: dev, unreadable: e.Unreadable, unlistable: e.Unlistable}
 	if e.Inode != 0 {
 		n.ino = uint64(e.Inode)
 		m.byIno[[2]uint64{dev, n.ino}] = n
@@ -344,7 +347,7 @@ func (m *MemFS) ReadDir(path string) ([]string, error) {
 	if n.typ != TypeDir {
 		return nil, fsErr("readdir", path, ENOTDIR)
 	}
-	if n.unreadable {
+	if n.unreadable || n.unlistable {
 		return nil, fsErr("readdir", path, EACCES)
 	}
 	names := make([]string, 0, len(n.children))

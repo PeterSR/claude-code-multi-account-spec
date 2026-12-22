@@ -14,8 +14,8 @@ const (
 	KindManaged = "managed"
 	KindPlain   = "plain"
 	KindDefault = "default"
-	// KindForeign is a directory without a name in this spec, such as one that CLAUDE_CONFIG_DIR names.
-	KindForeign = "foreign"
+	// KindCustom is a directory in a place of the user's own choosing. It has no name.
+	KindCustom = "custom"
 )
 
 const (
@@ -65,6 +65,8 @@ func (w *world) aliasFile(name string) string {
 	return w.p.join(OSDirs(w.in).Data, aliasesDirName, name)
 }
 
+func (w *world) aliasesDir() string { return w.p.join(OSDirs(w.in).Data, aliasesDirName) }
+
 func (w *world) usesAliasFiles() bool { return w.in.Platform == PlatformDarwin }
 
 // aliasFiles discovers the aliases kept as files (macOS).
@@ -72,12 +74,8 @@ func (w *world) aliasFiles() []*acct {
 	if !w.usesAliasFiles() {
 		return nil
 	}
-	names, err := w.fs.ReadDir(w.p.join(OSDirs(w.in).Data, aliasesDirName))
-	if err != nil {
-		return nil
-	}
 	var out []*acct
-	for _, n := range names {
+	for _, n := range w.list(w.aliasesDir()) {
 		path := w.aliasFile(n)
 		if fi, err := w.fs.Lstat(path); !ValidName(n) || n == DefaultName || err != nil || fi.Type != TypeFile {
 			continue
@@ -163,10 +161,7 @@ func (w *world) byHome(id, bindPath string) (*acct, error) {
 		if a.state != StateOK {
 			return nil, newError(CodeAccountUnavailable, a.dir, "home %s is %s", id, a.state)
 		}
-		if a.rep != nil {
-			a = a.rep
-		}
-		return a, nil
+		return a.representative(), nil
 	}
 	dir := w.p.join(w.homesDir(), id)
 	switch w.dirState(dir) {
@@ -207,8 +202,7 @@ func (w *world) unnamedHomes() []*acct {
 			seen.add(w, a.dir)
 		}
 	}
-	ids, _ := w.fs.ReadDir(w.homesDir())
-	for _, id := range ids {
+	for _, id := range w.list(w.homesDir()) {
 		dir := w.p.join(w.homesDir(), id)
 		if ValidHomeID(id) && !known[id] && w.dirState(dir) != StateDangling && !seen.has(w, dir) {
 			seen.add(w, dir)
@@ -341,11 +335,14 @@ type Home struct {
 }
 
 // Homes lists every home once with all its names, also managed homes without one (A2). Default is first when it
-// is used, then by name, then by id. A directory that Claude Code has not run on is left out. The list is
-// never nil.
+// is used, then by name, then by id. A directory that Claude Code has not run on is left out. When a
+// directory that has to be listed for this cannot be, that is IO_ERROR. The list is never nil.
 func Homes(in Inputs) (res []Home, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
+	if err := w.listError(append(w.nameDirs(), w.homesDir())...); err != nil {
+		return nil, err
+	}
 	out := []Home{}
 	add := func(a *acct) {
 		h := Home{ID: optStr(a.home), Kind: a.kind(), Name: a.name, ConfigDir: a.dir, Aliases: a.aliases(), State: a.state}

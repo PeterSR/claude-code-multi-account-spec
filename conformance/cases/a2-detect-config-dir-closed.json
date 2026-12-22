@@ -65,7 +65,7 @@
       "current": {
         "name": null,
         "home": null,
-        "kind": "foreign",
+        "kind": "custom",
         "aliases": [],
         "configDir": "/srv/cc",
         "globalConfig": "/srv/cc/.claude.json",
@@ -86,12 +86,13 @@
         {
           "name": null,
           "home": null,
-          "kind": "foreign",
+          "kind": "custom",
           "configDir": "/srv/cc",
           "key": "/srv/cc",
           "state": "unreadable"
         }
       ],
+      "complete": false,
       "warnings": []
     }
   }

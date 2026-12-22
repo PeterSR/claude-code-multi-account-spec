@@ -64,7 +64,7 @@
         {
           "name": null,
           "home": null,
-          "kind": "foreign",
+          "kind": "custom",
           "aliases": [],
           "configDir": "/home/p/.claude-work.bak",
           "globalConfig": "/home/p/.claude-work.bak/.claude.json",
@@ -88,7 +88,7 @@
       "current": {
         "name": null,
         "home": null,
-        "kind": "foreign",
+        "kind": "custom",
         "aliases": [],
         "configDir": "/home/p/.claude-work.bak",
         "globalConfig": "/home/p/.claude-work.bak/.claude.json",
@@ -109,6 +109,7 @@
         }
       },
       "unavailable": [],
+      "complete": true,
       "warnings": []
     }
   }

@@ -64,7 +64,7 @@
         {
           "name": null,
           "home": null,
-          "kind": "foreign",
+          "kind": "custom",
           "aliases": [],
           "configDir": "/home/p/.claude-default",
           "globalConfig": "/home/p/.claude-default/.claude.json",
@@ -88,7 +88,7 @@
       "current": {
         "name": null,
         "home": null,
-        "kind": "foreign",
+        "kind": "custom",
         "aliases": [],
         "configDir": "/home/p/.claude-default",
         "globalConfig": "/home/p/.claude-default/.claude.json",
@@ -109,6 +109,7 @@
         }
       },
       "unavailable": [],
+      "complete": true,
       "warnings": []
     }
   }

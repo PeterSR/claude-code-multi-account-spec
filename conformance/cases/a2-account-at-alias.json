@@ -1,0 +1,63 @@
+{
+  "id": "a2-account-at-alias",
+  "description": "the link of a managed home gives the home",
+  "spec": [
+    "A2 accountAt"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    }
+  },
+  "op": {
+    "name": "account_at",
+    "args": {
+      "dir": "/home/p/.claude-work"
+    }
+  },
+  "expect": {
+    "result": {
+      "name": "work",
+      "home": "h.aaaaaaaaaaaa",
+      "kind": "managed",
+      "aliases": [
+        "work"
+      ],
+      "configDir": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa",
+      "globalConfig": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json",
+      "login": {
+        "accountUuid": "11111111-1111-4111-8111-111111111111",
+        "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+      },
+      "key": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa",
+      "launchEnv": {
+        "set": {
+          "CLAUDE_CONFIG_DIR": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+        },
+        "unset": [
+          "CLAUDE_CODE_MULTI_ACCOUNT",
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+        ]
+      }
+    }
+  }
+}

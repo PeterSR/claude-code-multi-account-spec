@@ -121,7 +121,7 @@ def norm(x, key=None):
         return {k: norm(v, k) for k, v in x.items()}
     if isinstance(x, list):
         if key == 'warnings':
-            return sorted(w['code'] if isinstance(w, dict) else w for w in x)
+            return sorted(' '.join(w[k] for k in ('code', 'target') if w.get(k)) if isinstance(w, dict) else w for w in x)
         return [norm(v) for v in x]
     return num(x)
 

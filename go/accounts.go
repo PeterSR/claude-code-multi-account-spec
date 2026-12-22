@@ -84,6 +84,14 @@ func (a *acct) aliasOf() string {
 	return ""
 }
 
+// representative is the member of its alias group that a goes by: default only when there is no other name.
+func (a *acct) representative() *acct {
+	if a.rep != nil {
+		return a.rep
+	}
+	return a
+}
+
 // listAccounts discovers accounts once per world.
 func (w *world) listAccounts() []*acct {
 	if w.listed {
@@ -92,11 +100,7 @@ func (w *world) listAccounts() []*acct {
 	w.listed = true
 	w.warns = []Warning{}
 	w.accts = []*acct{w.defaultAccount()}
-	names, err := w.fs.ReadDir(w.in.Home)
-	if err != nil {
-		names = nil
-	}
-	for _, n := range names {
+	for _, n := range w.list(w.in.Home) {
 		if !strings.HasPrefix(n, ".claude-") {
 			continue
 		}
@@ -444,11 +448,13 @@ func (w *world) claims(r *specResult) []string {
 
 // List gives the accounts under home (A2), default first when it is used, and claim conflicts. A directory that
 // Claude Code has not run on is left out.
+//
+// When the home directory cannot be listed, the result has what can be found without, and the warning LISTING_FAILED.
 func List(in Inputs) (res *ListResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
 	accts := w.listAccounts()
-	res = &ListResult{Accounts: []Account{}, Conflicts: []Conflict{}, Warnings: append([]Warning{}, w.warns...)}
+	res = &ListResult{Accounts: []Account{}, Conflicts: []Conflict{}, Warnings: append(w.listingWarnings(w.nameDirs()...), w.warns...)}
 	for _, a := range accts {
 		if !w.counts(a) {
 			continue
@@ -468,8 +474,8 @@ func List(in Inputs) (res *ListResult, err error) {
 		sortWarnings(acc.Warnings)
 		res.Accounts = append(res.Accounts, acc)
 	}
-	foreign, unusable := w.otherEntries()
-	for _, f := range foreign {
+	custom, unusable := w.otherEntries()
+	for _, f := range custom {
 		if f.state == StateOK {
 			res.Warnings = append(res.Warnings, warn(WarnNameNotUsable, f.dir))
 		}
@@ -613,45 +619,27 @@ func MapConfigDir(in Inputs, value string) (res *MapResult, err error) {
 	return res, nil
 }
 
-// AccountDir is one account to look in: its name, its config home and its global config file (A1),
-// which for the default account is outside the config home. Every account has its own global config;
-// the name is Claude Code's and means "not per project". The file may not exist.
-type AccountDir struct {
-	Name string `json:"name"`
-	// Home is the id of a managed home, nil for another.
-	Home         *string `json:"home"`
-	ConfigDir    string  `json:"configDir"`
-	GlobalConfig string  `json:"globalConfig"`
-	// Login is who is signed in there, nil when nobody is. Two accounts can have the same one.
-	Login *Login `json:"login"`
-}
-
-func (w *world) accountDir(a *acct) AccountDir {
-	gc := w.globalConfigPath(a.name)
-	return AccountDir{a.name, optStr(a.home), a.dir, gc, w.loginAt(gc)}
-}
-
-// SelectAccounts gives the accounts a tool should look in, each directory once (B1). With nil names it is
-// every account that is in use and can be read, default first, then by name. Otherwise it is the named ones in the order given.
-// Any reference does, and an account means every home signed in to it. One that does not exist is an error,
-// never skipped. An alias is given under the name of
-// its group's representative. The list is never nil.
-func SelectAccounts(in Inputs, names []string) (res []AccountDir, err error) {
+// SelectAccounts gives the accounts a tool should look in, each directory once, as [Detect] describes them (B1).
+// With nil names it is every account that is in use, has a name and can be read, default first, then by name, and
+// IO_ERROR when it cannot be found out which there are. Otherwise it is the named ones in the order given. Any
+// reference does, and an account means every home signed in to it. One that does not exist is an error, never skipped.
+// An alias is given under the name of its group's representative. The list is never nil.
+func SelectAccounts(in Inputs, names []string, opts DetectOptions) (res []DetectedAccount, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	out := []AccountDir{}
+	w.noLogins = opts.NoLogins
+	var chosen []*acct
 	if names == nil {
-		for _, a := range w.counted() {
-			out = append(out, w.accountDir(a))
+		if err := w.listError(w.nameDirs()...); err != nil {
+			return nil, err
 		}
-		return out, nil
-	}
-	chosen, err := w.chosen(names)
-	if err != nil {
+		chosen = w.counted()
+	} else if chosen, err = w.chosen(names); err != nil {
 		return nil, err
 	}
+	out := []DetectedAccount{}
 	for _, a := range chosen {
-		out = append(out, w.accountDir(a))
+		out = append(out, w.detected(a))
 	}
 	return out, nil
 }
@@ -668,10 +656,7 @@ func (w *world) chosen(refs []string) ([]*acct, error) {
 			if a.state != StateOK { // only default gets this far
 				return nil, newError(CodeAccountUnavailable, a.dir, "account %q is %s", a.name, a.state)
 			}
-			if a.rep != nil {
-				a = a.rep
-			}
-			if !slices.Contains(out, a) {
+			if a = a.representative(); !slices.Contains(out, a) {
 				out = append(out, a)
 			}
 		}

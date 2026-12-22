@@ -6,14 +6,15 @@ import (
 	"strings"
 )
 
-// DetectedAccount is an account that [Detect] found. Give it to the operations whose names end in For, such as
-// [LoginFor] and [UsageFor], to read its data, and its LaunchEnv to [ApplyEnv] to start Claude Code on it.
+// DetectedAccount is an account as [Detect], [SelectAccounts] and [AccountAt] describe it. Give it to the operations
+// whose names end in For, such as [LoginFor] and [UsageFor], to read its data, and its LaunchEnv to [ApplyEnv] to
+// start Claude Code on it.
 type DetectedAccount struct {
-	// Name is empty when Kind is [KindForeign].
+	// Name is empty when Kind is [KindCustom]. Show ConfigDir then.
 	Name string `json:"name"`
-	// Home is the id of a managed home, nil for another.
-	Home *string `json:"home"`
-	// Kind is managed, plain, default or foreign. Most programs do not need it.
+	// Home is the id of a managed home, empty for another.
+	Home string `json:"home"`
+	// Kind is managed, plain, default or custom. Most programs do not need it.
 	Kind string `json:"kind"`
 	// Aliases are all its names.
 	Aliases []string `json:"aliases"`
@@ -36,36 +37,38 @@ func nullable(s string) any {
 	return s
 }
 
-// MarshalJSON writes an empty name as null.
+// MarshalJSON writes an empty name or home as null.
 func (a DetectedAccount) MarshalJSON() ([]byte, error) {
 	type plain DetectedAccount
 	return json.Marshal(struct {
 		Name any `json:"name"`
+		Home any `json:"home"`
 		plain
-	}{nullable(a.Name), plain(a)})
+	}{nullable(a.Name), nullable(a.Home), plain(a)})
 }
 
 // UnavailableAccount is a directory or link that is there but cannot be looked into, for example because its
 // drive is not mounted. A program that deletes data about accounts it no longer finds has to keep that of these.
 type UnavailableAccount struct {
-	// Name is empty when Kind is [KindForeign].
+	// Name is empty when Kind is [KindCustom].
 	Name string `json:"name"`
-	// Home is the id of a managed home, nil for another.
-	Home      *string `json:"home"`
-	Kind      string  `json:"kind"`
-	ConfigDir string  `json:"configDir"`
-	Key       string  `json:"key"`
+	// Home is the id of a managed home, empty for another.
+	Home      string `json:"home"`
+	Kind      string `json:"kind"`
+	ConfigDir string `json:"configDir"`
+	Key       string `json:"key"`
 	// State is dangling, unreadable or conflict.
 	State string `json:"state"`
 }
 
-// MarshalJSON writes an empty name as null.
+// MarshalJSON writes an empty name or home as null.
 func (a UnavailableAccount) MarshalJSON() ([]byte, error) {
 	type plain UnavailableAccount
 	return json.Marshal(struct {
 		Name any `json:"name"`
+		Home any `json:"home"`
 		plain
-	}{nullable(a.Name), plain(a)})
+	}{nullable(a.Name), nullable(a.Home), plain(a)})
 }
 
 // Detected is the result of [Detect].
@@ -76,10 +79,15 @@ type Detected struct {
 	// in Unavailable. Its GlobalConfig, Login and LaunchEnv are the ones in use now.
 	Current     *DetectedAccount     `json:"current"`
 	Unavailable []UnavailableAccount `json:"unavailable"`
-	Warnings    []Warning            `json:"warnings"`
+	// Complete says that everything could be listed and Unavailable is empty. Delete stored data only when it is
+	// true, and even then only what is missing from a directory you have read yourself: the empty mount point of a
+	// drive that is not mounted cannot be told from a directory that has not been used. It says nothing about custom
+	// directories, except the one this process runs on.
+	Complete bool      `json:"complete"`
+	Warnings []Warning `json:"warnings"`
 }
 
-// DetectOptions are the options of [Detect].
+// DetectOptions are the options of [Detect], [SelectAccounts] and [AccountAt].
 type DetectOptions struct {
 	// NoLogins leaves out what takes reading a file of each account: Login is nil and nothing is said about
 	// settings that send sessions elsewhere. It is for programs that run on every repaint.
@@ -87,28 +95,98 @@ type DetectOptions struct {
 }
 
 // Detect finds the Claude Code accounts on this machine (A2), one or several. A machine where Claude Code has not
-// been used gives CLAUDE_NOT_FOUND.
+// been used gives CLAUDE_NOT_FOUND. Where not everything can be listed it gives what it finds, with Complete false
+// and the warning LISTING_FAILED, and only when that is nothing it is IO_ERROR.
 func Detect(in Inputs, opts DetectOptions) (res *Detected, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	w.needHome, w.noLogins = true, opts.NoLogins
-	if err := w.homeReadable(); err != nil {
-		return nil, err
-	}
-	if _, err := w.fs.ReadDir(w.homesDir()); err != nil && !isErrno(err, ENOENT, ENOTDIR) {
-		return nil, err
-	}
-	d := w.detect()
-	if len(d.Accounts) == 0 && len(d.Unavailable) == 0 {
-		return nil, newError(CodeClaudeNotFound, w.configHome(DefaultName), "Claude Code has not been used here: there is no ~/.claude and no other account")
+	w.noLogins = opts.NoLogins
+	d, seen := w.detect()
+	if !seen {
+		if err := w.listError(w.accountDirs()...); err != nil {
+			return nil, err
+		}
+		if len(d.Unavailable) == 0 {
+			return nil, newError(CodeClaudeNotFound, w.configHome(DefaultName), "Claude Code has not been used here: there is no ~/.claude and no other account")
+		}
 	}
 	return d, nil
 }
 
-func (w *world) detect() *Detected {
-	d := &Detected{Accounts: []DetectedAccount{}, Unavailable: []UnavailableAccount{}}
+// AccountAt describes the account of a directory, for a program that has stored a path (A2). It is the account that
+// [Detect] gives for that directory, under whichever path, and else a custom one: LaunchEnv then starts Claude Code
+// on the path as given. The directory can be missing. A path that is not absolute is INVALID_ENTRY.
+//
+// It looks for all accounts each time. For many paths, compare [ConfigDirKey] with the keys from Detect first.
+func AccountAt(in Inputs, dir string, opts DetectOptions) (res *DetectedAccount, err error) {
+	defer func() { err = ioErr(err) }()
+	w := newWorld(in)
+	if err := w.checkAbs(dir); err != nil {
+		return nil, err
+	}
+	w.noLogins = opts.NoLogins
+	a := w.accountAt(dir)
+	return &a, nil
+}
+
+func (w *world) accountAt(dir string) DetectedAccount {
+	left := w.noLogins
+	w.noLogins = true // of the others
+	d, _ := w.detect()
+	w.noLogins = left
+	key := w.key(dir)
+	for _, a := range d.Accounts {
+		if a.Key == key || w.sameDir(a.ConfigDir, dir) {
+			a.Login = w.loginUnlessLeftOut(a.GlobalConfig)
+			return a
+		}
+	}
+	// an account that is not listed: it has not been used yet, or cannot be looked into
+	if m := w.mapConfigDir(dir).account; m != "" {
+		return w.detected(w.account(m).representative())
+	}
+	u, aliases := d.unavailableAt(key)
+	def := w.key(w.configHome(DefaultName))
+	switch {
+	case u != nil && u.Name != DefaultName:
+		a := w.custom(u.ConfigDir)
+		a.Name, a.Home, a.Kind, a.Aliases = u.Name, u.Home, u.Kind, aliases
+		return a
+	case u != nil || key == def || w.in.CaseInsensitive && fold(key) == fold(def):
+		return w.detected(w.account(DefaultName))
+	}
+	return w.custom(dir)
+}
+
+// unavailableAt is what is known about a directory that cannot be looked into, with all its names. default represents
+// it only when there is no other.
+func (d *Detected) unavailableAt(key string) (found *UnavailableAccount, aliases []string) {
+	aliases = []string{}
+	for i, a := range d.Unavailable {
+		if a.Key != key {
+			continue
+		}
+		if found == nil || found.Name == DefaultName && a.Name != "" {
+			found = &d.Unavailable[i]
+		}
+		if a.Name != "" && a.Name != a.Home {
+			aliases = append(aliases, a.Name)
+		}
+	}
+	slices.Sort(aliases)
+	return found, aliases
+}
+
+// accountDirs are the directories that have to be listed to know every account.
+func (w *world) accountDirs() []string { return append(w.nameDirs(), w.homesDir()) }
+
+// detect gives what there is. seen is false when nothing was found for certain: an entry at a known path that cannot
+// be looked at may as well not be there.
+func (w *world) detect() (d *Detected, seen bool) {
+	d = &Detected{Accounts: []DetectedAccount{}, Unavailable: []UnavailableAccount{}}
 	unavailable := func(a *acct, kind, name string) {
-		d.Unavailable = append(d.Unavailable, UnavailableAccount{Name: name, Home: optStr(a.home), Kind: kind, ConfigDir: a.dir, Key: w.key(a.dir), State: a.state})
+		d.Unavailable = append(d.Unavailable, UnavailableAccount{Name: name, Home: a.home, Kind: kind, ConfigDir: a.dir, Key: w.key(a.dir), State: a.state})
+		seen = seen || a.name != DefaultName || w.isThere(a.dir)
 	}
 	for _, a := range w.counted() {
 		d.Accounts = append(d.Accounts, w.detected(a))
@@ -125,13 +203,13 @@ func (w *world) detect() *Detected {
 			unavailable(a, KindManaged, a.name)
 		}
 	}
-	d.Warnings = append([]Warning{}, w.warns...)
-	foreign, unusable := w.otherEntries()
-	for _, a := range foreign {
+	d.Warnings = append(w.listingWarnings(w.accountDirs()...), w.warns...)
+	custom, unusable := w.otherEntries()
+	for _, a := range custom {
 		if a.state == StateOK {
-			d.Accounts = append(d.Accounts, w.foreign(a.dir))
+			d.Accounts = append(d.Accounts, w.custom(a.dir))
 		} else {
-			unavailable(a, KindForeign, "")
+			unavailable(a, KindCustom, "")
 		}
 	}
 	d.Warnings = append(d.Warnings, unusable...)
@@ -147,7 +225,14 @@ func (w *world) detect() *Detected {
 		}
 	}
 	sortWarnings(d.Warnings)
-	return d
+	d.Complete = len(d.Unavailable) == 0 && w.listError(w.accountDirs()...) == nil
+	seen = seen || len(d.Accounts) > 0 || d.Current != nil && w.isThere(d.Current.ConfigDir)
+	return d, seen
+}
+
+func (w *world) isThere(path string) bool {
+	_, err := w.fs.Lstat(path)
+	return err == nil
 }
 
 // entryOf is the path of the entry in the home directory that an account goes by.
@@ -160,11 +245,38 @@ func (w *world) entryOf(name string) string {
 
 // detected describes an account by its own directory.
 func (w *world) detected(a *acct) DetectedAccount {
+	isDefault := a.name == DefaultName || w.leadsToDefault(a)
+	if v := w.defaultVia(); isDefault && v != "" {
+		return w.describe(a, a.dir, w.globalConfigForHome(v), w.keptDelta(DefaultName, v))
+	}
 	if a.name == DefaultName && (a.home == "" || !w.slotManaged()) || w.usesDefaultConfig(a) {
 		return w.asDefault(a)
 	}
 	dir := w.realDir(a)
 	return w.describe(a, dir, w.globalConfigForHome(dir), w.launchDelta(a.name, dir))
+}
+
+// defaultVia is the value of CLAUDE_CONFIG_DIR when it means ~/.claude, as in a development container, else empty.
+// Claude Code then has its global config inside that directory, and the account would look signed out by another. In
+// a managed slot both are one file.
+func (w *world) defaultVia() string {
+	if w.viaDefault == nil {
+		v := w.env[EnvConfigDir]
+		if v == "" || !w.namesDir(v) || w.mapConfigDir(v).account != DefaultName || w.slotManaged() {
+			v = ""
+		}
+		w.viaDefault = &v
+	}
+	return *w.viaDefault
+}
+
+// namesDir says whether a CLAUDE_CONFIG_DIR leads to a directory, also one that cannot be looked at.
+func (w *world) namesDir(v string) bool {
+	if !w.p.isAbs(v) {
+		return false
+	}
+	fi, err := w.fs.Stat(v)
+	return err == nil && fi.Type == TypeDir || err != nil && !isErrno(err, ENOENT, ENOTDIR, ELOOP)
 }
 
 // asDefault describes an account as plain claude uses it.
@@ -175,10 +287,7 @@ func (w *world) asDefault(a *acct) DetectedAccount {
 // plainClaude is what claude runs on when CLAUDE_CONFIG_DIR is not set. The account in a managed slot is given
 // by its own path, so that a later switch does not change it.
 func (w *world) plainClaude() DetectedAccount {
-	a := w.account(DefaultName)
-	if a.rep != nil {
-		a = a.rep // default is a name to use only when there is no other
-	}
+	a := w.account(DefaultName).representative()
 	if w.slotManaged() {
 		return w.detected(a)
 	}
@@ -188,13 +297,14 @@ func (w *world) plainClaude() DetectedAccount {
 }
 
 func (w *world) describe(a *acct, dir, globalConfig string, env EnvDelta) DetectedAccount {
-	return DetectedAccount{Name: a.name, Home: optStr(a.home), Kind: a.kind(), Aliases: a.aliases(), ConfigDir: dir,
+	return DetectedAccount{Name: a.name, Home: a.home, Kind: a.kind(), Aliases: a.aliases(), ConfigDir: dir,
 		GlobalConfig: globalConfig, Login: w.loginUnlessLeftOut(globalConfig), Key: w.key(dir), LaunchEnv: env}
 }
 
-func (w *world) foreign(dir string) DetectedAccount {
+// custom describes a directory that no name leads to.
+func (w *world) custom(dir string) DetectedAccount {
 	gc := w.globalConfigForHome(dir)
-	return DetectedAccount{Kind: KindForeign, Aliases: []string{}, ConfigDir: dir, GlobalConfig: gc,
+	return DetectedAccount{Kind: KindCustom, Aliases: []string{}, ConfigDir: dir, GlobalConfig: gc,
 		Login: w.loginUnlessLeftOut(gc), Key: w.key(dir), LaunchEnv: w.launchDelta("", dir)}
 }
 
@@ -215,25 +325,22 @@ func (w *world) addCurrent(d *Detected) {
 		}
 		return
 	}
-	if !w.p.isAbs(v) {
+	if !w.namesDir(v) {
+		d.Warnings = append(d.Warnings, warn(WarnConfigDirMissing, v))
 		return
 	}
-	fi, err := w.fs.Stat(v)
-	if isErrno(err, ENOENT, ENOTDIR, ELOOP) || err == nil && fi.Type != TypeDir {
-		return
-	}
-	c := w.foreign(v)
+	c := w.custom(v)
 	d.Current = &c
 	mapped := w.mapConfigDir(v).account
 	if mapped != "" {
 		a := w.account(mapped)
-		if mapped == DefaultName && a.rep != nil {
-			a = a.rep
+		if mapped == DefaultName {
+			a = a.representative()
 		}
-		c.Name, c.Home, c.Kind, c.Aliases = a.name, optStr(a.home), a.kind(), a.aliases()
+		c.Name, c.Home, c.Kind, c.Aliases = a.name, a.home, a.kind(), a.aliases()
 		c.LaunchEnv = w.keptDelta(mapped, v)
 	}
-	for i, a := range d.Accounts {
+	for _, a := range d.Accounts {
 		if a.Key != c.Key && !w.sameDir(a.ConfigDir, v) {
 			continue
 		}
@@ -241,25 +348,23 @@ func (w *world) addCurrent(d *Detected) {
 		if mapped == "" {
 			c.Name, c.Home, c.Kind, c.Aliases = a.Name, a.Home, a.Kind, a.Aliases
 		}
-		if mapped == DefaultName && !w.slotManaged() {
-			d.Accounts[i].GlobalConfig, d.Accounts[i].Login, d.Accounts[i].LaunchEnv = c.GlobalConfig, c.Login, c.LaunchEnv
+		return
+	}
+	if u, aliases := d.unavailableAt(c.Key); u != nil {
+		if mapped == "" {
+			c.Name, c.Home, c.Kind, c.Aliases = u.Name, u.Home, u.Kind, aliases
 		}
 		return
 	}
-	for _, a := range d.Unavailable {
-		if a.Key == c.Key {
-			c.Name, c.Home, c.Kind = a.Name, a.Home, a.Kind
-			if a.Name != "" && a.Name != deref(a.Home) {
-				c.Aliases = []string{a.Name}
-			}
-			return
-		}
-	}
-	if err != nil || w.closed(v) {
+	if _, err := w.fs.Stat(v); err != nil || w.closed(v) {
 		d.Unavailable = append(d.Unavailable, UnavailableAccount{Name: c.Name, Home: c.Home, Kind: c.Kind, ConfigDir: v, Key: c.Key, State: StateUnreadable})
 		return
 	}
-	d.Accounts = append(d.Accounts, c)
+	if mapped != "" {
+		d.Accounts = append(d.Accounts, w.detected(w.account(mapped).representative()))
+	} else {
+		d.Accounts = append(d.Accounts, c)
+	}
 }
 
 func deref(s *string) string {
@@ -273,7 +378,6 @@ func deref(s *string) string {
 // only have upper case letters too many can be used as they are. For the others, most often copies, there is a
 // warning. A link to an account that has a name is neither.
 func (w *world) otherEntries() (usable []*acct, unusable []Warning) {
-	names, _ := w.fs.ReadDir(w.in.Home)
 	known := append(append([]*acct{}, w.listAccounts()...), w.unnamedHomes()...)
 	seen := dirSet{}
 	for _, a := range known {
@@ -281,7 +385,7 @@ func (w *world) otherEntries() (usable []*acct, unusable []Warning) {
 			seen.add(w, a.dir)
 		}
 	}
-	for _, n := range names {
+	for _, n := range w.list(w.in.Home) {
 		x, ok := strings.CutPrefix(n, ".claude-")
 		if !ok || ValidName(x) && x != DefaultName {
 			continue
@@ -316,10 +420,10 @@ func (w *world) redirectWarnings(configDir string) []Warning {
 		return nil
 	}
 	return []Warning{{Code: WarnConfigDirRedirected, Path: w.p.join(configDir, "settings.json"),
-		Message: "the settings of this account set CLAUDE_CONFIG_DIR, so its sessions are in " + to}}
+		Message: "the settings of this account set CLAUDE_CONFIG_DIR, so its sessions are in " + to, Target: to}}
 }
 
-// AccountPlace says where an account is: an account from [Detect] or a [*Resolution].
+// AccountPlace says where an account is: an account from [Detect], [SelectAccounts] or [AccountAt], or a [*Resolution].
 type AccountPlace interface{ accountPlace() }
 
 func (DetectedAccount) accountPlace() {}

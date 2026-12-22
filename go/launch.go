@@ -1,18 +1,20 @@
 package multiaccount
 
 import (
+	"encoding/json"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // LaunchResult is the result of [LaunchEnv].
 type LaunchResult struct {
 	// EnvDelta is the change to the environment. Give it to [ApplyEnv].
 	EnvDelta
-	// Account is the name of the account, nil when CLAUDE_CONFIG_DIR names a directory without one. When it is
-	// default, take the login that will run from Current of [Detect]: this name can be that of a directory whose
-	// own login is another.
-	Account *string `json:"account"`
+	// Account is the name of the account, empty when CLAUDE_CONFIG_DIR names a directory without one. When what
+	// applies is default and ~/.claude leads to a named account, this is that name, and the login that runs can be
+	// another: take it from Current of [Detect].
+	Account string `json:"account"`
 	// Source says what decided: env, config-dir, marker-file, claim or default.
 	Source string `json:"source"`
 	// Candidates are the accounts there were to choose from, in order, when a marker names several or a pool.
@@ -22,30 +24,39 @@ type LaunchResult struct {
 	OverriddenBy []string `json:"overriddenBy"`
 }
 
+// MarshalJSON writes an empty account as null.
+func (r LaunchResult) MarshalJSON() ([]byte, error) {
+	type plain LaunchResult
+	return json.Marshal(struct {
+		Account any `json:"account"`
+		plain
+	}{nullable(r.Account), plain(r)})
+}
+
 // LaunchEnv says how to start Claude Code in the working directory (A4), on the account that applies there. With one
 // account that is no change to speak of. Never start Claude Code when it gives an error: it would run on the
 // wrong account.
 func LaunchEnv(in Inputs, opts ResolveOptions) (res *LaunchResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	w.needHome = true
+	w.needNames = true
 	r, err := w.resolve(opts)
 	if err != nil {
 		return nil, err
 	}
-	res = &LaunchResult{Account: r.Account, Source: r.Source, Candidates: r.Candidates, OverriddenBy: r.OverriddenBy}
+	res = &LaunchResult{Account: deref(r.Account), Source: r.Source, Candidates: r.Candidates, OverriddenBy: r.OverriddenBy}
 	for _, x := range r.Warnings {
 		if x.Code != WarnEnvNotApplied { // the change applies it
 			res.Warnings = append(res.Warnings, x)
 		}
 	}
-	unchanged := EnvDelta{Set: map[string]string{}, Unset: []string{envSecureStorage}}
-	use := func(d DetectedAccount) { res.Account, res.EnvDelta = strp(d.Name), d.LaunchEnv }
-	isDefault := r.Account != nil && *r.Account == DefaultName
+	unchanged := EnvDelta{Set: map[string]string{}, Unset: []string{EnvSecureStorageConfigDir}}
+	use := func(d DetectedAccount) { res.Account, res.EnvDelta = d.Name, d.LaunchEnv }
+	isDefault := res.Account == DefaultName
 	switch {
 	case r.Source == SourceConfigDir:
 		if isDefault {
-			res.Account = strp(w.plainClaude().Name)
+			res.Account = w.plainClaude().Name
 		}
 		res.EnvDelta = unchanged
 	case r.Pool != nil:
@@ -62,7 +73,7 @@ func LaunchEnv(in Inputs, opts ResolveOptions) (res *LaunchResult, err error) {
 			}
 		}
 	default:
-		use(w.detected(w.account(*r.Account)))
+		use(w.detected(w.account(res.Account)))
 	}
 	if r.Source == SourceDefault {
 		for _, a := range w.listAccounts() {
@@ -79,7 +90,7 @@ func LaunchEnv(in Inputs, opts ResolveOptions) (res *LaunchResult, err error) {
 		}
 		sort.Strings(res.Unset)
 	}
-	res.OverriddenBy = slices.DeleteFunc(res.OverriddenBy, func(k string) bool { return k == envSecureStorage })
+	res.OverriddenBy = slices.DeleteFunc(res.OverriddenBy, func(k string) bool { return k == EnvSecureStorageConfigDir })
 	res.Warnings = nonNil(res.Warnings)
 	sortWarnings(res.Warnings)
 	return res, nil
@@ -88,7 +99,7 @@ func LaunchEnv(in Inputs, opts ResolveOptions) (res *LaunchResult, err error) {
 // launchFromPool picks a member as Pick does. When all have run out it is the first one that is not signed in to
 // another login than it is meant for.
 func (w *world) launchFromPool(pool, marker string, res *LaunchResult) error {
-	if err := w.homeReadable(); err != nil {
+	if err := w.claimsKnown(); err != nil {
 		return err
 	}
 	members, err := w.members(pool)
@@ -111,7 +122,7 @@ func (w *world) launchFromPool(pool, marker string, res *LaunchResult) error {
 	if *picked != DefaultName {
 		d = w.detected(w.account(*picked))
 	}
-	res.Account, res.EnvDelta = strp(d.Name), d.LaunchEnv
+	res.Account, res.EnvDelta = d.Name, d.LaunchEnv
 	res.OverriddenBy = w.overriddenBy(d.ConfigDir, false)
 	res.Warnings = append(res.Warnings, w.memberWarnings(*picked)...)
 	res.Warnings = append(res.Warnings, w.redirectWarnings(d.ConfigDir)...)
@@ -127,23 +138,33 @@ func (w *world) memberWarnings(name string) []Warning {
 	return append(out, loginWarnings(w.checkLogin(w.account(name), w.globalConfigPath(name)), "")...)
 }
 
-// ApplyEnv gives the environment to start Claude Code with, ready for [os/exec.Cmd.Env]: that of in with the change
-// made. The change comes from [LaunchEnv] or from an account of [Detect]. On Windows names compare without case.
-func ApplyEnv(in Inputs, change EnvDelta) []string {
-	same := func(a, b string) bool { return a == b || in.Platform == PlatformWin32 && fold(a) == fold(b) }
-	out := []string{}
-	for k, v := range in.Env {
-		replaced := slices.ContainsFunc(change.Unset, func(u string) bool { return same(u, k) })
-		for s := range change.Set {
-			replaced = replaced || same(s, k)
+// ApplyEnv makes a change to an environment in the form of [os.Environ] and gives it in that of [os/exec.Cmd.Env].
+// The change comes from [LaunchEnv] or from an account of [Detect]. platform is that of [Inputs]: on Windows names
+// compare without case. Every other entry stays as it is and in its order, also one that is not a variable.
+func ApplyEnv(platform string, env []string, change EnvDelta) []string {
+	norm := func(name string) string {
+		if platform == PlatformWin32 {
+			return fold(name)
 		}
-		if !replaced {
-			out = append(out, k+"="+v)
-		}
+		return name
+	}
+	changed := map[string]bool{}
+	set := make([]string, 0, len(change.Set))
+	for _, k := range change.Unset {
+		changed[norm(k)] = true
 	}
 	for k, v := range change.Set {
-		out = append(out, k+"="+v)
+		changed[norm(k)] = true
+		set = append(set, k+"="+v)
 	}
-	sort.Strings(out)
-	return out
+	sort.Strings(set)
+	out := make([]string, 0, len(env)+len(set))
+	for _, kv := range env {
+		// the names of Windows' own entries, such as =C:=C:\x, start with =
+		if name, _, ok := strings.Cut(kv, "="); ok && name != "" && changed[norm(name)] {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, set...)
 }

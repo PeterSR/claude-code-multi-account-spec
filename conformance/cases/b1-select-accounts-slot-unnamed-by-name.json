@@ -1,0 +1,73 @@
+{
+  "id": "b1-select-accounts-slot-unnamed-by-name",
+  "description": "default is the home in the slot by its own path",
+  "spec": [
+    "B1 selectAccounts"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.claude.json": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json"
+    }
+  },
+  "op": {
+    "name": "select_accounts",
+    "args": {
+      "names": [
+        "default"
+      ]
+    }
+  },
+  "expect": {
+    "result": {
+      "accounts": [
+        {
+          "name": "default",
+          "home": "h.aaaaaaaaaaaa",
+          "kind": "managed",
+          "aliases": [
+            "default"
+          ],
+          "configDir": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa",
+          "globalConfig": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json",
+          "login": {
+            "accountUuid": "11111111-1111-4111-8111-111111111111",
+            "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+          },
+          "key": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa",
+          "launchEnv": {
+            "set": {
+              "CLAUDE_CONFIG_DIR": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+            },
+            "unset": [
+              "CLAUDE_CODE_MULTI_ACCOUNT",
+              "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+              "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

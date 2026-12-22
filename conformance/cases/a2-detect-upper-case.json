@@ -1,6 +1,6 @@
 {
   "id": "a2-detect-upper-case",
-  "description": "a name with upper case letters is foreign",
+  "description": "a name with upper case letters is no name",
   "spec": [
     "A2 detect"
   ],
@@ -97,7 +97,7 @@
         {
           "name": null,
           "home": null,
-          "kind": "foreign",
+          "kind": "custom",
           "aliases": [],
           "configDir": "/home/p/.claude-clientA",
           "globalConfig": "/home/p/.claude-clientA/.claude.json",
@@ -144,6 +144,7 @@
         }
       },
       "unavailable": [],
+      "complete": true,
       "warnings": []
     }
   }

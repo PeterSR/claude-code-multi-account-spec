@@ -37,7 +37,7 @@ OPS = {
     'locate_session': {'id', 'accounts'}, 'sessions_for_all': {'cwd'},
     'plan_move': {'ref', 'to'}, 'move_session': {'ref', 'to', 'force'}, 'hops_of': {'ref'}, 'ancestors': {'ref'},
     'limit_from_status_line': {'payload'},
-    'limit_from_usage': {'usage'}, 'select_accounts': {'names'},
+    'limit_from_usage': {'usage'}, 'select_accounts': {'names', 'logins'},
     'mark_limited': {'name', 'resolve', 'entry'},
     'clear_limited': {'name', 'window', 'model'},
     'available': {'name', 'model'},
@@ -48,9 +48,9 @@ OPS = {
     'slot': set(),
     'adopt': {'name', 'force', 'exemptPids'},
     'activate': {'name', 'force', 'exemptPids'},
-    'detect': {'logins'}, 'launch_env': set(), 'apply_env': {'env', 'change'}, 'config_dir_key': {'dir'},
+    'detect': {'logins'}, 'launch_env': set(), 'apply_env': {'env', 'change'}, 'config_dir_key': {'dir'}, 'account_at': {'dir', 'logins'},
 }
-# these also take an account from detect in place of a name: 'current' or a key
+# these also take an account in place of a name: detect ('current' or a key) or at (a directory for accountAt)
 TAKES_ACCOUNT = {'login', 'identity', 'usage', 'credentials', 'limits', 'available', 'available_at', 'mark_limited', 'clear_limited', 'live_sessions', 'sessions_for'}
 OP_REQUIRED = {
     'canonical_path': {'name'}, 'map_config_dir': {'value'}, 'parse_marker': {'path'}, 'create': {'name'},
@@ -65,7 +65,7 @@ OP_REQUIRED = {
     'limit_from_status_line': {'payload'},
     'limit_from_usage': {'usage'}, 'select_accounts': set(), 'publish_usage': {'login', 'report'}, 'resolve_reference': {'ref'},
     'add_alias': {'ref', 'alias'}, 'rename_alias': {'alias', 'to'}, 'remove_alias': {'alias'}, 'confirm_login': {'ref'},
-    'apply_env': {'env', 'change'}, 'config_dir_key': {'dir'},
+    'apply_env': {'env', 'change'}, 'config_dir_key': {'dir'}, 'account_at': {'dir'},
 }
 WRITE_OPS = {'add_alias', 'rename_alias', 'remove_alias', 'confirm_login', 'create', 'publish_usage', 'move_session', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim'}
 OPTIONS_KEYS = {'trustRepoMarkers', 'ignoreHookEnv', 'ceilingDirs', 'canCreateSymlinks', 'userName'}
@@ -74,9 +74,9 @@ ERROR_CODES = {'CLAUDE_NOT_FOUND', 'CWD_UNAVAILABLE', 'ALIAS_CONFLICT', 'LAST_AL
     'MARKER_INVALID', 'CLAIM_CONFLICT', 'SPEC_FILE_INVALID', 'SESSION_LIVE', 'SESSION_EXISTS', 'SLOT_UNSUPPORTED',
     'SESSION_NOT_FOUND', 'SLOT_STATE', 'LOCK_BUSY', 'SESSION_DIVERGED', 'INVALID_SESSION_REF',
 }
-WARNING_CODES = {'NAME_NOT_USABLE', 'CONFIG_DIR_REDIRECTED', 'ACCOUNT_UNAVAILABLE', 'DEFAULT_UNUSED', 'CWD_UNAVAILABLE', 'LOGIN_MISMATCH', 'LOGIN_UNKNOWN', 'CANDIDATE_UNAVAILABLE', 'ENV_NOT_APPLIED', 'EMPTY_ENV', 'NON_CANONICAL_CONFIG_DIR', 'NOT_A_DIRECTORY', 'MARKER_IGNORED_IN_REPO', 'RESERVED_NAME'}
+WARNING_CODES = {'LISTING_FAILED', 'CONFIG_DIR_MISSING', 'NAME_NOT_USABLE', 'CONFIG_DIR_REDIRECTED', 'ACCOUNT_UNAVAILABLE', 'DEFAULT_UNUSED', 'CWD_UNAVAILABLE', 'LOGIN_MISMATCH', 'LOGIN_UNKNOWN', 'CANDIDATE_UNAVAILABLE', 'ENV_NOT_APPLIED', 'EMPTY_ENV', 'NON_CANONICAL_CONFIG_DIR', 'NOT_A_DIRECTORY', 'MARKER_IGNORED_IN_REPO', 'RESERVED_NAME'}
 ENTRY_TYPES = {'dir', 'file', 'symlink', 'junction', 'fifo', 'device'}
-ENTRY_FIELDS = {'type', 'content', 'contentBase64', 'mode', 'target', 'inode', 'dev', 'unreadable', 'mtime'}
+ENTRY_FIELDS = {'type', 'content', 'contentBase64', 'mode', 'target', 'inode', 'dev', 'unreadable', 'unlistable', 'mtime'}
 EXPECTFS_FIELDS = {'type', 'mode', 'content', 'target', 'contentJson'}
 RFC3339 = re.compile(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$')
 RFC3339_FRAC = re.compile(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$')
@@ -220,6 +220,8 @@ def check_case(path, problems):
             bad('%r: mtime must be RFC 3339 UTC (up to 3 fractional digits)' % p)
         if e.get('unreadable') not in (None, True, False):
             bad('%r: unreadable must be a bool' % p)
+        if 'unlistable' in e and not (t == 'dir' and e['unlistable'] is True):
+            bad('%r: unlistable is true, on a dir' % p)
         # ancestors that are keys must be dirs
         root, comps = split(plat, p)
         sep = '\\' if plat == 'win32' else '/'
@@ -244,10 +246,11 @@ def check_case(path, problems):
         if n not in OPS:
             bad('unknown op %r' % n)
         else:
-            by_account = 'detect' in opd['args'] and n in TAKES_ACCOUNT
-            if by_account and ('name' in opd['args'] or not isinstance(opd['args']['detect'], str)):
-                bad('detect stands in place of name and is a string')
-            extra = set(opd['args']) - OPS[n] - ({'detect'} if by_account else set())
+            given = [k for k in ('name', 'detect', 'at') if k in opd['args']]
+            by_account = n in TAKES_ACCOUNT and given[-1:] not in ([], ['name'])
+            if by_account and (len(given) > 1 or not isinstance(opd['args'][given[0]], str)):
+                bad('detect and at stand in place of name and are strings')
+            extra = set(opd['args']) - OPS[n] - ({'detect', 'at'} if by_account else set())
             if extra:
                 bad('op %s has unknown args %s' % (n, sorted(extra)))
             missing = OP_REQUIRED.get(n, set()) - set(opd['args']) - ({'name'} if by_account else set())
@@ -282,8 +285,11 @@ def check_case(path, problems):
             elif isinstance(x, list):
                 if key == 'warnings':
                     for w in x:
-                        if w not in WARNING_CODES:
-                            bad('unknown warning code %r' % (w,))
+                        code = w.get('code') if isinstance(w, dict) else w
+                        if code not in WARNING_CODES:
+                            bad('unknown warning code %r' % (code,))
+                        if (code == 'CONFIG_DIR_REDIRECTED') != (isinstance(w, dict) and set(w) == {'code', 'target'}):
+                            bad('CONFIG_DIR_REDIRECTED is written {code, target}, the others as a code: %r' % (w,))
                 for v in x:
                     walk(v)
         walk(ex['result'])

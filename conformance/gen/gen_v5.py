@@ -81,7 +81,7 @@ def go_plain(unset=()):
 
 
 def go_dir(dir, name=None):
-    """The change that starts Claude Code on a directory. A managed home and a foreign directory have no name to give."""
+    """The change that starts Claude Code on a directory. A managed home and a custom directory have no name to give."""
     if name:
         return {'set': {'CLAUDE_CONFIG_DIR': dir, 'CLAUDE_CODE_MULTI_ACCOUNT': name}, 'unset': ['CLAUDE_CODE_MULTI_ACCOUNT_SOURCE', 'CLAUDE_SECURESTORAGE_CONFIG_DIR']}
     return {'set': {'CLAUDE_CONFIG_DIR': dir}, 'unset': ['CLAUDE_CODE_MULTI_ACCOUNT', 'CLAUDE_CODE_MULTI_ACCOUNT_SOURCE', 'CLAUDE_SECURESTORAGE_CONFIG_DIR']}
@@ -91,9 +91,9 @@ NONE = {'set': {}, 'unset': ['CLAUDE_SECURESTORAGE_CONFIG_DIR']}
 
 
 def entry(name=None, login=None, plat='linux', id=None, dir=None, **k):
-    """An account as detect gives it: default, plain, managed (with id) or foreign (without a name)."""
+    """An account as detect gives it: default, plain, managed (with id) or custom (without a name)."""
     w = W(plat)
-    kind = 'managed' if id else 'default' if name == 'default' else 'plain' if name else 'foreign'
+    kind = 'managed' if id else 'default' if name == 'default' else 'plain' if name else 'custom'
     dir = dir or (hdir(id, plat) if id else w('.claude') if name == 'default' else w('.claude-' + (name or '')))
     e = {'name': name, 'home': id, 'kind': kind, 'aliases': [name] if name and name != id else [], 'configDir': dir,
          'globalConfig': w('.claude.json') if name == 'default' and not id else w.j(dir, '.claude.json'), 'login': login, 'key': dir,
@@ -109,13 +109,20 @@ def gone(name, state, plat='linux', id=None, dir=None, **k):
 SAME = object()
 
 
-def detect(id, desc, fs, accounts, current=SAME, unavailable=(), warnings=(), args=None, sec='A2 detect', **kw):
+def redirected(to):
+    return {'code': 'CONFIG_DIR_REDIRECTED', 'target': to}
+
+
+REDIRECT = redirected('/srv/s')
+
+
+def detect(id, desc, fs, accounts, current=SAME, unavailable=(), warnings=(), args=None, sec='A2 detect', complete=None, **kw):
     """current is the first account when left out."""
     if isinstance(accounts, dict):
         x = accounts
     else:
         x = ok({'accounts': list(accounts), 'current': (accounts[0] if accounts else None) if current is SAME else current,
-                'unavailable': list(unavailable), 'warnings': list(warnings)})
+                'unavailable': list(unavailable), 'complete': not unavailable if complete is None else complete, 'warnings': list(warnings)})
     mk('a2-detect-' + id, desc, sec, op('detect', **(args or {})), x, fs=fs, **kw)
 
 
@@ -189,9 +196,9 @@ detect('config-dir-alias', 'the link of a managed home', home(ID1, 'work', login
        entry('work', LG1, id=ID1, configDir=wl('.claude-work'), globalConfig=wl('.claude-work', '.claude.json'), launchEnv=go_dir(wl('.claude-work'))),
        env={'CLAUDE_CONFIG_DIR': wl('.claude-work')})
 detect('config-dir-unnamed-home', 'a managed home without a name', {**DEF, **home(ID1, login=LG2)}, [E, entry(ID1, LG2, id=ID1)], entry(ID1, LG2, id=ID1), env={'CLAUDE_CONFIG_DIR': hdir(ID1)})
-detect('config-dir-foreign-empty', 'a foreign directory needs no evidence either', {**DEF, '/srv/cc': D()}, [E, entry(dir='/srv/cc')], entry(dir='/srv/cc'), env={'CLAUDE_CONFIG_DIR': '/srv/cc'})
+detect('config-dir-custom-empty', 'a custom directory needs no evidence either', {**DEF, '/srv/cc': D()}, [E, entry(dir='/srv/cc')], entry(dir='/srv/cc'), env={'CLAUDE_CONFIG_DIR': '/srv/cc'})
 for i, v in (('missing', '/srv/gone'), ('relative', 'srv/cc'), ('dangling', '/srv/l'), ('loop', '/srv/loop'), ('file', '/srv/f'), ('under-file', '/srv/f/x')):
-    detect('config-dir-' + i, 'CLAUDE_CONFIG_DIR names no directory', {**DEF, '/srv/l': L('/mnt/x'), '/srv/loop': L('/srv/loop'), '/srv/f': F('')}, [E], None, env={'CLAUDE_CONFIG_DIR': v})
+    detect('config-dir-' + i, 'CLAUDE_CONFIG_DIR names no directory', {**DEF, '/srv/l': L('/mnt/x'), '/srv/loop': L('/srv/loop'), '/srv/f': F('')}, [E], None, warnings=['CONFIG_DIR_MISSING'], env={'CLAUDE_CONFIG_DIR': v})
 detect('config-dir-empty', 'an empty CLAUDE_CONFIG_DIR is unset', DEF, [E], env={'CLAUDE_CONFIG_DIR': ''})
 detect('config-dir-missing-alone', 'nothing but a CLAUDE_CONFIG_DIR that is not there', {}, err('CLAUDE_NOT_FOUND', wl('.claude')), env={'CLAUDE_CONFIG_DIR': '/srv/gone'})
 detect('config-dir-closed', 'a directory that cannot be looked into is current and unavailable', {**DEF, '/srv/cc': D(unreadable=True)}, [E], entry(dir='/srv/cc'),
@@ -200,7 +207,7 @@ detect('config-dir-behind-closed', 'nor when its parent cannot', {**DEF, '/srv':
        [gone(None, 'unreadable', dir='/srv/cc')], env={'CLAUDE_CONFIG_DIR': '/srv/cc'})
 detect('config-dir-closed-named', 'a named one keeps its name', {**DEF, wl('.claude-work'): D(unreadable=True)}, [E], entry('work', launchEnv=go_dir(wl('.claude-work'))),
        [gone('work', 'unreadable')], env={'CLAUDE_CONFIG_DIR': wl('.claude-work')})
-detect('config-dir-foreign-by-case', 'a directory whose name has upper case', {**DEF, wl('.claude-clientA', '.claude.json'): gconf(LG2)}, [E, entry(None, LG2, dir=wl('.claude-clientA'))],
+detect('config-dir-custom-by-case', 'a directory whose name has upper case', {**DEF, wl('.claude-clientA', '.claude.json'): gconf(LG2)}, [E, entry(None, LG2, dir=wl('.claude-clientA'))],
        entry(None, LG2, dir=wl('.claude-clientA')), env={'CLAUDE_CONFIG_DIR': wl('.claude-clientA')})
 detect('stale-name', 'CLAUDE_CODE_MULTI_ACCOUNT is not looked at', DEF, [E], env={'CLAUDE_CODE_MULTI_ACCOUNT': 'gone'})
 WC = wd('.claude-WORK')
@@ -210,7 +217,7 @@ detect('config-dir-other-case', 'another spelling on a case-insensitive file sys
 # names
 detect('only-named', 'only named accounts: plain claude has not been used', plain('work', LG2), [entry('work', LG2)], None)
 detect('unnamed-home', 'a managed home without a name comes after the others', {**DOCS, **home(ID1, login=LG3)}, [E, entry('work', LG2), entry(ID1, LG3, id=ID1)])
-detect('upper-case', 'a name with upper case letters is foreign', {**DOCS, wl('.claude-clientA', '.claude.json'): gconf(LG3), wl('.claude-Empty'): D()},
+detect('upper-case', 'a name with upper case letters is no name', {**DOCS, wl('.claude-clientA', '.claude.json'): gconf(LG3), wl('.claude-Empty'): D()},
        [E, entry('work', LG2), entry(None, LG3, dir=wl('.claude-clientA'))])
 detect('unusable-names', 'any other name gives a warning', {**DEF, wl('.claude-work.bak', '.claude.json'): F('{}'), wl('.claude-' + 'a' * 33, '.claude.json'): F('{}'), wl('.claude-empty.bak'): D()},
        [E], warnings=['NAME_NOT_USABLE', 'NAME_NOT_USABLE'])
@@ -227,12 +234,12 @@ detect('closed', 'a directory without permissions', {**DEF, wl('.claude-mem'): D
 detect('closed-default', 'also ~/.claude', {wl('.claude'): D(unreadable=True), wl('.claude.json'): gconf(LG1)}, [], E, [gone('default', 'unreadable')])
 detect('closed-homes', 'managed homes with and without a name', {**DEF, wl('.claude-work'): L(hdir(ID1)), hdir(ID1): D(unreadable=True), hdir(ID2): D(unreadable=True)}, [E],
        unavailable=[gone('work', 'unreadable', id=ID1), gone(ID2, 'unreadable', id=ID2)])
-detect('closed-upper-case', 'a foreign one too, others are left out', {**DEF, wl('.claude-clientA'): D(unreadable=True), wl('.claude-x.bak'): D(unreadable=True)}, [E],
+detect('closed-upper-case', 'a custom one too, others are left out', {**DEF, wl('.claude-clientA'): D(unreadable=True), wl('.claude-x.bak'): D(unreadable=True)}, [E],
        unavailable=[gone(None, 'unreadable', dir=wl('.claude-clientA'))])
 detect('loop', 'a link to itself', {**DEF, wl('.claude-work'): L(wl('.claude-work'))}, [E], unavailable=[gone('work', 'dangling')])
 detect('conflict', 'one name for two directories', {**home(ID1, 'work', plat='darwin', login=LG1), **plain('work', LG2, 'darwin')}, [entry(ID1, LG1, 'darwin', id=ID1)], None,
        [gone('work', 'conflict', 'darwin')], plat='darwin')
-detect('homes-closed', 'the homes directory cannot be read', {**DEF, DATA['linux'] + '/homes': D(unreadable=True)}, err('IO_ERROR', DATA['linux'] + '/homes'))
+detect('homes-closed', 'the homes directory cannot be read', {**DEF, DATA['linux'] + '/homes': D(unreadable=True)}, [E], warnings=['LISTING_FAILED'], complete=False)
 detect('home-closed', 'the home directory cannot be read', {wl(): D(unreadable=True)}, err('IO_ERROR', wl()))
 detect('cwd-gone', 'the working directory does not matter', DEF, [E], cwd=GONE)
 
@@ -250,7 +257,7 @@ def redirect(to, *dir):
     return {wl(*dir, 'settings.json'): F(jd({'env': {'CLAUDE_CONFIG_DIR': to}}))}
 
 
-detect('redirected', 'the settings of an account send its sessions elsewhere', {**DOCS, **redirect('/srv/s', '.claude-work')}, [E, entry('work', LG2)], warnings=['CONFIG_DIR_REDIRECTED'])
+detect('redirected', 'the settings of an account send its sessions elsewhere', {**DOCS, **redirect('/srv/s', '.claude-work')}, [E, entry('work', LG2)], warnings=[REDIRECT])
 detect('redirected-to-itself', 'to itself is nothing to tell', {**DOCS, **redirect(wl('.claude-work') + '/', '.claude-work')}, [E, entry('work', LG2)])
 detect('redirected-empty', 'nor is an empty value', {**DOCS, **redirect('', '.claude-work')}, [E, entry('work', LG2)])
 detect('no-logins', 'without the logins no file is read', {**DOCS, **redirect('/srv/s', '.claude-work')}, [entry('default'), entry('work')], args={'logins': False})
@@ -261,6 +268,22 @@ detect('home-is-link', 'the home directory is itself a link', {'/data/p': D(), '
         entry('work', LG2, dir='/home/q/.claude-work', key='/data/p/.claude-work')], home='/home/q', nohome=True)
 detect('win32', 'on Windows, with a junction', {**plain('default', LG1, 'win32'), 'D:\\cc\\.claude.json': gconf(LG2), ww('.claude-work'): J('D:\\cc')},
        [entry('default', LG1, 'win32'), entry('work', LG2, 'win32', key='D:\\cc')], plat='win32')
+
+
+# ----- the earlier cases of selectAccounts: an account is described as detect does
+def names_of(c, dir):
+    pre = W(c['platform'])('.claude')
+    found = {k.split(W(c['platform']).sep)[3] for k in c['fs'] if k.startswith(pre) and not k.startswith(pre + '.')}
+    return sorted(n.removeprefix('.claude').removeprefix('-') or 'default' for n in found if follow(c, W(c['platform'])(n)) == dir)
+
+
+for c in CASES.values():
+    if c['op']['name'] == 'select_accounts' and 'result' in c['expect']:
+        for a in c['expect']['result']['accounts']:
+            dir = follow(c, a['configDir']) or a['configDir']
+            plain_claude = a['name'] == 'default'
+            a.update(kind='managed' if a['home'] else 'default' if plain_claude else 'plain', aliases=names_of(c, dir) or (['default'] if plain_claude else []), key=dir,
+                     launchEnv=go_plain() if plain_claude else go_dir(a['configDir'], None if a['home'] else a['name']))
 
 
 # ----- configDirKey
@@ -320,7 +343,7 @@ fails('error-marker', 'a marker for an account that is not there', err('ACCOUNT_
 start('config-dir', 'CLAUDE_CONFIG_DIR is set: nothing to change', 'work', 'config-dir', NONE, DOCS, env=env(dir=wl('.claude-work')))
 start('config-dir-secure-storage', 'but the variable that would take the login from another directory goes', 'work', 'config-dir', NONE, DOCS,
       env=env(dir=wl('.claude-work'), CLAUDE_SECURESTORAGE_CONFIG_DIR='/x'))
-start('config-dir-foreign', 'a directory of its own has no name', None, 'config-dir', NONE, {'/srv/cc/.claude.json': gconf(LG1)}, env=env(dir='/srv/cc'), warnings=['NON_CANONICAL_CONFIG_DIR'])
+start('config-dir-custom', 'a directory of its own has no name', None, 'config-dir', NONE, {'/srv/cc/.claude.json': gconf(LG1)}, env=env(dir='/srv/cc'), warnings=['NON_CANONICAL_CONFIG_DIR'])
 start('config-dir-devcontainer', 'and ~/.claude is default', 'default', 'config-dir', NONE, INNER, env=env(dir=wl('.claude')), warnings=['NON_CANONICAL_CONFIG_DIR'])
 # the slot
 SLOTTED = {**home(ID1, 'work', login=LG1), **SLOT}
@@ -378,7 +401,7 @@ start('nothing-missing-drive', 'the drive of an account that claims the director
 start('nothing-closed-directory', 'a directory of another tool without permissions stops nothing', 'default', 'default', NONE, {**DEF, wl('.claude-mem'): D(unreadable=True)}, warnings=['ACCOUNT_UNAVAILABLE'])
 start('name-missing-drive', 'no warning when the environment decides', 'default', 'env', go_plain(), {**DEF, wl('.claude-work'): L('/mnt/work')}, env=env(name='default'))
 start('overridden', 'what still replaces the login', 'default', 'default', NONE, DEF, env=env(ANTHROPIC_API_KEY='k', CLAUDE_SECURESTORAGE_CONFIG_DIR='/x'), over=['ANTHROPIC_API_KEY'])
-start('redirected', 'the settings of the account send its sessions elsewhere', 'work', 'env', GO_WORK, {**DOCS, **redirect('/srv/s', '.claude-work')}, env=env(name='work'), warnings=['CONFIG_DIR_REDIRECTED'])
+start('redirected', 'the settings of the account send its sessions elsewhere', 'work', 'env', GO_WORK, {**DOCS, **redirect('/srv/s', '.claude-work')}, env=env(name='work'), warnings=[REDIRECT])
 # a hook's variables
 HOOK = env(dir=wl('.claude-job'), name='job', by='hook')
 IGN = {'opts': {'ignoreHookEnv': True}}
@@ -419,12 +442,12 @@ mk('a4-cwd-gone-two-accounts', 'with two it is an error', 'A4 Resolution', op('r
 res('cwd-gone-env', 'unless the environment decides', DOCS, {'source': 'env'}, cwd=GONE, env=env(name='default'))
 res('closed-directory', 'a directory of another tool without permissions stops nothing', {**DEF, wl('.claude-mem'): D(unreadable=True)}, {})
 res('closed-homes', 'nor do managed homes', {**DEF, wl('.claude-work'): L(hdir(ID1)), hdir(ID1): D(unreadable=True), hdir(ID2): D(unreadable=True)}, {})
-res('redirected', 'the settings send the sessions elsewhere', {**DEF, **redirect('/srv/s', '.claude')}, {'warnings': ['CONFIG_DIR_REDIRECTED']})
+res('redirected', 'the settings send the sessions elsewhere', {**DEF, **redirect('/srv/s', '.claude')}, {'warnings': [REDIRECT]})
 mk('a4-closed-account-by-name', 'an account without permissions by name', 'A4 Resolution', op('resolve'), err('ACCOUNT_UNAVAILABLE', wl('.claude-work')), fs={wl('.claude-work'): D(unreadable=True)}, env=env(name='work'))
 
 mk('a4-redirected-foreign', 'also those of a foreign directory', 'A4 Resolution', op('resolve'),
    ok({'account': None, 'home': None, 'pool': None, 'configDir': '/srv/cc', 'canonical': False, 'reason': 'foreign', 'source': 'config-dir', 'matchedPath': None, 'exists': True, 'aliasOf': None,
-       'candidates': [], 'applied': True, 'globalConfig': '/srv/cc/.claude.json', 'launchEnv': None, 'overriddenBy': [], 'ignoredMarkers': [], 'warnings': ['CONFIG_DIR_REDIRECTED', 'NON_CANONICAL_CONFIG_DIR']}),
+       'candidates': [], 'applied': True, 'globalConfig': '/srv/cc/.claude.json', 'launchEnv': None, 'overriddenBy': [], 'ignoredMarkers': [], 'warnings': [redirected('relative'), 'NON_CANONICAL_CONFIG_DIR']}),
    fs={'/srv/cc/settings.json': F(jd({'env': {'CLAUDE_CONFIG_DIR': 'relative'}}))}, env=env(dir='/srv/cc'))
 mk('a4-map-closed-home', 'a managed home without a name that cannot be looked into', 'A4 step 1', op('map_config_dir', value=hdir(ID1)),
    ok({'account': None, 'canonical': False, 'reason': 'foreign', 'warnings': ['NON_CANONICAL_CONFIG_DIR']}), fs={hdir(ID1): D(unreadable=True)})
@@ -449,7 +472,7 @@ found('a2-discover-closed', 'a directory without permissions is listed with its 
 found('a2-discover-one-name-counts', 'the evidence belongs to the directory and not to a name', {**plain('default'), '/srv/w/.config.json': F('{}'), wl('.claude-abc'): L('/srv/w'), wl('.claude-work'): L('/srv/w')},
       acc('abc', hasG=True), acc('work', hasG=True, aliasOf='abc'))
 REDIRECTED = acc('work', hasG=True)
-REDIRECTED['warnings'] = ['CONFIG_DIR_REDIRECTED']
+REDIRECTED['warnings'] = [REDIRECT]
 found('a2-discover-redirected', 'a warning at the account', {**plain('default'), wl('.claude-work', '.claude.json'): F('{}'), **redirect('/srv/s', '.claude-work')}, REDIRECTED)
 mk('a2-discover-default-dangling', 'a dangling ~/.claude has that state', 'A2 Discovery', op('discover'), ok({'accounts': [acc('default', state='dangling')], 'conflicts': [], 'warnings': []}),
    fs={wl('.claude'): L('/mnt/c')})
@@ -459,17 +482,13 @@ homes('a2-homes-evidence', 'only what has been used, and what cannot be looked i
       hm('default', login=LG1), hm('work', state='unreadable'), hm(ID1, id=ID1, aliases=[], state='unreadable'))
 
 
-def select(id, desc, fs, names, x, **kw):
-    mk('b1-select-accounts-' + id, desc, 'B1 selectAccounts', op('select_accounts', **({} if names is None else {'names': names})), ok({'accounts': x}) if isinstance(x, list) else x, fs=fs, **kw)
+def select(id, desc, fs, names, x, args=None, **kw):
+    mk('b1-select-accounts-' + id, desc, 'B1 selectAccounts', op('select_accounts', **({} if names is None else {'names': names}), **(args or {})), ok({'accounts': x}) if isinstance(x, list) else x, fs=fs, **kw)
 
 
-def sel5(e):
-    return {k: e[k] for k in ('name', 'home', 'configDir', 'globalConfig', 'login')}
-
-
-select('evidence', 'other tools are left out', {**DOCS, **OTHERS}, None, [sel5(E), sel5(entry('work', LG2))])
-select('new-by-name', 'an account that is named is not checked', {**DEF, wl('.claude-work'): D()}, ['work'], [sel5(entry('work'))])
-select('linked', 'an account that only plain claude has used', LINKED, None, [sel5(LW)])
+select('evidence', 'other tools are left out', {**DOCS, **OTHERS}, None, [E, entry('work', LG2)])
+select('new-by-name', 'an account that is named is not checked', {**DEF, wl('.claude-work'): D()}, ['work'], [entry('work')])
+select('linked', 'an account that only plain claude has used', LINKED, None, [LW])
 select('default-closed', 'default by name when it cannot be looked into', {wl('.claude'): D(unreadable=True)}, ['default'], err('ACCOUNT_UNAVAILABLE', wl('.claude')))
 
 SID = '0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b'
@@ -498,8 +517,8 @@ mk('b4-sessions-for-all-evidence', 'an account that Claude Code has not run on i
 
 
 # ----- an account from detect in place of a name
-def given(id, desc, o, x, fs, which='current', efs=None, **kw):
-    mk('b1-account-' + id, desc, 'B1 Accounts as arguments', op(o.pop('op'), detect=which, **o), ok(x) if not isinstance(x, dict) or 'error' not in x else x, fs=fs, expectFs=efs, **kw)
+def given(id, desc, o, x, fs, which='current', efs=None, at=None, **kw):
+    mk('b1-account-' + id, desc, 'B1 Accounts as arguments', op(o.pop('op'), **({'at': at} if at else {'detect': which}), **o), ok(x) if not isinstance(x, dict) or 'error' not in x else x, fs=fs, expectFs=efs, **kw)
 
 
 USED = {'cachedUsageUtilization': {'fetchedAtMs': 1791287400000, 'accountUuid': A1, 'utilization': {'five_hour': {'utilization': 12, 'resets_at': None}}}}
@@ -511,7 +530,7 @@ IDENT = {'emailAddress': None, 'accountUuid': A1, 'organizationName': None, 'org
 for i, fs, e in (
         ('devcontainer', {wl('.claude', '.claude.json'): gconf(LG1, **USED)}, env(dir=wl('.claude'))),
         ('linked', {**LINKED, wl('.claude.json'): gconf(LG1, **USED)}, {}),
-        ('foreign', {**plain('default', LG3), '/srv/cc/.claude.json': gconf(LG1, **USED)}, env(dir='/srv/cc'))):
+        ('custom', {**plain('default', LG3), '/srv/cc/.claude.json': gconf(LG1, **USED)}, env(dir='/srv/cc'))):
     given('login-' + i, 'who is signed in there', {'op': 'login'}, LG1, fs, env=e)
     given('identity-' + i, 'and its details', {'op': 'identity'}, IDENT, fs, env=e)
     given('usage-' + i, 'the usage Claude Code wrote there', {'op': 'usage'}, USAGE, fs, env=e)
@@ -525,10 +544,10 @@ for i, fs, e in (
 HAS = {'sessions/7.json': F(jd({'pid': 7, 'sessionId': SID, 'procStart': 'T1', 'pidDomain': 'host-1'})), 'projects/-home-p/' + SID + '.jsonl': F(''),
        '.credentials.json': F(jd({'claudeAiOauth': {'accessToken': 'at', 'refreshToken': 'rt', 'expiresAt': 1791306000000, 'scopes': [], 'subscriptionType': 'max', 'rateLimitTier': None}})), '.claude.json': F('{}')}
 CC = {'/srv/cc/' + k: v for k, v in HAS.items()}
-given('live-sessions-foreign', 'sessions that run on a foreign directory', {'op': 'live_sessions'}, {'sessions': [{'pid': 7, 'sessionId': SID, 'status': 'live'}]}, CC, env=env(dir='/srv/cc'),
+given('live-sessions-custom', 'sessions that run on a custom directory', {'op': 'live_sessions'}, {'sessions': [{'pid': 7, 'sessionId': SID, 'status': 'live'}]}, CC, env=env(dir='/srv/cc'),
       processes={'7': {'procStart': 'T1', 'pidDomain': 'host-1'}})
-given('sessions-for-foreign', 'the sessions of a directory', {'op': 'sessions_for', 'cwd': '/home/p'}, {'sessions': [{'id': SID, 'mtime': '2026-10-06T12:00:00.000Z'}]}, CC, env=env(dir='/srv/cc'))
-given('credentials-foreign', 'the stored credentials', {'op': 'credentials'},
+given('sessions-for-custom', 'the sessions of a directory', {'op': 'sessions_for', 'cwd': '/home/p'}, {'sessions': [{'id': SID, 'mtime': '2026-10-06T12:00:00.000Z'}]}, CC, env=env(dir='/srv/cc'))
+given('credentials-custom', 'the stored credentials', {'op': 'credentials'},
       {'source': 'file', 'path': '/srv/cc/.credentials.json', 'accessToken': 'at', 'expiresAt': '2026-10-06T17:00:00.000Z', 'expired': False, 'scopes': [], 'subscriptionType': 'max', 'rateLimitTier': None},
       CC, env=env(dir='/srv/cc'))
 given('mark-limited-signed-out', 'without a login the limit is kept in the directory', {'op': 'mark_limited', 'entry': LIMIT}, {'limits': [{**LIMIT, 'updatedAt': NOW}]}, {'/srv/cc': D()}, env=env(dir='/srv/cc'),
@@ -596,7 +615,7 @@ start('pool-login-unknown', 'the login of the member cannot be checked', 'work',
 start('pool-reserved', 'the member has a reserved name', 'profiles', 'marker-file', go_dir(wl('.claude-profiles'), 'profiles'),
       {**DEF, **plain('profiles', spec={'pool': 'team'}), **marker('@team')}, warnings=['RESERVED_NAME'], cwd=CW)
 start('pool-settings', 'what replaces the login and moves the sessions is in the settings of the member', 'work', 'marker-file', GO_WORK,
-      {**POOL, wl('.claude-work', 'settings.json'): F(jd({'env': {'ANTHROPIC_API_KEY': 'k', 'CLAUDE_CONFIG_DIR': '/srv/s'}}))}, ['work', 'job'], warnings=['CONFIG_DIR_REDIRECTED'], over=['ANTHROPIC_API_KEY'], cwd=CW)
+      {**POOL, wl('.claude-work', 'settings.json'): F(jd({'env': {'ANTHROPIC_API_KEY': 'k', 'CLAUDE_CONFIG_DIR': '/srv/s'}}))}, ['work', 'job'], warnings=[REDIRECT], over=['ANTHROPIC_API_KEY'], cwd=CW)
 start('pool-slot-unnamed', 'default in a pool, in a slot, by the path of the home', 'default', 'marker-file', go_dir(hdir(ID1)),
       {**home(ID1, login=LG1, spec={'pool': 'team'}), **SLOT, **marker('@team')}, cwd=CW)
 fails('pool-home-closed', 'the members of a pool cannot be read', err('IO_ERROR', wl()), {wl(): D(unreadable=True), '/srv/proj/.' + N: F('@team\n')}, cwd='/srv/proj')
@@ -644,7 +663,7 @@ detect('devcontainer-slot', 'in a managed slot the entry keeps what it has', SLO
 start('config-dir-linked', '~/.claude is the account it leads to', 'work', 'config-dir', NONE, LINKED, ['default'], env=env(dir=wl('.claude')), warnings=['NON_CANONICAL_CONFIG_DIR'])
 start('config-dir-slot', 'in the slot too', 'work', 'config-dir', NONE, SLOTTED, ['default'], env=env(dir=wl('.claude')), warnings=['NON_CANONICAL_CONFIG_DIR'])
 detect('under-file', 'a link to a path below a file leads nowhere', {**DEF, '/srv/f': F(''), wl('.claude-work'): L('/srv/f/x')}, [E], unavailable=[gone('work', 'dangling', key='/srv/f/x')])
-detect('upper-case-twice', 'a foreign directory once', {**DEF, wl('.claude-Work', '.claude.json'): gconf(LG2), wl('.claude-WORK'): L(wl('.claude-Work'))},
+detect('upper-case-twice', 'a custom directory once', {**DEF, wl('.claude-Work', '.claude.json'): gconf(LG2), wl('.claude-WORK'): L(wl('.claude-Work'))},
        [E, entry(None, LG2, dir=wl('.claude-WORK'), key=wl('.claude-Work'))])
 detect('config-dir-closed-home', 'a home without a name has no aliases', {**DEF, hdir(ID1): D(unreadable=True)}, [E], entry(ID1, id=ID1),
        [gone(ID1, 'unreadable', id=ID1)], env={'CLAUDE_CONFIG_DIR': hdir(ID1)})
@@ -682,7 +701,7 @@ creds('linux-linked', 'and the file by the path plain claude uses', LINKED, None
 detect('config-dir-link-to-unnamed-home', 'another path to it: its id is its name', {**DEF, **home(ID1, login=LG2), '/srv/l': L(hdir(ID1))}, [E, entry(ID1, LG2, id=ID1)],
        entry(ID1, LG2, id=ID1, configDir='/srv/l', globalConfig='/srv/l/.claude.json', launchEnv=go_dir('/srv/l')), env={'CLAUDE_CONFIG_DIR': '/srv/l'})
 
-detect('foreign-order', '~/.claude-default is sorted among the other foreign directories',
+detect('custom-order', '~/.claude-default is sorted among the other custom directories',
        {**DEF, wl('.claude-projX', '.claude.json'): F('{}'), wl('.claude-default', '.claude.json'): F('{}'), wl('.claude-clientA', '.claude.json'): F('{}')},
        [E, entry(dir=wl('.claude-clientA')), entry(dir=wl('.claude-default')), entry(dir=wl('.claude-projX'))])
 
@@ -697,3 +716,171 @@ mk('b7-adopt-default-not-reserved', 'nor be adopted as', 'B7', op('adopt', name=
 mk('a4-home-marker-list-closed-home', 'a later entry that cannot be looked into, after one by account', 'A4 Marker parsing', op('resolve'),
    ok(rr(wl, 'work', 'marker-file', MARK, home=None, candidates=[F1, ID2], warnings=['CANDIDATE_UNAVAILABLE'])),
    fs={**plain('work', LG1), hdir(ID2): D(unreadable=True), **marker(F1 + ', ' + ID2)}, cwd=CW)
+
+# ----- one description of an account: selectAccounts gives what detect gives
+IN_DC = {'env': {'CLAUDE_CONFIG_DIR': wl('.claude')}}
+DC_LINKED = {wl('.claude'): L(wl('.claude-work')), wl('.claude-work', '.claude.json'): gconf(LG1)}
+DCL = entry('work', LG1, aliases=ALIASES, globalConfig=wl('.claude', '.claude.json'), launchEnv=go_dir(wl('.claude'), 'work'))
+select('devcontainer', 'the login that is in use, as in detect', INNER, None, [DC], **IN_DC)
+select('devcontainer-by-name', 'also when it is named', {**INNER, **DEF, wl('.claude.json'): gconf(LG2)}, ['default'], [DC], **IN_DC)
+select('devcontainer-linked-by-name', 'also when ~/.claude is a link to it', DC_LINKED, ['work'], [DCL], **IN_DC)
+select('devcontainer-slot-by-name', 'not in a managed slot, where it is one file', SLOTTED, ['work'], [WS], **IN_DC)
+select('linked-by-name', 'an account that only plain claude has used', LINKED, ['work'], [LW])
+select('slot-unnamed-by-name', 'default is the home in the slot by its own path', {**home(ID1, login=LG1), **SLOT}, ['default'], [entry('default', LG1, id=ID1)])
+select('no-logins', 'without the logins', DOCS, None, [entry('default'), entry('work')], args={'logins': False})
+select('no-logins-by-login', 'a login that is asked for is still looked up', DOCS, [LG2['accountUuid'] + '.' + LG2['organizationUuid']], [entry('work')], args={'logins': False})
+select('config-dir-custom', 'a custom directory that this runs on is not one of them', {**DEF, '/srv/cc/.claude.json': gconf(LG2)}, None, [E], env={'CLAUDE_CONFIG_DIR': '/srv/cc'})
+select('no-home', 'no home directory: nothing', {}, None, [], nohome=True)
+
+# ----- what cannot be listed
+UNLISTED = {wl(): D(unlistable=True)}
+HOMES = DATA['linux'] + '/homes'
+detect('home-unlistable', 'default is found without listing the home directory', {**DOCS, **UNLISTED}, [E], warnings=['LISTING_FAILED'], complete=False)
+detect('home-unlistable-config-dir', 'and what this runs on', {**DEF, **UNLISTED, '/srv/cc/.claude.json': gconf(LG2)}, [E, entry(None, LG2, dir='/srv/cc')], entry(None, LG2, dir='/srv/cc'),
+       warnings=['LISTING_FAILED'], complete=False, env={'CLAUDE_CONFIG_DIR': '/srv/cc'})
+detect('home-unlistable-homes', 'managed homes by their ids, since their names are not known', {**DEF, **UNLISTED, **home(ID1, 'work', login=LG2)}, [E, entry(ID1, LG2, id=ID1)],
+       warnings=['LISTING_FAILED'], complete=False)
+detect('home-unlistable-nothing', 'nothing found, and that does not mean that there is nothing', {**plain('work', LG2), **UNLISTED}, err('IO_ERROR', wl()))
+detect('home-unlistable-closed-default', 'default is there and cannot be looked into', {**UNLISTED, wl('.claude'): D(unreadable=True)}, [], entry('default'), [gone('default', 'unreadable')],
+       warnings=['LISTING_FAILED'], complete=False)
+detect('home-closed-config-dir', 'a home directory that cannot even be entered', {wl(): D(unreadable=True), '/srv/cc/.claude.json': gconf(LG2)}, [entry(None, LG2, dir='/srv/cc')],
+       unavailable=[gone('default', 'unreadable')], warnings=['LISTING_FAILED', 'LISTING_FAILED'], env={'CLAUDE_CONFIG_DIR': '/srv/cc'})
+detect('home-closed-config-dir-inside', 'a CLAUDE_CONFIG_DIR inside it says as little', {wl(): D(unreadable=True)}, err('IO_ERROR', wl()), env={'CLAUDE_CONFIG_DIR': wl('.claude-work')})
+detect('homes-closed-nothing', 'the homes directory alone', {HOMES: D(unreadable=True)}, err('IO_ERROR', HOMES))
+detect('homes-closed-named', 'a named home in it is known and unavailable', {HOMES: D(unreadable=True), wl('.claude-work'): L(hdir(ID1))}, [], None, [gone('work', 'unreadable', id=ID1)], warnings=['LISTING_FAILED'])
+detect('homes-unlistable', 'named homes are still found', {**DEF, HOMES: D(unlistable=True), **home(ID1, 'work', login=LG2)}, [E, entry('work', LG2, id=ID1)], warnings=['LISTING_FAILED'], complete=False)
+detect('homes-is-file', 'a file in its place is no homes directory', {**DEF, HOMES: F('')}, [E])
+AFILES = DATA['darwin'] + '/aliases'
+detect('aliases-unlistable', 'on macOS the names are in another directory', {**plain('default', LG1, 'darwin'), **home(ID1, 'work', plat='darwin', login=LG2), AFILES: D(unlistable=True)},
+       [entry('default', LG1, 'darwin'), entry(ID1, LG2, 'darwin', id=ID1)], warnings=['LISTING_FAILED'], complete=False, plat='darwin')
+select('home-unlistable', 'a list cannot say that something is missing', {**DOCS, **UNLISTED}, None, err('IO_ERROR', wl()))
+select('home-unlistable-by-name', 'default needs no list', {**DOCS, **UNLISTED}, ['default'], [E])
+select('homes-unlistable', 'nor do the names', {**DEF, HOMES: D(unlistable=True), **home(ID1, 'work', login=LG2)}, None, [E, entry('work', LG2, id=ID1)])
+select('aliases-unlistable', 'which are in two places on macOS', {**plain('default', LG1, 'darwin'), AFILES: D(unlistable=True)}, None, err('IO_ERROR', AFILES), plat='darwin')
+for i, fs, bad, plat in (('home', {**DOCS, **UNLISTED}, wl(), 'linux'), ('homes', {**DEF, HOMES: D(unlistable=True)}, HOMES, 'linux'), ('aliases', {**plain('default', LG1, 'darwin'), AFILES: D(unlistable=True)}, AFILES, 'darwin')):
+    mk('a2-homes-' + i + '-unlistable', 'homes is a list too', 'A2 homes', op('homes'), err('IO_ERROR', bad), fs=fs, plat=plat)
+found('a2-discover-home-unlistable', 'list gives what it finds and says so', {**plain('default'), wl('.claude-work', '.claude.json'): F('{}'), **UNLISTED}, warnings=['LISTING_FAILED'])
+found('a2-discover-aliases-unlistable', 'on macOS also for the alias files', {**plain('default', plat='darwin'), AFILES: D(unlistable=True)}, plat='darwin', warnings=['LISTING_FAILED'])
+found('a2-discover-homes-unlistable', 'a home without a name is not in list, so nothing is missing', {**plain('default'), HOMES: D(unlistable=True)})
+fails('home-unlistable', 'claims that cannot be found', err('IO_ERROR', wl()), {**DEF, **UNLISTED})
+fails('aliases-unlistable', 'also those of accounts whose names are files', err('IO_ERROR', AFILES), {**plain('default', LG1, 'darwin'), AFILES: D(unlistable=True)}, plat='darwin')
+start('home-unlistable-marker', 'a marker decides before claims are searched', 'default', 'marker-file', go_plain(), {**DEF, **UNLISTED, '/srv/proj/.' + N: F('default\n')}, cwd='/srv/proj')
+
+# ----- the second name of a directory
+detect('config-dir-second-name', 'current has the name of the path, the list the first one', {**DEF, **plain('work', LG2), wl('.claude-abc'): L(wl('.claude-work'))},
+       [E, entry('abc', LG2, aliases=['abc', 'work'], key=wl('.claude-work'))], entry('work', LG2, aliases=['abc', 'work']), env={'CLAUDE_CONFIG_DIR': wl('.claude-work')})
+detect('config-dir-new-second-name', 'also when it is in the list only because this runs on it', {**DEF, wl('.claude-work'): D(), wl('.claude-abc'): L(wl('.claude-work'))},
+       [E, entry('abc', aliases=['abc', 'work'], key=wl('.claude-work'))], entry('work', aliases=['abc', 'work']), env={'CLAUDE_CONFIG_DIR': wl('.claude-work')})
+detect('config-dir-closed-linked', 'a named directory that ~/.claude leads to goes before default', {wl('.claude'): L(wl('.claude-work')), wl('.claude-work'): D(unreadable=True)}, [],
+       entry('work', aliases=ALIASES, launchEnv=go_dir(wl('.claude-work'))), [gone('default', 'unreadable', key=wl('.claude-work')), gone('work', 'unreadable')], env={'CLAUDE_CONFIG_DIR': wl('.claude-work')})
+detect('devcontainer-missing', 'CLAUDE_CONFIG_DIR is ~/.claude and that is not there yet', {wl('.claude.json'): gconf(LG1)}, [E], None, warnings=['CONFIG_DIR_MISSING'], **IN_DC)
+
+
+# ----- accountAt
+def account_at(id, desc, dir, x, fs, args=None, **kw):
+    mk('a2-account-at-' + id, desc, 'A2 accountAt', op('account_at', dir=dir, **(args or {})), ok(x) if 'name' in x else x, fs=fs, **kw)
+
+
+CLOSED_WORK = {**DEF, wl('.claude-work'): D(unreadable=True)}
+account_at('default', 'the path of ~/.claude is never exported', wl('.claude'), E, DOCS)
+account_at('default-config-dir', 'unless this process has it set', wl('.claude'), DC, INNER, **IN_DC)
+account_at('default-missing', 'also when it is not there', wl('.claude'), entry('default'), {})
+account_at('default-dangling', 'or leads nowhere', wl('.claude'), entry('default', LG1, key='/mnt/c'), {wl('.claude'): L('/mnt/c'), wl('.claude.json'): gconf(LG1)})
+account_at('default-target-missing', 'by the path it leads to as well', '/mnt/c', entry('default', LG1, key='/mnt/c'), {wl('.claude'): L('/mnt/c'), wl('.claude.json'): gconf(LG1)})
+account_at('default-closed', 'or cannot be looked into', wl('.claude'), E, {wl('.claude'): D(unreadable=True), wl('.claude.json'): gconf(LG1)})
+account_at('default-link', 'by a link to it', '/srv/l', E, {**DEF, '/srv/l': L(wl('.claude'))})
+account_at('default-link-missing', 'also when that is not there', '/srv/l', entry('default'), {'/srv/l': L(wl('.claude'))})
+account_at('default-other-case', 'in another spelling', wd('.CLAUDE'), entry('default', plat='darwin'), {}, plat='darwin')
+account_at('default-linked', 'the account that ~/.claude leads to', wl('.claude'), LW, LINKED)
+account_at('default-slot', 'the account in the slot', wl('.claude'), WS, SLOTTED)
+account_at('plain', 'a listed account', wl('.claude-work'), entry('work', LG2), DOCS)
+account_at('plain-not-normalised', 'by any spelling of its path', wl('x') + '/../.claude-work//', entry('work', LG2), DOCS)
+account_at('plain-new', 'one that has not been used', wl('.claude-new'), entry('new'), {**DEF, wl('.claude-new'): D()})
+account_at('plain-second-name', 'by its second name', wl('.claude-work'), entry('abc', LG2, aliases=['abc', 'work'], key=wl('.claude-work')), {**DEF, **plain('work', LG2), wl('.claude-abc'): L(wl('.claude-work'))})
+account_at('alias', 'the link of a managed home gives the home', wl('.claude-work'), entry('work', LG1, id=ID1), home(ID1, 'work', login=LG1))
+account_at('unnamed-home', 'a managed home without a name', hdir(ID1), entry(ID1, LG1, id=ID1), home(ID1, login=LG1))
+account_at('missing-home', 'a managed home that is gone is a path like any other', hdir(ID1), entry(dir=hdir(ID1)), DEF)
+account_at('missing', 'a directory that is not there has no name', wl('.claude-gone'), entry(dir=wl('.claude-gone')), DEF)
+account_at('custom', 'a directory elsewhere', '/srv/cc', entry(None, LG2, dir='/srv/cc'), {**DEF, '/srv/cc/.claude.json': gconf(LG2)})
+account_at('custom-as-given', 'the path is kept as given, as Claude Code would get it', '/srv/cc/', entry(None, LG2, dir='/srv/cc/', globalConfig='/srv/cc/.claude.json', key='/srv/cc'), {'/srv/cc/.claude.json': gconf(LG2)})
+account_at('custom-current', 'the one this runs on', '/srv/cc', entry(None, LG2, dir='/srv/cc'), {'/srv/cc/.claude.json': gconf(LG2)}, env={'CLAUDE_CONFIG_DIR': '/srv/cc'})
+account_at('custom-other-current', 'this process runs on another', '/srv/cc', entry(None, LG2, dir='/srv/cc'), {**INNER, '/srv/cc/.claude.json': gconf(LG2)}, **IN_DC)
+account_at('upper-case', 'a directory whose name does not fit', wl('.claude-clientA'), entry(None, LG2, dir=wl('.claude-clientA')), {**DEF, wl('.claude-clientA', '.claude.json'): gconf(LG2)})
+account_at('unusable-name', 'also one that detect does not list', BAK, entry(None, LG2, dir=BAK), {**DEF, wl('.claude-work.bak', '.claude.json'): gconf(LG2)})
+account_at('file', 'not a directory at all', '/srv/f', entry(dir='/srv/f'), {'/srv/f': F('')})
+account_at('unavailable', 'an account whose drive is missing keeps its name', wl('.claude-work'), entry('work', key='/mnt/work', launchEnv=go_dir(wl('.claude-work'))), {**DEF, wl('.claude-work'): L('/mnt/work')})
+account_at('unavailable-target', 'by the path on the drive too', '/mnt/work', entry('work', key='/mnt/work', launchEnv=go_dir(wl('.claude-work'))), {**DEF, wl('.claude-work'): L('/mnt/work')})
+account_at('unavailable-linked', 'also when ~/.claude leads to it', wl('.claude-work'), entry('work', aliases=ALIASES, key='/mnt/work', launchEnv=go_dir(wl('.claude-work'))),
+           {wl('.claude'): L(wl('.claude-work')), wl('.claude-work'): L('/mnt/work')})
+account_at('default-to-closed-custom', 'default goes before a directory without a name', wl('.claude-Big'), entry('default', key=wl('.claude-Big')),
+           {wl('.claude'): L(wl('.claude-Big')), wl('.claude-Big'): D(unreadable=True)})
+account_at('same-directory', 'another path to the same directory, by device and inode', '/srv/cc', entry('work', LG2), {**DEF, wl('.claude-work'): D(inode=7), '/srv/cc': D(inode=7), wl('.claude-work', '.claude.json'): gconf(LG2)})
+account_at('unavailable-home', 'and a managed home', hdir(ID1), entry('work', id=ID1), {**DEF, wl('.claude-work'): L(hdir(ID1))})
+account_at('unavailable-closed', 'one that cannot be looked into', wl('.claude-work'), entry('work', launchEnv=go_dir(wl('.claude-work'))), CLOSED_WORK)
+account_at('home-unlistable', 'the name may be missing when the names cannot be listed', wl('.claude-work'), entry(None, LG2, dir=wl('.claude-work')), {**DOCS, **UNLISTED})
+account_at('nothing-here', 'where Claude Code has not been used', '/srv/cc', entry(dir='/srv/cc'), {})
+account_at('no-logins', 'without the login', wl('.claude-work'), entry('work'), DOCS, {'logins': False})
+account_at('relative', 'a relative path', 'srv/cc', err('INVALID_ENTRY', None), DEF)
+account_at('win32-junction', 'on Windows, by the target of a junction', 'D:\\cc', entry('work', LG2, 'win32', key='D:\\cc'), {'D:\\cc\\.claude.json': gconf(LG2), ww('.claude-work'): J('D:\\cc')}, plat='win32')
+
+# ----- the kind custom: what works without a name
+AT = '/srv/cc'
+CUSTOM = {**DEF, AT + '/.claude.json': gconf(LG2)}
+given('at-login', 'an account from accountAt', {'op': 'login'}, LG2, CUSTOM, at=AT)
+given('at-identity', 'and its details', {'op': 'identity'}, {**IDENT, 'accountUuid': A1, 'organizationUuid': O2}, CUSTOM, at=AT)
+given('at-usage', 'its usage', {'op': 'usage'}, USAGE, {**CUSTOM, AT + '/.claude.json': gconf(LG1, **USED)}, at=AT)
+given('at-limits', 'its limits', {'op': 'limits'}, {'limits': [{**LIMIT, 'reason': None, 'updatedBy': None, 'updatedAt': None}]}, {**CUSTOM, AT + '/.claude.json': gconf(LG1), **LIMITED}, at=AT)
+given('at-mark-limited', 'kept per login', {'op': 'mark_limited', 'entry': LIMIT}, {'limits': [new]}, {AT + '/.claude.json': gconf(LG1)}, at=AT, efs={STATE1: {'contentJson': {'version': 1, **LG1, 'limits': [new]}}})
+given('at-clear-limited', 'and removed', {'op': 'clear_limited', 'window': 'five_hour', 'model': None}, {'limits': []}, {AT + '/.claude.json': gconf(LG1), **LIMITED}, at=AT,
+      efs={STATE1: {'contentJson': {'version': 1, **LG1, 'limits': []}}})
+given('at-available', 'whether it can be used', {'op': 'available'}, {'available': False}, {AT + '/.claude.json': gconf(LG1), **LIMITED}, at=AT)
+given('at-available-at', 'and when', {'op': 'available_at'}, {'availableAt': '2026-10-06T15:00:00Z'}, {AT + '/.claude.json': gconf(LG1), **LIMITED}, at=AT)
+given('at-live-sessions', 'what runs there', {'op': 'live_sessions'}, {'sessions': [{'pid': 7, 'sessionId': SID, 'status': 'live'}]}, CC, at=AT, processes={'7': {'procStart': 'T1', 'pidDomain': 'host-1'}})
+given('at-sessions-for', 'its sessions', {'op': 'sessions_for', 'cwd': '/home/p'}, {'sessions': [{'id': SID, 'mtime': '2026-10-06T12:00:00.000Z'}]}, CC, at=AT)
+given('at-credentials', 'the stored credentials', {'op': 'credentials'},
+      {'source': 'file', 'path': AT + '/.credentials.json', 'accessToken': 'at', 'expiresAt': '2026-10-06T17:00:00.000Z', 'expired': False, 'scopes': [], 'subscriptionType': 'max', 'rateLimitTier': None}, CC, at=AT)
+given('at-missing', 'a directory that is not there has no login', {'op': 'login'}, None, DEF, at='/srv/gone')
+
+
+def kind(id, desc, o, x, fs=CUSTOM, **kw):
+    if isinstance(o, str):
+        o = op(o)
+    mk('a2-kind-' + id, desc, 'A1 Setups of your own', o, x, fs=fs, **kw)
+
+
+NO_NAME = err('INVALID_NAME', None)
+WITH_SPEC = {**CUSTOM, AT + '/' + SF: F(spec(directories=['~/proj'], pool='team')), CW: D()}
+IN_AT = {'env': {'CLAUDE_CONFIG_DIR': AT}}
+kind('custom-claim', 'a path is no reference: it cannot claim', op('claim', name=AT, dir='/srv/a'), NO_NAME)
+kind('custom-claim-in-file', 'and a claim in its spec file does not count', 'resolve', ok(rr(wl, 'default', 'default', home=None)), WITH_SPEC, cwd=CW)
+kind('custom-marker', 'a marker cannot name it', 'resolve', err('MARKER_INVALID', MARK), {**CUSTOM, **marker(AT)}, cwd=CW)
+kind('custom-variable', 'nor can the variable', 'resolve', NO_NAME, env=env(name=AT))
+kind('custom-pool', 'it is in no pool, also when this runs on it', op('pool_members', pool='team'), ok({'members': []}), WITH_SPEC, **IN_AT)
+kind('custom-login-reference', 'nor is it found by its login', op('resolve_reference', ref=LG2['accountUuid'] + '.' + LG2['organizationUuid']), err('ACCOUNT_NOT_FOUND', None), **IN_AT)
+MOVABLE = {**CUSTOM, **plain('work', LG3), AT + '/projects/-home-p/' + SID + '.jsonl': F(''), **at('work')}
+kind('custom-move-from', 'a session cannot be moved from it', op('plan_move', ref=AT + ':' + SID, to='work'), err('INVALID_SESSION_REF', None), MOVABLE, **IN_AT)
+kind('custom-move-to', 'nor to it', op('plan_move', ref='work:' + SID, to=AT), NO_NAME, MOVABLE, **IN_AT)
+kind('custom-handover-from', 'nor copied from it', op('handover_session', **{'id': SID, 'from': AT, 'to': 'work'}), NO_NAME, MOVABLE)
+kind('custom-handover-to', 'nor to it', op('handover_session', **{'id': SID, 'from': 'work', 'to': AT}), NO_NAME, MOVABLE)
+kind('custom-locate', 'a session in it is not found by its id', op('locate_session', id=SID), ok({'entries': []}), {**CUSTOM, AT + '/projects/-home-p/' + SID + '.jsonl': F('')}, **IN_AT)
+kind('custom-slot', 'it cannot be in the slot', op('activate', name=AT), NO_NAME)
+kind('custom-alias', 'nor get a name', op('add_alias', ref=AT, alias='job'), NO_NAME)
+kind('custom-rename', 'or another one', op('rename_alias', alias=AT, to='job'), NO_NAME)
+# a link in the home directory makes it a plain account
+JOB = {**CUSTOM, wl('.claude-job'): L(AT)}
+PJ = entry('job', LG2, key=AT)
+detect('custom-linked', 'with a link in the home directory it is a plain account', JOB, [E, PJ])
+account_at('custom-linked', 'its path means that account', AT, PJ, JOB)
+kind('custom-linked-claim', 'it can claim', op('claim', name='job', dir='/srv/a'), ok({'directories': ['/srv/a']}), JOB, expectFs={AT + '/' + SF: {'contentJson': {'version': 1, 'directories': ['/srv/a']}}})
+start('custom-linked-claim', 'and the claim starts it through the link', 'job', 'claim', GO_JOB, {**JOB, AT + '/' + SF: F(spec(directories=['~/proj'])), CW: D()}, cwd=CW)
+start('custom-linked-pool', 'be in a pool', 'job', 'marker-file', GO_JOB, {**JOB, AT + '/' + SF: F(spec(pool='team')), **marker('@team')}, cwd=CW)
+where('custom-linked', 'its sessions are found', {**JOB, AT + '/projects/-home-p/' + SID + '.jsonl': F('')}, None, 'job')
+kind('custom-linked-handover', 'and can be copied to another account', op('handover_session', **{'id': SID, 'from': 'job', 'to': 'default'}),
+     ok({'copied': ['projects/-home-p/' + SID + '.jsonl'], 'skipped': []}), {**JOB, AT + '/projects/-home-p/' + SID + '.jsonl': F('')}, expectFs={wl('.claude', 'projects', '-home-p', SID + '.jsonl'): {'type': 'file'}})
+DJOB = {AT + '/.claude.json': gconf(LG2), wd('.claude-job'): L(AT)}
+mk('b1-cred-darwin-custom-linked', 'on macOS the keychain item is that of the link and not of the path', 'B1', op('credential_locations', name='job'),
+   ok({'locations': [{'keychain': {'service': 'Claude Code-credentials-' + hashlib.sha256(wd('.claude-job').encode()).hexdigest()[:8], 'account': 'user'}}, {'file': wd('.claude-job', '.credentials.json')}]}),
+   fs=DJOB, plat='darwin', env={'USER': 'user'})
+
+# ----- applyEnv
+apply('win32-drive', "Windows' own entries stay", {'=C:': 'C:\\x', 'A': '1'}, {'set': {}, 'unset': ['A']}, {'=C:': 'C:\\x'}, 'win32')

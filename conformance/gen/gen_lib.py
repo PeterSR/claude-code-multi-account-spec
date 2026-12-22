@@ -27,6 +27,7 @@ class W:
 
 
 def D(**k):
+    """A directory. unreadable: nothing in it can be reached. unlistable: only its entries cannot be listed."""
     return dict(type='dir', **k)
 
 

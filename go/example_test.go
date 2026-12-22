@@ -2,6 +2,7 @@ package multiaccount_test
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 
 	multiaccount "github.com/PeterSR/claude-code-multi-account-spec/go"
@@ -35,6 +36,6 @@ func ExampleLaunchEnv() {
 		return
 	}
 	cmd := exec.Command("claude")
-	cmd.Env = multiaccount.ApplyEnv(in, launch.EnvDelta)
+	cmd.Env = multiaccount.ApplyEnv(in.Platform, os.Environ(), launch.EnvDelta)
 	fmt.Println(cmd.Path)
 }

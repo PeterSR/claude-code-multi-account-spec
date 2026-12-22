@@ -1,0 +1,59 @@
+{
+  "id": "a2-account-at-plain-new",
+  "description": "one that has not been used",
+  "spec": [
+    "A2 accountAt"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude-new": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "account_at",
+    "args": {
+      "dir": "/home/p/.claude-new"
+    }
+  },
+  "expect": {
+    "result": {
+      "name": "new",
+      "home": null,
+      "kind": "plain",
+      "aliases": [
+        "new"
+      ],
+      "configDir": "/home/p/.claude-new",
+      "globalConfig": "/home/p/.claude-new/.claude.json",
+      "login": null,
+      "key": "/home/p/.claude-new",
+      "launchEnv": {
+        "set": {
+          "CLAUDE_CONFIG_DIR": "/home/p/.claude-new",
+          "CLAUDE_CODE_MULTI_ACCOUNT": "new"
+        },
+        "unset": [
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+        ]
+      }
+    }
+  }
+}

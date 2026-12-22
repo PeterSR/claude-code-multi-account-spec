@@ -32,9 +32,64 @@
     "args": {}
   },
   "expect": {
-    "error": {
-      "code": "IO_ERROR",
-      "path": "/home/p/.local/share/claude-code-multi-account/homes"
+    "result": {
+      "accounts": [
+        {
+          "name": "default",
+          "home": null,
+          "kind": "default",
+          "aliases": [
+            "default"
+          ],
+          "configDir": "/home/p/.claude",
+          "globalConfig": "/home/p/.claude.json",
+          "login": {
+            "accountUuid": "11111111-1111-4111-8111-111111111111",
+            "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+          },
+          "key": "/home/p/.claude",
+          "launchEnv": {
+            "set": {
+              "CLAUDE_CODE_MULTI_ACCOUNT": "default"
+            },
+            "unset": [
+              "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+              "CLAUDE_CONFIG_DIR",
+              "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+            ]
+          }
+        }
+      ],
+      "current": {
+        "name": "default",
+        "home": null,
+        "kind": "default",
+        "aliases": [
+          "default"
+        ],
+        "configDir": "/home/p/.claude",
+        "globalConfig": "/home/p/.claude.json",
+        "login": {
+          "accountUuid": "11111111-1111-4111-8111-111111111111",
+          "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        },
+        "key": "/home/p/.claude",
+        "launchEnv": {
+          "set": {
+            "CLAUDE_CODE_MULTI_ACCOUNT": "default"
+          },
+          "unset": [
+            "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+            "CLAUDE_CONFIG_DIR",
+            "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+          ]
+        }
+      },
+      "unavailable": [],
+      "complete": false,
+      "warnings": [
+        "LISTING_FAILED"
+      ]
     }
   }
 }

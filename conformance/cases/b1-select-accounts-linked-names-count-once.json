@@ -42,14 +42,45 @@
           "configDir": "/home/p/.claude",
           "globalConfig": "/home/p/.claude.json",
           "login": null,
-          "home": null
+          "home": null,
+          "kind": "default",
+          "aliases": [
+            "default"
+          ],
+          "key": "/home/p/.claude",
+          "launchEnv": {
+            "set": {
+              "CLAUDE_CODE_MULTI_ACCOUNT": "default"
+            },
+            "unset": [
+              "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+              "CLAUDE_CONFIG_DIR",
+              "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+            ]
+          }
         },
         {
           "name": "abc",
           "configDir": "/home/p/.claude-abc",
           "globalConfig": "/home/p/.claude-abc/.claude.json",
           "login": null,
-          "home": null
+          "home": null,
+          "kind": "plain",
+          "aliases": [
+            "abc",
+            "zed"
+          ],
+          "key": "/home/p/.claude-zed",
+          "launchEnv": {
+            "set": {
+              "CLAUDE_CONFIG_DIR": "/home/p/.claude-abc",
+              "CLAUDE_CODE_MULTI_ACCOUNT": "abc"
+            },
+            "unset": [
+              "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+              "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+            ]
+          }
         }
       ]
     }

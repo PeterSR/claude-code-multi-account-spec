@@ -16,10 +16,13 @@ const (
 	EnvConfigDir    = "CLAUDE_CONFIG_DIR"
 	EnvMultiAccount = "CLAUDE_CODE_MULTI_ACCOUNT"
 	EnvSource       = "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE"
-	MarkerFileName  = ".claude-code-multi-account"
-	SpecFileName    = ".claude-code-multi-account.json"
-	StateFileName   = ".claude-code-multi-account-state.json"
-	sourceHookValue = "hook"
+	// EnvSecureStorageConfigDir is a variable of Claude Code that takes the login from another directory (A1). Every
+	// change to start an account unsets it.
+	EnvSecureStorageConfigDir = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+	MarkerFileName            = ".claude-code-multi-account"
+	SpecFileName              = ".claude-code-multi-account.json"
+	StateFileName             = ".claude-code-multi-account-state.json"
+	sourceHookValue           = "hook"
 )
 
 // Resolution is the result of Resolve (A4 Result). Nullable fields are pointers.
@@ -240,7 +243,7 @@ func (w *world) usable(ref string) bool {
 func (w *world) walk(opts ResolveOptions, warnings []Warning) (*Resolution, error) {
 	if w.in.Cwd == "" {
 		// a deleted working directory: markers and claims cannot be looked up
-		if err := w.homeReadable(); err != nil {
+		if err := w.claimsKnown(); err != nil {
 			return nil, err
 		}
 		if len(w.counted()) > 1 {
@@ -312,7 +315,7 @@ func (w *world) walk(opts ResolveOptions, warnings []Warning) (*Resolution, erro
 		}
 		if !claimsLoaded {
 			claimsLoaded = true
-			if err := w.homeReadable(); err != nil {
+			if err := w.claimsKnown(); err != nil {
 				return nil, err
 			}
 			for _, a := range w.listAccounts() {

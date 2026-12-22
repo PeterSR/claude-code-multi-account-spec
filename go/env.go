@@ -34,10 +34,7 @@ var authClearable = []string{
 
 var truthyOnlyVars = []string{"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"}
 
-const (
-	envSecureStorage = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
-	envCustomOAuth   = "CLAUDE_CODE_CUSTOM_OAUTH_URL"
-)
+const envCustomOAuth = "CLAUDE_CODE_CUSTOM_OAUTH_URL"
 
 // startedAs is the name of the account that Claude Code is started on for name. One that only plain claude has
 // used is started as plain claude, since it is signed out by its path (A2).
@@ -50,7 +47,7 @@ func (w *world) startedAs(name string) string {
 
 func (w *world) launchEnv(name string, clear bool) EnvDelta {
 	name = w.startedAs(name)
-	d := EnvDelta{Set: map[string]string{EnvMultiAccount: name}, Unset: []string{EnvConfigDir, EnvSource, envSecureStorage}}
+	d := EnvDelta{Set: map[string]string{EnvMultiAccount: name}, Unset: []string{EnvConfigDir, EnvSource, EnvSecureStorageConfigDir}}
 	if name != DefaultName {
 		d = w.launchDelta(name, w.configHome(name))
 	}
@@ -62,9 +59,9 @@ func (w *world) launchEnv(name string, clear bool) EnvDelta {
 }
 
 // launchDelta starts Claude Code on a directory by its path. The path of a managed home already says which home it
-// is, and an alias would be wrong after a rename, so its name is left out, as is that of a foreign directory.
+// is, and an alias would be wrong after a rename, so its name is left out, and a custom directory has none.
 func (w *world) launchDelta(name, dir string) EnvDelta {
-	d := EnvDelta{Set: map[string]string{EnvConfigDir: dir}, Unset: []string{EnvSource, envSecureStorage}}
+	d := EnvDelta{Set: map[string]string{EnvConfigDir: dir}, Unset: []string{EnvSource, EnvSecureStorageConfigDir}}
 	if _, managed := w.managedHome(dir); managed || name == "" {
 		d.Unset = append(d.Unset, EnvMultiAccount)
 	} else {
@@ -77,8 +74,8 @@ func (w *world) launchDelta(name, dir string) EnvDelta {
 // keptDelta starts Claude Code with the CLAUDE_CONFIG_DIR value v, which means the account mapped.
 func (w *world) keptDelta(mapped, v string) EnvDelta {
 	a := w.account(mapped)
-	if mapped == DefaultName && a.rep != nil {
-		a = a.rep
+	if mapped == DefaultName {
+		a = a.representative()
 	}
 	if a.home != "" {
 		return w.launchDelta("", v)
@@ -149,8 +146,8 @@ func (w *world) overriddenBy(cfg string, clear bool) []string {
 			out = append(out, k)
 		}
 	}
-	if _, ok := w.env[envSecureStorage]; ok {
-		out = append(out, envSecureStorage)
+	if _, ok := w.env[EnvSecureStorageConfigDir]; ok {
+		out = append(out, EnvSecureStorageConfigDir)
 	}
 	if w.env[envCustomOAuth] != "" {
 		out = append(out, envCustomOAuth)

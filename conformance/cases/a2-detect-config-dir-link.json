@@ -120,6 +120,7 @@
         }
       },
       "unavailable": [],
+      "complete": true,
       "warnings": []
     }
   }

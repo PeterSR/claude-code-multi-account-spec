@@ -31,7 +31,22 @@
           "configDir": "/home/p/.claude",
           "globalConfig": "/home/p/.claude.json",
           "login": null,
-          "home": null
+          "home": null,
+          "kind": "default",
+          "aliases": [
+            "default"
+          ],
+          "key": "/home/p/.claude",
+          "launchEnv": {
+            "set": {
+              "CLAUDE_CODE_MULTI_ACCOUNT": "default"
+            },
+            "unset": [
+              "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+              "CLAUDE_CONFIG_DIR",
+              "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+            ]
+          }
         }
       ]
     }
