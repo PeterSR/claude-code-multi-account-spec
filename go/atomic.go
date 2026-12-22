@@ -157,17 +157,22 @@ func isBusy(err error) bool {
 
 // underSlotLock runs fn, which takes a lock, with the lock of the slot held when that lock is in ~/.claude. That
 // directory can become another one while its path stays the same, and the lock of the slot prevents it. It is always taken
-// first. Where the home directory is not writable fn runs without it: nobody can take it there, and nobody can move
-// ~/.claude or make another link of it.
+// first. Where the home directory is not writable fn runs without it, as in a container that mounts only ~/.claude. But not
+// for a path through ~/.claude that is a link: somebody else can be able to switch it, such as a process outside a sandbox.
 func (w *world) underSlotLock(lock string, waited *time.Duration, fn func() error) error {
 	slot := w.slotLock()
-	if l, _ := w.slotPaths(); lock == "" || lock == slot || !w.sameDir(w.p.dirname(lock), l) {
+	l, _ := w.slotPaths()
+	dir := w.p.dirname(lock)
+	byPath := w.samePath(dir, l) // first, since a switch between the two looks of sameDir makes one path two directories
+	if lock == "" || lock == slot || !byPath && !w.sameDir(dir, l) {
 		return fn()
 	}
 	err := w.lock(slot, waited)
 	if err == nil {
 		defer w.unlock(slot)
 	} else if isBusy(err) || !isErrno(err, EACCES, EROFS) {
+		return err
+	} else if fi, no := w.lstatOrNil(l); byPath && (no != nil || fi != nil && fi.Type.IsLink()) {
 		return err
 	}
 	return fn()

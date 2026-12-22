@@ -444,3 +444,33 @@ func TestWritersWhereHomeIsNotWritable(t *testing.T) {
 	}
 	wantCode(t, func() error { _, err := Adopt(in, "new", SlotOptions{}); return err }(), CodeIOError, in.Home+"/.claude-slot.lock")
 }
+
+// A writer in a sandbox where the home directory is read-only, while somebody outside switches ~/.claude.
+func TestSwitchOutsideASandbox(t *testing.T) {
+	t.Parallel()
+	has := threeHomes()
+	has[hp+"/.claude"], has[hp+"/.claude.json"] = link(home1), link(home1+"/.claude.json")
+	has[home1+"/"+SpecFileName], has[home2+"/"+SpecFileName] = text(`{"version":1,"directories":["/one"]}`), text(`{"version":1,"directories":["/two"]}`)
+	spec := strings.TrimPrefix(home2, hp+"/") + "/" + SpecFileName
+	switched := func(in Inputs) error { _, err := Activate(in, "two", SlotOptions{}); return err }
+	for name, writer := range map[string]action{
+		"claim":        func(in Inputs) error { _, err := Claim(in, "default", "/x"); return err },
+		"confirmLogin": func(in Inputs) error { _, err := ConfirmLogin(in, "default"); return err },
+		"claim by its own name": func(in Inputs) error {
+			_, err := Claim(in, "work", "/x")
+			return err
+		},
+	} {
+		inside := func(in Inputs) error { in.FS = noSlotLock{in.FS, EROFS}; return writer(in) }
+		atEveryCall(t, has, inside, switched, 0, func(at string, got, _, _ outcome, _, onlyB map[string]string) {
+			if got.then != "ok" || got.tree[spec] != onlyB[spec] {
+				t.Errorf("%s, at %s: %s, %s, and the file of two is %s", name, at, got.first, got.then, got.tree[spec])
+			}
+			for p := range got.tree {
+				if strings.Contains(p, ".lock") || strings.Contains(p, ".tmp.") {
+					t.Errorf("%s, at %s: left over: %s", name, at, p)
+				}
+			}
+		})
+	}
+}

@@ -898,14 +898,17 @@ holds for every operation that takes a lock: that of a file (this section), of t
   what other accounts claim, the state of the slot, what is at the places it writes to or moves.
 - **A lock in `~/.claude` needs the slot lock too.** `~/.claude` can be a link, and `activate` and `adopt` make another directory of it
   while its path stays the same. The lock, the file that is read and the file that is written would then be in different homes. So an
-  operation whose lock is in `~/.claude`, by that path or by another one of the same directory (device and inode), takes
-  `~/.claude-slot.lock` (B7) first and the lock of its file second, holds both, and releases them in the other order. These are the
-  writers of the spec file, and of the state file in the account's directory (B5). The order is always the slot first, and `adopt` and
-  `activate` take no other lock, so nobody waits in a circle.
+  operation whose lock is in `~/.claude`, by that path (compared as text first) or by another one of the same directory (device and
+  inode), takes `~/.claude-slot.lock` (B7) first and the lock of its file second, holds both, and releases them in the other order. These
+  are the writers of the spec file, and of the state file in the account's directory (B5). The order is always the slot first, and `adopt`
+  and `activate` take no other lock, so nobody waits in a circle.
 - **Where the home directory is not writable, a writer goes on without the slot lock.** That is common in containers that mount only
-  `~/.claude`. When the slot lock cannot be made or taken over because of `EACCES`, `EPERM` or `EROFS`, only the lock of the file is taken.
-  Who cannot write there cannot move `~/.claude` or replace its link either. Any other error, and a lock that somebody holds, counts as
-  ever, and `adopt` and `activate` always need the slot lock.
+  `~/.claude`. When the slot lock cannot be made or taken over because of `EACCES`, `EPERM` or `EROFS`, only the lock of the file is
+  taken. The error stays when `~/.claude` is a link, or cannot be looked at (`lstat`, after the slot lock failed), and the path of the
+  lock is in it. Somebody else can be able to switch the link, such as a process outside a sandbox in which the home directory is
+  read-only. The account in the slot can be written there by its own name, whose path does not go through the link, and so by a name that
+  follows `~/.claude` (A2) when the account has a name of its own. Any other error, and a lock that somebody holds, counts as ever, and
+  `adopt` and `activate` always need the slot lock.
 - It makes all its checks again on that, in their order and with their errors. Nothing that was read before the lock is used any more,
   a listing or the time of the clock included.
 - The checks are also made before the lock, so that an operation that must fail does not wait or write. That look can fall in the middle of
