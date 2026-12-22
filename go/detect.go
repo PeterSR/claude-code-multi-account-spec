@@ -29,6 +29,10 @@ type DetectedAccount struct {
 	Key string `json:"key"`
 	// LaunchEnv is the change that starts Claude Code on this account.
 	LaunchEnv EnvDelta `json:"launchEnv"`
+	// State is about the directory: [StateOK], [StateUnreadable], or [StateMissing] when nothing is there, or a file, or
+	// a link that leads nowhere. Missing is normal for default and for a new account. For custom it means that Claude Code
+	// would start signed out in a new directory. Only [AccountAt] gives it, and it is empty elsewhere.
+	State string `json:"state,omitempty"`
 }
 
 func nullable(s string) any {
@@ -79,7 +83,11 @@ type Detected struct {
 	Accounts []DetectedAccount `json:"accounts"`
 	// Current is the account this process runs on, nil when it is on none. Its directory is in Accounts too, or
 	// in Unavailable. Its GlobalConfig, Login and LaunchEnv are the ones in use now.
-	Current     *DetectedAccount     `json:"current"`
+	Current *DetectedAccount `json:"current"`
+	// Default is what plain claude uses: what Current would be without CLAUDE_CONFIG_DIR. It is nil when plain claude
+	// has not been used. When CLAUDE_CONFIG_DIR means ~/.claude it is Current. It can be signed in to another login than the
+	// entry of Accounts with the same Key.
+	Default     *DetectedAccount     `json:"default"`
 	Unavailable []UnavailableAccount `json:"unavailable"`
 	// Complete says that everything could be listed, Unavailable is empty and CLAUDE_CONFIG_DIR does not name a
 	// missing directory. It says nothing about custom directories, except the one this process runs on.
@@ -129,6 +137,10 @@ func Detect(in Inputs, opts DetectOptions) (res *Detected, err error) {
 // A path that a link ~/.claude-<name> leads to is that account, and LaunchEnv starts it through the link. On macOS
 // the login belongs to the text of the path, so that is another keychain item than the one of dir.
 //
+// To keep a choice of an account, store the ConfigDir of an entry of Accounts of [Detect], and start with the LaunchEnv
+// that AccountAt gives for it then. For "whatever plain claude uses" store that choice and not a path, and take
+// Default of [Detect].
+//
 // It looks for all accounts each time. For many paths, compare [ConfigDirKey] with the keys from Detect first.
 func AccountAt(in Inputs, dir string, opts DetectOptions) (res *DetectedAccount, err error) {
 	defer func() { err = ioErr(err) }()
@@ -138,6 +150,13 @@ func AccountAt(in Inputs, dir string, opts DetectOptions) (res *DetectedAccount,
 	}
 	w.noLogins = opts.NoLogins
 	a := w.accountAt(dir)
+	a.State = StateUnreadable
+	switch st, isDir := w.entryState(a.ConfigDir); {
+	case st == StateOK && isDir:
+		a.State = StateOK
+	case st != StateUnreadable:
+		a.State = StateMissing
+	}
 	return &a, nil
 }
 
@@ -157,7 +176,7 @@ func (w *world) accountAt(dir string) DetectedAccount {
 	if m := w.mapConfigDir(dir).account; m != "" {
 		return w.detected(w.account(m).representative())
 	}
-	u, aliases := d.unavailableAt(key)
+	u, aliases := w.unavailableAt(d, key)
 	def := w.key(w.configHome(DefaultName))
 	switch {
 	case u != nil && u.Name != DefaultName:
@@ -171,15 +190,27 @@ func (w *world) accountAt(dir string) DetectedAccount {
 }
 
 // unavailableAt is what is known about a directory that cannot be looked into, with all its names. default represents
-// it only when there is no other.
-func (d *Detected) unavailableAt(key string) (found *UnavailableAccount, aliases []string) {
+// it only when there is no other, and a name that follows ~/.claude never does.
+func (w *world) unavailableAt(d *Detected, key string) (found *UnavailableAccount, aliases []string) {
 	aliases = []string{}
+	best := 0
 	for i, a := range d.Unavailable {
 		if a.Key != key {
 			continue
 		}
-		if found == nil || found.Name == DefaultName && a.Name != "" {
-			found = &d.Unavailable[i]
+		rank := 4
+		switch {
+		case w.follower(a.Name) != nil:
+			rank = 0
+		case a.State == StateConflict: // it means two directories
+			rank = 1
+		case a.Name == "":
+			rank = 2
+		case a.Name == DefaultName:
+			rank = 3
+		}
+		if rank > best {
+			best, found = rank, &d.Unavailable[i]
 		}
 		if a.Name != "" && a.Name != a.Home {
 			aliases = append(aliases, a.Name)
@@ -203,7 +234,7 @@ func (w *world) detect() (d *Detected, seen bool) {
 	for _, a := range w.counted() {
 		d.Accounts = append(d.Accounts, w.detected(a))
 	}
-	for _, a := range w.listAccounts() {
+	for _, a := range w.entries() {
 		if a.state != StateOK {
 			unavailable(a, a.kind(), a.name)
 		}
@@ -226,6 +257,9 @@ func (w *world) detect() (d *Detected, seen bool) {
 	}
 	d.Warnings = append(d.Warnings, unusable...)
 	w.addCurrent(d)
+	if d.Default = w.plainDefault(); w.defaultVia() != "" {
+		d.Default = d.Current
+	}
 	listed := dirSet{}
 	for _, a := range d.Accounts {
 		listed.add(w, a.ConfigDir)
@@ -328,14 +362,20 @@ func (w *world) loginUnlessLeftOut(gc string) *Login {
 	return w.loginAt(gc)
 }
 
+// plainDefault is plainClaude, nil when default is not used.
+func (w *world) plainDefault() *DetectedAccount {
+	if def := w.listAccounts()[0]; !w.counts(def) || def.state == StateDangling && !w.hasHomeConfig() {
+		return nil
+	}
+	c := w.plainClaude()
+	return &c
+}
+
 // addCurrent fills in the account this process runs on, by CLAUDE_CONFIG_DIR alone.
 func (w *world) addCurrent(d *Detected) {
 	v := w.env[EnvConfigDir]
 	if v == "" {
-		if def := w.listAccounts()[0]; w.counts(def) && (def.state != StateDangling || w.hasHomeConfig()) {
-			c := w.plainClaude()
-			d.Current = &c
-		}
+		d.Current = w.plainDefault()
 		return
 	}
 	if !w.namesDir(v) {
@@ -368,13 +408,13 @@ func (w *world) addCurrent(d *Detected) {
 		}
 		return
 	}
-	u, aliases := d.unavailableAt(c.Key)
+	u, aliases := w.unavailableAt(d, c.Key)
 	if u == nil {
-		u, aliases = d.unavailableAt(key)
+		u, aliases = w.unavailableAt(d, key)
 	}
 	// one that is not ok is not mapped to, so it is looked for under the NFC form of v, which Claude Code reads
 	if u == nil && mapped == "" {
-		if nu, na := d.unavailableAt(w.key(nfc(w.p.normalize(v)))); nu != nil && nu.Name != "" {
+		if nu, na := w.unavailableAt(d, w.key(nfc(w.p.normalize(v)))); nu != nil && nu.Name != "" {
 			u, aliases = nu, na
 		}
 	}
@@ -459,22 +499,23 @@ func (DetectedAccount) accountPlace() {}
 func (*Resolution) accountPlace()     {}
 
 type place struct {
-	name                    *string
-	configDir, globalConfig string
+	name                          *string
+	home, configDir, globalConfig string
+	launchEnv                     *EnvDelta // nil for a resolution to a directory without a name
 }
 
 // placeOf is false for a nil account and for a resolution without a directory.
 func placeOf(a AccountPlace) (place, bool) {
 	switch t := a.(type) {
 	case DetectedAccount:
-		return place{optStr(t.Name), t.ConfigDir, t.GlobalConfig}, true
+		return place{optStr(t.Name), t.Home, t.ConfigDir, t.GlobalConfig, &t.LaunchEnv}, true
 	case *DetectedAccount:
 		if t != nil {
 			return placeOf(*t)
 		}
 	case *Resolution:
 		if t != nil && t.ConfigDir != nil && t.GlobalConfig != nil {
-			return place{t.Account, *t.ConfigDir, *t.GlobalConfig}, true
+			return place{t.Account, deref(t.Home), *t.ConfigDir, *t.GlobalConfig, t.LaunchEnv}, true
 		}
 	}
 	return place{}, false

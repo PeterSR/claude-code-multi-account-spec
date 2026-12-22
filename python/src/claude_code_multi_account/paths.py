@@ -59,6 +59,19 @@ class PathOps:
         """Join then normalise, like Node's `path.join`."""
         return self.normalize(self.sep.join(parts))
 
+    def split_last(self, path: str) -> tuple[str, str]:
+        """Splits a path that is not normalised before its last component. Separators and `.` at the end say
+        nothing."""
+        seps = "\\/" if self.win else "/"
+        while True:
+            path = path.rstrip(seps)
+            i = len(path)
+            while i > 0 and path[i - 1] not in seps:
+                i -= 1
+            if path[i:] != "." or i == 0:
+                return path[:i], path[i:]
+            path = path[:i]
+
     def dirname(self, path: str) -> str:
         return str(self._m.dirname(self.normalize(path)))
 

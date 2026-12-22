@@ -168,7 +168,9 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		Usage              *ma.UsageInfo              `json:"usage"`
 		Login              ma.Login                   `json:"login"`
 		Report             ma.UsageReport             `json:"report"`
-		Accounts           []string                   `json:"accounts"`
+		Accounts           []json.RawMessage          `json:"accounts"`
+		Scan               *bool                      `json:"scan"`
+		Records            bool                       `json:"records"`
 		Logins             *bool                      `json:"logins"`
 		Env                map[string]string          `json:"env"`
 		Change             ma.EnvDelta                `json:"change"`
@@ -190,7 +192,7 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		}
 	}
 	if a.Detect != "" || a.At != "" {
-		return runDetected(in, a.Detect, a.At, now, op, a.Window, a.Model, a.Cwd, a.Entry)
+		return runDetected(in, a.Detect, a.At, now, op, a.Window, a.Model, a.Cwd, a.Entry, pidOf(a.Pid), a.Records)
 	}
 	list := ma.DetectOptions{NoLogins: a.Logins != nil && !*a.Logins}
 	model := ""
@@ -265,7 +267,7 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 	case "credentials":
 		return ma.Credentials(in, a.Name)
 	case "live_sessions":
-		return ma.LiveSessions(in, a.Name)
+		return ma.LiveSessions(in, a.Name, ma.LiveSessionsOptions{Records: a.Records})
 	case "handover_session":
 		return ma.HandoverSession(in, a.ID, a.From, a.To, ma.HandoverOptions{Overwrite: a.Overwrite, Force: a.Force, FastForward: a.FastForward})
 	case "plan_move":
@@ -293,7 +295,7 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		}
 		return map[string]string{"ref": ref}, nil
 	case "locate_session":
-		entries, err := ma.LocateSession(in, a.ID, a.Accounts...)
+		entries, err := locate(in, a.ID, a.Accounts, a.Scan != nil && !*a.Scan)
 		if err != nil {
 			return nil, err
 		}
@@ -364,11 +366,7 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 	case "pool_members":
 		return ma.PoolMembers(in, a.Pool)
 	case "session_of_pid":
-		pid := 0
-		if f, ok := a.Pid.(float64); ok && f == float64(int(f)) {
-			pid = int(f)
-		}
-		return ma.SessionOfPid(in, a.Name, pid)
+		return ma.SessionOfPid(in, a.Name, pidOf(a.Pid))
 	case "os_dirs":
 		return ma.OSDirs(in), nil
 	case "project_slug":
@@ -393,9 +391,47 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 	return nil, &ma.Error{Code: "UNSUPPORTED_OP", Message: "op not implemented: " + op}
 }
 
+func pidOf(v any) int {
+	if f, ok := v.(float64); ok && f == float64(int(f)) {
+		return int(f)
+	}
+	return 0
+}
+
+// locate runs LocateSession when there is nothing in the arguments that needs the options. An account is a reference,
+// or an object that says which account object it stands for.
+func locate(in ma.Inputs, id string, accounts []json.RawMessage, noScan bool) ([]ma.SessionLocation, error) {
+	opts := ma.LocateOptions{NoScan: noScan}
+	if accounts != nil {
+		opts.References = []string{}
+	}
+	for _, raw := range accounts {
+		var which struct{ Detect, At string }
+		if raw[0] == '"' {
+			var ref string
+			if err := json.Unmarshal(raw, &ref); err != nil {
+				return nil, err
+			}
+			opts.References = append(opts.References, ref)
+		} else if err := json.Unmarshal(raw, &which); err != nil {
+			return nil, err
+		} else {
+			acc, err := detected(in, which.Detect, which.At)
+			if err != nil {
+				return nil, err
+			}
+			opts.Accounts = append(opts.Accounts, acc)
+		}
+	}
+	if opts.Accounts == nil && !noScan {
+		return ma.LocateSession(in, id, opts.References...)
+	}
+	return ma.LocateSessionWith(in, id, opts)
+}
+
 // runDetected runs an op on an account from AccountAt when at is given, else from Detect: the current one, or the one
 // with the given key.
-func runDetected(in ma.Inputs, which, at string, now time.Time, op, window string, model *string, cwd string, entry map[string]any) (any, error) {
+func runDetected(in ma.Inputs, which, at string, now time.Time, op, window string, model *string, cwd string, entry map[string]any, pid int, records bool) (any, error) {
 	acc, err := detected(in, which, at)
 	if err != nil {
 		return nil, err
@@ -424,7 +460,11 @@ func runDetected(in ma.Inputs, which, at string, now time.Time, op, window strin
 	case "clear_limited":
 		return ma.ClearLimitedFor(in, acc, window, model)
 	case "live_sessions":
-		return ma.LiveSessionsFor(in, acc)
+		return ma.LiveSessionsFor(in, acc, ma.LiveSessionsOptions{Records: records})
+	case "session_of_pid":
+		return ma.SessionOfPidFor(in, acc, pid)
+	case "credential_locations":
+		return ma.CredentialLocationsFor(in, acc)
 	case "sessions_for":
 		return ma.SessionsForAccount(in, acc, cwd)
 	}

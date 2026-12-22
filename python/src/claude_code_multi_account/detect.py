@@ -131,16 +131,29 @@ def other_entries(ctx: Context) -> tuple[list[Entry], list[SpecWarning]]:
     return usable, unusable
 
 
-def _unavailable_at(unavailable: list[UnavailableAccount], key: str) -> tuple[UnavailableAccount | None, list[str]]:
+def _unavailable_at(
+    ctx: Context, unavailable: list[UnavailableAccount], key: str
+) -> tuple[UnavailableAccount | None, list[str]]:
     """What is known about a directory that cannot be looked into, with all its names. `default` represents it only
-    when there is no other."""
+    when there is no other, and a name that follows `~/.claude` never does."""
     found: UnavailableAccount | None = None
     aliases: list[str] = []
+    best = 0
     for a in unavailable:
         if a.key != key:
             continue
-        if found is None or (found.name == "default" and a.name is not None):
-            found = a
+        if ctx.is_follower(a.name):
+            rank = 0
+        elif a.state == "conflict":  # it means two directories
+            rank = 1
+        elif a.name is None:
+            rank = 2
+        elif a.name == "default":
+            rank = 3
+        else:
+            rank = 4
+        if rank > best:
+            best, found = rank, a
         if a.name is not None and a.name != a.home:
             aliases.append(a.name)
     return found, sorted(aliases)
@@ -159,7 +172,7 @@ def _detect(ctx: Context) -> tuple[Detected, bool]:
         seen = seen or e.name != "default" or ctx.is_there(e.dir)
 
     accounts += [detected(ctx, e) for e in ctx.counted()]
-    for e in ctx.entries():
+    for e in ctx.all_entries():
         if e.state != "ok":
             add_unavailable(e, e.kind)
     for e in unnamed_homes(ctx):
@@ -176,6 +189,7 @@ def _detect(ctx: Context) -> tuple[Detected, bool]:
             add_unavailable(e, "custom")
     warnings += unusable
     current = _current(ctx, accounts, unavailable, warnings)
+    default = current if _default_via(ctx) else _plain_default(ctx)
     listed = {i for a in accounts if (i := ctx.ident(a.config_dir)) is not None}
     warnings = [w for w in warnings if not (w.code == E.NAME_NOT_USABLE and w.path and ctx.ident(w.path) in listed)]
     if not ctx.no_logins:
@@ -187,7 +201,15 @@ def _detect(ctx: Context) -> tuple[Detected, bool]:
         and not any(w.code == E.CONFIG_DIR_MISSING for w in warnings)
     )
     seen = seen or bool(accounts) or (current is not None and ctx.is_there(current.config_dir))
-    return Detected(accounts, current, unavailable, complete, sort_warnings(warnings)), seen
+    return Detected(accounts, current, default, unavailable, complete, sort_warnings(warnings)), seen
+
+
+def _plain_default(ctx: Context) -> DetectedAccount | None:
+    """`plain_claude`, None when `default` is not used."""
+    default = ctx.entries()[0]
+    if ctx.counts(default) and (default.state != "dangling" or ctx.has_home_config()):
+        return plain_claude(ctx)
+    return None
 
 
 def _current(
@@ -197,10 +219,7 @@ def _current(
     `unavailable` when it is in neither."""
     value = ctx.env.get("CLAUDE_CONFIG_DIR", "")
     if not value:
-        default = ctx.entries()[0]
-        if ctx.counts(default) and (default.state != "dangling" or ctx.has_home_config()):
-            return plain_claude(ctx)
-        return None
+        return _plain_default(ctx)
     if not names_dir(ctx, value):
         warnings.append(SpecWarning(E.CONFIG_DIR_MISSING, value))
         return None
@@ -227,12 +246,12 @@ def _current(
         if mapped is None:
             current = replace(current, name=a.name, home=a.home, kind=a.kind, aliases=a.aliases)
         return current
-    found, aliases = _unavailable_at(unavailable, current.key)
+    found, aliases = _unavailable_at(ctx, unavailable, current.key)
     if found is None:
-        found, aliases = _unavailable_at(unavailable, key)
+        found, aliases = _unavailable_at(ctx, unavailable, key)
     # one that is not ok is not mapped to, so it is looked for under the NFC form, which Claude Code reads
     if found is None and mapped is None:
-        other, other_aliases = _unavailable_at(unavailable, ctx.key(nfc(ctx.P.normalize(value))))
+        other, other_aliases = _unavailable_at(ctx, unavailable, ctx.key(nfc(ctx.P.normalize(value))))
         if other is not None and other.name is not None:
             found, aliases = other, other_aliases
     if found is not None:
@@ -278,6 +297,15 @@ def detect(inp: Inputs, logins: bool = True) -> Detected:
     return result
 
 
+def everywhere(ctx: Context) -> list[tuple[str | None, str | None, str]]:
+    """`(name, home, config_dir)` of every account in `accounts` of `detect`, none when there is nothing. It is an
+    error when they cannot all be known."""
+    ctx.require_listed(ctx.account_dirs())
+    ctx.no_logins = True
+    found, _ = _detect(ctx)
+    return [(a.name, a.home, a.config_dir) for a in found.accounts]
+
+
 def _checked_dir(ctx: Context, directory: str | os.PathLike[str]) -> str:
     path = os.fspath(directory)
     if not ctx.P.is_abs(path):
@@ -300,10 +328,23 @@ def account_at(inp: Inputs, directory: str | os.PathLike[str], logins: bool = Tr
     whichever path, and else a custom one, whose `launch_env` starts Claude Code on the path as given. The directory
     can be missing. A path that is not absolute is `INVALID_ENTRY`.
 
+    Its `state` says whether the directory is there.
+
+    To keep a choice of an account, store the `config_dir` of an entry of `accounts` of `detect`, and start with the
+    `launch_env` that this gives for it then. For "whatever plain `claude` uses" store that choice and not a path, and
+    take `default` of `detect`.
+
     It looks for all accounts each time. For many paths, compare `config_dir_key` with the keys from `detect` first.
     """
     ctx = Context(inp)
-    path = _checked_dir(ctx, directory)
+    found = _account_at(ctx, _checked_dir(ctx, directory), logins)
+    state, is_dir = ctx.entry_state(found.config_dir)
+    if state != "unreadable":
+        state = "ok" if state == "ok" and is_dir else "missing"
+    return replace(found, state=state)
+
+
+def _account_at(ctx: Context, path: str, logins: bool) -> DetectedAccount:
     ctx.no_logins = True  # of the others
     found, _ = _detect(ctx)
     ctx.no_logins = not logins
@@ -317,7 +358,7 @@ def account_at(inp: Inputs, directory: str | os.PathLike[str], logins: bool = Tr
         e = ctx.entry(mapped)
         assert e is not None
         return detected(ctx, e.rep)
-    there, aliases = _unavailable_at(found.unavailable, key)
+    there, aliases = _unavailable_at(ctx, found.unavailable, key)
     default = ctx.key(ctx.config_home("default"))
     if there is not None and there.name != "default":
         return replace(_custom(ctx, there.config_dir), name=there.name, home=there.home, kind=there.kind, aliases=aliases)

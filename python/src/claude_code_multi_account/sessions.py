@@ -19,7 +19,7 @@ def blocks(status: str, force: bool) -> bool:
     return status == "live" or (status == "unknown" and not force)
 
 
-def live_sessions_in(ctx: Context, config_dir: str, gate: bool = False) -> list[Session]:
+def live_sessions_in(ctx: Context, config_dir: str, gate: bool = False, records: bool = False) -> list[Session]:
     """Sessions registered under `<config dir>/sessions`, sorted by pid (no account gate). With `gate`, for a check
     before something is changed, records that cannot be looked at are an `FsError` and not no session."""
     inp = ctx.inp
@@ -43,7 +43,7 @@ def live_sessions_in(ctx: Context, config_dir: str, gate: bool = False) -> list[
             continue
         pid = int(m.group(1))
         sid = data.get("sessionId")
-        out.append(Session(pid, sid if isinstance(sid, str) else None, _status(ctx, inp, pid, data)))
+        out.append(Session(pid, sid if isinstance(sid, str) else None, _status(ctx, inp, pid, data), data if records else None))
     return sorted(out, key=lambda s: s.pid)
 
 
@@ -66,23 +66,30 @@ def _status(ctx: Context, inp: Inputs, pid: int, data: dict[str, object]) -> str
 
 
 @io_errors
-def live_sessions(inp: Inputs, name: AccountArg) -> list[Session]:
+def live_sessions(inp: Inputs, name: AccountArg, records: bool = False) -> list[Session]:
     """Sessions of `name`, a reference or an account. `live`: the pid exists and its start marker matches the record;
     `dead`: no such pid or a different start marker; `unknown`: another pid domain, or a record
-    without a start marker. Best effort: Claude Code does not register every process."""
+    without a start marker. Best effort: Claude Code does not register every process.
+
+    With `records=True` each session has `record`, the file as Claude Code wrote it. It says what somebody works on
+    and where, so do not pass it on unread."""
     ctx = Context(inp)
     if isinstance(name, str):
-        return live_sessions_in(ctx, ctx.config_home(ctx.gate(name).name))
-    return live_sessions_in(ctx, require_place(name).config_dir)
+        return live_sessions_in(ctx, ctx.config_home(ctx.gate(name).name), records=records)
+    return live_sessions_in(ctx, require_place(name).config_dir, records=records)
 
 
 @io_errors
-def session_of_pid(inp: Inputs, name: str, pid: int) -> str | None:
-    """The `sessionId` in `<config home>/sessions/<pid>.json`, or None. No liveness check."""
+def session_of_pid(inp: Inputs, name: AccountArg, pid: int) -> str | None:
+    """The `sessionId` in `<config home>/sessions/<pid>.json` of a reference or an account, or None. No liveness
+    check."""
     ctx = Context(inp)
-    name = ctx.gate(name).name
+    if isinstance(name, str):
+        directory = ctx.config_home(ctx.gate(name).name)
+    else:
+        directory = require_place(name).config_dir
     if isinstance(pid, bool) or not isinstance(pid, int) or pid < 1:
         return None
-    data = ctx.read_json(ctx.P.join(ctx.config_home(name), "sessions", f"{pid}.json"))
+    data = ctx.read_json(ctx.P.join(directory, "sessions", f"{pid}.json"))
     sid = data.get("sessionId") if isinstance(data, dict) else None
     return sid if isinstance(sid, str) and sid else None

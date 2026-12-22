@@ -2,8 +2,10 @@ package multiaccount
 
 import (
 	"bytes"
+	"cmp"
+	"encoding/json"
 	"slices"
-	"sort"
+	"strings"
 )
 
 // maxTranscriptLine is the longest transcript line (in bytes) LocateSession reads.
@@ -18,10 +20,12 @@ type SessionOwner struct {
 
 // SessionLocation is one transcript of a session id, as found by LocateSession (B4).
 type SessionLocation struct {
-	// Account is the alias group's representative.
+	// Account is the name of the account, empty for a directory without one. Show ConfigDir then.
 	Account string `json:"account"`
 	// Home is the id of a managed home, nil for another.
 	Home *string `json:"home"`
+	// ConfigDir is that of the account in Accounts of [Detect], or of the one that was given.
+	ConfigDir string `json:"configDir"`
 	// Slug is the project folder name.
 	Slug           string `json:"slug"`
 	TranscriptPath string `json:"transcriptPath"`
@@ -34,6 +38,15 @@ type SessionLocation struct {
 	Owner  *SessionOwner `json:"owner"`
 	// OrgsSeen lists the organizations the conversation has been sent to, first seen first.
 	OrgsSeen []string `json:"orgsSeen"`
+}
+
+// MarshalJSON writes an empty account as null.
+func (l SessionLocation) MarshalJSON() ([]byte, error) {
+	type plain SessionLocation
+	return json.Marshal(struct {
+		Account any `json:"account"`
+		plain
+	}{nullable(l.Account), plain(l)})
 }
 
 // SessionNone is the status of a location with no session record of its id.
@@ -88,28 +101,46 @@ func (w *world) scanTranscript(path, slug string) (cwd *string, owner *SessionOw
 	return cwd, owner, orgs, derived, hasDerived, nil
 }
 
-// LocateSession finds a session in every account that is in use, or in the given ones, which can be new
-// (B4). Accounts are given as references, and each directory is searched once. Each project folder that holds <id>.jsonl as a regular file gives one entry;
-// folders and transcripts that are links are skipped. Entries are sorted newest transcript first,
-// then by account, then by folder. No match is an empty list. An id that fails the grammar is
-// INVALID_SESSION_ID. A transcript that cannot be read is IO_ERROR, and so, without accounts, is a home directory
-// that cannot be listed. The list is never nil.
-func LocateSession(in Inputs, id string, accounts ...string) (res []SessionLocation, err error) {
+// LocateSession finds a session in every account in Accounts of [Detect], or in the given ones, which can be new (B4).
+// Accounts are given as references, and each directory is searched once. Each project folder that holds <id>.jsonl as
+// a regular file gives one entry; folders and transcripts that are links are skipped. Entries are sorted newest
+// transcript first, then by account (one without a name last), then by ConfigDir, then by folder. No match is an empty
+// list. An id that fails the grammar is INVALID_SESSION_ID. A transcript that cannot be read is IO_ERROR, and so,
+// without accounts, is a directory that has to be listed to know them and cannot be. The list is never nil.
+//
+// [LocateSessionWith] also takes accounts from [Detect], and can leave the transcripts closed.
+func LocateSession(in Inputs, id string, accounts ...string) ([]SessionLocation, error) {
+	return LocateSessionWith(in, id, LocateOptions{References: accounts})
+}
+
+// LocateOptions are the options of [LocateSessionWith].
+type LocateOptions struct {
+	// References and Accounts say where to look, both together when both are given. When both are nil it is every
+	// account. Accounts are those of [Detect], [SelectAccounts] and [AccountAt], or a [*Resolution], and are not
+	// looked up again.
+	References []string
+	Accounts   []AccountPlace
+	// NoScan opens no transcript. Cwd, Owner and OrgsSeen are nil then, which means that they are not known.
+	NoScan bool
+}
+
+// LocateSessionWith is [LocateSession] with options.
+func LocateSessionWith(in Inputs, id string, opts LocateOptions) (res []SessionLocation, err error) {
 	defer func() { err = ioErr(err) }()
 	if !sessionIDPattern.MatchString(id) {
 		return nil, newError(CodeInvalidSessionID, "", "invalid session id %q", id)
 	}
 	w := newWorld(in)
-	var search []*acct
-	if accounts != nil {
-		search, err = w.chosen(accounts)
-	} else if err = w.unlisted(w.nameDirs()...); err == nil {
-		search = w.counted()
+	var search []searched
+	if opts.References == nil && opts.Accounts == nil {
+		search, err = w.everywhere()
+	} else {
+		search, err = w.searchedIn(opts)
 	}
 	if err != nil {
 		return nil, err
 	}
-	located, err := w.locateAmong(id, search)
+	located, err := w.locateAmong(id, search, opts.NoScan)
 	if err != nil {
 		return nil, err
 	}
@@ -118,6 +149,58 @@ func LocateSession(in Inputs, id string, accounts ...string) (res []SessionLocat
 		out = append(out, l.loc)
 	}
 	return out, nil
+}
+
+// searched is a directory to look for sessions in.
+type searched struct{ name, home, dir string }
+
+func searchedAt(accounts []DetectedAccount) []searched {
+	var out []searched
+	for _, a := range accounts {
+		out = append(out, searched{a.Name, a.Home, a.ConfigDir})
+	}
+	return out
+}
+
+// everywhere are the accounts of detect. It is an error when they cannot all be known.
+func (w *world) everywhere() ([]searched, error) {
+	if err := w.listError(w.accountDirs()...); err != nil {
+		return nil, err
+	}
+	w.noLogins = true
+	d, _ := w.detect()
+	return searchedAt(d.Accounts), nil
+}
+
+func (w *world) searchedIn(opts LocateOptions) ([]searched, error) {
+	chosen, err := w.chosen(opts.References)
+	if err != nil {
+		return nil, err
+	}
+	w.noLogins = true
+	var named []DetectedAccount
+	for _, a := range chosen {
+		named = append(named, w.detected(a))
+	}
+	out := searchedAt(named)
+	for _, a := range opts.Accounts {
+		p, err := mustPlace(a)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(out, func(s searched) bool { return w.sameDir(s.dir, p.configDir) || w.key(s.dir) == w.key(p.configDir) }) {
+			out = append(out, searched{deref(p.name), p.home, p.configDir})
+		}
+	}
+	return out, nil
+}
+
+// compareNames sorts names bytewise, and no name last.
+func compareNames(a, b string) int {
+	if (a == "") != (b == "") {
+		return strings.Compare(b, a)
+	}
+	return strings.Compare(a, b)
 }
 
 // located is a SessionLocation with the first derived-from sessions of its transcript (B8).
@@ -129,10 +212,10 @@ type located struct {
 
 // locateIn finds a session, by a valid id, in the account of that (representative) name.
 func (w *world) locateIn(id, name string) ([]located, error) {
-	var search []*acct
+	var search []searched
 	for _, a := range append(w.primaries(), w.extras...) {
 		if a.name == name {
-			search = append(search, a)
+			search = append(search, searched{a.name, a.home, w.configHome(a.name)})
 		}
 	}
 	if search == nil { // it may be there
@@ -140,17 +223,17 @@ func (w *world) locateIn(id, name string) ([]located, error) {
 			return nil, err
 		}
 	}
-	return w.locateAmong(id, search)
+	return w.locateAmong(id, search, false)
 }
 
-func (w *world) locateAmong(id string, search []*acct) ([]located, error) {
+func (w *world) locateAmong(id string, search []searched, noScan bool) ([]located, error) {
 	type row struct {
 		ms int64
 		l  located
 	}
 	var rows []row
 	for _, a := range search {
-		projects := w.p.join(w.configHome(a.name), "projects")
+		projects := w.p.join(a.dir, "projects")
 		if fi, err := w.fs.Lstat(projects); err != nil || fi.Type != TypeDir {
 			continue
 		}
@@ -176,39 +259,23 @@ func (w *world) locateAmong(id string, search []*acct) ([]located, error) {
 		if len(hits) == 0 {
 			continue
 		}
-		seen := map[string]bool{}
-		for _, s := range w.sessions(w.configHome(a.name)) {
-			if s.SessionID != nil && *s.SessionID == id {
-				seen[s.Status] = true
-			}
-		}
-		status := SessionNone
-		for _, c := range []string{SessionLive, SessionUnknown, SessionDead} {
-			if seen[c] {
-				status = c
-				break
-			}
-		}
+		status := w.statusOf(w.sessions(a.dir), id)
 		for _, h := range hits {
-			cwd, owner, orgs, derived, hasDerived, err := w.scanTranscript(h.path, h.slug)
-			if err != nil {
-				return nil, err
+			l := located{loc: SessionLocation{
+				Account: a.name, Home: optStr(a.home), ConfigDir: a.dir, Slug: h.slug, TranscriptPath: h.path, Mtime: formatMtime(h.fi.Mtime), Status: status,
+			}}
+			if !noScan {
+				l.loc.Cwd, l.loc.Owner, l.loc.OrgsSeen, l.derived, l.hasDerived, err = w.scanTranscript(h.path, h.slug)
+				if err != nil {
+					return nil, err
+				}
 			}
-			rows = append(rows, row{h.fi.Mtime.UnixMilli(), located{SessionLocation{
-				Account: a.name, Home: optStr(a.home), Slug: h.slug, TranscriptPath: h.path, Mtime: formatMtime(h.fi.Mtime),
-				Cwd: cwd, Status: status, Owner: owner, OrgsSeen: orgs,
-			}, derived, hasDerived}})
+			rows = append(rows, row{h.fi.Mtime.UnixMilli(), l})
 		}
 	}
-	sort.SliceStable(rows, func(i, j int) bool {
-		a, b := rows[i], rows[j]
-		if a.ms != b.ms {
-			return a.ms > b.ms
-		}
-		if a.l.loc.Account != b.l.loc.Account {
-			return a.l.loc.Account < b.l.loc.Account
-		}
-		return a.l.loc.Slug < b.l.loc.Slug
+	slices.SortStableFunc(rows, func(x, y row) int {
+		a, b := x.l.loc, y.l.loc
+		return cmp.Or(cmp.Compare(y.ms, x.ms), compareNames(a.Account, b.Account), strings.Compare(a.ConfigDir, b.ConfigDir), strings.Compare(a.Slug, b.Slug))
 	})
 	out := make([]located, 0, len(rows))
 	for _, r := range rows {

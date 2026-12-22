@@ -63,7 +63,8 @@
       "complete": false,
       "warnings": [
         "LISTING_FAILED"
-      ]
+      ],
+      "default": null
     }
   }
 }

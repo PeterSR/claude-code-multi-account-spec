@@ -53,6 +53,8 @@ def _home_of_session(ctx: Context, r: SessionRef) -> SessionRef:
 def _record_name(ctx: Context, name: str) -> str:
     """The name records of a managed home are compared by: its first one, since any of them may have been written.
     Another account goes by the name as given."""
+    if ctx.is_follower(name):  # what it meant when it was written is not known
+        return name
     e = ctx.entry(name)
     return _representative(ctx, name) if e is not None and e.home is not None and name != "default" else name
 
@@ -86,7 +88,7 @@ def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[MovePlan, Sessi
     from_login = login_of(source.owner.account_uuid, source.owner.organization_uuid) if source.owner is not None else None
     to_login = login_of(ident.account_uuid, ident.organization_uuid) if ident is not None else None
     differ: bool | str = "unknown" if from_login is None or to_login is None else from_login != to_login
-    orgs = list(source.orgs_seen)
+    orgs = list(source.orgs_seen or [])
     if source.owner is not None and source.owner.organization_uuid is not None:
         orgs.append(source.owner.organization_uuid)
     to_org = ident.organization_uuid if ident is not None else None

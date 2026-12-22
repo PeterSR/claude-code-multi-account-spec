@@ -141,7 +141,7 @@ func (w *world) extra(id, dir string) *acct {
 	a := &acct{name: id, home: id, dir: dir, state: w.dirState(dir)}
 	a.rep, a.group = a, []*acct{a}
 	if d := w.listAccounts()[0]; d.home == id {
-		a.rep, a.group = d.rep, append(d.group, a)
+		a.rep, a.group, a.also = d.rep, append(d.group, a), d.also
 	}
 	w.extras = append(w.extras, a)
 	return a
@@ -318,6 +318,9 @@ func namesOf(accts []*acct) []string {
 // nameFor turns a reference into a name for an operation that does not need the account to exist.
 func (w *world) nameFor(ref string) (string, error) {
 	if ValidName(ref) {
+		if w.follower(ref) != nil {
+			return w.account(DefaultName).representative().name, nil
+		}
 		switch a := w.account(ref); {
 		case a == nil: // it may be there
 			if err := w.unlisted(w.nameDirs()...); err != nil {
@@ -398,7 +401,7 @@ func Homes(in Inputs) (res []Home, err error) {
 		}
 		out = append(out, h)
 	}
-	for _, a := range w.listAccounts() {
+	for _, a := range w.entries() {
 		if (a.rep == nil || a.rep == a) && w.counts(a) {
 			add(a)
 		}
@@ -425,7 +428,7 @@ func (a *acct) aliases() []string {
 	if members == nil {
 		members = []*acct{a}
 	}
-	out := []string{}
+	out := append([]string{}, a.also...)
 	for _, m := range members {
 		if m.name != m.home {
 			out = append(out, m.name)
@@ -673,6 +676,9 @@ func RenameAlias(in Inputs, old, name string) (res *AliasResult, err error) {
 	if !ValidName(old) {
 		return nil, newError(CodeInvalidName, "", "invalid alias %q", old)
 	}
+	if w.follower(old) != nil {
+		return nil, notManaged(old)
+	}
 	a, err := w.gate(old)
 	if err != nil {
 		return nil, err
@@ -720,6 +726,9 @@ func RemoveAlias(in Inputs, alias string, opts AliasOptions) (res *AliasResult, 
 	w := newWorld(in)
 	if !ValidName(alias) {
 		return nil, newError(CodeInvalidName, "", "invalid alias %q", alias)
+	}
+	if w.follower(alias) != nil {
+		return nil, notManaged(alias)
 	}
 	a := w.account(alias)
 	if a == nil || a.home == "" || a.state == StateUnreadable {

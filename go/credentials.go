@@ -72,28 +72,56 @@ func CredentialLocations(in Inputs, name string) (res *CredentialLocationsResult
 		return nil, err
 	}
 	name = w.startedAs(name)
-	ch := w.configHome(name)
+	set := ""
+	if name != DefaultName {
+		set = w.configHome(name)
+	}
+	return w.credentialLocations(set, w.globalConfigPath(name)), nil
+}
+
+// CredentialLocationsFor is CredentialLocations for an account from [Detect] or a resolution. It gives where Claude
+// Code looks when it is started with the LaunchEnv of the account. On macOS that is another keychain item for every
+// spelling of the directory.
+func CredentialLocationsFor(in Inputs, a AccountPlace) (res *CredentialLocationsResult, err error) {
+	defer func() { err = ioErr(err) }()
+	p, err := mustPlace(a)
+	if err != nil {
+		return nil, err
+	}
+	set := p.configDir
+	if p.launchEnv != nil {
+		set = p.launchEnv.Set[EnvConfigDir]
+	}
+	return newWorld(in).credentialLocations(nfc(set), p.globalConfig), nil
+}
+
+// credentialLocations is where Claude Code looks when CLAUDE_CONFIG_DIR is set to that, empty for unset.
+func (w *world) credentialLocations(set, globalConfig string) *CredentialLocationsResult {
+	ch := set
+	if set == "" {
+		ch = w.configHome(DefaultName)
+	}
 	file := CredentialLocation{File: w.p.join(ch, ".credentials.json")}
 	locs := []CredentialLocation{file}
-	switch in.Platform {
+	switch w.in.Platform {
 	case PlatformDarwin:
 		svc := "Claude Code" + w.suffix() + "-credentials"
-		if name != DefaultName {
-			sum := sha256.Sum256([]byte(ch))
+		if set != "" {
+			sum := sha256.Sum256([]byte(set))
 			svc += "-" + hex.EncodeToString(sum[:])[:8]
 		}
 		acct := w.env["USER"]
 		if acct == "" {
-			acct = in.UserName
+			acct = w.in.UserName
 		}
 		if !validKeychainAccount(acct) {
 			acct = userNameFallback
 		}
 		locs = []CredentialLocation{{Keychain: &KeychainItem{Service: svc, Account: acct}}, file}
 	case PlatformWin32:
-		if w.credmanInUse(w.globalConfigPath(name)) {
+		if w.credmanInUse(globalConfig) {
 			locs = []CredentialLocation{{CredentialManager: &CredentialManagerItem{}}, file}
 		}
 	}
-	return &CredentialLocationsResult{Locations: locs}, nil
+	return &CredentialLocationsResult{Locations: locs}
 }

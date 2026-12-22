@@ -492,7 +492,7 @@ def _one_description(platform: str) -> set[str]:
                 keys.add(a.key)
                 exported(a)
                 for path in dict.fromkeys([a.config_dir, a.key]):
-                    assert account_at(inp, path) == a, (where, path)
+                    assert replace(account_at(inp, path), state=None) == a, (where, path)
                 for name in a.aliases:
                     assert select_accounts(inp, [name]) == [a], (where, name)
             for u in d.unavailable:
@@ -552,7 +552,7 @@ def test_names_that_are_not_text(tmp_path: Path) -> None:
     d = detect(inp)
     assert [a.name for a in d.accounts] == ["default"]
     for a in d.accounts:
-        assert account_at(inp, a.config_dir) == a
+        assert replace(account_at(inp, a.config_dir), state=None) == a
     launch_env(inp)
     list_accounts(inp)
     homes(inp)

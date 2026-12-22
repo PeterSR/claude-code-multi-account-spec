@@ -11,6 +11,8 @@ from .homes import name_for
 from .inputs import Inputs
 from .ioerr import io_errors
 from .models import CredentialLocation, EnvDelta, Keychain, LaunchEnv
+from .paths import nfc
+from .place import AccountArg, require_place
 
 _ACCOUNT_RE = re.compile(r"[a-zA-Z0-9._-]+")
 _FALLBACK_USER = "claude-code-user"
@@ -101,20 +103,35 @@ def credential_manager_in_use(ctx: Context, global_config: str) -> bool:
 
 
 @io_errors
-def credential_locations(inp: Inputs, name: str) -> list[CredentialLocation]:
-    """Ordered places Claude Code looks for the login of `name` on `inp.platform`."""
+def credential_locations(inp: Inputs, account: AccountArg) -> list[CredentialLocation]:
+    """Ordered places Claude Code looks for the login of an account on `inp.platform`.
+
+    For an account from `detect` or a resolution it is where Claude Code looks when started with the `launch_env` of
+    the account. On macOS that is another keychain item for every spelling of the directory.
+    """
     ctx = Context(inp)
-    name = started_as(ctx, name_for(ctx, name))
-    home = ctx.config_home(name)
+    if isinstance(account, str):
+        name = started_as(ctx, name_for(ctx, account))
+        directory = "" if name == "default" else ctx.config_home(name)
+        return _locations(ctx, directory, ctx.global_config_path(name))
+    place = require_place(account)
+    directory = place.config_dir if place.launch_env is None else place.launch_env.set.get("CLAUDE_CONFIG_DIR", "")
+    return _locations(ctx, nfc(directory), place.global_config)
+
+
+def _locations(ctx: Context, config_dir: str, global_config: str) -> list[CredentialLocation]:
+    """Where Claude Code looks when `CLAUDE_CONFIG_DIR` is set to `config_dir`, "" for unset."""
+    inp = ctx.inp
+    home = config_dir or ctx.config_home("default")
     file_loc = CredentialLocation(file=ctx.P.join(home, ".credentials.json"))
     if inp.platform == "darwin":
         service = "Claude Code" + ctx.oauth_suffix + "-credentials"
-        if name != "default":
-            service += "-" + hashlib.sha256(home.encode("utf-8")).hexdigest()[:8]
+        if config_dir:
+            service += "-" + hashlib.sha256(config_dir.encode("utf-8", "surrogateescape")).hexdigest()[:8]
         user = ctx.env.get("USER") or inp.user_name or _FALLBACK_USER
         if not _ACCOUNT_RE.fullmatch(user):
             user = _FALLBACK_USER
         return [CredentialLocation(keychain=Keychain(service, user)), file_loc]
-    if inp.platform == "win32" and credential_manager_in_use(ctx, ctx.global_config_path(name)):
+    if inp.platform == "win32" and credential_manager_in_use(ctx, global_config):
         return [CredentialLocation(credential_manager={}), file_loc]
     return [file_loc]

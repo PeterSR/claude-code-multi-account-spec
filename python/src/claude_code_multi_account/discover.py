@@ -25,7 +25,7 @@ def list_accounts(inp: Inputs) -> AccountList:
     `LISTING_FAILED`.
     """
     ctx = Context(inp)
-    entries = ctx.entries()
+    entries = ctx.all_entries()
     warnings = ctx.listing_warnings(ctx.name_dirs()) + ctx.top_warnings()
     accounts: list[Account] = []
     for e in entries:

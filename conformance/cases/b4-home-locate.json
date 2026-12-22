@@ -65,7 +65,8 @@
           },
           "orgsSeen": [
             "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-          ]
+          ],
+          "configDir": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
         }
       ]
     }

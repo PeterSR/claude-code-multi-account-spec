@@ -72,8 +72,9 @@ type acct struct {
 	file             bool   // the alias is a file (macOS)
 	ident            FileInfo
 	hasIdent         bool
-	group            []*acct // alias group (ok accounts with one identity), nil without identity
-	rep              *acct   // alias representative, nil without identity
+	group            []*acct  // alias group (ok accounts with one identity), nil without identity
+	rep              *acct    // alias representative, nil without identity
+	also             []string // the names that follow ~/.claude, on default and what represents its directory
 }
 
 // aliasOf is the representative's name when a is not the representative, else "".
@@ -138,6 +139,7 @@ func (w *world) listAccounts() []*acct {
 		w.accts = append(w.accts, &acct{name: nm, home: home, dir: dir, state: st})
 	}
 	w.mergeAliasFiles()
+	w.takeFollowers()
 	var groups [][]*acct
 	index := map[[2]uint64]int{}
 	for _, a := range w.accts {
@@ -186,7 +188,85 @@ func (w *world) listAccounts() []*acct {
 	if d := w.accts[0]; len(d.group) < 2 {
 		d.home = w.slotHome() // the slot can hold a home that has no name
 	}
+	w.nameFollowers()
 	return w.accts
+}
+
+// takeFollowers moves the names that follow ~/.claude out of the accounts.
+func (w *world) takeFollowers() {
+	def, err := w.fs.Lstat(w.entryOf(DefaultName))
+	if err != nil || !def.Type.IsLink() {
+		return
+	}
+	w.accts = slices.DeleteFunc(w.accts, func(a *acct) bool {
+		// an alias file holds an id, so it follows nothing
+		follows := a.name != DefaultName && !a.file && w.arrivesAt(w.entryPath(a.name), def)
+		if follows {
+			w.followers = append(w.followers, a)
+		}
+		return follows
+	})
+}
+
+// arrivesAt says whether following a link, one at a time, leads over the entry that lstat describes as def.
+func (w *world) arrivesAt(path string, def FileInfo) bool {
+	for range maxLinks {
+		t, err := w.fs.Readlink(path)
+		if err != nil {
+			return false
+		}
+		if !w.p.isAbs(t) {
+			t = w.p.dirname(path) + w.p.sep() + t
+		}
+		dir, last := w.p.splitLast(t)
+		if last == ".." { // a directory above, which is not the entry
+			return false
+		}
+		// the directory as it is on disk, so that .. and links in it lead where the system takes them
+		if dir, err = w.fs.Realpath(dir); err != nil {
+			return false
+		}
+		path = w.p.join(dir, last)
+		if l, err := w.fs.Lstat(path); err != nil {
+			return false
+		} else if l.Same(def) {
+			return true
+		}
+	}
+	return false
+}
+
+// nameFollowers describes the names that follow ~/.claude by the account they mean now, and adds them to its names.
+func (w *world) nameFollowers() {
+	def := w.accts[0]
+	for _, a := range w.followers {
+		a.state = def.state
+		if rep := def.representative(); a.state == StateOK {
+			a.home, a.dir, a.rep, a.group = rep.home, rep.dir, rep, def.group
+		}
+		def.also = append(def.also, a.name)
+	}
+	for _, a := range def.group {
+		a.also = def.also
+	}
+}
+
+// follower is the entry of a name that follows ~/.claude, nil for another name.
+func (w *world) follower(name string) *acct {
+	w.listAccounts()
+	for _, a := range w.followers {
+		if a.name == name {
+			return a
+		}
+	}
+	return nil
+}
+
+// entries are the accounts and the names that follow ~/.claude, default first and then by name.
+func (w *world) entries() []*acct {
+	out := append(slices.Clone(w.listAccounts()), w.followers...)
+	slices.SortStableFunc(out[1:], func(a, b *acct) int { return strings.Compare(a.name, b.name) })
+	return out
 }
 
 // defaultAccount is ~/.claude, which discovery always has. It is ok when it does not exist yet.
@@ -294,7 +374,12 @@ func (w *world) counted() []*acct {
 	return out
 }
 
+// account finds an account by name. One that follows ~/.claude means the account it leads to now, and is its own
+// entry when that cannot be used.
 func (w *world) account(name string) *acct {
+	if f := w.follower(name); f != nil {
+		return f.representative()
+	}
 	for _, a := range w.listAccounts() {
 		if a.name == name {
 			return a
@@ -456,7 +541,7 @@ func (w *world) claims(r *specResult) []string {
 func List(in Inputs) (res *ListResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	accts := w.listAccounts()
+	accts := w.entries()
 	res = &ListResult{Accounts: []Account{}, Conflicts: []Conflict{}, Warnings: append(w.listingWarnings(w.nameDirs()...), w.warns...)}
 	for _, a := range accts {
 		if !w.counts(a) {

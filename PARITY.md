@@ -49,7 +49,7 @@ Names below record the current library APIs; the libraries must match this table
 | parse a marker file | `parse_marker` | A4 marker parsing | `ParseMarker(fs, path)` | `parseMarker(fs, path)` | `parse_marker(fs, path)` |
 | create an account | `create` | A2 | `Create(in, name)` | `create(in, name)` | `create(in, name)` |
 | launch env delta | `env` | B1 | `Env(in, name, opts)` | `env(in, name, opts)` | `env(in, name, opts)` |
-| credential locations | `credential_locations` | B1 | `CredentialLocations(in, name)` | `credentialLocations(in, name)` | `credential_locations(in, name)` |
+| credential locations | `credential_locations` | B1 | `CredentialLocations(in, name)`, `CredentialLocationsFor(in, account)` | `credentialLocations(in, account)` | `credential_locations(in, account)` |
 | stored credentials (read only, no refresh token) | `credentials` | B2 | `Credentials(in, name)` | `credentials(in, name)` | `credentials(in, name)` |
 | login of an account (`{accountUuid, organizationUuid}` or null) | `login` | B2 | `LoginOf(in, name)` returns `*Login` | `login(in, name)` | `login(in, name)` |
 | login of a resolution | `login` | B2 | `LoginFor(in, res)` | `loginFor(in, res)` | `login_for(in, res)` |
@@ -59,7 +59,7 @@ Names below record the current library APIs; the libraries must match this table
 | usage of a resolution | `usage` | B2 | `UsageFor(in, res)` | `usageFor(in, res)` | `usage_for(in, res)` |
 | a program's own usage provider (case arg `source`) | `usage` | B2 | `Inputs.UsageSource` `func(UsageLogin) (*UsageReport, error)` | `Inputs.usageSource` `({account, login}) => UsageReport or null`, may be async | `Inputs.usage_source` `(UsageLogin) -> UsageReport or None` |
 | publish usage for every tool on the machine (case result `{path}`; the libraries return the path) | `publish_usage` | B2 | `PublishUsage(in, login, report)` | `publishUsage(in, login, report)` | `publish_usage(inp, login, report)` |
-| live sessions | `live_sessions` | B3 | `LiveSessions(in, name)` | `liveSessions(in, name)` | `live_sessions(in, name)` |
+| live sessions (`records` adds the whole `record`) | `live_sessions` | B3 | `LiveSessions(in, name, LiveSessionsOptions{Records}...)` | `liveSessions(in, account, {records})` | `live_sessions(in, account, records=False)` |
 | session handover (`overwrite`, `force`, `fastForward`; result `copied` and `skipped`; error `SESSION_DIVERGED`) | `handover_session` | B4 | `HandoverSession(in, id, from, to, opts)` with `HandoverOptions{Overwrite, Force, FastForward}` | `handoverSession(in, id, from, to, opts)` with `{overwrite, force, fastForward}` | `handover_session(in, id, from, to, overwrite=False, force=False, fast_forward=False)` |
 | mark limited | `mark_limited` | B5 | `MarkLimited(in, name, entry)` | `markLimited(in, name, entry)` | `mark_limited(in, name, entry)` |
 | mark limited, for a resolution | `mark_limited` | B5 | `MarkLimitedFor(in, res, entry)` | `markLimitedFor(in, res, entry)` | `mark_limited_for(in, res, entry)` |
@@ -72,13 +72,13 @@ Names below record the current library APIs; the libraries must match this table
 | limits of an account | `limits` | B5 | `Limits(in, name)` | `limits(in, name)` | `limits(in, name)` |
 | when an account is next available | `available_at` | B5 | `AvailableAt(in, name, now, model)` | `availableAt(in, name, now, {model})` | `available_at(in, name, now, model=None)` |
 | pool members in pick order | `pool_members` | B6 | `PoolMembers(in, pool)` | `poolMembers(in, pool)` | `pool_members(in, pool)` |
-| session id of a pid | `session_of_pid` | B3 | `SessionOfPid(in, name, pid)` | `sessionOfPid(in, name, pid)` | `session_of_pid(in, name, pid)` |
+| session id of a pid | `session_of_pid` | B3 | `SessionOfPid(in, name, pid)`, `SessionOfPidFor(in, account, pid)` | `sessionOfPid(in, account, pid)` | `session_of_pid(in, account, pid)` |
 | OS config and state dirs (pure; result `{config, state, data}`) | `os_dirs` | B1 | `OSDirs(in)` returns `OSDirsResult{Config, State, Data}` | `osDirs({env, home, platform})` returns `OsDirs` | `os_dirs(inp)` returns `OsDirs(config, state, data)` |
 | project folder name of a cwd (pure) | `project_slug` | B4 | `ProjectSlug(cwd)` | `projectSlug(cwd)` | `project_slug(cwd)` |
 | sessions of a project, newest first | `sessions_for` | B4 | `SessionsFor(in, name, cwd)` | `sessionsFor(in, name, cwd)` | `sessions_for(in, name, cwd)` |
 | parse a session reference `<account>:<id>` (pure; result `{account, sessionId}`; error `INVALID_SESSION_REF`) | `parse_session_ref` | A6 | `ParseSessionRef(s)` returns `SessionRef{Account, SessionID}` | `parseSessionRef(s)` returns `SessionRef` | `parse_session_ref(s)` returns `SessionRef(account, session_id)` |
 | format a session reference (pure; case result `{ref}`) | `format_session_ref` | A6 | `FormatSessionRef(account, sessionID)` | `formatSessionRef(account, sessionId)` | `format_session_ref(account, session_id)` |
-| find a session in every account, or in the given ones (case result `{entries}`; the libraries return the list) | `locate_session` | B4 | `LocateSession(in, id, accounts...)` returns `[]SessionLocation`; none is all | `locateSession(in, id, accounts?)` returns `SessionLocation[]` | `locate_session(in, id, accounts=None)` returns `list[SessionLocation]` |
+| find a session in every account, or in the given ones (`scan: false` leaves the transcripts closed; case result `{entries}`; the libraries return the list) | `locate_session` | B4 | `LocateSession(in, id, references...)`, `LocateSessionWith(in, id, LocateOptions{References, Accounts, NoScan})` return `[]SessionLocation`; no account given is all | `locateSession(in, id, accounts?, {scan})` returns `SessionLocation[]` | `locate_session(inp, id, accounts=None, scan=True)` returns `list[SessionLocation]` |
 | sessions of a project in every account (case result `{sessions}`; the libraries return the list) | `sessions_for_all` | B4 | `SessionsForAll(in, cwd)` returns `[]AccountSession` | `sessionsForAll(in, cwd)` returns `AccountSession[]` | `sessions_for_all(in, cwd)` returns `list[AccountSession]` |
 | plan a hop of a session to another account (case result: the plan; read only) | `plan_move` | B8 | `PlanMove(in, ref, to)` returns `*MovePlan` (`LoginsDiffer` and `CrossesOrg` are `Tri`, marshalled as `true`, `false` or `"unknown"`) | `planMove(in, ref, to)` returns `MovePlan` | `plan_move(inp, ref, to)` returns `MovePlan` |
 | hop a session: handover with fast-forward, then write a hop record (case result `{hop, copied, skipped, resume}`) | `move_session` | B8 | `MoveSession(in, ref, to, MoveOptions{Force})` returns `*MoveResult` | `moveSession(in, ref, to, {force})` returns `MoveResult` | `move_session(inp, ref, to, force=False)` returns `MoveResult` |
@@ -104,12 +104,15 @@ RFC 3339 UTC. Where PARITY names `...For(in, res)`, TypeScript and Python may al
 `accountAt`, or a resolution. In Go it is an
 `AccountPlace`, which `DetectedAccount`, `*DetectedAccount` and `*Resolution` are, and each operation has a function of its own: `LoginFor`,
 `IdentityFor`, `UsageFor`, `CredentialsFor`, `LimitsFor`, `AvailableFor`, `AvailableAtFor`, `MarkLimitedFor`, `ClearLimitedFor`,
-`LiveSessionsFor` and `SessionsForAccount`. In TypeScript and Python the operation itself takes it where it takes a name.
+`LiveSessionsFor`, `SessionOfPidFor`, `CredentialLocationsFor` and `SessionsForAccount`. In TypeScript and Python the operation itself takes it where it takes a name. `locateSession` takes them in its list: `LocateOptions.Accounts` in Go, mixed with references in `accounts` in
+TypeScript and Python.
 
 **Status of 0.5.** `detect`, `account_at`, the new fields and the `logins` of `select_accounts`, `launch_env`, `apply_env`,
-`config_dir_key`, accounts as arguments, the `accounts` of `locate_session`, a `cwd` that is gone and the evidence rule are built in Go
-and Python. The TypeScript names above are what that library will use. In Python `apply_env(os.environ, change)` returns a new `dict` for
-`subprocess`, and `python/examples/standard_setup.py` shows the four calls that a program for one account needs to work with several.
+`config_dir_key`, accounts as arguments, the `accounts` and `scan` of `locate_session`, `records`, the `default` of `detect` and `state` of
+`account_at`, names that follow `~/.claude`, the search in the accounts of `detect`, the names of variables on Windows, a `cwd` that is gone
+and the evidence rule are built in Go and Python. The TypeScript names above are what that library will use. In Python
+`apply_env(os.environ, change)` returns a new `dict` for `subprocess`, and `python/examples/standard_setup.py` shows the four calls that a
+program for one account needs to work with several.
 
 Errors are one type per language carrying `code`, `message`, `path` (`Error`, `MultiAccountError`,
 `MultiAccountError`). `code` strings are the spec's, identical in all three, and every unexpected

@@ -183,6 +183,8 @@ def rename_alias(inp: Inputs, alias: str, to: str) -> AliasResult:
     ctx = Context(inp)
     if not is_valid_name(alias):
         raise MultiAccountError(E.INVALID_NAME, f"invalid alias {alias!r}")
+    if ctx.is_follower(alias):
+        raise _not_managed(alias)
     entry = ctx.gate(alias)
     if entry.home is None or entry.name == "default":
         raise _not_managed(alias)
@@ -208,6 +210,8 @@ def remove_alias(inp: Inputs, alias: str, link: bool = False) -> AliasResult:
     ctx = Context(inp)
     if not is_valid_name(alias):
         raise MultiAccountError(E.INVALID_NAME, f"invalid alias {alias!r}")
+    if ctx.is_follower(alias):
+        raise _not_managed(alias)
     entry = ctx.entry(alias)
     if entry is None or entry.home is None or entry.state == "unreadable":
         ctx.gate(alias)  # says why

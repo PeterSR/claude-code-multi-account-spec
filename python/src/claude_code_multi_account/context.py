@@ -28,6 +28,7 @@ SPEC_FILE = ".claude-code-multi-account.json"
 # The names a global config file can have (A1). As evidence they all count, whatever the environment says.
 CONFIG_FILE_NAMES = (".claude.json", ".claude-custom-oauth.json", ".config.json")
 _MISSING = ("ENOENT", "ENOTDIR")
+_MAX_LINKS = 40  # more than that are a loop
 
 
 @dataclass(eq=False)  # a group holds its own members
@@ -45,6 +46,7 @@ class Entry:
     group: list[Entry] = field(default_factory=list)
     representative: Entry | None = None
     counted: bool | None = None  # memo of `Context.counts`
+    also: list[str] = field(default_factory=list)  # the names that follow `~/.claude`, on what they lead to
 
     @property
     def rep(self) -> Entry:
@@ -60,7 +62,7 @@ class Entry:
     @property
     def aliases(self) -> list[str]:
         """All names of the directory, sorted."""
-        return sorted(m.name for m in (self.group or [self]) if m.name != m.home)
+        return sorted([*self.also, *(m.name for m in (self.group or [self]) if m.name != m.home)])
 
     @property
     def is_primary(self) -> bool:
@@ -97,6 +99,7 @@ class Context:
         self.case_insensitive = inp.case_insensitive
         self._entries: list[Entry] | None = None
         self._by_name: dict[str, Entry] = {}
+        self._followers: dict[str, Entry] = {}  # the names that follow ~/.claude (A2), which decide nothing
         self.extras: list[Entry] = []  # managed homes without a name
         self._top_warnings: list[SpecWarning] = []
         self._specs: dict[str, SpecFile] = {}
@@ -191,6 +194,7 @@ class Context:
         if default.home == home:  # the slot holds it
             e.group, e.representative = [*default.group, e], default.representative
             e.alias_of = e.rep.name
+            e.also = default.also
         self.extras.append(e)
         self._by_name[home] = e
         return e
@@ -412,7 +416,7 @@ class Context:
             while pending:
                 last, code = pending.pop()
                 joined = P.join(real, last)
-                if code in _MISSING and hops < 40:
+                if code in _MISSING and hops < _MAX_LINKS:
                     try:
                         target = self.fs.readlink(joined)
                     except FsError:
@@ -516,13 +520,75 @@ class Context:
             if found is not None:
                 out.append(found)
         self._merge_alias_files(out)
+        followers = self._take_followers(out)
         self._group(out)
         if len(default.group) < 2:
             default.home = self._slot_home()  # the slot can hold a home that has no name
+        self._name_followers(default, followers)
         self._entries = out
         for e in out:
             self._by_name.setdefault(e.name, e)
         return out
+
+    def _take_followers(self, out: list[Entry]) -> list[Entry]:
+        """Moves the names that follow `~/.claude` out of the accounts (A2)."""
+        try:
+            default = self.fs.lstat(self.config_home("default"))
+        except FsError:
+            return []
+        if default.type not in LINK_TYPES:
+            return []
+        identity = (default.dev, default.ino)
+        # an alias file holds an id, so it follows nothing
+        found = [e for e in out[1:] if not e.file and self._arrives_at(self.entry_path(e.name), identity)]
+        out[:] = [e for e in out if e not in found]
+        return found
+
+    def _arrives_at(self, path: str, identity: tuple[int, int]) -> bool:
+        """Whether following a link, one at a time, leads over the entry `~/.claude`: the one that `lstat` identifies
+        so, or whatever is named so in the home directory now, since a switch can replace it during the operation."""
+        P = self.P
+        for _ in range(_MAX_LINKS):
+            try:
+                target = self.fs.readlink(path)
+                if not P.is_abs(target):
+                    target = P.dirname(path) + P.sep + target
+                directory, last = P.split_last(target)
+                if not directory or last == "..":  # a directory above, which is not the entry
+                    return False
+                # the directory as it is on disk, so that `..` and links in it lead where the system takes them
+                path = P.join(self.fs.realpath(directory), last)
+                st = self.fs.lstat(path)
+            except FsError:
+                return False
+            if (st.dev, st.ino) == identity:
+                return True
+            if self.fold_eq(last, ".claude") and (home := self.ident(self.home)) is not None and self.ident(P.dirname(path)) == home:
+                return True
+        return False
+
+    def _name_followers(self, default: Entry, followers: list[Entry]) -> None:
+        """Describes the names that follow `~/.claude` by the account they mean now, and adds them to its names."""
+        for f in followers:
+            f.state = default.state
+            if f.state == "ok":
+                rep = default.rep
+                f.home, f.dir, f.group, f.representative = rep.home, rep.dir, default.group, rep
+                f.alias_of = rep.name
+            self._followers[f.name] = f
+        default.also = [f.name for f in followers]
+        for m in default.group:
+            m.also = default.also
+
+    def is_follower(self, name: str | None) -> bool:
+        """Whether a name follows `~/.claude`."""
+        self.entries()
+        return name in self._followers
+
+    def all_entries(self) -> list[Entry]:
+        """The accounts and the names that follow `~/.claude`, `default` first and then by name."""
+        entries = self.entries()
+        return [entries[0], *sorted([*entries[1:], *self._followers.values()], key=lambda e: e.name)]
 
     def _default_entry(self) -> Entry:
         """`~/.claude`, which discovery always has. It is `ok` when it does not exist yet."""
@@ -647,8 +713,11 @@ class Context:
         return list(self._top_warnings)
 
     def entry(self, name: str) -> Entry | None:
+        """The account of a name. One that follows `~/.claude` means the account it leads to now, and is its own
+        entry when that cannot be used."""
         self.entries()
-        return self._by_name.get(name)
+        follower = self._followers.get(name)
+        return follower.rep if follower is not None else self._by_name.get(name)
 
     def lookup(self, ref: str, bind_path: str | None = None) -> list[Entry]:
         """The homes a reference means (A2): one for a name or a home id, every home signed in for an account."""

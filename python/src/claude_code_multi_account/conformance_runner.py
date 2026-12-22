@@ -171,6 +171,13 @@ def _account(inp: Inputs, args: Mapping[str, Any]) -> DetectedAccount | None:
     return next((a for a in found.accounts if a.key == args["detect"]), None)
 
 
+def _accounts(inp: Inputs, items: list[Any] | None) -> list[Any] | None:
+    """The `accounts` of a case: references, and objects that say which account object they stand for."""
+    if items is None:
+        return None
+    return [_account(inp, x) if isinstance(x, dict) else x for x in items]
+
+
 def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
     op = case["op"]["name"]
     args = case["op"].get("args", {})
@@ -195,7 +202,9 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
             "available_at": lambda: {"availableAt": available_at(inp, account, args.get("model"))},
             "mark_limited": lambda: mark_limited(inp, account, _entry(args["entry"])),
             "clear_limited": lambda: clear_limited(inp, account, args["window"], args.get("model")),
-            "live_sessions": lambda: {"sessions": live_sessions(inp, account)},
+            "live_sessions": lambda: {"sessions": live_sessions(inp, account, bool(args.get("records")))},
+            "session_of_pid": lambda: {"sessionId": session_of_pid(inp, account, args["pid"])},
+            "credential_locations": lambda: {"locations": credential_locations(inp, account)},
             "sessions_for": lambda: {"sessions": sessions_for(inp, account, args["cwd"])},
         }
         return on_account[op]()
@@ -248,7 +257,9 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
         "ancestors": lambda: {"entries": ancestors(inp, args["ref"])},
         "parse_session_ref": lambda: parse_session_ref(args["ref"]),
         "format_session_ref": lambda: {"ref": format_session_ref(args["account"], args["sessionId"])},
-        "locate_session": lambda: {"entries": locate_session(inp, args["id"], args.get("accounts"))},
+        "locate_session": lambda: {"entries": locate_session(
+            inp, args["id"], _accounts(inp, args.get("accounts")), args.get("scan", True) is not False
+        )},
         "sessions_for_all": lambda: {"sessions": sessions_for_all(inp, args["cwd"])},
         "select_accounts": lambda: {"accounts": select_accounts(inp, args.get("names"), logins)},
         "publish_usage": lambda: {"path": publish_usage(inp, _login(args["login"]), _report(args["report"]))},  # type: ignore[arg-type]
@@ -262,7 +273,7 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
         "slot": lambda: slot(inp),
         "adopt": lambda: adopt(inp, args["name"], bool(args.get("force")), args.get("exemptPids", [])),
         "activate": lambda: activate(inp, args["name"], bool(args.get("force")), args.get("exemptPids", [])),
-        "live_sessions": lambda: {"sessions": live_sessions(inp, args["name"])},
+        "live_sessions": lambda: {"sessions": live_sessions(inp, args["name"], bool(args.get("records")))},
     }
     if op not in ops:
         raise NotImplementedError(f"op {op!r} is not implemented")

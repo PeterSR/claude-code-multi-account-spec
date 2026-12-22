@@ -48,7 +48,8 @@
           "orgsSeen": [
             "o1"
           ],
-          "home": null
+          "home": null,
+          "configDir": "/home/p/.claude-a"
         }
       ]
     }

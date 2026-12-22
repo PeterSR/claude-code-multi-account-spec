@@ -91,7 +91,29 @@
       "warnings": [
         "LISTING_FAILED",
         "LISTING_FAILED"
-      ]
+      ],
+      "default": {
+        "name": "default",
+        "home": null,
+        "kind": "default",
+        "aliases": [
+          "default"
+        ],
+        "configDir": "/home/p/.claude",
+        "globalConfig": "/home/p/.claude.json",
+        "login": null,
+        "key": "/home/p/.claude",
+        "launchEnv": {
+          "set": {
+            "CLAUDE_CODE_MULTI_ACCOUNT": "default"
+          },
+          "unset": [
+            "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+            "CLAUDE_CONFIG_DIR",
+            "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+          ]
+        }
+      }
     }
   }
 }

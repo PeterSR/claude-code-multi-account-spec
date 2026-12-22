@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from claude_code_multi_account import (
+    env,
     FixedClock,
     Inputs,
     LaunchEnv,
@@ -33,7 +34,7 @@ from claude_code_multi_account import (
     osfs,
     resolve,
     select_accounts,
-    session_of_pid,
+   
 )
 from claude_code_multi_account import inputs as inputs_module
 
@@ -225,7 +226,7 @@ def test_a_listing_failure_names_the_errno() -> None:
 def test_an_account_object_where_only_a_name_will_do() -> None:
     inp = inputs({"/home/p/.claude-a/.claude.json": {"type": "file"}})
     (account,) = select_accounts(inp)
-    for fn in (lambda: select_accounts(inp, [account]), lambda: session_of_pid(inp, account, 1)):  # type: ignore[list-item,arg-type]
+    for fn in (lambda: select_accounts(inp, [account]), lambda: env(inp, account)):  # type: ignore[list-item,arg-type]
         with pytest.raises(TypeError, match="name"):
             fn()
 
@@ -331,7 +332,7 @@ def test_windows_finds_variables_whatever_their_case(tmp_path: Path, monkeypatch
     got = from_process(env)
     assert got.home == str(tmp_path)
     assert got.env == {
-        "UserProfile": str(tmp_path), "CLAUDE_CONFIG_DIR": "C:\\other", "CLAUDE_CODE_MULTI_ACCOUNT": "usual", "Path": "p",
+        "USERPROFILE": str(tmp_path), "CLAUDE_CONFIG_DIR": "C:\\other", "CLAUDE_CODE_MULTI_ACCOUNT": "usual", "Path": "p",
     }
     # and the change for the child takes such a variable away, or replaces it, in whatever case the parent has it
     changed = apply_env(env, LaunchEnv({"CLAUDE_CODE_MULTI_ACCOUNT": "work"}, ["CLAUDE_CONFIG_DIR"]), "win32")

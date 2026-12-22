@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 from .fs import Fs, FsError
+from .paths import fold
 from .timeutil import Clock
 
 if TYPE_CHECKING:
@@ -97,17 +98,18 @@ _READ_VARIABLES = (
     "CLAUDE_CODE_CUSTOM_OAUTH_URL", "CLAUDE_CODE_FORCE_WINDOWS_CREDMAN", "CLAUDE_CODE_MULTI_ACCOUNT",
     "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR",
-    "LOCALAPPDATA", "USER", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
+    "LOCALAPPDATA", "USER", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
 )
 
 
 def _usual_spelling(env: Mapping[str, str]) -> dict[str, str]:
     """Windows finds a variable whatever its case, and a copy of the environment does not. Gives the variables that
-    the library reads their usual spelling. Of several spellings the usual one wins."""
+    the library reads their usual spelling. Of several spellings the usual one wins, then the first. Case is that of
+    ASCII letters, so `key.upper()` would be too much."""
     out = dict(env)
-    usual = {name: name for name in _READ_VARIABLES}
+    usual = {fold(name): name for name in _READ_VARIABLES}
     for key, value in env.items():
-        name = usual.get(key.upper())
+        name = usual.get(fold(key))
         if name is not None and name != key:
             out.setdefault(name, value)
             del out[key]
@@ -136,10 +138,7 @@ def from_process(env: Mapping[str, str] | None = None) -> Inputs:
     platform = platform_name()
     if platform == "win32":
         environ = _usual_spelling(environ)
-    variable = "USERPROFILE" if platform == "win32" else "HOME"
-    home = environ.get(variable)
-    if home is None and platform == "win32":
-        home = next((v for k, v in environ.items() if k.upper() == variable), None)
+    home = environ.get("USERPROFILE" if platform == "win32" else "HOME")
     if not home:
         home = os_user_home()
     fs = OsFs()

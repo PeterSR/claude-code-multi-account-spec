@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from .context import Context
+from .detect import everywhere
 from .fs import DIR, FILE, FsError
 from .inputs import Inputs
 from .ioerr import io_errors
@@ -85,15 +86,17 @@ def sessions_for(inp: Inputs, name: AccountArg, cwd: str) -> list[ProjectSession
 
 @io_errors
 def sessions_for_all(inp: Inputs, cwd: str) -> list[AccountSession]:
-    """`sessions_for` of every account that is in use (one per alias group, named after its representative).
+    """`sessions_for` of every account in `accounts` of `detect`.
 
-    Sorted by mtime newest first, then account, then id (bytewise). The same id in two accounts is
-    listed twice.
+    Sorted by mtime newest first, then account (one without a name last), then `config_dir`, then id (bytewise). The
+    same id in two accounts is listed twice. A directory that has to be listed to know the accounts and cannot be is
+    `IO_ERROR`.
     """
     ctx = Context(inp)
-    rows: list[tuple[int, str, str | None, str]] = []
-    ctx.require_listed(ctx.name_dirs())
-    for acct in ctx.counted():
-        rows += [(ms, acct.name, acct.home, sid) for ms, sid in sessions_in(ctx, acct.dir, cwd)]
-    rows.sort(key=lambda t: (-t[0], t[1], t[3]))
-    return [AccountSession(name, home, sid, format_millis(ms) or "") for ms, name, home, sid in rows]
+    rows: list[tuple[tuple[int, bool, str, str, str], AccountSession]] = []
+    for name, home, directory in everywhere(ctx):
+        for ms, sid in sessions_in(ctx, directory, cwd):
+            entry = AccountSession(name, home, directory, sid, format_millis(ms) or "")
+            rows.append(((-ms, name is None, name or "", directory, sid), entry))
+    rows.sort(key=lambda t: t[0])
+    return [r[1] for r in rows]

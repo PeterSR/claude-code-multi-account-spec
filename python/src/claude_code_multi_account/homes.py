@@ -143,6 +143,8 @@ def names_of_home(ctx: Context, home: str) -> list[str]:
 def name_for(ctx: Context, ref: str) -> str:
     """A reference as a name, for an operation that does not need a named account to exist."""
     if is_valid_name(ref):
+        if ctx.is_follower(ref):
+            return ctx.entries()[0].rep.name
         e = ctx.entry(ref)
         if e is None:  # it may be there
             ctx.require_listed(ctx.name_dirs())
@@ -241,7 +243,7 @@ def homes(inp: Inputs) -> list[Home]:
             expected = expected_login(ctx, e)
         return Home(e.home, e.kind, e.name, e.dir, e.aliases, login, expected, e.state)
 
-    named = [describe(e) for e in ctx.entries() if e.is_primary and ctx.counts(e)]
+    named = [describe(e) for e in ctx.all_entries() if e.is_primary and ctx.counts(e)]
     return named + [describe(e) for e in unnamed_homes(ctx)]
 
 

@@ -48,7 +48,8 @@
           "status": "none",
           "owner": null,
           "orgsSeen": [],
-          "home": null
+          "home": null,
+          "configDir": "/home/p/.claude-a"
         },
         {
           "account": "a",
@@ -59,7 +60,8 @@
           "status": "none",
           "owner": null,
           "orgsSeen": [],
-          "home": null
+          "home": null,
+          "configDir": "/home/p/.claude-a"
         }
       ]
     }

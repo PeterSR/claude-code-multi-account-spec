@@ -213,6 +213,10 @@ class DetectedAccount:
     login: Login | None  # who is signed in there; two accounts can have the same one
     launch_env: LaunchEnv
     key: str
+    # about the directory: "ok", "unreadable", or "missing" when nothing is there, or a file, or a link that leads
+    # nowhere. Missing is normal for `default` and a new account. Only `account_at` gives it
+    state: str | None = None
+    _omit_if_none: ClassVar[tuple[str, ...]] = ("state",)
 
 
 @dataclass(frozen=True)
@@ -247,6 +251,7 @@ class Detected:
 
     accounts: list[DetectedAccount]
     current: DetectedAccount | None
+    default: DetectedAccount | None
     unavailable: list[UnavailableAccount]
     complete: bool
     warnings: list[SpecWarning]
@@ -400,23 +405,25 @@ class SessionOwner:
 class SessionLocation:
     """B4: one transcript of a session id (`locate_session`)."""
 
-    account: str
+    account: str | None  # None for a directory without a name: show `config_dir` then
     home: str | None
+    config_dir: str
     slug: str
     transcript_path: str
     mtime: str
     cwd: str | None
     status: str  # "live" | "unknown" | "dead" | "none"
     owner: SessionOwner | None
-    orgs_seen: list[str]
+    orgs_seen: list[str] | None  # None when the transcript was not read (`scan=False`), as `cwd` and `owner` are
 
 
 @dataclass(frozen=True)
 class AccountSession:
     """B4: one entry of `sessions_for_all`."""
 
-    account: str
+    account: str | None  # None for a directory without a name: show `config_dir` then
     home: str | None
+    config_dir: str
     id: str
     mtime: str
 
@@ -475,6 +482,10 @@ class Session:
     pid: int
     session_id: str | None
     status: str  # "live" | "dead" | "unknown"
+    # the record as Claude Code wrote it, only with `records=True`. Its fields are Claude Code's and may change or
+    # be missing. Do not pass it on unread
+    record: dict[str, Any] | None = None
+    _omit_if_none: ClassVar[tuple[str, ...]] = ("record",)
 
 
 @dataclass(frozen=True)
@@ -522,12 +533,14 @@ def jsonable(value: Any) -> Any:
     """
     if is_dataclass(value) and not isinstance(value, type):
         omit = getattr(type(value), "_omit_none", False)
+        omitted = getattr(type(value), "_omit_if_none", ())
         out: dict[str, Any] = {}
         for f in fields(value):
             v = getattr(value, f.name)
-            if omit and v is None:
+            if v is None and (omit or f.name in omitted):
                 continue
-            out[_camel(f.name)] = jsonable(v)
+            # a session record is JSON already, and can be nested deeper than this can follow
+            out[_camel(f.name)] = v if f.name == "record" else jsonable(v)
         return out
     if isinstance(value, dict):
         return {k: jsonable(v) for k, v in value.items()}
