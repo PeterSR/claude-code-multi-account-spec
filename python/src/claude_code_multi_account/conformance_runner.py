@@ -297,7 +297,8 @@ def main() -> int:
         out["error"] = {"code": e.code, "path": e.path, "message": e.message}
     if case["op"]["name"] in WRITE_OPS:
         out["fs"] = fs.dump()
-    sys.stdout.write(json.dumps(out, ensure_ascii=False))
+    sys.stdout.flush()
+    sys.stdout.buffer.write(json.dumps(out, ensure_ascii=False).encode("utf-8", "backslashreplace"))
     sys.stdout.write("\n")
     return 0
 

@@ -23,7 +23,12 @@ _HOUR_MS = 3_600_000
 
 
 def _is_num(v: object) -> TypeGuard[float]:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return False
+    try:
+        return math.isfinite(v)
+    except OverflowError:  # an int that no float holds
+        return False
 
 
 def _report_path(ctx: Context, inp: Inputs, login: Login) -> str:
@@ -191,7 +196,7 @@ def publish_usage(inp: Inputs, login: Login, report: UsageReport) -> str:
         "source": report.source, "fetchedAt": format_millis(ms), "windows": windows, "limits": _limits(report.limits),
     }
     # no lock: the whole file is replaced, and the last writer wins
-    data = (json.dumps(doc, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
+    data = (json.dumps(doc, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8", "backslashreplace")
     write_file_atomic(ctx.fs, ctx.P, path, data)
     return path
 

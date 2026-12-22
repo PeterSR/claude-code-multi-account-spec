@@ -25,6 +25,15 @@ _ACCOUNT_RE = re.compile(r"[a-zA-Z0-9._-]+")
 _FALLBACK_USER = "claude-code-user"
 
 
+# a surrogate that does not stand for a byte of a file name
+_LONE_RE = re.compile("[\ud800-\udc7f\udd00-\udfff]")
+
+
+def _hashed(path: str) -> bytes:
+    """The bytes of a path as Claude Code hashes them: a lone surrogate is U+FFFD there."""
+    return _LONE_RE.sub("\ufffd", path).encode("utf-8", "surrogateescape")
+
+
 def started_as(ctx: Context, name: str) -> str:
     """The name of the account Claude Code is started on for `name`. One that only plain `claude` has used is started
     as plain `claude`, since it is signed out by its path (A2)."""
@@ -150,7 +159,7 @@ def _locations(ctx: Context, config_dir: str, global_config: str) -> list[Creden
     if inp.platform == "darwin":
         service = "Claude Code" + ctx.oauth_suffix + "-credentials"
         if config_dir:
-            service += "-" + hashlib.sha256(config_dir.encode("utf-8", "surrogateescape")).hexdigest()[:8]
+            service += "-" + hashlib.sha256(_hashed(config_dir)).hexdigest()[:8]
         user = ctx.env.get("USER") or inp.user_name or _FALLBACK_USER
         if not _ACCOUNT_RE.fullmatch(user):
             user = _FALLBACK_USER

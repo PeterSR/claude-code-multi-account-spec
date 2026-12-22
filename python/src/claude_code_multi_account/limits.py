@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -17,7 +16,7 @@ from .fs import FILE, FsError
 from .homes import known
 from .inputs import Inputs
 from .ioerr import io_errors
-from .jsonio import MAX_DEPTH, parse_json
+from .jsonio import MAX_DEPTH, dumps, parse_json
 from .loginid import config_login, login_key, login_of
 from .models import LimitEntry, Limits, Login
 from .osdirs import os_dirs
@@ -146,7 +145,7 @@ def _write_state(ctx: Context, file: _File, change: Callable[[list[Any]], list[A
     limits = change(list(state["limits"]))
     state["limits"] = [e for e in limits if (u := _until(e)) is None or u > now]
     state["version"] = 1
-    write_file_atomic(ctx.fs, ctx.P, path, json.dumps(state, indent=2).encode("utf-8"))
+    write_file_atomic(ctx.fs, ctx.P, path, dumps(state, indent=2).encode("utf-8"))
     return Limits(state["limits"])
 
 
@@ -303,6 +302,10 @@ def limits(inp: Inputs, name: AccountArg) -> Limits:
     return Limits(out)
 
 
+_YEAR_10000 = 253402300800  # in seconds since the epoch
+_FOUR_CENTURIES = 146097 * 86400
+
+
 @io_errors
 def available_at(inp: Inputs, name: AccountArg, model: str | None = None) -> str | None:
     """When `name` is next available for `model`: None if now, else the latest applying `until` in UTC."""
@@ -313,6 +316,10 @@ def available_at(inp: Inputs, name: AccountArg, model: str | None = None) -> str
     if not later:
         return None
     secs, nanos = max(later)
-    text = datetime.fromtimestamp(secs, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    # An offset can put the last day of 9999 into the year 10000 in UTC, which datetime does not hold. The calendar
+    # repeats every 400 years.
+    later_years = 400 if secs >= _YEAR_10000 else 0
+    at = datetime.fromtimestamp(secs - later_years // 400 * _FOUR_CENTURIES, timezone.utc)
+    text = f"{at.year + later_years:04d}-" + at.strftime("%m-%dT%H:%M:%S")
     ms = nanos // 1_000_000
     return f"{text}.{ms:03d}Z" if ms else text + "Z"
