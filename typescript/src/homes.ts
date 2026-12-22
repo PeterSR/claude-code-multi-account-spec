@@ -132,7 +132,9 @@ async function writeAliasFile(ctx: Ctx, id: string, name: string): Promise<void>
   const path = ctx.aliasFile(name);
   const dir = ctx.P.parent(path) ?? path;
   await mkdirState(ctx, dir, ctx.P.parent(dir) ?? dir, dir);
-  const h = await ctx.fs.open(path, ["CREAT_EXCL_WRONLY"], 0o600);
+  const h = await ctx.fs.open(path, ["CREAT_EXCL_WRONLY"], 0o600).catch((e: unknown) => {
+    throw inUse(e, path, name);
+  });
   try {
     try {
       await h.write(encodeUtf8(`${id}\n`));
@@ -149,7 +151,31 @@ async function writeAliasFile(ctx: Ctx, id: string, name: string): Promise<void>
 /** Makes a new name for a managed home: a link, or a file on macOS. */
 export async function writeAlias(ctx: Ctx, id: string, dir: string, name: string): Promise<void> {
   if (ctx.usesAliasFiles()) await writeAliasFile(ctx, id, name);
-  else await ctx.fs.symlink(dir, ctx.entryPath(name), "dir");
+  else await linkEntry(ctx, dir, name);
+}
+
+/** When somebody took a name since it was looked for, it is in use. */
+const inUse = (e: unknown, path: string, name: string): unknown =>
+  fsCode(e) === "EEXIST" ? new MultiAccountError("ACCOUNT_EXISTS", `${JSON.stringify(name)} is in use`, path) : e;
+
+/** Makes the link `~/.claude-<name>`. */
+async function linkEntry(ctx: Ctx, dir: string, name: string): Promise<void> {
+  const path = ctx.entryPath(name);
+  await ctx.fs.symlink(dir, path, "dir").catch((e: unknown) => {
+    throw inUse(e, path, name);
+  });
+}
+
+/** `writeAlias` with, on macOS, the link beside the alias file. It makes both or none. */
+async function nameHome(ctx: Ctx, id: string, dir: string, name: string, link: boolean): Promise<void> {
+  await writeAlias(ctx, id, dir, name);
+  if (!link) return;
+  try {
+    await linkEntry(ctx, dir, name);
+  } catch (e) {
+    await ctx.fs.unlink(ctx.aliasFile(name)).catch(() => undefined);
+    throw e;
+  }
 }
 
 const hasEntryLink = (ctx: Ctx, name: string): Promise<boolean> =>
@@ -257,13 +283,11 @@ export function addAlias(inputs: Inputs, ref: string, alias: string, opts: Alias
       await checkNewName(ctx, alias);
       const link = opts.link === true && ctx.usesAliasFiles();
       const dir = await ctx.realDir(a);
-      const makeLink = (): Promise<void> => ctx.fs.symlink(dir, ctx.entryPath(alias), "dir");
       const change = async (): Promise<void> => {
         const have = await ctx.entry(alias);
-        if (link && have?.home === home && have.file && !(await hasEntryLink(ctx, alias))) return makeLink();
+        if (link && have?.home === home && have.file && !(await hasEntryLink(ctx, alias))) return linkEntry(ctx, dir, alias);
         await checkFree(ctx, alias);
-        await writeAlias(ctx, home, dir, alias);
-        if (link) await makeLink();
+        await nameHome(ctx, home, dir, alias, link);
       };
       return { home, dir, change };
     }),
@@ -289,8 +313,7 @@ export function renameAlias(inputs: Inputs, alias: string, to: string): Promise<
         await throughSlot(ctx, alias);
         await throughAlias(ctx, alias);
         const link = ctx.usesAliasFiles() && (await hasEntryLink(ctx, alias));
-        await writeAlias(ctx, home, a.dir, to);
-        if (link) await ctx.fs.symlink(a.dir, ctx.entryPath(to), "dir");
+        await nameHome(ctx, home, a.dir, to, link);
         await dropAlias(ctx, a);
       };
       return { home, dir: a.dir, change };

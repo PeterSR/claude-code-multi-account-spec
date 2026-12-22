@@ -7,46 +7,70 @@ import type { Inputs } from "./types.js";
 const STALE_MS = 10_000;
 const RETRY_STEP_MS = 100;
 
+/** What an operation has waited for locks so far, in ms. `lockWaitMs` bounds it over all its locks and rounds. */
+export interface Waited {
+  ms: number;
+}
+
+/** Makes the directory of a lock. False when it is there already. */
+async function makeLock(ctx: Ctx, lock: string): Promise<boolean> {
+  try {
+    await ctx.fs.mkdir(lock, 0o700);
+    return true;
+  } catch (e) {
+    if (fsCode(e) === "EEXIST") return false;
+    throw e;
+  }
+}
+
+const isStale = (ctx: Ctx, lock: string): Promise<boolean> =>
+  ctx.fs.lstat(lock).then(
+    (st) => ctx.requireClock().now().getTime() - st.mtimeMs > STALE_MS,
+    () => false,
+  );
+
+const removeLock = (ctx: Ctx, lock: string): Promise<void> => ctx.fs.rmdir(lock).catch(() => undefined);
+
 /**
- * Takes a `proper-lockfile` style lock (`mkdir <lock>`). A lock more than 10 s older than the clock is
- * stale: it is removed and taken once more. A held lock is retried a bounded number of times (at most
- * `lockWaitMs`, default 2000, in 100 ms steps) when the clock can sleep; without `clock.sleep`, as in the
- * conformance harness, it is LOCK_BUSY at once. A lost race on the takeover is LOCK_BUSY too.
+ * Takes a lock once: `mkdir <lock>`. A lock more than 10 s older than the clock is stale and is taken over. False when
+ * somebody else holds it, a lost takeover included.
  */
-export async function takeLock(ctx: Ctx, lock: string): Promise<void> {
+async function tryLock(ctx: Ctx, lock: string): Promise<boolean> {
+  if (await makeLock(ctx, lock)) return true;
+  if (!(await isStale(ctx, lock))) return false;
+  // Under a lock of its own, else the fresh lock of somebody who took it over since the look is removed.
+  const takeover = `${lock}.takeover`;
+  if (!(await makeLock(ctx, takeover))) {
+    if (await isStale(ctx, takeover)) await removeLock(ctx, takeover);
+    return false;
+  }
+  try {
+    if (!(await isStale(ctx, lock))) return false;
+    try {
+      await ctx.fs.rmdir(lock);
+    } catch (e) {
+      if (fsCode(e) !== "ENOENT") throw e;
+    }
+    return await makeLock(ctx, lock);
+  } finally {
+    await removeLock(ctx, takeover);
+  }
+}
+
+/**
+ * Takes a `proper-lockfile` style lock. A held lock is retried in 100 ms steps through the clock's `sleep`, for at most
+ * `lockWaitMs` over the whole operation, and then it is LOCK_BUSY. Without `clock.sleep`, as in the conformance harness,
+ * it is LOCK_BUSY at once.
+ */
+export async function takeLock(ctx: Ctx, lock: string, waited: Waited = { ms: 0 }): Promise<void> {
   const clock = ctx.requireClock();
   const wait = ctx.inputs.lockWaitMs ?? 0;
-  const attempts = clock.sleep && wait > 0 ? Math.max(1, Math.ceil(wait / RETRY_STEP_MS)) : 1;
-  for (let i = 0; i < attempts; i++) {
-    if (i > 0) await (clock.sleep as (ms: number) => Promise<void>)(RETRY_STEP_MS);
-    try {
-      await ctx.fs.mkdir(lock, 0o700);
-      return;
-    } catch (e) {
-      if (fsCode(e) !== "EEXIST") throw e;
-    }
-    let mtimeMs: number;
-    try {
-      mtimeMs = (await ctx.fs.lstat(lock)).mtimeMs;
-    } catch (e) {
-      if (fsCode(e) === "ENOENT") continue;
-      throw e;
-    }
-    if (clock.now().getTime() - mtimeMs > STALE_MS) {
-      try {
-        await ctx.fs.rmdir(lock);
-      } catch (e) {
-        if (fsCode(e) !== "ENOENT") throw e;
-      }
-      try {
-        await ctx.fs.mkdir(lock, 0o700);
-        return;
-      } catch (e) {
-        if (fsCode(e) !== "EEXIST") throw e;
-      }
-    }
+  while (!(await tryLock(ctx, lock))) {
+    if (!clock.sleep || waited.ms >= wait) throw new MultiAccountError("LOCK_BUSY", `lock is held: ${lock}`, lock);
+    const step = Math.min(RETRY_STEP_MS, wait - waited.ms);
+    await clock.sleep(step);
+    waited.ms += step;
   }
-  throw new MultiAccountError("LOCK_BUSY", `lock is held: ${lock}`, lock);
 }
 
 /** Runs `fn` holding the lock `<file>.lock`, releasing it afterwards (also on error). */
@@ -54,14 +78,41 @@ export async function withFileLock<T>(ctx: Ctx, file: string, fn: () => Promise<
   return withLock(ctx, `${file}.lock`, fn);
 }
 
-/** Runs `fn` holding the lock directory `lock`. */
-export async function withLock<T>(ctx: Ctx, lock: string, fn: () => Promise<T>): Promise<T> {
-  await takeLock(ctx, lock);
+/** Runs `fn` holding a lock, releasing it afterwards (also on error). */
+export async function withLock<T>(ctx: Ctx, lock: string, fn: () => Promise<T>, waited?: Waited): Promise<T> {
+  await takeLock(ctx, lock, waited);
   try {
     return await fn();
   } finally {
     // a lock that cannot be removed does not make a failure of what was done
-    await ctx.fs.rmdir(lock).catch(() => undefined);
+    await removeLock(ctx, lock);
+  }
+}
+
+export const slotLock = (ctx: Ctx): string => ctx.P.join(ctx.home, ".claude-slot.lock");
+
+/** With one of these the lock of the slot cannot be made at all here, as where only `~/.claude` can be written. */
+const NO_SLOT_LOCK: readonly string[] = ["EACCES", "EPERM", "EROFS"];
+
+/**
+ * Runs `fn` with the lock of the slot when `lock` is in `~/.claude`. That directory can become another one while its path
+ * stays the same, and the lock of the slot prevents it. It is always taken first. Where it cannot be made for a reason in
+ * `NO_SLOT_LOCK`, `fn` runs without it: who cannot write there cannot move `~/.claude` either.
+ */
+async function withSlotLockFor<T>(ctx: Ctx, lock: string, waited: Waited, fn: () => Promise<T>): Promise<T> {
+  const slot = slotLock(ctx);
+  // the lock of `adopt` and `activate` is that one, which is in `~/.claude` where that leads to the home directory
+  if (lock === slot || !(await ctx.sameDir(ctx.P.parent(lock) ?? lock, ctx.P.join(ctx.home, ".claude")))) return fn();
+  try {
+    await takeLock(ctx, slot, waited);
+  } catch (e) {
+    if (NO_SLOT_LOCK.includes(fsCode(e) ?? "")) return fn();
+    throw e;
+  }
+  try {
+    return await fn();
+  } finally {
+    await removeLock(ctx, slot);
   }
 }
 
@@ -71,24 +122,57 @@ export interface Planned<T> {
   run(): Promise<T>;
 }
 
-/** How often an operation starts again because it belongs under another lock by now. */
+/** How often an operation starts at most, when it turns out each time that it belongs under another lock by now. */
 const MAX_PLANS = 10;
+
+const isBusy = (e: unknown): boolean => e instanceof MultiAccountError && e.code === "LOCK_BUSY";
 
 /**
  * Runs an operation that takes a lock (A3, "look again under the lock"). `plan` makes every check and says what to do.
  * It runs before the lock is taken, and again with a new `Ctx` once it is held, since whatever was seen before can be
  * different by then. Only the second plan is carried out, so `plan` must not keep anything outside.
+ *
+ * A first plan that fails is not believed when `onFailure` names a lock for its error, since it can have seen the middle
+ * of somebody else's change. Its error then counts only when the lock cannot be made, as in a directory that is not
+ * writable.
  */
-export async function locked<T>(inputs: Inputs, plan: (ctx: Ctx) => Promise<Planned<T>>): Promise<T> {
+export async function locked<T>(
+  inputs: Inputs,
+  plan: (ctx: Ctx) => Promise<Planned<T>>,
+  onFailure: (ctx: Ctx, error: unknown) => string | null = () => null,
+): Promise<T> {
   let last = "";
+  const waited: Waited = { ms: 0 };
   for (let i = 0; i < MAX_PLANS; i++) {
     const ctx = new Ctx(inputs);
-    const { lock } = await plan(ctx);
+    let lock: string | null;
+    let first: { error: unknown } | null = null;
+    try {
+      lock = (await plan(ctx)).lock;
+    } catch (error) {
+      lock = onFailure(ctx, error);
+      if (lock === null) throw error;
+      first = { error };
+    }
+    let looked = false;
     const again = async (): Promise<{ value: T } | null> => {
+      looked = true;
       const now = await plan(new Ctx(inputs));
       return now.lock === lock ? { value: await now.run() } : null;
     };
-    const done = lock === null ? await again() : await inAccountDir(ctx, ctx.P.parent(lock) ?? lock, () => withLock(ctx, lock, again));
+    let done: { value: T } | null;
+    try {
+      const held = lock;
+      done =
+        held === null
+          ? await again()
+          : await withSlotLockFor(ctx, held, waited, () =>
+              inAccountDir(ctx, ctx.P.parent(held) ?? held, () => withLock(ctx, held, again, waited)),
+            );
+    } catch (e) {
+      if (first !== null && !looked && !isBusy(e)) throw first.error;
+      throw e;
+    }
     if (done !== null) return done.value;
     last = lock ?? last;
   }

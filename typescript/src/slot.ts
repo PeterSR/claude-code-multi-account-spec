@@ -1,4 +1,4 @@
-import { locked, removeLink } from "./atomic.js";
+import { locked, removeLink, slotLock } from "./atomic.js";
 import { Ctx, isValidName, validReference } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { fsCode, isLink } from "./fs.js";
@@ -123,11 +123,16 @@ export function adopt(inputs: Inputs, name: string, opts: SlotOptions = {}): Pro
         return slotState(new Ctx(inputs)); // discovery again: the slot may have changed what it finds
       };
       return { lock: slotLock(ctx), run };
-    }),
+    }, slotLockUnless),
   );
 }
 
-const slotLock = (ctx: Ctx): string => ctx.P.join(ctx.home, ".claude-slot.lock");
+/** Errors of a first look that would be the same at any other moment. */
+const LASTING: readonly string[] = ["SLOT_UNSUPPORTED", "INVALID_NAME", "RESERVED_NAME"];
+
+/** Any other failed first look of `adopt` or `activate` is not believed until the slot lock is held. */
+const slotLockUnless = (ctx: Ctx, error: unknown): string | null =>
+  error instanceof MultiAccountError && LASTING.includes(error.code) ? null : slotLock(ctx);
 
 /** Which of `~/.claude` and `~/.claude.json` are there. */
 interface SlotHas {
@@ -215,16 +220,31 @@ async function adoptInto(ctx: Ctx, name: string, had: SlotHas): Promise<void> {
   };
   if (had.dir) await fs.rename(L, A);
   else await fs.mkdir(A, 0o700);
+  const changed = (): MultiAccountError => new MultiAccountError("SLOT_STATE", "the slot was changed by somebody else");
+  const linkAt = (target: string, path: string, kind: "file" | "dir"): Promise<void> =>
+    fs.symlink(target, path, kind).catch((e: unknown) => {
+      throw fsCode(e) === "EEXIST" ? changed() : e;
+    });
   try {
+    // What was moved must be what was looked at. When this process stood still for longer than its lock lasts, both can
+    // be links into the home that somebody else has made meanwhile, and moving the second would replace the real file there.
+    const moved = await fs.lstat(A).catch(() => null);
+    if (moved?.type !== "dir") throw changed();
     if (had.config) {
+      if ((await ctx.lookAt(AJ)) !== null) {
+        const inner = P.join(L, ".claude.json");
+        throw new MultiAccountError("SLOT_CONFLICT", `both ${J} and ${inner} exist`, inner);
+      }
+      const still = await fs.lstat(J).catch(() => null);
+      if (still?.type !== "file") throw changed();
       await fs.rename(J, AJ);
       configMoved = true;
     }
     await writeAlias(ctx, id, A, name);
     named = true;
-    await fs.symlink(A, L, "dir");
+    await linkAt(A, L, "dir");
     linked = true;
-    await fs.symlink(AJ, J, "file");
+    await linkAt(AJ, J, "file");
   } catch (e) {
     throw await fail(e);
   }
@@ -246,7 +266,7 @@ export function activate(inputs: Inputs, name: string, opts: SlotOptions = {}): 
         return slotState(new Ctx(inputs)); // discovery again: the slot may have changed what it finds
       };
       return { lock: slotLock(ctx), run };
-    }),
+    }, slotLockUnless),
   );
 }
 

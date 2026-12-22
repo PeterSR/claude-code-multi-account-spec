@@ -109,7 +109,7 @@ describe("locks", () => {
       lockWaitMs: 500,
     };
     await assert.rejects(markLimited(inputs, "work", entry), (e: unknown) => e instanceof MultiAccountError && e.code === "LOCK_BUSY");
-    assert.equal(sleeps, 4);
+    assert.equal(sleeps, 5);
   });
 
   test("a lock released while waiting is taken", async () => {

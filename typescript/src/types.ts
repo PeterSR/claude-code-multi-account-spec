@@ -49,7 +49,7 @@ export interface Inputs {
   userName?: string;
   /** False models Windows without permission to create file symlinks (B7). Default true. */
   canCreateSymlinks?: boolean;
-  /** Upper bound in ms for retrying a held lock when `clock.sleep` exists. Default 0 (no wait); `fromProcess` sets 2000. */
+  /** Upper bound in ms for waiting on held locks when `clock.sleep` exists, over a whole operation. Default 0 (no wait); `fromProcess` sets 2000. */
   lockWaitMs?: number;
   /** Replaces the embedded reserved-name list. */
   reserved?: readonly string[];
