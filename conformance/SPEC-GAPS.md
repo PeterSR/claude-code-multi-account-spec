@@ -97,3 +97,6 @@ is sufficient on its own. What is left:
 - One project folder under two spellings is only run on the in-memory file system, not on a real macOS or Windows one.
 - That Claude Code passes over `.old.` and `.tmp.` entries beside a session (B4) is not checked for `file-history`, `session-env` and
   `tasks`. Transcripts are files that end in `.jsonl`, and these do not.
+- Somebody else who writes to a session in the destination during a swap (B4) is only covered up to what `lstat` and `rename` allow: a
+  file that is made between the `lstat` of a location and the `rename` to it is replaced, and a line that is written through an open file
+  after the second comparison goes with the old copy. `fastForward` refuses a session that is live there at the start; `overwrite` does not look.

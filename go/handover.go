@@ -358,6 +358,58 @@ func (w *world) readNoFollow(path string) ([]byte, error) {
 	return b, nil
 }
 
+const compareSize = 64 << 10
+
+// isPrefixFile says whether the content of one file starts that of the other. A failure is IO_ERROR naming the file.
+func (w *world) isPrefixFile(old, new string) (bool, error) {
+	n, err := w.fs.Open(new, OpenRead|OpenNoFollow|OpenNonBlock, 0)
+	if err != nil {
+		return false, ioPath(err, new)
+	}
+	defer n.Close()
+	o, err := w.fs.Open(old, OpenRead|OpenNoFollow|OpenNonBlock, 0)
+	if err != nil {
+		return false, ioPath(err, old)
+	}
+	defer o.Close()
+	return isPrefix(namedReader{o, old}, namedReader{n, new})
+}
+
+// namedReader gives IO_ERROR with a path.
+type namedReader struct {
+	io.Reader
+	path string
+}
+
+func (r namedReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err != nil && err != io.EOF {
+		err = ioPath(err, r.path)
+	}
+	return n, err
+}
+
+// isPrefix reads both in pieces, since transcripts can be large.
+func isPrefix(old, new io.Reader) (bool, error) {
+	a, b := make([]byte, compareSize), make([]byte, compareSize)
+	for {
+		n, err := io.ReadFull(old, a)
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			return false, err
+		}
+		m, nerr := io.ReadFull(new, b[:n])
+		if nerr != nil && nerr != io.EOF && nerr != io.ErrUnexpectedEOF {
+			return false, nerr
+		}
+		if m < n || !bytes.Equal(a[:n], b[:n]) {
+			return false, nil
+		}
+		if err != nil { // the old one ends here
+			return true, nil
+		}
+	}
+}
+
 // ioPath makes an IO_ERROR with the given path.
 func ioPath(err error, path string) error {
 	return &Error{Code: CodeIOError, Path: path, Message: err.Error(), cause: err}
@@ -444,7 +496,7 @@ func (w *world) surveyHandover(id, src, dst string) (sv handoverSurvey, err erro
 
 // oneFolder says that two project folders of the source are one in the destination, which cannot hold both.
 func oneFolder(path, other string) error {
-	return newError(CodeDestinationBlocked, path, "%s is the same folder as %q there, and the source has the session in both", path, other)
+	return newError(CodeDestinationBlocked, path, "%s is the same folder as %q there, and the source has the session in both: one of the two in the source has to be renamed or removed first", path, other)
 }
 
 // fastForwardState says what a fast-forward would do (B4, B8): none when the destination holds no
@@ -463,15 +515,9 @@ func (w *world) fastForwardState(id string, sv handoverSurvey) (holds, divergedP
 			continue
 		}
 		pairs++
-		sb, err := w.readNoFollow(sp)
-		if err != nil {
+		if ok, err := w.isPrefixFile(dp, sp); err != nil {
 			return "", "", err
-		}
-		db, err := w.readNoFollow(dp)
-		if err != nil {
-			return "", "", err
-		}
-		if !bytes.HasPrefix(sb, db) {
+		} else if !ok {
 			return HoldsDiverged, dp, nil
 		}
 	}
@@ -561,7 +607,7 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 		overwrite = holds == HoldsPrefix
 	}
 	if len(dstLocs) > 0 && !overwrite {
-		return nil, newError(CodeSessionExists, "", "session %q already exists in %q", id, to)
+		return nil, newError(CodeSessionExists, "", "session %q already exists in %q: FastForward goes on when the source continues it, also after an interrupted handover, and Overwrite replaces it", id, to)
 	}
 	for _, l := range dstLocs { // each is taken away or replaced: all of it or nothing
 		if err := w.canList(w.relPath(dst, l.rel)); err != nil {
@@ -630,7 +676,12 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 	undo := func(cause error) error {
 		var kept []string
 		for _, s := range slices.Backward(steps) {
-			if err := w.fs.Rename(s.to, s.from); err != nil && strings.HasPrefix(s.to, s.from+".old.") {
+			// never over what somebody has made there in the meantime
+			fi, err := w.lookAt(s.from)
+			if err == nil && fi == nil {
+				err = w.fs.Rename(s.to, s.from)
+			}
+			if (err != nil || fi != nil) && strings.HasPrefix(s.to, s.from+".old.") {
 				kept = append(kept, s.to)
 			}
 		}
@@ -653,6 +704,25 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 		steps = append(steps, step{p, aside})
 	}
 	asideCount := len(steps)
+	if !opts.Overwrite { // a transcript can have got more lines since it was compared
+		for i, l := range old {
+			if !isTranscript(l.rel) {
+				continue
+			}
+			p, aside := steps[i].from, steps[i].to
+			copyOf := slices.IndexFunc(stagedAll, func(s staged) bool { return s.rel == l.rel })
+			if l.typ != TypeFile || copyOf < 0 {
+				continue
+			}
+			ok, err := w.isPrefixFile(aside, stagedAll[copyOf].tmp)
+			if err != nil {
+				return nil, undo(ioPath(err, p))
+			}
+			if !ok {
+				return nil, undo(newError(CodeSessionDiverged, p, "%s has changed while the session was copied", p))
+			}
+		}
+	}
 	for _, s := range stagedAll {
 		if fi, err := w.lookAt(s.final); err != nil {
 			return nil, undo(err)
