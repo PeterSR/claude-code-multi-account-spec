@@ -123,6 +123,17 @@ The interface and the rules of 0.5 are fixed. These were seen and left.
 - Python: `code` and `path` in `str(error)`. Now it is only the message.
 - TypeScript: exports such as `next`, `limits`, `list` and `env` have the names that a caller would give to a variable.
 
+From the first dashboard that uses the TypeScript library:
+
+- The session record of one process: `sessionOfPid` gives only the id, and `liveSessions` reads every record and checks every process.
+- The account that a running process is on. Now a caller reads `CLAUDE_CONFIG_DIR` of the process itself.
+- `locateSession` in a poll: it took 90 to 160 ms with `scan: false`. A way to stop at the first hit, or to leave out the status.
+- `locateSession` gives no account object, so a caller looks for `configDir` in what `detect` gave to start the session.
+- `accountAt` that takes an earlier result of `detect`, as `accountOfFile` does.
+- The type of `globalConfig` in `AccountPlace` allows `null`, and `locateSession` then says `ACCOUNT_NOT_FOUND`. To check: it does not need it.
+- An empty list instead of `CLAUDE_NOT_FOUND`, as an option. Every tool with a page of its own catches that.
+- The README does not show how to start Claude Code where plain `claude` was never used.
+
 **The rest:**
 
 - The message of `CONFIG_DIR_REDIRECTED` differs: Go names the directory and the other libraries do not. The `target` is the same.
