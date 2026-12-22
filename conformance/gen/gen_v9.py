@@ -225,6 +225,7 @@ for tail, when, e in WHERE:
     each('not-listed', 'the form of the path says where the directory is', wl('else', 'projects', '-p', 'e.jsonl'), entry(None, dir=wl('else')))
     each('subagent', 'also of a subagent', wl('else', 'projects', '-p', 'e', 'subagents', 'agent-1.jsonl'), entry(None, dir=wl('else')))
     each('subagent-deeper', 'at any depth', wl('else', 'projects', '-p', 'e', 'subagents', 'w', 'agent-1.jsonl'), entry(None, dir=wl('else')))
+    each('last-projects', 'the last projects that fits, not the first', wl('else', 'projects', '-p', 'e', 'subagents', 'projects', '-q', 'f.jsonl'), entry(None, dir=wl('else', 'projects', '-p', 'e', 'subagents')))
     each('gone', 'a file that is gone, of an account that is not listed', wl('.claude-old', 'projects', '-p', 'gone.jsonl'), OLD)
     each('nested', 'the last projects in the path', wl('projects', '-foo', '.claude-old', 'projects', '-p', 'gone.jsonl'), entry(None, dir=wl('projects', '-foo', '.claude-old')))
     each('folder-not-listed', 'any folder can have such a path', wl('else', 'projects', '-p'), AT_HOME if e is ON_HOME else None)

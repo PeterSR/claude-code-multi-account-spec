@@ -114,7 +114,7 @@ func (p pathFlavor) transcriptHome(path string) string {
 		id := comps[i+2]
 		if i+3 == n {
 			id = strings.TrimSuffix(id, ".jsonl")
-		} else if i+4 == n || comps[i+3] != "subagents" {
+		} else if comps[i+3] != "subagents" {
 			continue
 		}
 		if sessionIDPattern.MatchString(id) {
