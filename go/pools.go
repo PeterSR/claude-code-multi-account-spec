@@ -19,6 +19,10 @@ func (w *world) members(pool string) ([]string, error) {
 	if !ValidName(pool) {
 		return nil, newError(CodeInvalidName, "", "invalid pool name %q", pool)
 	}
+	// a list of members cannot say that one is missing
+	if err := w.unlisted(w.nameDirs()...); err != nil {
+		return nil, err
+	}
 	for _, a := range w.listAccounts() {
 		if a.state == StateOK {
 			if sp := w.spec(a); sp.invalid {
@@ -95,7 +99,8 @@ func (w *world) nextOf(list []string, current string, now time.Time, model strin
 	return w.firstAvailable(w.otherLoginsFirst(cands, current), now, model)
 }
 
-// Pick returns the available pool member with the highest priority, ties broken by name (B6).
+// Pick returns the available pool member with the highest priority, ties broken by name (B6). When the accounts
+// cannot all be listed it is IO_ERROR, as for Next and PoolMembers.
 func Pick(in Inputs, pool string, now time.Time, model string) (res *PickResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)

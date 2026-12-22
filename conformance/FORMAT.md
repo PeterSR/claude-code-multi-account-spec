@@ -344,7 +344,8 @@ the entry, then `stat` it.
   it fails with anything but ENOENT and ENOTDIR.
 - lstat is link and stat fails ENOENT, ENOTDIR or ELOOP: `dangling`. Stat fails in any other way: `unreadable`.
 - stat gives a non-dir (file, fifo, device): not an account. Top-level warning
-  `{"code":"NOT_A_DIRECTORY","path":"<entry path>"}`, entry omitted from `accounts`.
+  `{"code":"NOT_A_DIRECTORY","path":"<entry path>"}`, entry omitted from `accounts`. Not for `.claude-code-multi-account`, the
+  marker file of the home directory.
 - lstat itself fails (EACCES etc.): `unreadable`.
 - A listed account whose name is reserved gets account-level warning `{"code":"RESERVED_NAME"}`.
   `default` never gets it.

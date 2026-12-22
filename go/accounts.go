@@ -18,7 +18,7 @@ func CanonicalPath(in Inputs, name string) (string, error) {
 	}
 	w := &world{in: in, p: flavorFor(in.Platform)}
 	if name == DefaultName {
-		return w.p.join(in.Home, ".claude"), nil
+		return nfc(w.p.join(in.Home, ".claude")), nil
 	}
 	return w.canon(name), nil
 }
@@ -124,7 +124,7 @@ func (w *world) listAccounts() []*acct {
 		}
 		st, isDir := w.entryState(path)
 		if !isDir {
-			if st == StateOK {
+			if st == StateOK && n != MarkerFileName { // ours, in the home directory
 				w.warns = append(w.warns, warn(WarnNotADirectory, path))
 			}
 			if st == StateUnreadable || st == StateDangling && l.Type.IsLink() {

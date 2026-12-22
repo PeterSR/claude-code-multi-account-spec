@@ -44,9 +44,7 @@
         }
       ],
       "conflicts": [],
-      "warnings": [
-        "NOT_A_DIRECTORY"
-      ]
+      "warnings": []
     }
   }
 }

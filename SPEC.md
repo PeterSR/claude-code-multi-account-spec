@@ -258,19 +258,47 @@ Every operation that takes an account takes a reference, in one of these forms:
   aliases are dangling it is `ACCOUNT_UNAVAILABLE` (path: where they lead), and so is one without an alias whose entry in the homes
   directory is a link that leads nowhere (path: the entry).
 
-**A reference that cannot be followed.** A directory that holds accounts can be there and not be listed (What cannot be listed,
-below). A reference that might mean something in it is then `IO_ERROR` (path: the directory, the first of those named):
+**Cannot be listed is not the same as not there.** A directory that holds accounts can be there and not be listed (What cannot be
+listed, below). No operation takes that for a directory with nothing in it where its answer depends on it. Three directories matter:
+the home directory, on macOS the directory with the alias files (together: the directories of the names), and the homes directory.
+`IO_ERROR` has the path of the first of them that cannot be listed, in that order.
+
+What a reference gets, wherever one is followed:
 
 | Reference | `IO_ERROR` |
 |---|---|
-| A name | When it is not found, and the home directory, or on macOS the directory with the alias files, cannot be listed. `default` is always found |
-| A home id | When it is not found, and one of those or the homes directory cannot be listed |
+| A name | When it is not found and a directory of the names cannot be listed. `default` is always found |
+| A home id | When it is not found and any of the three cannot be listed |
 | By login | When any of the three cannot be listed, also when a home was found, since another may be signed in |
 
-This holds wherever a reference is followed, `resolve` included: a variable, a marker or a claim that cannot be followed gives this
-error, and `ENV_CONFLICT` is not said about two variables that cannot be compared. A later entry of a marker list stays a warning
-(A4). `pickFrom` gives the error when it reaches such a candidate, `nextFrom` when `current` or any candidate is one, and `next` when
-`current` is.
+What each operation answers:
+
+| Operation | A directory of the names cannot be listed | Only the homes directory cannot be listed |
+|---|---|---|
+| `detect` | Warning `LISTING_FAILED`, `complete: false`. `IO_ERROR` when nothing is found | The same |
+| `accountAt` | No error. An account whose name cannot be seen is `custom` | No error |
+| `list` | Warning `LISTING_FAILED` | Not listed by it |
+| `homes` | `IO_ERROR` | `IO_ERROR` |
+| `selectAccounts` without names, `locateSession` without accounts, `sessionsForAll` | `IO_ERROR` | Not listed by them |
+| `pick`, `next`, `poolMembers` | `IO_ERROR`: a list of members cannot say that one is missing | Not listed by them. `current` of `next` is a reference |
+| `claim` | `IO_ERROR`: another account may claim the directory | The reference |
+| `addAlias`, `renameAlias`, `removeAlias` | `IO_ERROR`: the result names every alias, and another may go through this one | The reference |
+| `env`, `credentialLocations` | The reference. They do not require a name or id to exist, but one that is not found here is the error | The reference |
+| `pickFrom` | A reference, when it reaches the candidate. It does not look past the first available one | The same |
+| `nextFrom` | A reference, when `current` or any candidate is one | The same |
+| `hopsOf`, `ancestors` | The reference. `ancestors` also when a session of the chain is in an account that is not found | The reference |
+| Every other operation that is given a reference: `resolveReference`, `login`, `identity`, `usage`, `credentials`, `limits`, `available`, `availableAt`, `markLimited`, `clearLimited`, `liveSessions`, `sessionOfPid`, `sessionsFor`, the spec file operations, `unclaim`, `confirmLogin`, `activate`, `handoverSession`, `planMove`, `moveSession`, `selectAccounts` with names, `locateSession` with accounts | The reference | The reference |
+| `resolve` | Goes on with what it finds: claims, the mapping of `CLAUDE_CONFIG_DIR` (an account it cannot see is `foreign`), and the count when `cwd` is gone. A reference it cannot follow is `IO_ERROR` | The reference |
+| `mapConfigDir` | Goes on with what it finds | Goes on |
+| `launchEnv` | `IO_ERROR` when claims have to be searched, a pool has to be read, `cwd` is gone or a reference cannot be followed (B1) | The reference |
+| `create`, `adopt` | Go on. They look at the entry of the new name itself | Go on |
+| `slot` | Goes on. A managed home in the slot may be named by its id | Goes on |
+
+Operations that list none of them are not in the table: those given an account object (B1), `configDirKey`, `canonicalPath`,
+`applyEnv`, the OS directories and `publishUsage`.
+
+A marker or a claim is followed like any reference, and `ENV_CONFLICT` is not said about two variables that cannot be compared. A
+later entry of a marker list stays a warning (A4).
 
 An operation that needs one home fails with `REFERENCE_AMBIGUOUS` when an account has several. Nothing is picked silently. These
 do not need one: `limits`, `available`, `availableAt`, `markLimited` and `clearLimited`, whose data belongs to the login;
@@ -298,7 +326,7 @@ input to the library (A4). When the caller does not supply it, it defaults to No
 `%USERPROFILE%` on Windows. Drive-letter case is kept as given. `\\?\` prefixes are never produced.
 A relative path is never absolute and never matches an account. `canonical_path` is a pure
 function: it takes a name, never touches the filesystem and does not apply reservation. `canonical_path("default")`
-is `$HOME/.claude`. For a managed home the canonical config dir is the normalised target of its link, or
+is `$HOME/.claude`, normalised to NFC as Claude Code computes its config home (A1). That is the config dir of `default` everywhere. For a managed home the canonical config dir is the normalised target of its link, or
 `<homes>/h.<id>`.
 
 **Unicode version.** NFC is Unicode 16.0, the version the Go and TypeScript runtimes use. A runtime
@@ -333,7 +361,7 @@ Per entry, after `lstat` and `stat`:
 |---|---|
 | Directory, or link to a directory, that can be looked into | `state: "ok"` |
 | Link whose target is missing or cannot be resolved (unmounted drive, deleted target, loop, more than 40 hops) | `state: "dangling"`; addressing it is `ACCOUNT_UNAVAILABLE` |
-| Regular file, or link to a non-directory | Not an account; warning `NOT_A_DIRECTORY` |
+| Regular file, or link to a non-directory | Not an account; warning `NOT_A_DIRECTORY`, except for `.claude-code-multi-account`, which is the marker file of the home directory (A4) |
 | Cannot be looked into: `lstat` or `stat` of it fails in any other way, or `lstat` of `.claude-code-multi-account.json` in the directory fails with anything but `ENOENT` and `ENOTDIR` | `state: "unreadable"`; addressing it is `ACCOUNT_UNAVAILABLE` |
 
 Aliases kept as files (macOS) are added to the entries, with the state of the home they name. Managed homes without a name have
@@ -686,7 +714,8 @@ group the file is the same whichever name is used.
   `~/<rest>` when it is at or below `home` (`~/` for `home` itself, with `/` separators even on
   Windows) and as the absolute path otherwise. If another account (counting an alias group once)
   already claims the same directory, it fails with `CLAIM_CONFLICT` (path: the normalised
-  directory) and writes nothing; directories are compared by identity when they exist, else by
+  directory) and writes nothing; when the other accounts cannot be listed it is `IO_ERROR` (A2). Directories are compared by identity
+  when they exist, else by
   normalised path (with the case folding of the filesystem). An invalid spec file in another
   account is `SPEC_FILE_INVALID`. If the account already claims the directory (by the same
   comparison) nothing is written. The result is `{directories}`, the account's list afterwards.
@@ -883,7 +912,7 @@ the current one:
 | The global config is there but cannot be read | Warning `LOGIN_UNKNOWN` |
 | Different | Error `LOGIN_MISMATCH` (path: the spec file) |
 
-A later entry of a marker list gets a warning instead (path: its config dir), and `pick`, `next`, `pickFrom` and `nextFrom` (B6) skip
+A later entry of a marker list gets a warning instead, and `pick`, `next`, `pickFrom` and `nextFrom` (B6) skip
 such a home. For env, config-dir and default it is a warning too: the user chose that home, and starting it is how one
 signs in again. A tool SHOULD ask before it launches one, or refuse when it cannot ask.
 
@@ -973,21 +1002,21 @@ without a path come first, in the order they are found, and those that name a pa
 |---|---|---|---|
 | `INVALID_NAME` | error | none | Not a reference, or not a name where only a name will do, or `default` where only a named account is allowed (B7) |
 | `RESERVED_NAME` | error on create, warning on discovery and resolve | none | A2 |
-| `ACCOUNT_NOT_FOUND` | error | `$HOME/.claude-<name>` for env and gates; the marker file for a marker binding; the claimed directory for a claim | Env or binding names an undiscovered account, or a pool of which no member can be used (B1 `launchEnv`) |
-| `ACCOUNT_UNAVAILABLE` | error, warning from `launchEnv` | the account entry | Account entry, or for a home id without a name its entry in the homes directory, is dangling or unreadable. As a warning also for `conflict`: its claims could not be read (B1) |
+| `ACCOUNT_NOT_FOUND` | error | The marker file for a marker binding, the claimed directory for a claim. Else `$HOME/.claude-<name>` for a name, the directory in the homes directory for a home id, none for a login or an account object without a directory | Env or binding names an undiscovered account, or a pool of which no member can be used (B1 `launchEnv`) |
+| `ACCOUNT_UNAVAILABLE` | error, warning from `launchEnv` | The account entry. For a home id, where its aliases lead, or its entry in the homes directory | Account entry, or for a home id without a name its entry in the homes directory, is dangling or unreadable. As a warning also for `conflict`: its claims could not be read (B1) |
 | `CLAUDE_NOT_FOUND` | error | `~/.claude` | `detect`: Claude Code has not been used here (A2) |
 | `CWD_UNAVAILABLE` | error or warning | none | The working directory is gone. An error when more than one account could apply (step 2) |
-| `ACCOUNT_EXISTS` | error | the entry | `create` or `adopt` on an existing entry |
+| `ACCOUNT_EXISTS` | error | the entry or alias file that has the name | `create` or `adopt` on an existing entry |
 | `REFERENCE_AMBIGUOUS` | error | the marker for a marker binding, else none | An account means several homes or organizations (A2) |
 | `ALIAS_CONFLICT` | error | `$HOME/.claude-<name>` | macOS: an alias file and another directory have the name (A2) |
 | `HOME_NOT_MANAGED` | error | none | An alias operation on another home (A2) |
 | `LAST_ALIAS` | error | none | `removeAlias` (A2) |
 | `ALIAS_IN_USE` | error | the other alias's link | `renameAlias`, `removeAlias` (A2) |
-| `LOGIN_MISMATCH` | error for a marker or claim, else warning | the spec file | Step 2 |
-| `LOGIN_UNKNOWN` | error from `confirmLogin`, else warning | the global config | A3, step 2 |
+| `LOGIN_MISMATCH` | error for a marker or claim, else warning | the spec file of the home | Step 2 |
+| `LOGIN_UNKNOWN` | error from `confirmLogin`, else warning | the global config that was read | A3, step 2 |
 | `ENV_CONFLICT` | error | none | Step 1.3 and 1.5 |
 | `MARKER_INVALID` | error | the marker | Marker parsing |
-| `CLAIM_CONFLICT` | error | the walked directory | Step 2.2 |
+| `CLAIM_CONFLICT` | error | the walked directory; for `claim`, the directory to be claimed | Step 2.2 |
 | `SPEC_FILE_INVALID` | error | the spec file | A3 |
 | `INVALID_SESSION_ID` | error | none | B4 |
 | `SAME_ACCOUNT` | error | none | B4 |
@@ -997,7 +1026,7 @@ without a path come first, in the order they are found, and those that name a pa
 | `DESTINATION_BLOCKED` | error | the destination parent | B4 step 6 |
 | `SESSION_DIVERGED` | error | the destination transcript | B4 `fastForward` |
 | `INVALID_SESSION_REF` | error | none | A6 |
-| `STATE_FILE_INVALID` | error | the state file | B5 |
+| `STATE_FILE_INVALID` | error | the state file; the global config when that cannot be read, so the login is not known | B5 |
 | `INVALID_ENTRY` | error | none | B5, A3, and `configDirKey` and `accountAt` for a path that is not absolute (A2) |
 | `SLOT_UNSUPPORTED` | error | none | B7 |
 | `SLOT_STATE` | error | none, `~/.claude` for an alias operation | B7, A2 |
@@ -1005,17 +1034,17 @@ without a path come first, in the order they are found, and those that name a pa
 | `SLOT_TARGET_INVALID` | error | the offending file | B7 |
 | `LOCK_BUSY` | error | the lock | A3 file safety rules |
 | `IO_ERROR` | error | the path | Any unexpected filesystem error, and a directory that cannot be listed where the answer depends on it (A2) |
-| `EMPTY_ENV` | warning | | Step 0 |
-| `ENV_NOT_APPLIED` | warning | | Step 1.5 |
-| `NON_CANONICAL_CONFIG_DIR` | warning | | Step 1 mapping, any `reason` |
+| `EMPTY_ENV` | warning | none | Step 0 |
+| `ENV_NOT_APPLIED` | warning | none | Step 1.5 |
+| `NON_CANONICAL_CONFIG_DIR` | warning | none | Step 1 mapping, any `reason` |
 | `NOT_A_DIRECTORY` | warning | the entry | Discovery |
 | `NAME_NOT_USABLE` | warning | the directory | `list`, `detect`: Claude Code has run on it and its name does not match the grammar or is `default` (A2) |
 | `CONFIG_DIR_REDIRECTED` | warning | the settings file | The account's settings set `CLAUDE_CONFIG_DIR` (A1), to `target`: `list`, `detect`, `resolve`, `launchEnv` |
 | `CONFIG_DIR_MISSING` | warning | the value as given | `detect`: `CLAUDE_CONFIG_DIR` is relative or names no directory (A2) |
 | `LISTING_FAILED` | warning | the directory | `detect`, `list`: it is there but cannot be listed, so accounts may be missing (A2) |
 | `DEFAULT_UNUSED` | warning | none | `launchEnv`: nothing decides, there are named accounts, and `default` is not used, so Claude Code will ask for a sign-in |
-| `MARKER_IGNORED_IN_REPO` | warning | | Step 2 |
-| `CANDIDATE_UNAVAILABLE` | warning | the entry's account path | Step 2, a later marker list entry that is not an `ok` account |
+| `MARKER_IGNORED_IN_REPO` | warning | the marker | Step 2 |
+| `CANDIDATE_UNAVAILABLE` | warning | the entry's account path, none for a home id or a login | Step 2, a later marker list entry that is not an `ok` account |
 
 ## A5. Why this and not the alternatives
 
@@ -1100,7 +1129,9 @@ also unsets `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKE
 `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` and
 `ANTHROPIC_PROFILE`. It reports what remains as A4's `overriddenBy` does; a key set in the
 account's `settings.json` stays reported because an env delta cannot clear it. `env` looks up where a name leads, but does not
-require a name or home id to exist and ignores reservation.
+require a name or home id to exist and ignores reservation. A name that is not there is taken as given, but one that is not found while
+the home directory, or on macOS the directory with the alias files, cannot be listed is `IO_ERROR` (A2), here and in
+`credentialLocations`.
 
 `credentialLocations(name, platform)` returns the ordered list of places Claude Code looks. For an account that `~/.claude` leads to and that
 has no global config of its own, unless the slot is `managed` (A2), they are those of `default`, since it is started as `default`: the
@@ -1917,6 +1948,7 @@ elsewhere are not looked for. A program that is started on one still finds it, a
 - A2, B1: breaking: `homes`, `selectAccounts` without names, `locateSession` without accounts and `sessionsForAll` fail with
   `IO_ERROR` when the home directory cannot be listed. `list` warns.
 - A2, A4, B6: breaking: a reference that cannot be followed because a directory cannot be listed is `IO_ERROR`, also in `resolve`.
+  So are pools, `claim`, the alias operations, and `env` and `credentialLocations` for a name that is not found.
 - A2: a directory behind a link that leads nowhere counts as one that cannot be listed. A managed home without a name whose entry is
   such a link is listed as `dangling`.
 - A2: breaking: `default` is listed only when it is used, so `accounts[0]` need not be `default` and the list can be empty.
@@ -1930,6 +1962,10 @@ elsewhere are not looked for. A program that is started on one still finds it, a
 - A4: breaking: with `CLAUDE_CONFIG_DIR` set, `launchEnv` of a result leads to the same global config as `globalConfig`. It now sets
   `CLAUDE_CONFIG_DIR` to the value where `env(name)` would read another file, as with `CLAUDE_CONFIG_DIR=$HOME/.claude` outside a slot.
 - B1: `credentialLocations` of an account that only plain `claude` has used gives those of `default`.
+- A1: the config dir of `default` is in NFC, as Claude Code computes it.
+- A2: a marker file in the home directory is no longer reported as `NOT_A_DIRECTORY`.
+- A4: `LOGIN_MISMATCH` and `LOGIN_UNKNOWN` warnings have a path. A later entry of a marker list has the spec file and the global
+  config there, no longer its config dir.
 - A2: `default` is refused as a new name also when the list of reserved names does not hold it.
 - A4: the order of `warnings`.
 - A2, B1: new `detect`, `accountAt`, `configDirKey`, `launchEnv` and `applyEnv`. A tool that uses them needs nothing special for one

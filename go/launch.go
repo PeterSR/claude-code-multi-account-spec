@@ -100,9 +100,6 @@ func LaunchEnv(in Inputs, opts ResolveOptions) (res *LaunchResult, err error) {
 // launchFromPool picks a member as Pick does. When all have run out it is the first one that is not signed in to
 // another login than it is meant for.
 func (w *world) launchFromPool(pool, marker string, res *LaunchResult) error {
-	if err := w.claimsKnown(); err != nil {
-		return err
-	}
 	members, err := w.members(pool)
 	if err != nil {
 		return err
@@ -136,7 +133,7 @@ func (w *world) memberWarnings(name string) []Warning {
 	if name != DefaultName && w.isReserved(name) {
 		out = append(out, warn(WarnReservedName, ""))
 	}
-	return append(out, loginWarnings(w.checkLogin(w.account(name), w.globalConfigPath(name)), "")...)
+	return append(out, w.loginWarnings(w.account(name), w.globalConfigPath(name))...)
 }
 
 // ApplyEnv makes a change to an environment in the form of [os.Environ] and gives it in that of [os/exec.Cmd.Env].

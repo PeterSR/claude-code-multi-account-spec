@@ -1,6 +1,6 @@
 # Cases changed for 0.5
 
-2232 cases, 451 of them new. 199 of the 1781 earlier ones changed: 196 of `discover`, `homes`, `locate_session`, `select_accounts` and
+2261 cases, 480 of them new. 199 of the 1781 earlier ones changed: 196 of `discover`, `homes`, `locate_session`, `select_accounts` and
 `sessions_for_all`, and three of `resolve` (below). None
 was removed. The cases of the other operations still use empty directories as accounts, which shows that an account that is named is not
 checked.
@@ -13,6 +13,9 @@ checked.
 | `locate_session` | 66 |
 | `select_accounts` | 17 |
 | `sessions_for_all` | 10 |
+
+`a2-discover-marker-file-in-home`, one of the changed `discover` cases, also lost its `NOT_A_DIRECTORY`: the marker file in the home
+directory is not reported any more.
 
 A listing case with an empty `~/.claude-<name>` in it got a global config there also when it expects nothing from that directory. Otherwise it would
 pass for the wrong reason.
