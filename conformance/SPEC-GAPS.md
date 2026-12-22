@@ -131,6 +131,9 @@ From the first dashboard that uses the TypeScript library:
 - `locateSession` gives no account object, so a caller looks for `configDir` in what `detect` gave to start the session.
 - `accountAt` that takes an earlier result of `detect`, as `accountOfFile` does.
 - The type of `globalConfig` in `AccountPlace` allows `null`, and `locateSession` then says `ACCOUNT_NOT_FOUND`. To check: it does not need it.
+- `detect` and `accountAt` without the account of the process itself, for a server that starts sessions of others. Now it has to take
+  the variables out of its own environment.
+- "Deleted" and "cannot be read now" for a link that leads nowhere: `accountAt` says `missing`, and `detect` lists it as `unavailable`.
 - An empty list instead of `CLAUDE_NOT_FOUND`, as an option. Every tool with a page of its own catches that.
 - The README does not show how to start Claude Code where plain `claude` was never used.
 
