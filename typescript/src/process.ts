@@ -148,7 +148,8 @@ export function usualSpelling(env: Env): Env {
   const out: Record<string, string | undefined> = { ...env };
   const usual = new Map(READ_VARIABLES.map((n) => [n, n]));
   for (const key of Object.keys(env)) {
-    const name = usual.get(key.toUpperCase());
+    // the case of ASCII letters only: `toUpperCase` would also make an S of a long s
+    const name = usual.get(key.replace(/[a-z]+/g, (c) => c.toUpperCase()));
     if (name === undefined || name === key) continue;
     out[name] ??= out[key];
     delete out[key];

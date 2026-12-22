@@ -90,7 +90,7 @@ export function homes(inputs: Inputs): Promise<Home[]> {
       };
     };
     const out: Home[] = [];
-    for (const e of (await ctx.accounts()).entries) if ((e.rep === null || e.rep === e) && (await ctx.counts(e))) out.push(await describe(e));
+    for (const e of await ctx.allEntries()) if ((e.rep === null || e.rep === e) && (await ctx.counts(e))) out.push(await describe(e));
     for (const e of await ctx.unnamedHomes()) out.push(await describe(e));
     return out;
   });
@@ -241,6 +241,7 @@ export function renameAlias(inputs: Inputs, alias: string, to: string): Promise<
   return guarded(async () => {
     const ctx = new Ctx(inputs);
     if (!isValidName(alias)) throw new MultiAccountError("INVALID_NAME", `invalid alias: ${JSON.stringify(alias)}`);
+    if (await ctx.follower(alias)) throw notManaged(alias);
     const a = await ctx.gate(alias);
     if (a.home === null || a.name === "default") throw notManaged(alias);
     await checkNewName(ctx, to);
@@ -267,6 +268,7 @@ export function removeAlias(inputs: Inputs, alias: string, opts: AliasOptions = 
   return guarded(async () => {
     const ctx = new Ctx(inputs);
     if (!isValidName(alias)) throw new MultiAccountError("INVALID_NAME", `invalid alias: ${JSON.stringify(alias)}`);
+    if (await ctx.follower(alias)) throw notManaged(alias);
     const a = await ctx.entry(alias);
     if (!a || a.home === null || a.state === "unreadable") {
       await ctx.gate(alias);

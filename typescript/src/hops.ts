@@ -10,7 +10,7 @@ import { readSessions } from "./sessions.js";
 import { identity } from "./identity.js";
 import { loginOf, sameLogin } from "./login.js";
 import { locateIn } from "./locate.js";
-import type { LocatedSession, SessionLocation } from "./locate.js";
+import type { LocatedSession, ScannedLocation } from "./locate.js";
 import { osDirs } from "./osdirs.js";
 import { parseSessionRef, SESSION_ID } from "./sessionref.js";
 import type { SessionRef } from "./sessionref.js";
@@ -103,6 +103,8 @@ async function homeOfSession(ctx: Ctx, r: SessionRef): Promise<SessionRef> {
 
 /** The name records of a managed home are compared by: its first one, since any of them may have been written. */
 async function recordName(ctx: Ctx, name: string): Promise<string> {
+  // what a name that follows ~/.claude meant when it was written is not known
+  if (await ctx.follower(name)) return name;
   const e = await ctx.entry(name);
   return e && e.home !== null && e.name !== "default" ? representative(ctx, name) : name;
 }
@@ -121,7 +123,7 @@ interface Planned {
   plan: MovePlan;
   account: string;
   sessionId: string;
-  source: SessionLocation;
+  source: ScannedLocation;
   toRep: string;
   ident: Identity | null;
 }

@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { byteCompare } from "./bytes.js";
 import { Ctx, isObject } from "./ctx.js";
+import { mustPlace } from "./place.js";
 import { guarded } from "./errors.js";
-import type { CredentialLocation, EnvOptions, EnvResult, Inputs, LaunchEnv } from "./types.js";
+import type { AccountArg, CredentialLocation, EnvOptions, EnvResult, Inputs, LaunchEnv } from "./types.js";
 
 /** Variables that replace the login and that `clearAuthOverrides` unsets. */
 const AUTH_CLEARABLE = [
@@ -115,29 +116,41 @@ export function env(inputs: Inputs, name: string, opts: EnvOptions = {}): Promis
   });
 }
 
-/** `credentialLocations(name)`: the ordered places Claude Code looks for a login on this platform (B1). */
-export function credentialLocations(inputs: Inputs, name: string): Promise<CredentialLocation[]> {
-  return guarded(() => credentialLocationsImpl(inputs, name));
+/**
+ * `credentialLocations(account)`: the ordered places Claude Code looks for a login on this platform (B1). For an account
+ * object it is where Claude Code looks when started with its `launchEnv`. On macOS that is another keychain item for
+ * every spelling of the directory. A name that is not found while the home directory cannot be listed is `IO_ERROR`.
+ */
+export function credentialLocations(inputs: Inputs, account: AccountArg): Promise<CredentialLocation[]> {
+  return guarded(async () => {
+    const ctx = new Ctx(inputs);
+    if (typeof account === "object") {
+      const p = mustPlace(account);
+      const set = p.launchEnv === null ? p.configDir : (p.launchEnv.set["CLAUDE_CONFIG_DIR"] ?? "");
+      return locationsFor(ctx, set.normalize("NFC"), async () => p.globalConfig);
+    }
+    const name = await startedAs(ctx, await ctx.nameFor(account));
+    const set = name === "default" ? "" : await ctx.configHome(name);
+    return locationsFor(ctx, set, () => ctx.globalConfigPath(name));
+  });
 }
 
-async function credentialLocationsImpl(inputs: Inputs, name: string): Promise<CredentialLocation[]> {
-  const ctx = new Ctx(inputs);
-  name = await startedAs(ctx, await ctx.nameFor(name));
-  const home = await ctx.configHome(name);
+/** Where Claude Code looks when `CLAUDE_CONFIG_DIR` is `set`, empty for unset. */
+async function locationsFor(ctx: Ctx, set: string, globalConfig: () => Promise<string>): Promise<CredentialLocation[]> {
+  const { inputs } = ctx;
+  const home = set === "" ? ctx.defaultHome() : set;
   const file: CredentialLocation = { file: ctx.P.join(home, ".credentials.json") };
   switch (inputs.platform) {
     case "linux":
       return [file];
     case "darwin": {
       let service = `Claude Code${ctx.oauthSuffix()}-credentials`;
-      if (name !== "default") service += `-${createHash("sha256").update(home, "utf8").digest("hex").slice(0, 8)}`;
+      if (set !== "") service += `-${createHash("sha256").update(set, "utf8").digest("hex").slice(0, 8)}`;
       let account = inputs.env["USER"] || inputs.userName || "claude-code-user";
       if (!/^[a-zA-Z0-9._-]+$/.test(account)) account = "claude-code-user";
       return [{ keychain: { service, account } }, file];
     }
     case "win32":
-      return (await ctx.credentialManagerInUse(await ctx.globalConfigPath(name)))
-        ? [{ credentialManager: {} }, file]
-        : [file];
+      return (await ctx.credentialManagerInUse(await globalConfig())) ? [{ credentialManager: {} }, file] : [file];
   }
 }

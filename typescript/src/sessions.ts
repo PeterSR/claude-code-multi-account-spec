@@ -9,11 +9,15 @@ import type { AccountArg, Inputs, LiveSession, SessionStatus } from "./types.js"
  * is `unknown`, a missing process is `dead`, `procStartFt` (else `procStart`) equal is `live` and different
  * is `dead`, and a record with no marker for an existing pid is `unknown`. Sorted by pid.
  */
-export function liveSessions(inputs: Inputs, account: AccountArg): Promise<LiveSession[]> {
+export function liveSessions(inputs: Inputs, account: AccountArg, opts: { records?: boolean } = {}): Promise<LiveSession[]> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    if (typeof account === "object") return readSessionsIn(ctx, mustPlace(account).configDir);
-    return readSessions(ctx, (await ctx.gate(account)).name);
+    const found =
+      typeof account === "object"
+        ? await readSessionsIn(ctx, mustPlace(account).configDir)
+        : await readSessions(ctx, (await ctx.gate(account)).name);
+    if (opts.records !== true) for (const s of found) delete s.record;
+    return found;
   });
 }
 
@@ -22,7 +26,7 @@ export async function readSessions(ctx: Ctx, name: string): Promise<LiveSession[
   return readSessionsIn(ctx, await ctx.configHome(name));
 }
 
-async function readSessionsIn(ctx: Ctx, configDir: string): Promise<LiveSession[]> {
+export async function readSessionsIn(ctx: Ctx, configDir: string): Promise<LiveSession[]> {
   const dir = ctx.P.join(configDir, "sessions");
   let names: string[];
   try {
@@ -52,7 +56,7 @@ async function readSessionsIn(ctx: Ctx, configDir: string): Promise<LiveSession[
       else status = "unknown";
     }
     const sid = d["sessionId"];
-    out.push({ pid, sessionId: typeof sid === "string" ? sid : null, status });
+    out.push({ pid, sessionId: typeof sid === "string" ? sid : null, status, record: d });
   }
   return out.sort((a, b) => a.pid - b.pid);
 }
@@ -72,16 +76,17 @@ export function refuseIfBlocked(sessions: readonly LiveSession[], force: boolean
 }
 
 /**
- * `sessionOfPid(name, pid)`: the `sessionId` of `<config home>/sessions/<pid>.json`, or null (B3). Claude Code
+ * `sessionOfPid(account, pid)`: the `sessionId` of `<config home>/sessions/<pid>.json`, or null (B3). Claude Code
  * rewrites the record when the conversation changes, so this is the current session of that process. No
  * liveness check.
  */
-export function sessionOfPid(inputs: Inputs, name: string, pid: number): Promise<string | null> {
+export function sessionOfPid(inputs: Inputs, account: AccountArg, pid: number): Promise<string | null> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    const account = (await ctx.gate(name)).name;
+    const configDir =
+      typeof account === "object" ? mustPlace(account).configDir : await ctx.configHome((await ctx.gate(account)).name);
     if (!Number.isInteger(pid) || pid < 1) return null;
-    const d = await ctx.readJson(ctx.P.join(await ctx.configHome(account), "sessions", `${pid}.json`));
+    const d = await ctx.readJson(ctx.P.join(configDir, "sessions", `${pid}.json`));
     return isObject(d) && typeof d["sessionId"] === "string" && d["sessionId"] !== "" ? d["sessionId"] : null;
   });
 }

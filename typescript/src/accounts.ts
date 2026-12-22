@@ -31,7 +31,7 @@ async function listImpl(inputs: Inputs): Promise<ListResult> {
   const ctx = new Ctx(inputs);
   const d = await ctx.accounts();
   const accounts: Account[] = [];
-  for (const e of d.entries) {
+  for (const e of await ctx.allEntries()) {
     if (!(await ctx.counts(e))) continue;
     const ok = e.state === "ok";
     let hasSpecFile = false;

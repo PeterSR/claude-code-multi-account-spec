@@ -8,6 +8,7 @@ import { fsCode, identityKey } from "./fs.js";
 import { loginAt } from "./login.js";
 import { mapping } from "./resolve.js";
 import type {
+  AccountOfDirectory,
   Detected,
   DetectedAccount,
   DetectOptions,
@@ -123,6 +124,13 @@ export class Describer {
     return { ...(await this.asDefault(e)), configDir: this.ctx.defaultHome() };
   }
 
+  /** `plainClaude`, null when `default` is not used. */
+  async plainDefault(): Promise<DetectedAccount | null> {
+    const { ctx } = this;
+    const def = (await ctx.entry("default")) as Entry;
+    return (await ctx.counts(def)) && (def.state !== "dangling" || (await ctx.hasHomeConfig())) ? this.plainClaude() : null;
+  }
+
   /**
    * The directories `~/.claude-<x>` whose `x` is not a name but that Claude Code has run on. Those that only have upper
    * case letters too many can be used as they are; for the others, most often copies, there is a warning.
@@ -184,7 +192,7 @@ export class Describer {
     };
     for (const e of await ctx.counted()) accounts.push(await this.detected(e));
     const d = await ctx.accounts();
-    for (const e of d.entries) if (e.state !== "ok") await cannot(e, ctx.kindOf(e), e.name);
+    for (const e of await ctx.allEntries()) if (e.state !== "ok") await cannot(e, ctx.kindOf(e), e.name);
     for (const e of await ctx.unnamedHomes()) {
       if (e.state === "ok") accounts.push(await this.detected(e));
       else await cannot(e, "managed", e.name);
@@ -216,7 +224,8 @@ export class Describer {
       (await ctx.unlisted(ctx.accountDirs())).length === 0 &&
       !warnings.some((w) => w.code === "CONFIG_DIR_MISSING");
     seen ||= accounts.length > 0 || (current !== null && (await isThere(current.configDir)));
-    return { detected: { accounts, current, unavailable, complete, warnings }, seen };
+    const fallback = (await this.defaultVia()) !== "" ? current : await this.plainDefault();
+    return { detected: { accounts, current, default: fallback, unavailable, complete, warnings }, seen };
   }
 
   /** The account this process runs on, by `CLAUDE_CONFIG_DIR` alone. It adds itself to the lists when it is in neither. */
@@ -227,10 +236,7 @@ export class Describer {
   ): Promise<DetectedAccount | null> {
     const { ctx } = this;
     const v = this.configDirVar;
-    if (v === "") {
-      const def = (await ctx.entry("default")) as Entry;
-      return (await ctx.counts(def)) && (def.state !== "dangling" || (await ctx.hasHomeConfig())) ? this.plainClaude() : null;
-    }
+    if (v === "") return this.plainDefault();
     if (!(await this.namesDir(v))) {
       warnings.push({ code: "CONFIG_DIR_MISSING", message: "CLAUDE_CONFIG_DIR does not name a directory that is there", path: v });
       return null;
@@ -252,11 +258,11 @@ export class Describer {
       if (mapped === null) Object.assign(c, { name: a.name, home: a.home, kind: a.kind, aliases: [...a.aliases] });
       return c;
     }
-    let u = unavailableAt(unavailable, c.key);
-    if (!u.found) u = unavailableAt(unavailable, key);
+    let u = await unavailableAt(ctx, unavailable, c.key);
+    if (!u.found) u = await unavailableAt(ctx, unavailable, key);
     // one that is not ok is not mapped to, so it is looked for under the NFC form of v, which Claude Code reads
     if (!u.found && mapped === null) {
-      const nfc = unavailableAt(unavailable, await ctx.key(ctx.P.normalize(v).normalize("NFC")));
+      const nfc = await unavailableAt(ctx, unavailable, await ctx.key(ctx.P.normalize(v).normalize("NFC")));
       if (nfc.found && nfc.found.name !== null) u = nfc;
     }
     if (u.found) {
@@ -293,7 +299,7 @@ export class Describer {
       const e = (await ctx.entry(m)) as Entry;
       return this.detected(e.rep ?? e);
     }
-    const { found: u, aliases } = unavailableAt(d.unavailable, key);
+    const { found: u, aliases } = await unavailableAt(ctx, d.unavailable, key);
     const def = await ctx.key(ctx.defaultHome());
     if (u && u.name !== "default") {
       return { ...(await this.custom(u.configDir)), name: u.name, home: u.home, kind: u.kind, aliases };
@@ -309,12 +315,23 @@ export class Describer {
  * What is known about a directory that cannot be looked into, with all its names. `default` represents it only when
  * there is no other.
  */
-function unavailableAt(list: readonly UnavailableAccount[], key: string): { found: UnavailableAccount | undefined; aliases: string[] } {
+async function unavailableAt(
+  ctx: Ctx,
+  list: readonly UnavailableAccount[],
+  key: string,
+): Promise<{ found: UnavailableAccount | undefined; aliases: string[] }> {
   let found: UnavailableAccount | undefined;
+  let best = 0;
   const aliases: string[] = [];
   for (const a of list) {
     if (a.key !== key) continue;
-    if (!found || (found.name === "default" && a.name !== null)) found = a;
+    // a name that follows ~/.claude never describes the directory, and one in conflict means two
+    let rank = 4;
+    if (a.name !== null && (await ctx.follower(a.name))) rank = 0;
+    else if (a.state === "conflict") rank = 1;
+    else if (a.name === null) rank = 2;
+    else if (a.name === "default") rank = 3;
+    if (rank > best) [best, found] = [rank, a];
     if (a.name !== null && a.name !== a.home) aliases.push(a.name);
   }
   return { found, aliases: aliases.sort(byteCompare) };
@@ -375,11 +392,13 @@ function requireAbsolute(ctx: Ctx, dir: string): void {
  * as given. The directory can be missing. `INVALID_ENTRY` for a path that is not absolute. It looks for all accounts
  * each time: for many paths, compare `configDirKey` with the keys of `detect` first.
  */
-export function accountAt(inputs: Inputs, dir: string, opts: DetectOptions = {}): Promise<DetectedAccount> {
+export function accountAt(inputs: Inputs, dir: string, opts: DetectOptions = {}): Promise<AccountOfDirectory> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
     requireAbsolute(ctx, dir);
-    return new Describer(ctx, opts.logins !== false).accountAt(dir);
+    const account = await new Describer(ctx, opts.logins !== false).accountAt(dir);
+    const { state, isDir } = await ctx.entryState(account.configDir);
+    return { ...account, state: state === "unreadable" ? state : state === "ok" && isDir ? "ok" : "missing" };
   });
 }
 

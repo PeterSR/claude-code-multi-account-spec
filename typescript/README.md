@@ -45,7 +45,7 @@ Find a session in every account, and the accounts that hold one:
 import { fromProcess, locateSession } from "claude-code-multi-account-core";
 
 for (const hit of await locateSession(fromProcess(), "4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10")) {
-  console.log(hit.account, hit.cwd, hit.status);
+  console.log(hit.account ?? hit.configDir, hit.cwd, hit.status);
 }
 ```
 

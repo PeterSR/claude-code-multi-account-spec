@@ -19,7 +19,7 @@ export type { OsDirs } from "./osdirs.js";
 export { ancestors, moveSession, planMove, hopsOf } from "./hops.js";
 export type { Ancestor, MoveOptions, MovePlan, MoveResult, HopEnd, HopRecord, Resume, StoredHop } from "./hops.js";
 export { locateSession } from "./locate.js";
-export type { SessionLocation, SessionOwner } from "./locate.js";
+export type { ScannedLocation, SessionLocation, SessionOwner } from "./locate.js";
 export { projectSlug, sessionsFor, sessionsForAll } from "./project.js";
 export type { AccountSession, ProjectSession } from "./project.js";
 export { formatSessionRef, parseSessionRef } from "./sessionref.js";

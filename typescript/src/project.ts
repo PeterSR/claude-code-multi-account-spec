@@ -1,6 +1,7 @@
 import { byteCompare } from "./bytes.js";
 import { Ctx } from "./ctx.js";
 import { guarded } from "./errors.js";
+import { compareNames, everywhere } from "./locate.js";
 import { mustPlace } from "./place.js";
 import type { AccountArg, Inputs } from "./types.js";
 
@@ -66,27 +67,29 @@ export function sessionsFor(inputs: Inputs, account: AccountArg, cwd: string): P
 
 /** One transcript of a project in one account (`sessionsForAll`). */
 export interface AccountSession {
-  account: string;
+  /** Null for a directory without a name: show `configDir` then. */
+  account: string | null;
   /** The id of a managed home, null for another. */
   home: string | null;
+  /** The directory of the account the transcript is in. */
+  configDir: string;
   id: string;
   mtime: string;
 }
 
 /**
- * `sessionsForAll(cwd)`: `sessionsFor` of every `ok` account that is in use, one per alias group (named after its representative),
- * newest first, then account, then id (bytewise). The same id in two accounts is listed twice. A home directory that
- * cannot be listed is `IO_ERROR`.
+ * `sessionsForAll(cwd)`: `sessionsFor` of every account in `accounts` of `detect`, newest first, then account (one without
+ * a name last), then `configDir`, then id (bytewise). The same id in two accounts is listed twice. When a directory that
+ * has to be listed to know the accounts cannot be, that is `IO_ERROR`.
  */
 export function sessionsForAll(inputs: Inputs, cwd: string): Promise<AccountSession[]> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    const rows: { account: string; home: string | null; id: string; ms: number }[] = [];
-    await ctx.requireListed(ctx.nameDirs());
-    for (const e of await ctx.counted()) {
-      for (const s of await sessionsIn(ctx, await ctx.configHome(e.name), cwd)) rows.push({ account: e.name, home: e.home, id: s.id, ms: s.ms });
+    const rows: (Omit<AccountSession, "mtime"> & { ms: number })[] = [];
+    for (const { name, home, configDir } of await everywhere(ctx)) {
+      for (const s of await sessionsIn(ctx, configDir, cwd)) rows.push({ account: name, home, configDir, id: s.id, ms: s.ms });
     }
-    rows.sort((a, b) => b.ms - a.ms || byteCompare(a.account, b.account) || byteCompare(a.id, b.id));
-    return rows.map((r) => ({ account: r.account, home: r.home, id: r.id, mtime: new Date(r.ms).toISOString() }));
+    rows.sort((a, b) => b.ms - a.ms || compareNames(a.account, b.account) || byteCompare(a.configDir, b.configDir) || byteCompare(a.id, b.id));
+    return rows.map(({ ms, ...r }) => ({ ...r, mtime: new Date(ms).toISOString() }));
   });
 }

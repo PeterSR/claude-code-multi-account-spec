@@ -186,6 +186,18 @@ export interface DetectedAccount {
   key: string;
 }
 
+/**
+ * What `accountAt` gives. To keep a choice of an account, store the `configDir` of an entry of `accounts` of `detect`,
+ * and start with the `launchEnv` that `accountAt` gives for it then. Never store a `launchEnv`.
+ */
+export type AccountOfDirectory = DetectedAccount & {
+  /**
+   * About the directory: `missing` is nothing there, a file, or a link that leads nowhere. That is normal for `default`
+   * and for a new account. For `custom` it means that Claude Code would start signed out in a new directory.
+   */
+  state: "ok" | "unreadable" | "missing";
+};
+
 /** A `DetectedAccount` that has a name, which every one of `selectAccounts` has. */
 export type NamedAccount = DetectedAccount & { name: string };
 
@@ -212,6 +224,12 @@ export interface Detected {
    * `unavailable`. Its `globalConfig`, `login` and `launchEnv` are those in use now.
    */
   current: DetectedAccount | null;
+  /**
+   * What plain `claude` uses: what `current` would be without `CLAUDE_CONFIG_DIR`, null when plain `claude` has not
+   * been used. When `CLAUDE_CONFIG_DIR` means `~/.claude` it is `current`. It can be signed in to another login than the
+   * entry of `accounts` with the same `key`.
+   */
+  default: DetectedAccount | null;
   unavailable: UnavailableAccount[];
   /**
    * Everything could be listed, `unavailable` is empty and `CLAUDE_CONFIG_DIR` does not name a missing directory. It
@@ -257,6 +275,9 @@ export interface LaunchResult extends LaunchEnv {
 export interface AccountPlace {
   configDir: string | null;
   globalConfig: string | null;
+  home?: string | null;
+  /** How Claude Code is started on it, which `credentialLocations` follows. */
+  launchEnv?: LaunchEnv | null;
   name?: string | null;
   account?: string | null;
 }
@@ -381,6 +402,11 @@ export interface LiveSession {
   pid: number;
   sessionId: string | null;
   status: SessionStatus;
+  /**
+   * The file as Claude Code wrote it, only with `records`. Its fields are Claude Code's and may change or be missing.
+   * Do not pass it on unread: it says what somebody works on and where.
+   */
+  record?: Record<string, unknown>;
 }
 
 export interface HandoverResult {

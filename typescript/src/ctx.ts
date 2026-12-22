@@ -18,6 +18,8 @@ const HOME_ID_RE = /^h\.[0-9a-f]{12}$/;
 const UUID_RE = /^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/;
 
 /** The longest file that is read as JSON (A3). A longer one counts as one that is not valid JSON. */
+/** How many links are followed before it counts as a loop. */
+const MAX_LINKS = 40;
 export const MAX_JSON_BYTES = 64 * 1024 * 1024;
 
 /** The names a global config file can have (A1). As evidence they all count, whatever the caller's environment says. */
@@ -68,11 +70,15 @@ export interface Entry {
   group: Entry[] | null;
   /** Alias representative: the first named member, `default` only when alone. Null without a group. */
   rep: Entry | null;
+  /** The names that follow `~/.claude` (A2), on `default` and what represents its directory. */
+  also?: string[];
 }
 
 export interface Discovery {
   /** `default` first, then named accounts bytewise. Every entry, also those that are not listed (A2). */
   entries: Entry[];
+  /** The names that follow `~/.claude` (A2). They are not in `entries`, since nothing is decided by them. */
+  followers: Map<string, Entry>;
   byName: Map<string, Entry>;
   notADirectory: string[];
 }
@@ -391,10 +397,8 @@ export class Ctx {
 
   /** All names of the directory of `e`, sorted bytewise. */
   aliasesOf(e: Entry): string[] {
-    return (e.group ?? [e])
-      .filter((m) => m.name !== m.home)
-      .map((m) => m.name)
-      .sort(byteCompare);
+    const names = (e.group ?? [e]).filter((m) => m.name !== m.home).map((m) => m.name);
+    return [...names, ...(e.also ?? [])].sort(byteCompare);
   }
 
   /** Whether two paths are one directory: by identity when both exist, else by normalised path. */
@@ -424,7 +428,7 @@ export class Ctx {
       if (parent === null) return p;
       const up = await real(parent);
       const q = this.P.join(up, this.P.split(p).parts.at(-1) as string);
-      if ((failure === "ENOENT" || failure === "ENOTDIR") && hops < 40) {
+      if ((failure === "ENOENT" || failure === "ENOTDIR") && hops < MAX_LINKS) {
         const t = await this.fs.readlink(q).catch(() => null);
         if (t !== null) {
           hops++;
@@ -633,6 +637,7 @@ export class Ctx {
       entries.push(this.newEntry(name, dir, state, home));
     }
     await this.mergeAliasFiles(entries);
+    const followers = await this.takeFollowers(entries);
     const groups = new Map<string, Entry[]>();
     for (const e of entries) {
       if (e.state !== "ok") continue;
@@ -663,7 +668,88 @@ export class Ctx {
     }
     const def = entries[0] as Entry;
     if ((def.group?.length ?? 0) < 2) def.home = await this.slotHome(); // the slot can hold a home that has no name
-    return { entries, byName: new Map(entries.map((e) => [e.name, e])), notADirectory };
+    this.nameFollowers(def, followers);
+    const byName = new Map(entries.map((e) => [e.name, e]));
+    // as a reference such a name means the account it leads to now
+    for (const f of followers) byName.set(f.name, f.rep ?? f);
+    return { entries, followers: new Map(followers.map((f) => [f.name, f])), byName, notADirectory };
+  }
+
+  /** Takes the names that follow `~/.claude` out of `entries`. */
+  private async takeFollowers(entries: Entry[]): Promise<Entry[]> {
+    const def = await this.fs.lstat(this.P.join(this.home, ".claude")).catch(() => null);
+    if (def === null || !isLink(def.type)) return [];
+    const out: Entry[] = [];
+    for (let i = entries.length - 1; i > 0; i--) {
+      const e = entries[i] as Entry;
+      // an alias file holds an id, so it follows nothing
+      if (e.file || !(await this.arrivesAt(this.entryPath(e.name), identityKey(def)))) continue;
+      entries.splice(i, 1);
+      out.unshift(e);
+    }
+    return out;
+  }
+
+  /** Whether following a link, one at a time, leads over the entry that `lstat` identifies as `def`. */
+  private async arrivesAt(path: string, def: string): Promise<boolean> {
+    for (let hops = 0; hops < MAX_LINKS; hops++) {
+      let t: string;
+      try {
+        t = await this.fs.readlink(path);
+      } catch {
+        return false;
+      }
+      // not normalised: `..` behind a link leads where the system takes it
+      if (!this.P.isAbsolute(t)) t = (this.P.parent(path) ?? path) + this.P.sep + t;
+      const [dir, last] = this.splitLast(t);
+      if (last === "..") return false; // a directory above, which is not the entry
+      try {
+        path = this.P.join(await this.fs.realpath(dir), last);
+        if (identityKey(await this.fs.lstat(path)) === def) return true;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  /** Splits a path that is not normalised before its last component. Separators and `.` at the end say nothing. */
+  private splitLast(s: string): [dir: string, last: string] {
+    const isSep = (c: string | undefined): boolean => c === "/" || (this.inputs.platform === "win32" && c === "\\");
+    for (;;) {
+      let end = s.length;
+      while (end > 0 && isSep(s[end - 1])) end--;
+      let i = end;
+      while (i > 0 && !isSep(s[i - 1])) i--;
+      const last = s.slice(i, end);
+      if (last !== "." || i === 0) return [s.slice(0, i), last];
+      s = s.slice(0, i);
+    }
+  }
+
+  /** Describes the names that follow `~/.claude` by the account they mean now, and adds them to its names. */
+  private nameFollowers(def: Entry, followers: readonly Entry[]): void {
+    if (followers.length === 0) return;
+    const rep = def.rep ?? def;
+    const also = followers.map((f) => f.name);
+    for (const f of followers) {
+      f.state = def.state;
+      if (f.state === "ok") Object.assign(f, { home: rep.home, dir: rep.dir, rep, group: def.group, aliasOf: rep.name });
+    }
+    for (const m of def.group ?? [def]) m.also = also;
+  }
+
+  /** The entry of a name that follows `~/.claude`. */
+  async follower(name: string): Promise<Entry | undefined> {
+    return (await this.accounts()).followers.get(name);
+  }
+
+  /** The accounts and the names that follow `~/.claude`, `default` first and then by name. */
+  async allEntries(): Promise<Entry[]> {
+    const { entries, followers } = await this.accounts();
+    if (followers.size === 0) return entries;
+    const [def, ...rest] = entries;
+    return [def as Entry, ...[...rest, ...followers.values()].sort((a, b) => byteCompare(a.name, b.name))];
   }
 
   /** The aliases kept as files (macOS), each with the state of the home it names. */
@@ -742,6 +828,7 @@ export class Ctx {
       e.rep = d.rep;
       e.group = [...d.group, e];
       e.aliasOf = d.rep.name;
+      if (d.also) e.also = d.also;
     }
     this.extras.set(id, e);
     return e;
@@ -890,6 +977,10 @@ export class Ctx {
   /** Turns a reference into a name for an operation that does not need the account to exist. */
   async nameFor(ref: string): Promise<string> {
     if (typeof ref === "string" && isValidName(ref)) {
+      if (await this.follower(ref)) {
+        const def = (await this.accounts()).entries[0] as Entry;
+        return (def.rep ?? def).name;
+      }
       const e = await this.entry(ref);
       // it may be there
       if (!e) await this.requireListed(this.nameDirs());

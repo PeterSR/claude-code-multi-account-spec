@@ -133,7 +133,7 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
     case "credentials":
       return credentials(inputs, await accountArg(inputs, a));
     case "credential_locations":
-      return { locations: await credentialLocations(inputs, name) };
+      return { locations: await credentialLocations(inputs, await accountArg(inputs, a)) };
     case "identity":
       return a["resolve"] === true ? identityFor(inputs, await resolve(inputs, c.options ?? {})) : identity(inputs, await accountArg(inputs, a));
     case "login":
@@ -157,7 +157,7 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
       }
       return a["resolve"] === true ? usageFor(inputs, await resolve(inputs, c.options ?? {})) : usage(inputs, await accountArg(inputs, a));
     case "live_sessions":
-      return { sessions: await liveSessions(inputs, await accountArg(inputs, a)) };
+      return { sessions: await liveSessions(inputs, await accountArg(inputs, a), { records: a["records"] === true }) };
     case "handover_session":
       return handoverSession(inputs, a["id"] as string, a["from"] as string, a["to"] as string, {
         overwrite: a["overwrite"] === true,
@@ -177,7 +177,13 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
     case "format_session_ref":
       return { ref: formatSessionRef(a["account"] as string, a["sessionId"] as string) };
     case "locate_session":
-      return { entries: await locateSession(inputs, a["id"] as string, a["accounts"] as string[] | undefined) };
+      {
+      // an item is a reference, or says which account object it stands for
+      const items = a["accounts"] as (string | Record<string, unknown>)[] | undefined;
+      const accounts: AccountArg[] | undefined = items && [];
+      for (const x of items ?? []) accounts?.push(typeof x === "string" ? x : await accountArg(inputs, x));
+      return { entries: await locateSession(inputs, a["id"] as string, accounts, { scan: a["scan"] !== false }) };
+    }
     case "sessions_for_all":
       return { sessions: await sessionsForAll(inputs, a["cwd"] as string) };
     case "select_accounts":
@@ -231,7 +237,7 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
     case "pool_members":
       return { members: await poolMembers(inputs, a["pool"] as string) };
     case "session_of_pid":
-      return { sessionId: await sessionOfPid(inputs, name, a["pid"] as number) };
+      return { sessionId: await sessionOfPid(inputs, await accountArg(inputs, a), a["pid"] as number) };
     case "os_dirs":
       return osDirs(inputs);
     case "project_slug":

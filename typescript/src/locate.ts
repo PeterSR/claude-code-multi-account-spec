@@ -1,12 +1,12 @@
 import { byteCompare, decodeUtf8 } from "./bytes.js";
 import { Ctx, isObject } from "./ctx.js";
-import type { Entry } from "./ctx.js";
-import { chosen } from "./detect.js";
+import { chosen, Describer } from "./detect.js";
+import { mustPlace } from "./place.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { projectSlug } from "./project.js";
 import { SESSION_ID } from "./sessionref.js";
-import { readSessions } from "./sessions.js";
-import type { Inputs } from "./types.js";
+import { readSessionsIn } from "./sessions.js";
+import type { AccountArg, Inputs } from "./types.js";
 
 const MAX_LINE_BYTES = 65536;
 
@@ -18,10 +18,12 @@ export interface SessionOwner {
 
 /** One transcript of a session id (`locateSession`, B4). */
 export interface SessionLocation {
-  /** The alias group's representative. */
-  account: string;
+  /** The name of the account, null for a directory without one: show `configDir` then. */
+  account: string | null;
   /** The id of a managed home, null for another. */
   home: string | null;
+  /** The directory of the account that the transcript is in. */
+  configDir: string;
   /** The project folder name. */
   slug: string;
   transcriptPath: string;
@@ -32,8 +34,8 @@ export interface SessionLocation {
   /** B3 for this session id in this account: `live`, else `unknown`, else `dead`, else `none`. */
   status: "live" | "unknown" | "dead" | "none";
   owner: SessionOwner | null;
-  /** Organizations the conversation has been sent to, first seen first. */
-  orgsSeen: string[];
+  /** Organizations the conversation has been sent to, first seen first. Null when the transcript was not read. */
+  orgsSeen: string[] | null;
 }
 
 const str = (x: unknown): string | null => (typeof x === "string" ? x : null);
@@ -85,46 +87,95 @@ async function scan(ctx: Ctx, path: string, slug: string): Promise<Scan> {
   return { cwd, owner, orgs, derived };
 }
 
+/** A directory to look for sessions in. */
+export interface Searched {
+  name: string | null;
+  home: string | null;
+  configDir: string;
+}
+
 /**
- * `locateSession(id, accounts?)` (B4): finds a session in every `ok` account that is in use (one per alias group, named
- * after its representative), or in the accounts given as to `selectAccounts`. One entry per project folder that holds `<id>.jsonl` as a regular file; folders and
- * transcripts that are links are skipped. Newest transcript first, then account, then folder. No match is an
- * empty list. `INVALID_SESSION_ID` for an id that fails the grammar; a transcript that cannot be read is
- * `IO_ERROR`.
+ * `locateSession(id, accounts?, {scan})` (B4): finds a session in every account in `accounts` of `detect`, or in the
+ * given ones, which can be new. These are references and account objects, mixed; a directory is searched once. One entry
+ * per project folder that holds `<id>.jsonl` as a regular file; folders and transcripts that are links are skipped.
+ * Newest transcript first, then account (one without a name last), then `configDir`, then folder. No match is an empty
+ * list. `INVALID_SESSION_ID` for an id that fails the grammar; a transcript that cannot be read is `IO_ERROR`, and so,
+ * without `accounts`, is a directory that has to be listed to know them and cannot be. With `scan: false` no transcript
+ * is opened, and `cwd`, `owner` and `orgsSeen` are null, which means that they are not known.
  */
-export function locateSession(inputs: Inputs, id: string, accounts?: readonly string[] | null): Promise<SessionLocation[]> {
+export function locateSession(
+  inputs: Inputs,
+  id: string,
+  accounts?: readonly AccountArg[] | null,
+  opts: { scan?: boolean } = {},
+): Promise<SessionLocation[]> {
   return guarded(async () => {
     if (typeof id !== "string" || !SESSION_ID.test(id)) {
       throw new MultiAccountError("INVALID_SESSION_ID", `invalid session id: ${JSON.stringify(id)}`);
     }
     const ctx = new Ctx(inputs);
-    if (accounts == null) await ctx.requireListed(ctx.nameDirs());
-    const search = accounts == null ? await ctx.counted() : await chosen(ctx, accounts);
-    return (await locateAmong(ctx, id, search)).map((l) => l.loc);
+    const search = accounts == null ? await everywhere(ctx) : await searchedIn(ctx, accounts);
+    return (await locateAmong(ctx, id, search, opts.scan !== false)).map((l) => l.loc);
   });
 }
 
-/** A `SessionLocation` with the first `derived-from` sessions of its transcript (B8). */
+/** The accounts of `detect`. It is an error when they cannot all be known. */
+export async function everywhere(ctx: Ctx): Promise<Searched[]> {
+  await ctx.requireListed(ctx.accountDirs());
+  return (await new Describer(ctx, false).survey()).detected.accounts;
+}
+
+/** What `selectAccounts` gives for the references, and then the objects as they are. */
+async function searchedIn(ctx: Ctx, accounts: readonly AccountArg[]): Promise<Searched[]> {
+  const references = accounts.filter((a): a is string => typeof a === "string");
+  const describer = new Describer(ctx, false);
+  const out: Searched[] = [];
+  for (const e of await chosen(ctx, references)) out.push(await describer.detected(e));
+  for (const a of accounts) {
+    if (typeof a === "string") continue;
+    const p = mustPlace(a);
+    const key = await ctx.key(p.configDir);
+    let have = false;
+    for (const s of out) have ||= (await ctx.sameDir(s.configDir, p.configDir)) || (await ctx.key(s.configDir)) === key;
+    if (!have) out.push(p);
+  }
+  return out;
+}
+
+/** A location in an account that has a name, with its transcript read. */
+export type ScannedLocation = SessionLocation & { account: string; orgsSeen: string[] };
+
+/** A `SessionLocation` of one account with the first `derived-from` sessions of its transcript (B8). */
 export interface LocatedSession {
-  loc: SessionLocation;
+  loc: ScannedLocation;
   derived: unknown[] | null;
 }
 
 /** `locateSession` in the account of that (representative) name, for a valid id. */
 export async function locateIn(ctx: Ctx, id: string, name: string): Promise<LocatedSession[]> {
-  const search = [...(await ctx.primaries()), ...ctx.lookedUpHomes()];
-  const found = search.filter((e) => e.name === name);
+  const found = [...(await ctx.primaries()), ...ctx.lookedUpHomes()].filter((e) => e.name === name);
   // it may be there
   if (found.length === 0) await ctx.requireListed(ctx.nameDirs());
-  return locateAmong(ctx, id, found);
+  const configDir = found.length > 0 ? await ctx.configHome(name) : "";
+  const search = found.map((e) => ({ name, home: e.home, configDir }));
+  return (await locateAmong(ctx, id, search, true)) as LocatedSession[];
 }
 
-async function locateAmong(ctx: Ctx, id: string, search: readonly Entry[]): Promise<LocatedSession[]> {
+/** Bytewise, and no name last. */
+export const compareNames = (a: string | null, b: string | null): number =>
+  a === null || b === null ? (a === null ? 1 : 0) - (b === null ? 1 : 0) : byteCompare(a, b);
+
+async function locateAmong(
+  ctx: Ctx,
+  id: string,
+  search: readonly Searched[],
+  read: boolean,
+): Promise<{ loc: SessionLocation; derived: unknown[] | null }[]> {
   const { P, fs } = ctx;
-  const rows: { ms: number; entry: LocatedSession }[] = [];
+  const rows: { ms: number; entry: { loc: SessionLocation; derived: unknown[] | null } }[] = [];
   for (const acct of search) {
-    const name = acct.name;
-    const projects = P.join(await ctx.configHome(name), "projects");
+    const { name, home, configDir } = acct;
+    const projects = P.join(configDir, "projects");
     const hits: { slug: string; path: string; ms: number }[] = [];
     try {
       if ((await fs.lstat(projects)).type !== "dir") continue;
@@ -143,19 +194,33 @@ async function locateAmong(ctx: Ctx, id: string, search: readonly Entry[]): Prom
       continue;
     }
     if (hits.length === 0) continue;
-    const states = new Set((await readSessions(ctx, name)).filter((s) => s.sessionId === id).map((s) => s.status));
+    const states = new Set((await readSessionsIn(ctx, configDir)).filter((s) => s.sessionId === id).map((s) => s.status));
     const status = (["live", "unknown", "dead"] as const).find((x) => states.has(x)) ?? "none";
     for (const h of hits) {
-      const { cwd, owner, orgs, derived } = await scan(ctx, h.path, h.slug);
+      const found = read ? await scan(ctx, h.path, h.slug) : null;
       rows.push({
         ms: h.ms,
         entry: {
-          loc: { account: name, home: acct.home, slug: h.slug, transcriptPath: h.path, mtime: new Date(h.ms).toISOString(), cwd, status, owner, orgsSeen: orgs },
-          derived,
+          loc: {
+            account: name,
+            home,
+            configDir,
+            slug: h.slug,
+            transcriptPath: h.path,
+            mtime: new Date(h.ms).toISOString(),
+            cwd: found?.cwd ?? null,
+            status,
+            owner: found?.owner ?? null,
+            orgsSeen: found?.orgs ?? null,
+          },
+          derived: found?.derived ?? null,
         },
       });
     }
   }
-  rows.sort((a, b) => b.ms - a.ms || byteCompare(a.entry.loc.account, b.entry.loc.account) || byteCompare(a.entry.loc.slug, b.entry.loc.slug));
+  rows.sort((a, b) => {
+    const [x, y] = [a.entry.loc, b.entry.loc];
+    return b.ms - a.ms || compareNames(x.account, y.account) || byteCompare(x.configDir, y.configDir) || byteCompare(x.slug, y.slug);
+  });
   return rows.map((r) => r.entry);
 }
