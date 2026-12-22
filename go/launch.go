@@ -45,7 +45,7 @@ func LaunchEnv(in Inputs, opts ResolveOptions) (res *LaunchResult, err error) {
 	if err != nil {
 		return nil, err
 	}
-	res = &LaunchResult{Account: deref(r.Account), Source: r.Source, Candidates: r.Candidates, OverriddenBy: r.OverriddenBy}
+	res = &LaunchResult{Account: deref(r.Account), Source: r.Source, Candidates: r.Candidates}
 	for _, x := range r.Warnings {
 		if x.Code != WarnEnvNotApplied { // the change applies it
 			res.Warnings = append(res.Warnings, x)
@@ -91,7 +91,9 @@ func LaunchEnv(in Inputs, opts ResolveOptions) (res *LaunchResult, err error) {
 		}
 		sort.Strings(res.Unset)
 	}
-	res.OverriddenBy = slices.DeleteFunc(res.OverriddenBy, func(k string) bool { return k == EnvSecureStorageConfigDir })
+	if r.Pool == nil {
+		res.OverriddenBy = w.stillOverriddenBy(deref(r.ConfigDir))
+	}
 	res.Warnings = nonNil(res.Warnings)
 	sortWarnings(res.Warnings)
 	return res, nil
@@ -121,7 +123,7 @@ func (w *world) launchFromPool(pool, marker string, res *LaunchResult) error {
 		d = w.detected(w.account(*picked))
 	}
 	res.Account, res.EnvDelta = d.Name, d.LaunchEnv
-	res.OverriddenBy = w.overriddenBy(d.ConfigDir, false)
+	res.OverriddenBy = w.stillOverriddenBy(d.ConfigDir)
 	res.Warnings = append(res.Warnings, w.memberWarnings(*picked)...)
 	res.Warnings = append(res.Warnings, w.redirectWarnings(d.ConfigDir)...)
 	return nil

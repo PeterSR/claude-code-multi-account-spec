@@ -43,9 +43,7 @@
         "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
         "CLAUDE_SECURESTORAGE_CONFIG_DIR"
       ],
-      "overriddenBy": [
-        "ANTHROPIC_API_KEY"
-      ]
+      "overriddenBy": []
     }
   }
 }
