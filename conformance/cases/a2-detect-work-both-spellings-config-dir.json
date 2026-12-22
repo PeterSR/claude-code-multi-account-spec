@@ -1,0 +1,121 @@
+{
+  "id": "a2-detect-work-both-spellings-config-dir",
+  "description": "a directory under both spellings, and the variable names the decomposed one",
+  "spec": [
+    "A2 detect"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/josé",
+  "cwd": "/home/josé",
+  "env": {
+    "CLAUDE_CONFIG_DIR": "/home/josé/.claude-work"
+  },
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/josé": {
+      "type": "dir"
+    },
+    "/home/josé/.claude": {
+      "type": "dir"
+    },
+    "/home/josé/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/josé/.claude-work/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/josé/.claude-work/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    }
+  },
+  "op": {
+    "name": "detect",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "accounts": [
+        {
+          "name": "default",
+          "home": null,
+          "kind": "default",
+          "aliases": [
+            "default"
+          ],
+          "configDir": "/home/josé/.claude",
+          "globalConfig": "/home/josé/.claude.json",
+          "login": null,
+          "key": "/home/josé/.claude",
+          "launchEnv": {
+            "set": {
+              "CLAUDE_CODE_MULTI_ACCOUNT": "default"
+            },
+            "unset": [
+              "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+              "CLAUDE_CONFIG_DIR",
+              "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+            ]
+          }
+        },
+        {
+          "name": "work",
+          "home": null,
+          "kind": "plain",
+          "aliases": [
+            "work"
+          ],
+          "configDir": "/home/josé/.claude-work",
+          "globalConfig": "/home/josé/.claude-work/.claude.json",
+          "login": {
+            "accountUuid": "11111111-1111-4111-8111-111111111111",
+            "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+          },
+          "key": "/home/josé/.claude-work",
+          "launchEnv": {
+            "set": {
+              "CLAUDE_CONFIG_DIR": "/home/josé/.claude-work",
+              "CLAUDE_CODE_MULTI_ACCOUNT": "work"
+            },
+            "unset": [
+              "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+              "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+            ]
+          }
+        }
+      ],
+      "current": {
+        "name": "work",
+        "home": null,
+        "kind": "plain",
+        "aliases": [
+          "work"
+        ],
+        "configDir": "/home/josé/.claude-work",
+        "globalConfig": "/home/josé/.claude-work/.claude.json",
+        "login": {
+          "accountUuid": "11111111-1111-4111-8111-111111111111",
+          "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        },
+        "key": "/home/josé/.claude-work",
+        "launchEnv": {
+          "set": {
+            "CLAUDE_CONFIG_DIR": "/home/josé/.claude-work",
+            "CLAUDE_CODE_MULTI_ACCOUNT": "work"
+          },
+          "unset": [
+            "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+            "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+          ]
+        }
+      },
+      "unavailable": [],
+      "complete": true,
+      "warnings": []
+    }
+  }
+}
