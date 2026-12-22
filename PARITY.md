@@ -108,7 +108,8 @@ RFC 3339 UTC. Where PARITY names `...For(in, res)`, TypeScript and Python may al
 
 **Status of 0.5.** `detect`, `account_at`, the new fields and the `logins` of `select_accounts`, `launch_env`, `apply_env`,
 `config_dir_key`, accounts as arguments, the `accounts` of `locate_session`, a `cwd` that is gone and the evidence rule are built in Go
-only. The TypeScript and Python names above are what those libraries will use.
+and Python. The TypeScript names above are what that library will use. In Python `apply_env(os.environ, change)` returns a new `dict` for
+`subprocess`, and `python/examples/standard_setup.py` shows the four calls that a program for one account needs to work with several.
 
 Errors are one type per language carrying `code`, `message`, `path` (`Error`, `MultiAccountError`,
 `MultiAccountError`). `code` strings are the spec's, identical in all three, and every unexpected

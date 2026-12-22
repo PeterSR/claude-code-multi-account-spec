@@ -558,14 +558,18 @@ class Context:
         """Add the aliases kept as files to the entries of the home directory. One name for two different
         directories is a conflict, whichever way it came about."""
         files = self._alias_files()
+        by_name: dict[str, list[Entry]] = {}
+        for e in out:
+            by_name.setdefault(e.name, []).append(e)
         for f in files:
-            same = [e for e in out if e.name == f.name]
+            same = by_name.get(f.name, [])
             for e in same:
                 e.file = True
                 if e.home is None or e.home != f.home:
                     e.home, e.dir, e.state = None, self.canonical(e.name), "conflict"
             if not same:
                 out.append(f)
+                by_name[f.name] = [f]
         if files:
             out[1:] = sorted(out[1:], key=lambda e: e.name)
 
