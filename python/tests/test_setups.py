@@ -372,13 +372,13 @@ def test_a_file_system_that_goes_away() -> None:
     }
     envs: list[dict[str, str]] = [{}, {"CLAUDE_CONFIG_DIR": "/home/p/.claude-job"}, {"CLAUDE_CONFIG_DIR": "/home/p/.claude"},
                                   {"CLAUDE_CODE_MULTI_ACCOUNT": "work"}]
-    for env in envs:
+    for environ in envs:
         for code in ("ENOENT", "EACCES", "EIO", "ELOOP"):
             n = 0
             while True:
                 fs = _Failing(entries, platform="linux", case_insensitive=False, now=NOW)
                 fs.code, fs.written = code, []
-                inp = Inputs(env=env, cwd="/home/p/proj", home="/home/p", platform="linux", fs=fs, clock=FixedClock(NOW))
+                inp = Inputs(env=environ, cwd="/home/p/proj", home="/home/p", platform="linux", fs=fs, clock=FixedClock(NOW))
                 longest = 0
                 operations: list[Callable[[], object]] = [
                     lambda: detect(inp), lambda: launch_env(inp), lambda: account_at(inp, "/home/p/.claude-job"),
