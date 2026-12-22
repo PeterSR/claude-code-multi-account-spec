@@ -994,12 +994,31 @@ HM = wl('.' + N)
 for i, desc, fs in (('file', 'a marker file in the home directory', {HM: F('default\n')}), ('link', 'or a link to one', {HM: L('/srv/m'), '/srv/m': F('default\n')})):
     detect('home-marker-' + i, desc, {**DEF, **fs}, [E])
     found('a2-discover-home-marker-' + i, desc, {**plain('default'), **fs})
+detect('home-marker-dangling', 'also when it leads nowhere, as to a drive that is not there', {**DEF, HM: L('/mnt/m')}, [E])
+found('a2-discover-home-marker-dangling', 'also when it leads nowhere', {**plain('default'), HM: L('/mnt/m')})
 
 # ----- the config dir of default is the NFC form, as Claude Code computes it
 NFD, NFCH = '/home/jose\u0301', '/home/jos\u00e9'
 detect('default-decomposed-home', 'a home directory in decomposed Unicode', {NFCH + '/.claude': D(), NFD + '/.claude.json': gconf(LG1)},
        [entry('default', LG1, dir=NFCH + '/.claude', globalConfig=NFD + '/.claude.json')], home=NFD)
 mk('a2-canonical-default-nfc', 'the canonical path of default is NFC too', ['A2 Canonical path', 'A1'], op('canonical_path', name='default'), ok({'path': NFCH + '/.claude'}), home=NFD, nohome=True)
+
+# CLAUDE_CONFIG_DIR under the other spelling: the account that is listed, not another one
+V = NFD + '/.claude'
+DV = entry('default', LG1, dir=NFCH + '/.claude', globalConfig=V + '/.claude.json', launchEnv=go_dir(V, 'default'))
+detect('default-decomposed-home-config-dir', 'CLAUDE_CONFIG_DIR names ~/.claude as the home path spells it',
+       {NFCH + '/.claude': D(), V + '/.claude.json': gconf(LG1)}, [DV], current={**DV, 'configDir': V}, home=NFD, env={'CLAUDE_CONFIG_DIR': V})
+V, C = NFD + '/.claude-work', NFCH + '/.claude-work'
+BOTH_E = entry('default', dir=NFCH + '/.claude', globalConfig=NFD + '/.claude.json')
+BOTH_W = entry('work', LG1, dir=C)
+detect('work-both-spellings-config-dir', 'a directory under both spellings, and the variable names the decomposed one',
+       {NFCH + '/.claude': D(), NFD + '/.claude.json': F('{}'), C + '/.claude.json': gconf(LG1), V + '/.claude.json': gconf(LG1)},
+       [BOTH_E, BOTH_W], current={**BOTH_W, 'configDir': V, 'globalConfig': V + '/.claude.json', 'launchEnv': go_dir(V, 'work')},
+       home=NFD, env={'CLAUDE_CONFIG_DIR': V})
+detect('work-unreadable-both-spellings-config-dir', 'nor is it given as unavailable a second time',
+       {NFCH + '/.claude': D(), NFD + '/.claude.json': F('{}'), C: D(), V: D(unreadable=True)},
+       [BOTH_E], current={**BOTH_W, 'login': None, 'configDir': V, 'globalConfig': V + '/.claude.json', 'launchEnv': go_dir(V)},
+       unavailable=[gone('work', 'unreadable', dir=C)], home=NFD, env={'CLAUDE_CONFIG_DIR': V})
 
 # ----- applyEnv
 apply('win32-drive', "Windows' own entries stay", {'=C:': 'C:\\x', 'A': '1'}, {'set': {}, 'unset': ['A']}, {'=C:': 'C:\\x'}, 'win32')

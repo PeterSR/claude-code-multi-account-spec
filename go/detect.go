@@ -353,8 +353,13 @@ func (w *world) addCurrent(d *Detected) {
 		c.Name, c.Home, c.Kind, c.Aliases = a.name, a.home, a.kind(), a.aliases()
 		c.LaunchEnv = w.keptDelta(mapped, v)
 	}
+	// the key of the account that v means, which can be another spelling of its directory than v
+	key := c.Key
+	if mapped != "" {
+		key = w.key(w.account(mapped).representative().dir)
+	}
 	for _, a := range d.Accounts {
-		if a.Key != c.Key && !w.sameDir(a.ConfigDir, v) {
+		if a.Key != c.Key && a.Key != key && !w.sameDir(a.ConfigDir, v) {
 			continue
 		}
 		c.Key = a.Key
@@ -363,7 +368,18 @@ func (w *world) addCurrent(d *Detected) {
 		}
 		return
 	}
-	if u, aliases := d.unavailableAt(c.Key); u != nil {
+	u, aliases := d.unavailableAt(c.Key)
+	if u == nil {
+		u, aliases = d.unavailableAt(key)
+	}
+	// one that is not ok is not mapped to, so it is looked for under the NFC form of v, which Claude Code reads
+	if u == nil && mapped == "" {
+		if nu, na := d.unavailableAt(w.key(nfc(w.p.normalize(v)))); nu != nil && nu.Name != "" {
+			u, aliases = nu, na
+		}
+	}
+	if u != nil {
+		c.Key = u.Key
 		if mapped == "" {
 			c.Name, c.Home, c.Kind, c.Aliases = u.Name, u.Home, u.Kind, aliases
 		}

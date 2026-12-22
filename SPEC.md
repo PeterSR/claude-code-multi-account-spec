@@ -361,7 +361,7 @@ Per entry, after `lstat` and `stat`:
 |---|---|
 | Directory, or link to a directory, that can be looked into | `state: "ok"` |
 | Link whose target is missing or cannot be resolved (unmounted drive, deleted target, loop, more than 40 hops) | `state: "dangling"`; addressing it is `ACCOUNT_UNAVAILABLE` |
-| Regular file, or link to a non-directory | Not an account; warning `NOT_A_DIRECTORY`, except for `.claude-code-multi-account`, which is the marker file of the home directory (A4) |
+| Regular file, or link to a non-directory | Not an account; warning `NOT_A_DIRECTORY`, except for `.claude-code-multi-account`, which is the marker file of the home directory (A4). A link of that name that leads nowhere is that file too: not an account |
 | Cannot be looked into: `lstat` or `stat` of it fails in any other way, or `lstat` of `.claude-code-multi-account.json` in the directory fails with anything but `ENOENT` and `ENOTDIR` | `state: "unreadable"`; addressing it is `ACCOUNT_UNAVAILABLE` |
 
 Aliases kept as files (macOS) are added to the entries, with the state of the home they name. Managed homes without a name have
@@ -489,7 +489,9 @@ stale `CLAUDE_CODE_MULTI_ACCOUNT` cannot make `detect` fail.
   `CLAUDE_CODE_MULTI_ACCOUNT` is set to that name, and unset for a managed home or a custom directory. When the mapping says `foreign`
   and another entry has the same `key`, `current` has the name, home, kind and aliases of that entry, also of one in `unavailable`. Of
   several there, a named account goes before `default`, and `default` before one without a name. `CLAUDE_CODE_MULTI_ACCOUNT` stays
-  unset for one in `unavailable`.
+  unset for one in `unavailable`. An account that the mapping names, and that is in `accounts` or `unavailable` under another
+  spelling of its directory (A1), is not added a second time: `current` has the `key` of that entry. So has a value whose NFC form is
+  the directory of an account with a name in `unavailable`, which the mapping cannot name.
 
 Its fields can therefore differ from the entry with the same `key`. There is one exception. When `CLAUDE_CONFIG_DIR` names a directory
 and means `~/.claude`, and the slot is not `managed`, that entry has the `globalConfig`, `login` and `launchEnv` of `current`. This
@@ -816,7 +818,7 @@ before `default`. A relative `v` matches no row and is `foreign`.
 
 | Condition | `account` | `canonical` | `reason` |
 |---|---|---|---|
-| `v` equals the canonical path of a discovered account (compared as given: on macOS Claude Code hashes the NFC form, but on Linux the NFD spelling really is another directory, so the raw value is what is compared) | that name | `true` | `null` |
+| `v` equals the canonical path of a discovered account (compared as given: a value in another Unicode form is another text, and not canonical. Claude Code normalises it to NFC (A1), so it reads the NFC directory, except for `.claude.json`) | that name | `true` | `null` |
 | `v` normalised as below, on a case-insensitive filesystem also only case-insensitively, equals `$HOME/.claude-<alias>` of a managed home | that name | `false` | `alias-path` |
 | `v` lexically normalised (absolute, separators collapsed, no trailing separator, NFC) equals one | that name | `false` | `not-normalized` |
 | Same, but only case-insensitively (ASCII fold), on a case-insensitive filesystem | that name | `false` | `case-mismatch` |
@@ -1006,7 +1008,7 @@ without a path come first, in the order they are found, and those that name a pa
 | `ACCOUNT_UNAVAILABLE` | error, warning from `launchEnv` | The account entry. For a home id, where its aliases lead, or its entry in the homes directory | Account entry, or for a home id without a name its entry in the homes directory, is dangling or unreadable. As a warning also for `conflict`: its claims could not be read (B1) |
 | `CLAUDE_NOT_FOUND` | error | `~/.claude` | `detect`: Claude Code has not been used here (A2) |
 | `CWD_UNAVAILABLE` | error or warning | none | The working directory is gone. An error when more than one account could apply (step 2) |
-| `ACCOUNT_EXISTS` | error | the entry or alias file that has the name | `create` or `adopt` on an existing entry |
+| `ACCOUNT_EXISTS` | error | the entry or alias file that has the name | `create` or `adopt` on an existing entry, `addAlias` or `renameAlias` to a name in use |
 | `REFERENCE_AMBIGUOUS` | error | the marker for a marker binding, else none | An account means several homes or organizations (A2) |
 | `ALIAS_CONFLICT` | error | `$HOME/.claude-<name>` | macOS: an alias file and another directory have the name (A2) |
 | `HOME_NOT_MANAGED` | error | none | An alias operation on another home (A2) |
@@ -1672,7 +1674,8 @@ This works only where the login lives in a file inside the config dir, hence the
 | `unsupported` | The login would not follow the link: `platform` is `darwin` (keychain), or Windows with Credential Manager in use (A1), or Windows where the process cannot create file symlinks |
 
 The Windows path of this block (junctions, remove-then-create, the symlink probe) is specified but
-has not been run on a real Windows host. Relative link targets are resolved against `$HOME`. `unsupported` takes precedence. In that state
+has not been run on a real Windows host. The slot operations work on `~/.claude` as the home path spells it, so a home path in
+decomposed Unicode on Linux is not supported for them (A1). Relative link targets are resolved against `$HOME`. `unsupported` takes precedence. In that state
 `adopt` and `activate` refuse with `SLOT_UNSUPPORTED` and never rewrite credentials; the user still
 has all of Part A and can run accounts side by side. `canCreateSymlinks` is an input of the
 library; the process wrapper sets it by creating and removing a file symlink in `$HOME`.
