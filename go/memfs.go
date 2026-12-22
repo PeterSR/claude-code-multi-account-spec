@@ -29,8 +29,10 @@ type MemEntry struct {
 	Unsearchable bool `json:"unsearchable,omitempty"`
 	// Denied makes every look at an entry that is not a directory fail, whether it is there or not, while what is
 	// beside it can be reached. It is how one level of a path is closed and the one below is open, as a sandbox does it.
-	Denied bool      `json:"denied,omitempty"`
-	Mtime  time.Time `json:"mtime,omitzero"` // default: the clock given to NewMemFS
+	Denied bool `json:"denied,omitempty"`
+	// Unwritable makes adding, renaming and removing the entries of a directory fail, as without the w permission.
+	Unwritable bool      `json:"unwritable,omitempty"`
+	Mtime      time.Time `json:"mtime,omitzero"` // default: the clock given to NewMemFS
 }
 
 // MemDump is one entry of [MemFS.Dump].
@@ -55,6 +57,7 @@ type memNode struct {
 	unlistable   bool
 	unsearchable bool
 	denied       bool
+	unwritable   bool
 }
 
 type memFrame struct {
@@ -207,7 +210,7 @@ func (m *MemFS) load(key string, e MemEntry) error {
 	if mt.IsZero() {
 		mt = m.now
 	}
-	n := &memNode{typ: e.Type, mode: mode, mtime: mt, dev: dev, unreadable: e.Unreadable, unlistable: e.Unlistable, unsearchable: e.Unsearchable, denied: e.Denied}
+	n := &memNode{typ: e.Type, mode: mode, mtime: mt, dev: dev, unreadable: e.Unreadable, unlistable: e.Unlistable, unsearchable: e.Unsearchable, denied: e.Denied, unwritable: e.Unwritable}
 	if e.Inode != 0 {
 		n.ino = uint64(e.Inode)
 		m.byIno[[2]uint64{dev, n.ino}] = n
@@ -459,6 +462,9 @@ func (m *MemFS) parentOf(op, path string) (*memNode, string, error) {
 	pn := st[len(st)-1].n
 	if pn.typ != TypeDir {
 		return nil, "", fsErr(op, path, ENOTDIR)
+	}
+	if pn.unwritable {
+		return nil, "", fsErr(op, path, EACCES)
 	}
 	_, comps := m.p.split(path)
 	return pn, comps[len(comps)-1], nil

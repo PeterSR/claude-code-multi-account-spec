@@ -61,8 +61,8 @@ func (w *world) sessions(configDir string) []Session {
 	return out
 }
 
-// readSessions is sessions with what could not be read: the pids of the records, and an error for the list.
-func (w *world) readSessions(configDir string) (out []Session, unread []int, err error) {
+// readSessions is sessions with what could not be read: the records, and an error for the list.
+func (w *world) readSessions(configDir string) (out []Session, unread []unreadRecord, err error) {
 	dir := w.p.join(configDir, "sessions")
 	out = []Session{}
 	names, err := w.fs.ReadDir(dir)
@@ -81,7 +81,7 @@ func (w *world) readSessions(configDir string) (out []Session, unread []int, err
 		d, ok := w.readJSONObject(path)
 		if !ok {
 			if w.unreadable(path) {
-				unread = append(unread, pid)
+				unread = append(unread, unreadRecord{pid, path})
 			}
 			continue
 		}
@@ -116,10 +116,32 @@ func (w *world) notInUse(configDir string, force bool, exempt []int, id *string)
 	if err != nil {
 		return err
 	}
-	for _, pid := range unread {
-		sessions = append(sessions, Session{PID: pid, SessionID: id, Status: SessionUnknown})
+	if err := blockedBy(withoutPids(sessions, exempt), force, id); err != nil || force {
+		return err
 	}
-	return blockedBy(withoutPids(sessions, exempt), force, id)
+	for _, r := range unread {
+		if !slices.Contains(exempt, r.pid) {
+			return newError(CodeSessionLive, "", "%s cannot be read, so whether this session runs is unknown; remove the file if it is left over, or pass force", r.path)
+		}
+	}
+	return nil
+}
+
+// unreadRecord is a record of a session that is there and cannot be read.
+type unreadRecord struct {
+	pid  int
+	path string
+}
+
+// statusFor is the status of a session for somebody who wants to change its files: at least unknown when a record or
+// the list of them cannot be read.
+func (w *world) statusFor(configDir, id string) string {
+	sessions, unread, err := w.readSessions(configDir)
+	status := w.statusOf(sessions, id)
+	if (err != nil || unread != nil) && status != SessionLive {
+		return SessionUnknown
+	}
+	return status
 }
 
 // sessionStatus decides a record's status (B3): a differing pidDomain is unknown; else a missing
@@ -188,7 +210,7 @@ func blockedBy(sessions []Session, force bool, id *string) error {
 		case s.Status == SessionLive:
 			return newError(CodeSessionLive, "", "session with pid %d is live", s.PID)
 		case s.Status == SessionUnknown && !force:
-			return newError(CodeSessionLive, "", "session with pid %d is unknown (another pid domain, no start marker or a record that cannot be read); pass force to override", s.PID)
+			return newError(CodeSessionLive, "", "session with pid %d is unknown (another pid domain or no start marker); pass force to override", s.PID)
 		}
 	}
 	return nil

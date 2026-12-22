@@ -1,0 +1,61 @@
+{
+  "id": "b4-handover-folder-case-link-win32",
+  "description": "nothing is written through a link that has another spelling",
+  "spec": [
+    "B4"
+  ],
+  "platform": "win32",
+  "caseInsensitive": true,
+  "home": "C:\\Users\\p",
+  "cwd": "C:\\Users\\p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "C:\\Users\\p": {
+      "type": "dir"
+    },
+    "C:\\Users\\p\\.claude-a\\.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "C:\\Users\\p\\.claude-b\\.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "C:\\Users\\p\\.claude-a\\projects\\-Dev\\sess-1.jsonl": {
+      "type": "file",
+      "content": "1\n2\n"
+    },
+    "C:\\Users\\p\\.claude-b\\projects\\-dev": {
+      "type": "junction",
+      "target": "C:\\Users\\p\\elsewhere"
+    },
+    "C:\\Users\\p\\.claude-b\\projects\\-x": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "handover_session",
+    "args": {
+      "id": "sess-1",
+      "from": "a",
+      "to": "b",
+      "overwrite": true
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "DESTINATION_BLOCKED",
+      "path": "C:\\Users\\p\\.claude-b\\projects\\-Dev"
+    }
+  },
+  "expectFs": {
+    "C:\\Users\\p\\.claude-a\\projects\\-Dev\\sess-1.jsonl": {
+      "content": "1\n2\n"
+    },
+    "C:\\Users\\p\\.claude-b\\projects\\-dev": {
+      "target": "C:\\Users\\p\\elsewhere"
+    }
+  }
+}

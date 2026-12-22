@@ -364,7 +364,7 @@ Per entry, after `lstat` and `stat`:
 |---|---|
 | Directory, or link to a directory, that can be looked into | `state: "ok"` |
 | Link whose target is missing or cannot be resolved (unmounted drive, deleted target, loop, more than 40 hops) | `state: "dangling"`; addressing it is `ACCOUNT_UNAVAILABLE` |
-| Regular file, or link to a non-directory | Not an account; warning `NOT_A_DIRECTORY`, except for `.claude-code-multi-account`, which is the marker file of the home directory (A4). A link of that name that leads nowhere is that file too: not an account |
+| Regular file, or link to a non-directory | Not an account; warning `NOT_A_DIRECTORY`, except for `.claude-code-multi-account`, which is the marker file of the home directory (A4). A link of that name that leads nowhere is that file too, and so is an entry of that name that `lstat` or `stat` cannot look at: not an account |
 | Cannot be looked into: `lstat` or `stat` of it fails in any other way, or `lstat` of `.claude-code-multi-account.json` in the directory fails with anything but `ENOENT` and `ENOTDIR` | `state: "unreadable"`; addressing it is `ACCOUNT_UNAVAILABLE` |
 
 Aliases kept as files (macOS) are added to the entries, with the state of the home they name. Managed homes without a name have
@@ -826,6 +826,9 @@ operation depends on is `IO_ERROR` (path: what could not be looked at), before a
 failure too. This covers what handover and move copy or replace (B4), the entry of a new name in `create`, `adopt`, `addAlias` and
 `renameAlias`, the directory of the lock of the aliases, and the limits file in `clearLimited`.
 
+`renameAlias` and `removeAlias` look at `~/.claude` and at the entry of every other name, to see whether it links to the name that goes. An entry that `lstat` cannot look at, and a link whose `readlink` fails with anything but
+`ENOENT`, is `IO_ERROR` (path: that entry). An entry that is missing or is no link is passed over.
+
 ## A4. Addressing
 
 `resolve(inputs, options)` decides which account applies. Libraries MUST take everything as
@@ -1212,7 +1215,8 @@ account (`default` is always present). Below, `name` in a signature means such a
 
 ## B1. Env and paths
 
-`env(name)` returns the delta to launch as an account. It answers a question about the name and not about this process, so
+`env(name)` returns the delta to launch as an account. It does not check that the account exists: `launchEnv` does.
+It answers a question about the name and not about this process, so
 `CLAUDE_CONFIG_DIR` in the environment does not change it. The `launchEnv` of an account object does look at it (A2, development
 container).
 
@@ -1507,7 +1511,8 @@ computes them, byte for byte:
 **Before something is changed** (`handoverSession`, `moveSession`, `adopt`, `activate`), what cannot be looked at is not taken for no
 session. When `sessions` cannot be listed for another reason than `ENOENT` or `ENOTDIR`, that is `IO_ERROR` (path: the directory), also
 with `force`. A record with a canonical name that is there and cannot be opened or read counts as `unknown`, and as one of the session
-that is asked for. `force` and `exemptPids` work on it as usual. A record that is not a JSON object is skipped, as in `liveSessions`, and
+that is asked for. The message names the file, since removing it is the way out. `force` and `exemptPids` work on it as usual.
+A record that is not a JSON object is skipped, as in `liveSessions`, and
 so are an entry that is not a regular file and a link that leads to nothing.
 
 `sessionOfPid(name, pid)` returns the `sessionId` that `sessions/<pid>.json` records, or `null` (no
@@ -1570,9 +1575,19 @@ listed in `skipped`. It is `IO_ERROR` (path: `<id>.jsonl` in that folder) only w
 - it is in `from`, and `to` has a location of the id under the same folder name, which would be deleted without being compared;
 - it is in `to`, and `from` has a location under the same folder name, which would be written there.
 
+**One folder under two names.** On a case-insensitive filesystem `projects/-Dev` in `from` and `projects/-dev` in `to` are one folder.
+Taking them for two would delete the new copy as an old one. So names are not compared as texts alone. For each project folder of `from`
+that has a location of the id or is closed, and whose name is not in the list of `projects` in `to` byte for byte, `lstat` that name in
+`to`. When it is there and is the same entry (device and inode) as a listed one, that entry goes by the name that `from` has, in every
+rule of this section: locations, linked parents, the pairs of `fastForward`, closed folders and the paths of errors. The folder on disk
+keeps its spelling. When two folders of `from` that both have a location of the id are one entry in `to`, it is `DESTINATION_BLOCKED`
+(path: the second of them, bytewise, in `to`), since it cannot hold both. This is decided after the rules for what cannot be looked at,
+also in `planMove`. When neither was there, it shows only when their directories are made: a directory that is the same entry as that of
+another project folder is the same error, before anything is replaced.
+
 A folder that is closed in both is only passed over. The first of these is decided before `to` is looked at, and folders are taken in
 bytewise order. Before old locations in `to` are replaced or removed, every directory in them must be listable, else it is `IO_ERROR`
-(path: that directory) with nothing changed: removing one would stop halfway. All this holds for `handoverSession`, `planMove` and
+(path: that directory) with nothing changed: it could not be removed afterwards. All this holds for `handoverSession`, `planMove` and
 `moveSession`, except that `planMove` does not look inside the old locations. Operations that only read are lenient: `locateSession`,
 `sessionsFor`, `sessionsForAll` and `ancestors` pass over what they cannot look at.
 
@@ -1582,10 +1597,28 @@ are 0700, and `from` is never touched. The result is `{copied, skipped}`: relati
 config home, `/` separated, sorted bytewise, `copied` listing files only. Source files are read
 with `O_NOFOLLOW` and `O_NONBLOCK` so a swapped-in link or FIFO cannot redirect or hang the copy.
 
-A failure must not lose data. The copy is built under temporary names next to each destination
-location and swapped in; with `overwrite` the old destination is removed only after its
-replacement is complete. A failed copy (an unreadable file, for example) is `IO_ERROR` and leaves
-the destination as it was, with no temporary files. After a successful copy the two transcripts
+**The swap.** A failure must not lose data, so an old location is never removed before the new ones are in place:
+
+1. Every copy is built next to its destination location as `<location>.tmp.<suffix>`.
+2. Every old location in `to` that has to go is renamed to `<location>.old.<suffix>`. One that is a link is renamed itself, never
+   followed. Transcripts are renamed last.
+3. The copies are renamed to their locations, transcripts first. A location that is there by now was made in the meantime: the renames
+   are undone and it is `SESSION_EXISTS`.
+4. The `.old.` ones are removed. A failure here is not an error: they are out of the way.
+
+`<suffix>` is `<pid>.<12 random hex>` as in A3. A failed copy (an unreadable file, for example) or a rename that fails in 2 or 3 is
+`IO_ERROR` (path: what could not be read or renamed). All renames are undone in reverse order, and the temporary files and the
+directories that were made are removed, so `to` is as it was. When an old copy cannot be renamed back either, the path of the error is
+the `.old.` path that holds it, and the message names every such path.
+
+When the process ends in the middle, `from` still has the session, and `to` can hold `.tmp.` and `.old.` entries. By the order of the
+renames, `to` then has a transcript of the session or nothing of it, so a move, and a handover with
+`fastForward` or `overwrite`, can be done again. Neither name is a
+location of the session, since an id has no `.` and a transcript ends in `.jsonl`: no operation finds, copies or removes them. The user
+may delete them when no handover is running. An `.old.` entry that stays because it could not be removed (step 4) is not in the result:
+`skipped` is about `from`.
+
+After a successful copy the two transcripts
 diverge; neither is updated from the other.
 
 `projectSlug(cwd)` is Claude Code's folder name for a working directory under `projects/`: every
@@ -1878,9 +1911,10 @@ acts on a plan whose `crossesOrg` is not `false`. This spec does not store that 
   account gate for its account and for `to`, then `SAME_ACCOUNT`, then `SESSION_NOT_FOUND` when the
   source holds no `<id>.jsonl` (the `locateSession` entries of the source account). It never fails
   on liveness. The newest source entry (as `locateSession` orders them) is the source. Result:
-  - `sourceStatus`: the entry's `status`.
+  - `sourceStatus`: the entry's `status`. It is at least `unknown` when `sessions` cannot be listed or a record cannot be read (B3,
+    "Before something is changed"); `live` still wins. `locateSession` itself passes over them.
   - `targetStatus`: B3's status for this session id in `to` (`live`, `unknown`, `dead` or
-    `none`), since `moveSession` refuses a target copy that is in use.
+    `none`), since `moveSession` refuses a target copy that is in use. At least `unknown` in the same way.
   - `targetHolds`: `none` when `to` holds no location of the id; `prefix` when `fastForward` would
     replace it (liveness aside); `diverged` when it would fail with `SESSION_DIVERGED`; `other` when locations exist
     but no transcript in a source slug (B4 step 7 would refuse).
@@ -2123,6 +2157,13 @@ elsewhere are not looked for. A program that is started on one still finds it, a
   files of the session in the destination that they never compared, when the matching directory in the source could not be read, and
   report success. They could also copy a session without its transcript. This is older than v0.5.0. Now it is `IO_ERROR` and nothing is
   changed. A closed project folder that does not matter is in `skipped`.
+- B4, B8: fixed: on macOS and Windows `overwrite` and `fastForward` could delete the copy they had just made, and report success, when
+  the project folder is spelled in another case in the destination (`c--Dev` and `C--Dev`). This is older than v0.5.0.
+- B4, B8: fixed: a replacement that failed halfway left the destination without parts of the old copy. The old copy now steps aside
+  (`.old.`) and comes back when something fails. What cannot be removed afterwards stays under that name.
+- B8: `sourceStatus` and `targetStatus` are at least `unknown` when the records of sessions cannot be read.
+- A2: `renameAlias` and `removeAlias` say `IO_ERROR` when they cannot see whether another name goes through the one that goes. An entry
+  `~/.claude-code-multi-account` that cannot be looked at is no account.
 - B3, B7: fixed: `adopt`, `activate`, `handoverSession` and `moveSession` took a session whose record, or the directory with the records,
   cannot be read for no session, and could move or replace files in use. This is older than v0.5.0. Now such a record is `unknown` and
   such a directory `IO_ERROR`.

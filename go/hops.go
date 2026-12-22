@@ -143,7 +143,7 @@ func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 	if err != nil {
 		return nil, err
 	}
-	targetStatus := w.statusOf(w.sessions(w.configHome(to)), r.SessionID)
+	sourceStatus, targetStatus := w.statusFor(w.configHome(r.Account), r.SessionID), w.statusFor(w.configHome(to), r.SessionID)
 	ident := w.identityAt(w.globalConfigPath(to))
 	var fromUUID, fromOrg, toUUID, toOrg *string
 	if source.Owner != nil {
@@ -174,7 +174,7 @@ func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 		args = append(args, "--allow-account-switch")
 	}
 	return &checkedMove{
-		plan:   MovePlan{SourceStatus: source.Status, TargetStatus: targetStatus, TargetHolds: holds, LoginsDiffer: differ, CrossesOrg: crosses, Resume: Resume{Cwd: source.Cwd, Args: args}},
+		plan:   MovePlan{SourceStatus: sourceStatus, TargetStatus: targetStatus, TargetHolds: holds, LoginsDiffer: differ, CrossesOrg: crosses, Resume: Resume{Cwd: source.Cwd, Args: args}},
 		ref:    r,
 		source: source,
 		toRep:  w.representative(to),
