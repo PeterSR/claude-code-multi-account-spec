@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 from . import errors as E
 from .authvars import settings_replace_login
-from .context import Context, Entry
+from .context import SPEC_FILE, Context, Entry
 from .errors import MultiAccountError
 from .inputs import Inputs
 from .ioerr import io_errors
@@ -90,10 +90,10 @@ def by_home(ctx: Context, home: str, bind_path: str | None = None) -> Entry:
             raise _failure(E.ACCOUNT_UNAVAILABLE, e.dir, f"home {home} is {e.state}")
         return e.representative or e
     directory = ctx.P.join(ctx.homes_dir, home)
-    state = ctx.dir_state(directory)
-    if state == "ok":
+    state, is_dir = ctx.entry_state(directory)
+    if state == "ok" and is_dir:
         return ctx.extra(home, directory)
-    if state == "unreadable" or ctx.is_link(directory):
+    if state == "unreadable" or (state == "dangling" and ctx.is_link(directory)):
         raise _failure(E.ACCOUNT_UNAVAILABLE, directory, f"home {home} is {state}")
     ctx.require_listed(ctx.account_dirs())
     raise _failure(E.ACCOUNT_NOT_FOUND, bind_path or directory, f"home {home} not found")
@@ -143,7 +143,9 @@ def name_for(ctx: Context, ref: str) -> str:
     """A reference as a name, for an operation that does not need a named account to exist."""
     if is_valid_name(ref):
         e = ctx.entry(ref)
-        if e is not None and e.state == "conflict":
+        if e is None:  # it may be there
+            ctx.require_listed(ctx.name_dirs())
+        elif e.state == "conflict":
             by_name(ctx, ref)  # says why
         return ref
     try:
@@ -202,11 +204,13 @@ def is_other_login(ctx: Context, entry: Entry) -> bool:
     return check_login(ctx, entry, ctx.global_config_path(entry.name)) == OTHER
 
 
-def login_warnings(result: int, path: str | None = None) -> list[SpecWarning]:
+def login_warnings(ctx: Context, entry: Entry, global_config: str) -> list[SpecWarning]:
+    """What is wrong with the login of a home, which is read from `global_config`."""
+    result = check_login(ctx, entry, global_config)
     if result == OTHER:
-        return [SpecWarning(E.LOGIN_MISMATCH, path)]
+        return [SpecWarning(E.LOGIN_MISMATCH, ctx.P.join(entry.dir, SPEC_FILE))]
     if result == UNCLEAR:
-        return [SpecWarning(E.LOGIN_UNKNOWN, path)]
+        return [SpecWarning(E.LOGIN_UNKNOWN, global_config)]
     return []
 
 

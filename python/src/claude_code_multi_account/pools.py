@@ -15,6 +15,7 @@ from .paths import is_valid_name
 def members(ctx: Context, pool: str) -> list[str]:
     if not is_valid_name(pool):
         raise MultiAccountError(E.INVALID_NAME, f"invalid pool name {pool!r}")
+    ctx.require_listed(ctx.name_dirs())  # a list of members cannot say that one is missing
     for e in ctx.entries():
         if e.state == "ok":
             sf = ctx.spec_file(e)

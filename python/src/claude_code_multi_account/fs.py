@@ -18,10 +18,11 @@ LINK_TYPES = (SYMLINK, JUNCTION)
 class FsError(Exception):
     """A filesystem failure carrying an errno name such as `ENOENT` or `EACCES`."""
 
-    def __init__(self, code: str, path: str | None = None) -> None:
-        super().__init__(f"{code}: {path}" if path else code)
+    def __init__(self, code: str, path: str | None = None, message: str | None = None) -> None:
+        super().__init__(message or (f"{code}: {path}" if path else code))
         self.code = code
         self.path = path
+        self.message = message  # what to tell the user, when the code alone would not say it
 
 
 @dataclass(frozen=True)

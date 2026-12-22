@@ -118,7 +118,8 @@ def _probe_links(ctx: Context) -> None:
             ctx.fs.symlink(ctx.P.join(ctx.home, ".claude-slot-probe-target"), probe, kind)
         except FsError as e:
             code = E.SLOT_UNSUPPORTED if ctx.inp.platform == "win32" else E.IO_ERROR
-            raise MultiAccountError(code, f"cannot create links: {e.code}", e.path) from e
+            path = None if code == E.SLOT_UNSUPPORTED else e.path
+            raise MultiAccountError(code, f"cannot create links: {e.code}", path) from e
         _drop_link(ctx, probe)
 
 

@@ -63,7 +63,10 @@ def _scan(ctx: Context, path: str, slug: str) -> tuple[str | None, SessionOwner 
 
 def locate_in(ctx: Context, session_id: str, only: str) -> list[tuple[SessionLocation, list[object] | None]]:
     """`locate_among` the account of one (representative) name."""
-    return locate_among(ctx, session_id, [e for e in ctx.primaries() + ctx.extras if e.name == only])
+    search = [e for e in ctx.primaries() + ctx.extras if e.name == only]
+    if not search:  # it may be there
+        ctx.require_listed(ctx.name_dirs())
+    return locate_among(ctx, session_id, search)
 
 
 def locate_among(ctx: Context, session_id: str, search: list[Entry]) -> list[tuple[SessionLocation, list[object] | None]]:

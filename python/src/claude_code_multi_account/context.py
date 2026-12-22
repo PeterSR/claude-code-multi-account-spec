@@ -108,7 +108,7 @@ class Context:
     def config_home(self, name: str) -> str:
         """`$HOME/.claude` for default, the real path of a managed home, else `~/.claude-<name>`."""
         if name == "default":
-            return self.P.join(self.home, ".claude")
+            return nfc(self.P.join(self.home, ".claude"))  # as Claude Code computes it (A1)
         e = self.entry(name)
         if e is not None:
             return e.dir
@@ -408,33 +408,40 @@ class Context:
             try:
                 found = (self.fs.readdir(directory), None)
             except FsError as e:
-                missing = e.code == "ENOENT" or (e.code == "ENOTDIR" and directory != self.home)
-                missing = missing and not self.behind_dead_link(directory)
-                found = ([], None if missing else FsError(e.code, directory))
+                error: FsError | None = FsError(e.code, directory)
+                if e.code == "ENOENT" or (e.code == "ENOTDIR" and directory != self.home):
+                    link = self.dead_link(directory)
+                    if link is None:
+                        error = None
+                    else:
+                        message = f"cannot list {directory}: the link {link} on the way leads nowhere"
+                        error = FsError(e.code, directory, message)
+                found = ([], error)
             # alias files that are listed and cannot be reached must not be passed over
             if found[0] and self.uses_alias_files and directory == self.aliases_dir and self.closed(directory):
                 found = ([], FsError("EACCES", directory))
             self._listings[directory] = found
         return found[0]
 
-    def behind_dead_link(self, path: str) -> bool:
-        """Whether a part of `path` is a link that leads nowhere. What is behind it may well be there."""
+    def dead_link(self, path: str) -> str | None:
+        """The first part of `path` that is a link that leads nowhere. What is behind such a link may well be
+        there."""
         root, comps = self.P.split(path)
         if root is None:
-            return False
+            return None
         at = root
         for c in comps:
             at = self.P.join(at, c)
             try:
                 link = self.fs.lstat(at).type in LINK_TYPES
             except FsError:
-                return False
+                return None
             if link:
                 try:
                     self.fs.stat(at)
                 except FsError:
-                    return True
-        return False
+                    return at
+        return None
 
     def name_dirs(self) -> list[str]:
         """The directories that hold the names of accounts."""
@@ -491,7 +498,7 @@ class Context:
 
     def _default_entry(self) -> Entry:
         """`~/.claude`, which discovery always has. It is `ok` when it does not exist yet."""
-        e = Entry("default", self.P.join(self.home, ".claude"), "ok")
+        e = Entry("default", self.config_home("default"), "ok")
         try:
             link = self.fs.lstat(e.dir).type in LINK_TYPES
         except FsError as error:
@@ -518,7 +525,7 @@ class Context:
                 home, directory = hid, target
         state, is_dir = self.entry_state(path)
         if not is_dir:
-            if state == "ok":
+            if state == "ok" and name != "code-multi-account":  # the marker file, ours, in the home directory
                 self._top_warnings.append(SpecWarning(E.NOT_A_DIRECTORY, path))
             if not (state == "unreadable" or (state == "dangling" and link)):
                 return None

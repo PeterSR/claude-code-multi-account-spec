@@ -116,6 +116,7 @@ def claim(inp: Inputs, name: str, directory: str) -> Claims:
     ctx = Context(inp)
     entry = ctx.gate(name)
     expanded = _expand(ctx, directory)
+    ctx.require_listed(ctx.name_dirs())  # another account may claim it
     for other in ctx.primaries():
         if other is entry or other is entry.representative:
             continue

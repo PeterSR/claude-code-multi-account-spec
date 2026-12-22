@@ -11,7 +11,7 @@ from .context import Context
 from .detect import detected, plain_claude
 from .env import overridden_by
 from .errors import MultiAccountError
-from .homes import check_login, is_other_login, login_warnings
+from .homes import is_other_login, login_warnings
 from .inputs import Inputs, ResolveOptions, platform_name
 from .ioerr import io_errors
 from .models import DetectedAccount, LaunchResult, SpecWarning, sort_warnings
@@ -83,7 +83,6 @@ def _from_pool(ctx: Context, pool: str, marker: str) -> tuple[list[str], Detecte
     """Picks a member as `pick` does. When all have run out it is the first one that is not signed in to another
     login than it is meant for. Gives the members, the account and the warnings `resolve` gives an account it is told
     to use."""
-    ctx.claims_known()
     names = members(ctx, pool)
     ctx.now()  # a clock is needed, also for a pool without members
     picked = first_available(ctx, names, None)
@@ -94,7 +93,7 @@ def _from_pool(ctx: Context, pool: str, marker: str) -> tuple[list[str], Detecte
     entry = ctx.gate(picked)
     d = plain_claude(ctx) if picked == "default" else detected(ctx, entry)
     warnings = [SpecWarning(E.RESERVED_NAME)] if picked != "default" and picked in ctx.reserved else []
-    warnings += login_warnings(check_login(ctx, entry, ctx.global_config_path(picked)))
+    warnings += login_warnings(ctx, entry, ctx.global_config_path(picked))
     warnings += redirect_warnings(ctx, d.config_dir)
     return names, d, warnings
 

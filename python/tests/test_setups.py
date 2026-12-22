@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -30,8 +31,10 @@ from claude_code_multi_account import (
     SystemClock,
     account_at,
     apply_env,
+    canonical_path,
     config_dir_key,
     detect,
+    env,
     from_process,
     homes,
     identity,
@@ -577,3 +580,41 @@ def test_a_data_directory_behind_a_dead_link_or_closed_alias_files(tmp_path: Pat
     assert not d.complete and [(w.code, w.path) for w in d.warnings] == [("LISTING_FAILED", str(aliases))]
     assert resolve(mac).account == "default"
     assert code_of(lambda: login(mac, "job")) == ("IO_ERROR", str(aliases))
+
+
+def test_login_warnings_carry_the_file_that_says_it() -> None:
+    """The runners compare warnings by code only."""
+    signed_in = '{"oauthAccount":{"accountUuid":"other","organizationUuid":"o"}}'
+    fs = _memory({
+        f"/home/p/.claude-a/{SPEC}": {"type": "file", "content": '{"version":1}'},
+        "/home/p/.claude-b/.claude.json": {"type": "file", "content": signed_in},
+        f"/home/p/.claude-b/{SPEC}": {"type": "file", "content": '{"version":1,"login":{"accountUuid":"a","organizationUuid":"o"}}'},
+        f"/home/p/.claude-c/{SPEC}": {"type": "file", "content": '{"version":1,"login":{"accountUuid":"a","organizationUuid":"o"}}'},
+        "/home/p/.claude-c/.claude.json": {"type": "file", "content": "not JSON"},
+        "/home/p/proj/.claude-code-multi-account": {"type": "file", "content": "a,b,c\n"},
+    })
+    inp = Inputs(env={}, cwd="/home/p/proj", home="/home/p", platform="linux", fs=fs, clock=FixedClock(NOW))
+    mismatch = ("LOGIN_MISMATCH", f"/home/p/.claude-b/{SPEC}")
+    unknown = ("LOGIN_UNKNOWN", "/home/p/.claude-c/.claude.json")
+    assert [(w.code, w.path) for w in resolve(inp).warnings] == [mismatch, unknown]  # by path
+    assert [(w.code, w.path) for w in resolve(replace(inp, env={"CLAUDE_CODE_MULTI_ACCOUNT": "b"}, cwd="/")).warnings if w.code != "ENV_NOT_APPLIED"] == [mismatch]
+    by_dir = resolve(replace(inp, env={"CLAUDE_CONFIG_DIR": "/home/p/.claude-c"}, cwd="/"))
+    assert [(w.code, w.path) for w in by_dir.warnings] == [unknown]
+
+
+def test_the_config_dir_of_default_is_in_nfc() -> None:
+    home = "/home/e\u0301"
+    inp = Inputs(env={}, cwd="/", home=home, platform="linux", fs=_memory({home + "/.keep": {"type": "file"}, "/home/\u00e9/.claude": {"type": "dir"}}), clock=FixedClock(NOW))
+    want = "/home/\u00e9/.claude"
+    assert canonical_path(home, "default", "linux") == want
+    assert "CLAUDE_CONFIG_DIR" not in env(inp, "default").set
+    assert detect(inp).accounts[0].config_dir == want
+    assert resolve(inp).config_dir == want
+
+
+def test_the_error_for_a_dead_link_on_the_way_names_the_link() -> None:
+    fs = _memory({"/home/p": {"type": "dir"}, "/data": {"type": "symlink", "target": "/mnt/gone"}})
+    inp = Inputs(env={"XDG_DATA_HOME": "/data/x"}, cwd="/home/p", home="/home/p", platform="linux", fs=fs)
+    with pytest.raises(MultiAccountError, match="the link /data on the way leads nowhere") as err:
+        homes(inp)
+    assert (err.value.code, err.value.path) == ("IO_ERROR", "/data/x/claude-code-multi-account/homes")

@@ -167,6 +167,7 @@ def add_alias(inp: Inputs, ref: str, alias: str, link: bool = False) -> AliasRes
     if entry.home is None:
         raise _not_managed(entry.name)
     check_new_name(ctx, alias)
+    ctx.require_listed(ctx.name_dirs())  # the result names them all
     link = link and ctx.uses_alias_files
     directory = ctx.real_dir(entry)
     with _alias_lock(ctx, directory):
@@ -194,6 +195,7 @@ def rename_alias(inp: Inputs, alias: str, to: str) -> AliasResult:
     if entry.home is None or entry.name == "default":
         raise _not_managed(alias)
     check_new_name(ctx, to)
+    ctx.require_listed(ctx.name_dirs())  # another name may go through this one
     with _alias_lock(ctx, entry.dir):
         if (path := taken(ctx, to)) is not None:
             raise MultiAccountError(E.ACCOUNT_EXISTS, f"{to!r} is in use", path)
@@ -220,6 +222,7 @@ def remove_alias(inp: Inputs, alias: str, link: bool = False) -> AliasResult:
         raise _not_managed(alias)
     if entry.name == "default":
         raise _not_managed(alias)
+    ctx.require_listed(ctx.name_dirs())  # another name may go through this one
     with _alias_lock(ctx, entry.dir):
         _through_slot(ctx, alias)
         _through_alias(ctx, alias)

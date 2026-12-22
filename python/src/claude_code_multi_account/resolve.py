@@ -92,7 +92,7 @@ def _from_config_dir(ctx: Context, value: str, selected: str | None, warnings: l
             delta = kept_delta(ctx, account, value)
         entry = ctx.entry(account)
         assert entry is not None
-        warns += login_warnings(check_login(ctx, entry, global_config))
+        warns += login_warnings(ctx, entry, global_config)
     return replace(
         base, config_dir=value, canonical=canonical, reason=reason, exists=exists, global_config=global_config,
         launch_env=delta, overridden_by=overridden_by(ctx, value), warnings=warns,
@@ -126,12 +126,11 @@ def _account_result(
         warns.append(SpecWarning(E.RESERVED_NAME))
     global_config = ctx.global_config_path(name)
     if source != "config-dir":  # which has its own global config
-        check = check_login(ctx, entry, global_config)
-        if check == OTHER and source in ("marker-file", "claim"):
+        if source in ("marker-file", "claim") and check_login(ctx, entry, global_config) == OTHER:
             raise MultiAccountError(
                 E.LOGIN_MISMATCH, f"another account is signed in to {name!r} than the one it is meant for", ctx.P.join(config, SPEC_FILE)
             )
-        warns += login_warnings(check)
+        warns += login_warnings(ctx, entry, global_config)
     warns += redirect_warnings(ctx, config)
     return Resolution(
         name, entry.home, None, config, True, None, source, matched, True, entry.alias_of, candidates or [name], True,
@@ -218,7 +217,7 @@ def _bind(ctx: Context, refs: list[str], marker_path: str, warnings: list[SpecWa
         except (MultiAccountError, FsError):  # also one that cannot be followed
             warns.append(SpecWarning(E.CANDIDATE_UNAVAILABLE, ctx.entry_path(later) if is_valid_name(later) else None))
         else:
-            warns += login_warnings(check_login(ctx, entry, ctx.global_config_path(entry.name)), entry.dir)
+            warns += login_warnings(ctx, entry, ctx.global_config_path(entry.name))
     return _account_result(ctx, refs[0], "marker-file", marker_path, warns, ignored, marker_path, list(refs))
 
 
