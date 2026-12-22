@@ -180,7 +180,9 @@ func Adopt(in Inputs, name string, opts SlotOptions) (res *SlotInfo, err error) 
 	if s.State != SlotUnmanaged {
 		return nil, newError(CodeSlotState, "", "slot is %s, want %s", s.State, SlotUnmanaged)
 	}
-	if p := w.taken(name); p != "" {
+	if p, err := w.taken(name); err != nil {
+		return nil, err
+	} else if p != "" {
 		return nil, newError(CodeAccountExists, p, "account %q exists", name)
 	}
 	l, j := w.slotPaths()
@@ -221,7 +223,7 @@ func Adopt(in Inputs, name string, opts SlotOptions) (res *SlotInfo, err error) 
 		return nil, err
 	}
 	defer w.unlock(lock)
-	if err := blockedBy(withoutPids(w.sessions(w.configHome(DefaultName)), opts.ExemptPids), opts.Force, nil); err != nil {
+	if err := w.notInUse(w.configHome(DefaultName), opts.Force, opts.ExemptPids, nil); err != nil {
 		return nil, err
 	}
 	if err := w.probeSymlinks(); err != nil {
@@ -320,7 +322,7 @@ func Activate(in Inputs, name string, opts SlotOptions) (res *SlotInfo, err erro
 		return nil, err
 	}
 	defer w.unlock(lock)
-	if err := blockedBy(withoutPids(w.sessions(w.configHome(*s.Name)), opts.ExemptPids), opts.Force, nil); err != nil {
+	if err := w.notInUse(w.configHome(*s.Name), opts.Force, opts.ExemptPids, nil); err != nil {
 		return nil, err
 	}
 	l, j := w.slotPaths()

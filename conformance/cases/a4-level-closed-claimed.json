@@ -1,0 +1,83 @@
+{
+  "id": "a4-level-closed-claimed",
+  "description": "a claim on the directory itself is known",
+  "spec": [
+    "A4 Step 2"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p/proj/sub",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude-work/.claude-code-multi-account.json": {
+      "type": "file",
+      "content": "{\"version\": 1, \"directories\": [\"~/proj\"]}"
+    },
+    "/home/p/.claude-zed": {
+      "type": "dir"
+    },
+    "/home/p/.claude-zed/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\"}}"
+    },
+    "/home/p/proj/.claude-code-multi-account": {
+      "type": "file",
+      "content": "zed\n",
+      "denied": true
+    },
+    "/home/p/proj/sub": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "resolve",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "account": "work",
+      "pool": null,
+      "configDir": "/home/p/.claude-work",
+      "canonical": true,
+      "reason": null,
+      "source": "claim",
+      "matchedPath": "/home/p/proj",
+      "exists": true,
+      "aliasOf": null,
+      "launchEnv": {
+        "set": {
+          "CLAUDE_CONFIG_DIR": "/home/p/.claude-work",
+          "CLAUDE_CODE_MULTI_ACCOUNT": "work"
+        },
+        "unset": [
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+        ]
+      },
+      "overriddenBy": [],
+      "ignoredMarkers": [],
+      "warnings": [
+        "MARKER_UNKNOWN"
+      ],
+      "applied": true,
+      "candidates": [
+        "work"
+      ],
+      "globalConfig": "/home/p/.claude-work/.claude.json",
+      "home": null
+    }
+  }
+}

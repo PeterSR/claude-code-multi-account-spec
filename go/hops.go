@@ -127,6 +127,10 @@ func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 	if w.sameAccount(r.Account, to) {
 		return nil, newError(CodeSameAccount, "", "%q and %q are the same account", r.Account, to)
 	}
+	sv, err := w.surveyHandover(r.SessionID, w.configHome(r.Account), w.configHome(to))
+	if err != nil {
+		return nil, err
+	}
 	entries, err := w.locateIn(r.SessionID, w.representative(r.Account))
 	if err != nil {
 		return nil, err
@@ -135,7 +139,6 @@ func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 		return nil, newError(CodeSessionNotFound, "", "session %q not found in %q", r.SessionID, r.Account)
 	}
 	source := entries[0].loc
-	sv := w.surveyHandover(r.SessionID, w.configHome(r.Account), w.configHome(to))
 	holds, _, err := w.fastForwardState(r.SessionID, sv)
 	if err != nil {
 		return nil, err
@@ -241,7 +244,7 @@ func boolTri(b bool) Tri {
 
 // PlanMove describes a hop of ref ("<account>:<session-id>") to the account to without changing
 // anything (B8). Errors in order: INVALID_SESSION_REF, the account gate for the ref's account then
-// to, SAME_ACCOUNT, SESSION_NOT_FOUND (the source account holds no <id>.jsonl). Liveness is reported
+// to, SAME_ACCOUNT, IO_ERROR as in HandoverSession, SESSION_NOT_FOUND (the source account holds no <id>.jsonl). Liveness is reported
 // in SourceStatus, never refused.
 func PlanMove(in Inputs, ref, to string) (res *MovePlan, err error) {
 	defer func() { err = ioErr(err) }()

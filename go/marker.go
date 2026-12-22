@@ -33,7 +33,7 @@ const (
 )
 
 // ParseMarker parses a .claude-code-multi-account file (A4 marker parsing). A missing file, an unreachable
-// one, a dangling link or a directory is MarkerNone. A FIFO or device, an unreadable file, one over
+// one, a dangling link or a directory is MarkerNone. A FIFO or device, an unreadable file or link target, one over
 // 1024 bytes, one that is not valid UTF-8, or one without a valid first line is MARKER_INVALID.
 func ParseMarker(fs FS, path string) (m *Marker, err error) {
 	defer func() { err = ioErr(err) }()
@@ -50,8 +50,11 @@ func parseMarker(fsys FS, path string) (Marker, error) {
 		return none, nil // ENOENT, ENOTDIR, EACCES: no marker
 	}
 	fi, err := fsys.Stat(path)
-	if err != nil {
+	if isErrno(err, ENOENT, ENOTDIR, ELOOP) {
 		return none, nil // dangling
+	}
+	if err != nil {
+		return none, newError(CodeMarkerInvalid, path, "cannot follow marker: %v", err)
 	}
 	switch fi.Type {
 	case TypeDir:

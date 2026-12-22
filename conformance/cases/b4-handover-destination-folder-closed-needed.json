@@ -1,0 +1,48 @@
+{
+  "id": "b4-handover-destination-folder-closed-needed",
+  "description": "the transcript would be written into a closed folder",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-a/sess-1.jsonl": {
+      "type": "file",
+      "content": "1"
+    },
+    "/home/p/.claude-b/projects/-a": {
+      "type": "dir",
+      "unreadable": true
+    }
+  },
+  "op": {
+    "name": "handover_session",
+    "args": {
+      "id": "sess-1",
+      "from": "a",
+      "to": "b",
+      "overwrite": true
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "IO_ERROR",
+      "path": "/home/p/.claude-b/projects/-a/sess-1.jsonl"
+    }
+  }
+}

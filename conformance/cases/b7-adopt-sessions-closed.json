@@ -1,0 +1,55 @@
+{
+  "id": "b7-adopt-sessions-closed",
+  "description": "a live session may be there",
+  "spec": [
+    "B7"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude/.credentials.json": {
+      "type": "file",
+      "content": "cred"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"a\":1}"
+    },
+    "/home/p/.claude/sessions": {
+      "type": "dir",
+      "unreadable": true
+    }
+  },
+  "processes": {},
+  "op": {
+    "name": "adopt",
+    "args": {
+      "name": "work",
+      "force": true
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "IO_ERROR",
+      "path": "/home/p/.claude/sessions"
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": null,
+    "/home/p/.claude-slot.lock": null
+  }
+}

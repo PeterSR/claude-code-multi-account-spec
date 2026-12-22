@@ -74,9 +74,9 @@ ERROR_CODES = {'CLAUDE_NOT_FOUND', 'CWD_UNAVAILABLE', 'ALIAS_CONFLICT', 'LAST_AL
     'MARKER_INVALID', 'CLAIM_CONFLICT', 'SPEC_FILE_INVALID', 'SESSION_LIVE', 'SESSION_EXISTS', 'SLOT_UNSUPPORTED',
     'SESSION_NOT_FOUND', 'SLOT_STATE', 'LOCK_BUSY', 'SESSION_DIVERGED', 'INVALID_SESSION_REF',
 }
-WARNING_CODES = {'LISTING_FAILED', 'CONFIG_DIR_MISSING', 'NAME_NOT_USABLE', 'CONFIG_DIR_REDIRECTED', 'ACCOUNT_UNAVAILABLE', 'DEFAULT_UNUSED', 'CWD_UNAVAILABLE', 'LOGIN_MISMATCH', 'LOGIN_UNKNOWN', 'CANDIDATE_UNAVAILABLE', 'ENV_NOT_APPLIED', 'EMPTY_ENV', 'NON_CANONICAL_CONFIG_DIR', 'NOT_A_DIRECTORY', 'MARKER_IGNORED_IN_REPO', 'RESERVED_NAME'}
+WARNING_CODES = {'LISTING_FAILED', 'CONFIG_DIR_MISSING', 'NAME_NOT_USABLE', 'CONFIG_DIR_REDIRECTED', 'ACCOUNT_UNAVAILABLE', 'DEFAULT_UNUSED', 'CWD_UNAVAILABLE', 'MARKER_UNKNOWN', 'LOGIN_MISMATCH', 'LOGIN_UNKNOWN', 'CANDIDATE_UNAVAILABLE', 'ENV_NOT_APPLIED', 'EMPTY_ENV', 'NON_CANONICAL_CONFIG_DIR', 'NOT_A_DIRECTORY', 'MARKER_IGNORED_IN_REPO', 'RESERVED_NAME'}
 ENTRY_TYPES = {'dir', 'file', 'symlink', 'junction', 'fifo', 'device'}
-ENTRY_FIELDS = {'type', 'content', 'contentBase64', 'mode', 'target', 'inode', 'dev', 'unreadable', 'unlistable', 'unsearchable', 'mtime'}
+ENTRY_FIELDS = {'type', 'content', 'contentBase64', 'mode', 'target', 'inode', 'dev', 'unreadable', 'unlistable', 'unsearchable', 'denied', 'mtime'}
 EXPECTFS_FIELDS = {'type', 'mode', 'content', 'target', 'contentJson'}
 RFC3339 = re.compile(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$')
 RFC3339_FRAC = re.compile(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$')
@@ -224,6 +224,8 @@ def check_case(path, problems):
             bad('%r: unlistable is true, on a dir' % p)
         if 'unsearchable' in e and not (t == 'dir' and e['unsearchable'] is True):
             bad('%r: unsearchable is true, on a dir' % p)
+        if 'denied' in e and not (t != 'dir' and e['denied'] is True):
+            bad('%r: denied is true, not on a dir' % p)
         # ancestors that are keys must be dirs
         root, comps = split(plat, p)
         sep = '\\' if plat == 'win32' else '/'

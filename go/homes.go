@@ -463,17 +463,19 @@ func (w *world) checkNewName(name string) error {
 }
 
 // taken gives the entry that already has a name, "" when it is free.
-func (w *world) taken(name string) string {
+func (w *world) taken(name string) (string, error) {
 	paths := []string{w.entryPath(name)}
 	if w.usesAliasFiles() {
 		paths = append(paths, w.aliasFile(name))
 	}
 	for _, p := range paths {
-		if _, err := w.fs.Lstat(p); err == nil {
-			return p
+		if fi, err := w.lookAt(p); err != nil {
+			return "", err
+		} else if fi != nil {
+			return p, nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
 func (w *world) newHomeID() string {
@@ -528,8 +530,8 @@ func (w *world) writeAlias(id, dir, name string) error {
 // dropLink removes the link of an alias, and nothing else: a real directory is never touched.
 func (w *world) dropLink(name string) error {
 	p := w.entryPath(name)
-	if fi, err := w.fs.Lstat(p); err != nil || !fi.Type.IsLink() {
-		return nil
+	if fi, err := w.lookAt(p); err != nil || fi == nil || !fi.Type.IsLink() {
+		return err
 	}
 	return w.removeLink(p)
 }
@@ -545,9 +547,12 @@ func (w *world) dropAlias(a *acct) error {
 
 // aliasLock runs fn under the lock that every change to the aliases of a homes directory takes.
 func (w *world) aliasLock(home string, fn func() error) error {
-	lock := w.p.join(w.p.dirname(w.p.dirname(home)), "aliases.lock")
-	if _, err := w.fs.Stat(w.p.dirname(lock)); err != nil {
+	dir := w.p.dirname(w.p.dirname(home))
+	lock := w.p.join(dir, "aliases.lock")
+	if _, err := w.fs.Stat(dir); isErrno(err, ENOENT, ENOTDIR) {
 		return fn() // the homes directory is gone, so there is nothing to protect
+	} else if err != nil {
+		return ioPath(err, dir)
 	}
 	if err := w.lock(lock); err != nil {
 		return err
@@ -633,7 +638,9 @@ func AddAlias(in Inputs, ref, alias string, opts AliasOptions) (res *AliasResult
 		if link && have != nil && have.home == a.home && have.file && !hasEntryLink(w, alias) {
 			return w.fs.Symlink(w.realDir(a), w.entryPath(alias), LinkDir)
 		}
-		if p := w.taken(alias); p != "" {
+		if p, err := w.taken(alias); err != nil {
+			return err
+		} else if p != "" {
 			return newError(CodeAccountExists, p, "%q is in use", alias)
 		}
 		if err := w.writeAlias(a.home, w.realDir(a), alias); err != nil {
@@ -693,7 +700,9 @@ func RenameAlias(in Inputs, old, name string) (res *AliasResult, err error) {
 		return nil, err
 	}
 	err = w.aliasLock(a.dir, func() error {
-		if p := w.taken(name); p != "" {
+		if p, err := w.taken(name); err != nil {
+			return err
+		} else if p != "" {
 			return newError(CodeAccountExists, p, "%q is in use", name)
 		}
 		if err := w.throughSlot(old); err != nil {

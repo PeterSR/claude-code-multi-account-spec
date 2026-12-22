@@ -1,0 +1,65 @@
+{
+  "id": "a2-account-at-conflict-last",
+  "description": "a name that means two directories describes neither",
+  "spec": [
+    "A2 accountAt"
+  ],
+  "platform": "darwin",
+  "caseInsensitive": true,
+  "home": "/Users/p",
+  "cwd": "/Users/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/Users/p": {
+      "type": "dir"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/aliases/job": {
+      "type": "file",
+      "content": "h.aaaaaaaaaaaa\n"
+    },
+    "/Users/p/.claude-job": {
+      "type": "symlink",
+      "target": "/Users/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb"
+    },
+    "/Users/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb": {
+      "type": "dir",
+      "unreadable": true
+    }
+  },
+  "op": {
+    "name": "account_at",
+    "args": {
+      "dir": "/Users/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb"
+    }
+  },
+  "expect": {
+    "result": {
+      "name": "h.bbbbbbbbbbbb",
+      "home": "h.bbbbbbbbbbbb",
+      "kind": "managed",
+      "aliases": [
+        "job"
+      ],
+      "configDir": "/Users/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb",
+      "globalConfig": "/Users/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb/.claude.json",
+      "login": null,
+      "key": "/Users/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb",
+      "launchEnv": {
+        "set": {
+          "CLAUDE_CONFIG_DIR": "/Users/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb"
+        },
+        "unset": [
+          "CLAUDE_CODE_MULTI_ACCOUNT",
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+        ]
+      },
+      "state": "unreadable"
+    }
+  }
+}

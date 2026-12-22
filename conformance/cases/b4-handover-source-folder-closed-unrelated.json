@@ -1,0 +1,56 @@
+{
+  "id": "b4-handover-source-folder-closed-unrelated",
+  "description": "a closed folder that changes nothing is skipped",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-a/sess-1.jsonl": {
+      "type": "file",
+      "content": "1"
+    },
+    "/home/p/.claude-a/projects/-b": {
+      "type": "dir",
+      "unreadable": true
+    }
+  },
+  "op": {
+    "name": "handover_session",
+    "args": {
+      "id": "sess-1",
+      "from": "a",
+      "to": "b"
+    }
+  },
+  "expect": {
+    "result": {
+      "copied": [
+        "projects/-a/sess-1.jsonl"
+      ],
+      "skipped": [
+        "projects/-b"
+      ]
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-b/projects/-a/sess-1.jsonl": {
+      "type": "file"
+    }
+  }
+}

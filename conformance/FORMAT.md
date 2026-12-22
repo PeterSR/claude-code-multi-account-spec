@@ -152,6 +152,7 @@ duplicate or trailing separators) to an entry object. Entry fields:
 | `unreadable` | any | true makes access fail with EACCES, see 3.5 |
 | `unlistable` | dir | true makes only `readdir` fail with EACCES, see 3.5 |
 | `unsearchable` | dir | true lets `readdir` work and every lookup inside fail with EACCES, see 3.5 |
+| `denied` | all but dir | true makes every look at the entry itself fail with EACCES, see 3.4 |
 | `mtime` | any | RFC 3339 UTC with up to three fractional digits, default `now`. Used by lock staleness and `sessions_for` |
 
 Every ancestor of a key that is not itself a key exists implicitly as a plain `dir` (mode `0755`).
@@ -227,6 +228,11 @@ with EACCES. On a link: `lstat` succeeds, `stat` fails with EACCES.
 `unlistable: true` on a dir: `readdir` of it fails with EACCES and everything else works, also below it (mode `0311`).
 
 `unsearchable: true` on a dir: `readdir` of it works and the lookup of any child inside it fails with EACCES (mode `0600`).
+
+`denied: true` on anything but a dir: every operation of 3.3 whose path leads to this entry fails with EACCES, `lstat` and `readlink`
+included. A link with it is not followed either. `readdir` of the directory names it, and everything beside it can be reached. A case
+uses it on the marker path of a level that cannot be looked at while the one below can, and it says nothing about whether a real file
+would be there. No case writes, renames or removes such an entry.
 
 Two names that differ only by case in one dir are an invalid case when `caseInsensitive`.
 
@@ -473,7 +479,8 @@ are `["NON_CANONICAL_CONFIG_DIR"]` when `canonical` is false, else `[]`.
 `{"kind": "none"|"account"|"default"|"pool"|"list", "name": str|null, "pool": str|null,
 "candidates": [str...]}`. `candidates` is `[]` for `none` and `pool`, `[name]` for `account` and
 `default`, and the entries for `list` (where `name` is the first entry). Algorithm (A4): `lstat`;
-ENOENT or ENOTDIR or EACCES: `none`. `stat` (follow): fails: `none` (dangling). A dir: `none`. Not
+ENOENT or ENOTDIR or EACCES: `none`. `stat` (follow): fails with ENOENT, ENOTDIR or ELOOP: `none` (dangling); in another way:
+`MARKER_INVALID`. A dir: `none`. Not
 a regular file (fifo, device): `MARKER_INVALID` without opening. Regular: open `RDONLY|NONBLOCK`
 (error such as EACCES: `MARKER_INVALID`), read at most 1025 bytes; more than 1024 bytes:
 `MARKER_INVALID`. Decode UTF-8 strictly (invalid bytes: `MARKER_INVALID`, anywhere in the file),
@@ -551,9 +558,12 @@ folded, a trailing newline fails. Result `{"account": str, "sessionId": str}`.
 3. A marker at level `i` is ignored in a git tree iff `trustRepoMarkers` is false and `git[j]` is true
    for some level `j >= i` within the walked levels (the level itself or any ancestor level the
    walk covers; the ceiling cuts the lookahead).
-4. At each level from nearest: look at the entry `<level>/.claude-code-multi-account`. If `lstat` fails: no
-   marker. If it is a candidate marker (anything that `stat` shows as a non-directory: regular
-   file, fifo, device; a dangling link and a directory are not candidates) and the level is in a
+4. At each level from nearest: look at the entry `<level>/.claude-code-multi-account`. If `lstat` fails with ENOENT or ENOTDIR: no
+   marker. If it fails in another way, count the accounts as in step 0. At level 0 more than one is `CWD_UNAVAILABLE` (path null), else
+   the warning `CWD_UNAVAILABLE`. At another level more than one gives the warning `MARKER_UNKNOWN` (path = the entry), the first time
+   only. Then go on to claims at this level. If it is a candidate marker (anything that `stat` shows as a non-directory: regular
+   file, fifo, device; or a link where `stat` fails in another way than ENOENT, ENOTDIR or ELOOP; a dangling link and a directory are
+   not candidates) and the level is in a
    git tree per 3 (and not trusted): append its path to `ignoredMarkers`, add warning
    `MARKER_IGNORED_IN_REPO`, do not read it, and go on to claims at this level. Otherwise run
    `parse_marker` on it; `none` falls through to claims; an error aborts the resolve; a result
@@ -690,6 +700,14 @@ the absent-pid test, before any marker comparison). A missing `sessions` dir giv
 1. `id` must fully match `[A-Za-z0-9][A-Za-z0-9_-]{0,127}`: else `INVALID_SESSION_ID`.
 2. Gate `from`, then `to`.
 3. `from` equals `to`, or both are `ok` members of one alias group: `SAME_ACCOUNT`.
+3a. What cannot be looked at (SPEC.md B4). For `from`, in this order: `lstat` of `projects`; when that is a plain dir `readdir` of it and
+   `lstat` of each `projects/<slug>`; `lstat` of `file-history`, `session-env` and `tasks`; then the locations of the id under plain-dir
+   parents. A failure other than ENOENT and ENOTDIR (so also ELOOP) is `IO_ERROR` (path = what was looked at), except for
+   `projects/<slug>/<id>.jsonl` and `projects/<slug>/<id>`: then the slug is closed and has no locations. When a slug of `from` is closed
+   and no other has `<id>.jsonl` as a regular file: `IO_ERROR`, path = `<id>.jsonl` in the first closed one, bytewise. Then the same looks
+   at `to`, with the slugs of both. Then `IO_ERROR` with that path for the first closed slug of `from` under which `to` has a location,
+   and then for the first closed one of `to` under which `from` has a location. Any other closed slug of `from` goes into `skipped` as
+   `projects/<slug>`.
 4. Parents: `projects`, each `projects/<slug>`, `file-history`, `session-env`, `tasks`. A parent that exists
    (`lstat`) and is not a plain `dir` (a link, a file) is never a location: nothing under it is read in
    `from` or written in `to`, and its relative path (`projects/<slug>`, `tasks`, ...) goes into `skipped`
@@ -698,7 +716,9 @@ the absent-pid test, before any marker comparison). A missing `sessions` dir giv
    and `projects/<slug>/<id>` for each source slug, `file-history/<id>`, `session-env/<id>`, `tasks/<id>`
    under plain-dir parents. If none is a regular file or a dir: `SESSION_NOT_FOUND`.
 5. `SESSION_LIVE` if `live_sessions(from)` has a session with `sessionId == id` that blocks (section
-   4).
+   4). Here, in 5a, `adopt` and `activate`: when `readdir` of `sessions` fails other than with ENOENT or ENOTDIR it is `IO_ERROR` (path =
+   the directory), with `force` too. A file with a canonical name that `stat` shows as a regular file and that cannot be opened or read,
+   or where `stat` fails other than with ENOENT or ENOTDIR, is a session with this id and status `unknown`.
 5a. **Only with `fastForward` true and `overwrite` not true**, right after step 5 and before step 6: first
    `SESSION_LIVE` if `live_sessions(to)` has a session with `sessionId == id` that blocks (same rule as step 5, so
    `unknown` blocks unless `force`, `live` always); then `SESSION_EXISTS` (path null) when, for any plain-dir slug of
@@ -729,6 +749,8 @@ the absent-pid test, before any marker comparison). A missing `sessions` dir giv
    `overwrite` were set (step 9 removes every destination location of the id). With no pair step 7
    applies unchanged (`SESSION_EXISTS` when any location exists). With `overwrite` true `fastForward`
    is ignored and nothing is compared.
+7a. When destination locations are going to be replaced: walk each of them with `lstat` and `readdir`. A failure is `IO_ERROR` (path =
+   what failed) and nothing is changed.
 8. Plan the copy by walking every source location with `lstat` (links are never followed): a
    directory is walked in `readdir` order, a regular file is read and kept with its mode, anything
    else (symlink, junction, fifo, device) is recorded in `skipped` and not copied. A read error
@@ -765,7 +787,8 @@ and keys are written back exactly as read. Write `{"version":1,"limits":[...]}` 
 top-level keys. Result `{"limits": [...]}` (the written list).
 
 **`clear_limited`** args `{name, window, model}` (`model` may be null). Write op. Account gate.
-If `lstat` of the state file fails: no write, result `{"limits": []}`. Else the same locked
+If `lstat` of the state file fails with ENOENT or ENOTDIR: no write, result `{"limits": []}`. In another way: `IO_ERROR` (path = the
+state file). Else the same locked
 read-merge-write with the same `STATE_FILE_INVALID` rule: remove the entries with that key, drop
 entries whose readable `until <= now`, write, result `{"limits": [...]}`.
 
@@ -1042,4 +1065,4 @@ Spec codes (SPEC.md A4 table): `INVALID_NAME`, `RESERVED_NAME`, `ACCOUNT_NOT_FOU
 `REFERENCE_AMBIGUOUS`, `ALIAS_CONFLICT`, `HOME_NOT_MANAGED`, `LAST_ALIAS`, `ALIAS_IN_USE`, `LOGIN_MISMATCH`, `LOGIN_UNKNOWN`,
 `LOCK_BUSY`, `IO_ERROR`. Warning codes: `LOGIN_MISMATCH`, `LOGIN_UNKNOWN`, `EMPTY_ENV`, `ENV_NOT_APPLIED`, `NON_CANONICAL_CONFIG_DIR`,
 `NOT_A_DIRECTORY`, `MARKER_IGNORED_IN_REPO`, `CANDIDATE_UNAVAILABLE`, `RESERVED_NAME`, `NAME_NOT_USABLE`, `CONFIG_DIR_REDIRECTED`,
-`CONFIG_DIR_MISSING`, `LISTING_FAILED`, `DEFAULT_UNUSED`.
+`CONFIG_DIR_MISSING`, `LISTING_FAILED`, `DEFAULT_UNUSED`, `MARKER_UNKNOWN`.

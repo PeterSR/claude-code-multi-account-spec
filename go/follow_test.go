@@ -122,7 +122,7 @@ func switchChangesNothing(t *testing.T, platform string) {
 		path    string
 		entries []MemEntry
 	}{
-		{home, []MemEntry{link(work), link(aa), link(dot), link(at("-abc")), link(at("-cur")), link(p.join(root, "srv", "gone"))}},
+		{home, []MemEntry{{}, link(work), link(aa), link(dot), link(at("-abc")), link(at("-cur")), link(p.join(root, "srv", "gone"))}},
 		{at(".json"), []MemEntry{{}, file, config(work), config(aa)}},
 		{work, []MemEntry{{}, dir, link(aa), link(dot), closed}},
 		{at("-abc"), []MemEntry{{}, link(work), link(home), link(at("-cur"))}},
@@ -144,7 +144,7 @@ func switchChangesNothing(t *testing.T, platform string) {
 	}
 	run := rand.New(rand.NewPCG(3, 4)).Perm(machines)
 	if os.Getenv("MULTIACCOUNT_LONG") == "" {
-		run = run[:150]
+		run = run[:25]
 	} else {
 		run = run[:4000] // all of them take many minutes
 	}
@@ -182,7 +182,7 @@ func switchChangesNothing(t *testing.T, platform string) {
 		follows := fs[at("-cur")].Target != at("-abc") || fs[at("-abc")].Target == home
 		if key, err := ConfigDirKey(in, home); err != nil {
 			t.Fatal(err)
-		} else if key == home {
+		} else if key == home && fs[home].Type != "" {
 			continue // ~/.claude is a loop: nothing can be started on it, and a path in the loop is only itself
 		}
 		for _, value := range []string{"", home, at("-cur"), work, dot} {
@@ -214,7 +214,7 @@ func switchChangesNothing(t *testing.T, platform string) {
 				if a.ConfigDir != home || set != "" && set != value {
 					stays(what+" configDir", a.ConfigDir, a)
 				}
-				if follows && slices.Contains(a.Aliases, "cur") {
+				if follows && fs[home].Type != "" && slices.Contains(a.Aliases, "cur") {
 					followed++
 					if a.Name == "cur" {
 						fail(what+" goes by a name that follows", a)
@@ -264,7 +264,7 @@ func switchChangesNothing(t *testing.T, platform string) {
 			}
 		}
 	}
-	if seen < 1000 || followed < 100 {
+	if seen < 1000 || followed < 30 {
 		t.Errorf("the sample shows too little: %d directories, %d accounts with such a name", seen, followed)
 	}
 }

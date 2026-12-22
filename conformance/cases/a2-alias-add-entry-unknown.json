@@ -1,0 +1,44 @@
+{
+  "id": "a2-alias-add-entry-unknown",
+  "description": "and for a new alias",
+  "spec": [
+    "A2 Aliases"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.claude-new": {
+      "type": "file",
+      "content": "",
+      "denied": true
+    }
+  },
+  "op": {
+    "name": "add_alias",
+    "args": {
+      "ref": "work",
+      "alias": "new"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "IO_ERROR",
+      "path": "/home/p/.claude-new"
+    }
+  }
+}
