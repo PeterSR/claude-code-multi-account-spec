@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf16"
 )
 
@@ -187,15 +188,41 @@ func settingsText(v any) string {
 // the login. Unlike a variable, that holds for every program that asks.
 func (w *world) settingsReplaceLogin(cfg string) bool {
 	senv, helper := w.settingsEnv(cfg)
-	return helper || slices.ContainsFunc(authClearable, func(k string) bool {
+	moved, _ := w.settingsMoveCredentials(cfg)
+	return helper || moved || slices.ContainsFunc(authClearable, func(k string) bool {
 		v, set := senv[k]
 		return set && authVarApplies(k, settingsText(v))
 	})
 }
 
+// settingsMoveCredentials says whether the settings of the config home cfg make Claude Code use the credentials of
+// another directory, and whether they say anything about it. Empty means that of default, and only blanks count as
+// not there.
+func (w *world) settingsMoveCredentials(cfg string) (moved, set bool) {
+	senv, _ := w.settingsEnv(cfg)
+	v, set := senv[EnvSecureStorageConfigDir]
+	if !set {
+		return false, false
+	}
+	to := settingsText(v)
+	switch {
+	case to == "":
+		to = w.configHome(DefaultName)
+	case trimJS(to) == "":
+		return false, false
+	}
+	return !w.p.isAbs(to) || w.key(to) != w.key(cfg), true
+}
+
+// trimJS trims as JavaScript does (A4). [strings.TrimSpace] also takes U+0085, and leaves U+FEFF.
+func trimJS(s string) string {
+	return strings.TrimFunc(s, func(r rune) bool { return r == 0xFEFF || r != 0x85 && unicode.IsSpace(r) })
+}
+
 func authVarApplies(k, v string) bool {
+	v = trimJS(v)
 	if slices.Contains(truthyOnlyVars, k) {
-		switch strings.ToLower(strings.TrimSpace(v)) {
+		switch strings.ToLower(v) {
 		case "1", "true", "yes", "on":
 			return true
 		}
@@ -223,7 +250,11 @@ func (w *world) overriddenBy(cfg string, clear bool) []string {
 			out = append(out, k)
 		}
 	}
-	if _, ok := w.env[EnvSecureStorageConfigDir]; ok {
+	moved, set := w.settingsMoveCredentials(cfg)
+	if !set {
+		_, moved = w.env[EnvSecureStorageConfigDir]
+	}
+	if moved {
 		out = append(out, EnvSecureStorageConfigDir)
 	}
 	if w.env[envCustomOAuth] != "" {
