@@ -125,6 +125,9 @@ Verified on 2.1.356 (Linux x86-64, 2026-12-22), with `claude auth status` in an 
 
 - What [A4](REFERENCE.md#reading-settingsjson) says about reading `settings.json`, and that a value in its `env` goes before that of
   the environment.
+- The six `CLAUDE_CODE_USE_*` of A1, each from the environment and from the settings, on and off, and with a login there. The program was
+  searched for others: `CLAUDE_CODE_USE_GATEWAY` and `CLAUDE_CODE_USE_GATEWAY_AUTH` alone, or with `ANTHROPIC_BASE_URL`, leave the login
+  in use.
 - With `CLAUDE_CONFIG_DIR` in that `env`, the credentials are read from that directory, while the account that is shown comes from the
   global config that stayed where it was. A number, `true`, `null` or an object gives a directory with that name in the working
   directory.

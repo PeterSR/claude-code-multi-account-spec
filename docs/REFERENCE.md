@@ -244,6 +244,8 @@ directory, and its global config where it was.
 
 [SPEC.md, 1](../SPEC.md#1-terms) lists the variables and settings that replace the login entirely. Details:
 
+- The six `CLAUDE_CODE_USE_*` are all that choose a provider in 2.1.356. `CLAUDE_CODE_USE_GATEWAY` is not among them: the login
+  stays in use until there is a token as well, such as `ANTHROPIC_AUTH_TOKEN`, which is in the list.
 - `ANTHROPIC_PROFILE` is a federation profile. It is read from `ANTHROPIC_CONFIG_DIR`, by default `$XDG_CONFIG_HOME/anthropic` or
   `~/.config/anthropic`.
 - When one applies, the account's directory still holds history and settings but not the identity that is billed.
@@ -1216,7 +1218,7 @@ These are all variables that the library reads in `env`:
 |---|---|
 | `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_MULTI_ACCOUNT`, `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE` | Which account applies (A4) |
 | `CLAUDECODE` | Whether this runs inside Claude Code (A4) |
-| `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `ANTHROPIC_PROFILE`, `CLAUDE_SECURESTORAGE_CONFIG_DIR` | What replaces the login (`overriddenBy`) |
+| `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_CODE_USE_MANTLE`, `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD`, `ANTHROPIC_PROFILE`, `CLAUDE_SECURESTORAGE_CONFIG_DIR` | What replaces the login (`overriddenBy`) |
 | `CLAUDE_CODE_CUSTOM_OAUTH_URL` | The same, and the name of the global config and keychain item (A1) |
 | `CLAUDE_CODE_FORCE_WINDOWS_CREDMAN` | Where the login is on Windows (B1) |
 | `USER` | The keychain item on macOS (B1) |
@@ -1483,12 +1485,13 @@ B7) it carries `aliasOf: <that account>`.
     to another login.
   - Use `launchEnv()` (B1) to stay on the login in use.
 - `overriddenBy` lists, in this fixed order, those that apply: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`,
-  `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `ANTHROPIC_PROFILE`,
+  `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`,
+  `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_CODE_USE_MANTLE`, `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD`, `ANTHROPIC_PROFILE`,
   `CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CLAUDE_CODE_CUSTOM_OAUTH_URL`, `apiKeyHelper`.
   - A variable applies when it is set to a non-empty value in `env`, or in the `env` object of `<config home>/settings.json`, each
     listed once.
   - The value in the settings goes first, also when it is empty: Claude Code puts it in place of the other.
-  - The three `CLAUDE_CODE_USE_*` variables count only when truthy (trimmed, case-insensitive `1`, `true`, `yes`, `on`).
+  - The six `CLAUDE_CODE_USE_*` variables count only when truthy (trimmed, case-insensitive `1`, `true`, `yes`, `on`).
   - `CLAUDE_SECURESTORAGE_CONFIG_DIR` counts when defined, even empty, and `CLAUDE_CODE_CUSTOM_OAUTH_URL` when non-empty, in `env`
     only.
   - `apiKeyHelper` applies when `settings.json` sets a non-empty string.
@@ -1634,7 +1637,8 @@ A shell hook or launcher applies the whole delta, never `CLAUDE_CODE_MULTI_ACCOU
 
 `env` does not touch the login-replacing variables unless called with `clearAuthOverrides`, which also unsets
 `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
-`CLAUDE_CODE_USE_FOUNDRY` and `ANTHROPIC_PROFILE`.
+`CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_CODE_USE_MANTLE`, `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD` and
+`ANTHROPIC_PROFILE`.
 
 - It reports what remains as A4's `overriddenBy` does; a key set in the account's `settings.json` stays reported because an env
   delta cannot clear it.

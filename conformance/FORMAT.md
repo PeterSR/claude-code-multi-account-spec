@@ -649,11 +649,12 @@ names compare with `fold`. The environment is a mapping here, whatever a library
 = `default`; `CLAUDE_CONFIG_DIR` is in `unset`. Always in `unset`: `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE`,
 `CLAUDE_SECURESTORAGE_CONFIG_DIR`. With `clearAuthOverrides`: also `CLAUDE_CODE_OAUTH_TOKEN`,
 `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
-`CLAUDE_CODE_USE_FOUNDRY` and `ANTHROPIC_PROFILE`. `unset` is sorted bytewise ascending, no
+`CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_CODE_USE_MANTLE`, `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD`
+and `ANTHROPIC_PROFILE`. `unset` is sorted bytewise ascending, no
 duplicates. `INVALID_NAME` for a bad name. `overriddenBy`: the following, in this fixed order, those that
 apply: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
-`CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `ANTHROPIC_PROFILE`
-(each if its value in `env` is non-empty, for the three `USE_*` truthy, i.e. trimmed lower-case
+`CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_CODE_USE_MANTLE`, `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD`, `ANTHROPIC_PROFILE`
+(each if its value in `env` is non-empty, for the six `USE_*` truthy, i.e. trimmed lower-case
 `1`, `true`, `yes` or `on`, and the variable is not cleared. When `env` in `<config home>/settings.json` has the variable, only the text (section 4) of
 the value there counts, whatever `env` has, and clearing does not remove it), then
 `CLAUDE_SECURESTORAGE_CONFIG_DIR` (if present in `env`, even empty), `CLAUDE_CODE_CUSTOM_OAUTH_URL`

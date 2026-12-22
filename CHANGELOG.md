@@ -33,6 +33,8 @@ Ids such as A2 and B1 are sections of the [reference](docs/REFERENCE.md). In ent
   config there, no longer its config dir.
 - A2: `default` is refused as a new name also when the list of reserved names does not hold it.
 - A4: the order of `warnings`.
+- A1, A4, B1: `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_CODE_USE_MANTLE` and `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD` replace the login too.
+  `overriddenBy` lists them and `clearAuthOverrides` unsets them.
 - A4: breaking: `settings.json` is read as Claude Code reads it, which `overriddenBy`, the check of the login, references by login and
   limits depend on. Numbers, `true`, `null` and others in its `env` count. A value there goes before that of the environment, also when it
   switches something off. With an `env` or `apiKeyHelper` of a wrong type the file counts as not there. A byte order mark, UTF-16LE and
