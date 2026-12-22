@@ -267,7 +267,8 @@ Usually both are unset, and step 2 follows. An empty variable counts as unset.
 account, normalise the value as text and to NFC, and take the first that fits:
 
 1. It is the config directory of a usable named account, or the path `~/.claude-<name>` of a link to a managed one. Compare
-   without case where the file system ignores case. Only `A-Z` are folded, here and everywhere.
+   without case where the file system ignores case: take that to be so everywhere but on Linux. Only `A-Z` are folded, here and
+   everywhere.
 2. It is `~/.claude`: `default`.
 3. Its real path is that of an account. Named accounts go first, by name, and `default` last.
 4. It is a managed directory without a name: its id.
@@ -402,7 +403,7 @@ It is optional. Without it an account has no claims and is in no pool. `default`
 | `label` | Free text | |
 | `createdAt` | When it was made, in UTC | |
 | `directories` | The claims. `~/` at the start is the home directory, on Windows also `~\` | it is no list, or an entry is not absolute and does not begin with `~/` |
-| `pool` | The pool that the account is in. Pool names are like account names | |
+| `pool` | The pool that the account is in. Pool names are like account names. Any other value counts as if there were none | |
 | `priority` | An integer, 0 when it is missing. A higher one goes first in the pool | it is no whole number between -(2^53-1) and 2^53-1. `2.0` is a whole number |
 | `login` | Who should be signed in here (section 4) | it is not a known login (section 1) |
 
@@ -438,15 +439,20 @@ A limit says that a login has used up its share until some time.
 - An account is available for a model when no entry with that `model` or `null` has an `until` later than now. An account without
   a file is available.
 - An entry without a `window` or with an `until` that cannot be read is ignored when reading, and kept when writing.
-- An account without a login uses the file in its own directory, without the two ids. So does one whose `settings.json` replaces
-  the login. When the global config is there but cannot be read, nobody knows whose limit it is: do not write.
+- An account without a login uses the file in its own directory, without the two ids. So does one whose own `settings.json`
+  replaces the login (section 1). When the global config is there but cannot be read, nobody knows whose limit it is: do not
+  write.
 - The file is not valid when the two ids are not those of the login, or `limits` is no list. Without `limits` it has no entries.
 
 To add an entry, look for one with the same `window` and `model`. Keep the one with the later `until`, and the new one when they
 are equal. Then drop the entries that are over. Leave everything else as it is. Write `updatedAt` in UTC with whole seconds.
 
-A tool MUST NOT record a limit that a session met while something replaced its login (section 1). It also MUST NOT record the usage
-of a login as a limit of an account whose login is replaced.
+**When something else than the login was used**, a limit is not that of the login. It depends on what replaced the login (section
+1):
+
+- A variable in the environment of the session: a tool MUST NOT record the limit anywhere. This goes first when both are so.
+- The account's own `settings.json`: record it in the file in the account's directory, never in that of the login. What a usage
+  report says of the login is no limit of this account.
 
 ### Usage reports
 
@@ -513,8 +519,9 @@ could both do it:
 
 **A file in `~/.claude` needs a second lock.** Somebody could make `~/.claude` lead to another account while you write. When the
 lock of step 1 would be in the directory that is `~/.claude`, by this or another path to the same directory, take
-`~/.claude-slot.lock` first and the lock of the file second. Release them in the other order. Where the home directory is not
-writable (`EACCES`, `EPERM`, `EROFS`), go on without the first one: nobody else can switch there either.
+`~/.claude-slot.lock` first and the lock of the file second. Release them in the other order. The first one can fail because the
+home directory is not writable (`EACCES`, `EPERM`, `EROFS`). Go on without it only when `~/.claude` is a real directory, as in a
+container that mounts only that. When `~/.claude` is a link, it is an error.
 
 **Without a lock.** A usage report is written as in step 3 only, and the last one wins. A hop record is created exclusively. When
 its name is taken, use the next number.
@@ -536,6 +543,8 @@ Some tools let plain `claude` follow a switch. `~/.claude` is then not a directo
 | Not managed | `~/.claude` is a directory or is missing. This is the usual case |
 | Managed | Both are links as above. The first leads to a managed directory, or to `~/.claude-<name>` of a plain account. The second leads to `.claude.json` in exactly that path, which may not exist yet |
 | Broken | Anything else. Also when that `.claude.json` is itself a link or no file, or `.credentials.json` there is a link |
+
+Only `.claude.json` counts here. The other two names of a global config (section 1) are not looked at.
 
 This works only where the login is a file in the directory. A tool MUST refuse to make or switch a slot on macOS, and on Windows
 when Claude Code uses the Credential Manager.
