@@ -1601,22 +1601,30 @@ with `O_NOFOLLOW` and `O_NONBLOCK` so a swapped-in link or FIFO cannot redirect 
 
 1. Every copy is built next to its destination location as `<location>.tmp.<suffix>`.
 2. Every old location in `to` that has to go is renamed to `<location>.old.<suffix>`. One that is a link is renamed itself, never
-   followed. Transcripts are renamed last.
+   followed. Transcripts are renamed last. With `fastForward`, each `.old.` transcript of a pair is then compared once more, with the
+   finished `.tmp.` copy. When it is no longer a prefix, somebody has added to it since: the renames are undone and it is
+   `SESSION_DIVERGED` (path: the location). A read that fails is `IO_ERROR` (same path), after the same undoing. `overwrite` compares
+   nothing.
 3. The copies are renamed to their locations, transcripts first. A location that is there by now was made in the meantime: the renames
    are undone and it is `SESSION_EXISTS`.
 4. The `.old.` ones are removed. A failure here is not an error: they are out of the way.
 
 `<suffix>` is `<pid>.<12 random hex>` as in A3. A failed copy (an unreadable file, for example) or a rename that fails in 2 or 3 is
 `IO_ERROR` (path: what could not be read or renamed). All renames are undone in reverse order, and the temporary files and the
-directories that were made are removed, so `to` is as it was. When an old copy cannot be renamed back either, the path of the error is
-the `.old.` path that holds it, and the message names every such path.
+directories that were made are removed, so `to` is as it was.
+
+Undoing never replaces anything: before each rename back, `lstat` the place it goes to, and when something is there, or it cannot be
+looked at, do not rename. An old copy that is not renamed back for this reason, or because the rename fails, makes the error `IO_ERROR`,
+whatever started the undoing. Its path is the `.old.` path that holds it (the first, when there are more), and the message names every
+such path.
 
 When the process ends in the middle, `from` still has the session, and `to` can hold `.tmp.` and `.old.` entries. By the order of the
-renames, `to` then has a transcript of the session or nothing of it, so a move, and a handover with
-`fastForward` or `overwrite`, can be done again. Neither name is a
-location of the session, since an id has no `.` and a transcript ends in `.jsonl`: no operation finds, copies or removes them. The user
-may delete them when no handover is running. An `.old.` entry that stays because it could not be removed (step 4) is not in the result:
-`skipped` is about `from`.
+renames, `to` then has a transcript of the session or nothing of it, so a move, and a handover with `fastForward` or `overwrite`, can be
+done again. **Do that before going on with the session in `to`, and before deleting any of these entries**: until then an `.old.` entry
+can be the only place in `to` with a part of the old copy. The user may delete them after that, when no handover is running. Neither name
+is a location of the session, since an id has no `.` and a transcript ends in `.jsonl`: no operation finds, copies or removes them.
+
+An `.old.` entry that stays because it could not be removed (step 4) is not in the result: `skipped` is about `from`.
 
 After a successful copy the two transcripts
 diverge; neither is updated from the other.
@@ -2161,6 +2169,7 @@ elsewhere are not looked for. A program that is started on one still finds it, a
   the project folder is spelled in another case in the destination (`c--Dev` and `C--Dev`). This is older than v0.5.0.
 - B4, B8: fixed: a replacement that failed halfway left the destination without parts of the old copy. The old copy now steps aside
   (`.old.`) and comes back when something fails. What cannot be removed afterwards stays under that name.
+- B4: `fastForward` compares once more after the old transcript has stepped aside, so a line that is added meanwhile is not lost.
 - B8: `sourceStatus` and `targetStatus` are at least `unknown` when the records of sessions cannot be read.
 - A2: `renameAlias` and `removeAlias` say `IO_ERROR` when they cannot see whether another name goes through the one that goes. An entry
   `~/.claude-code-multi-account` that cannot be looked at is no account.
