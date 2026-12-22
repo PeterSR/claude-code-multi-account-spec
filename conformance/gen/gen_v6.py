@@ -178,3 +178,197 @@ res('marker-list-home-unlistable', 'a later name that cannot be looked for is on
     'candidates': ['default', 'work'], 'warnings': ['CANDIDATE_UNAVAILABLE']}, cwd='/srv/proj')
 detect('config-dir-same-inode', 'the same directory under another path, by device and inode: it has the key of the entry', {**DEF, wl('.claude-work'): D(inode=7), '/srv/cc': D(inode=7), wl('.claude-work', '.claude.json'): gconf(LG2)},
        [E, entry('work', LG2)], entry('work', LG2, configDir='/srv/cc', globalConfig='/srv/cc/.claude.json', launchEnv=go_dir('/srv/cc')), env=env(dir='/srv/cc'))
+
+
+# ----- sessions of every account that detect finds (B4)
+def tr(dir, content='', **k):
+    return {dir + '/projects/-home-p/' + SID + '.jsonl': F(content, **k)}
+
+
+def hit(account, dir, id=None, **k):
+    return {'account': account, 'home': id, 'status': 'none', 'mtime': '2026-10-06T12:00:00.000Z', 'transcriptPath': dir + '/projects/-home-p/' + SID + '.jsonl', 'slug': '-home-p', 'cwd': None,
+            'owner': None, 'orgsSeen': [], **k}
+
+
+def locate(id, desc, fs, x, accounts=None, scan=None, **kw):
+    mk('b4-locate-' + id, desc, 'B4', op('locate_session', id=SID, **({} if accounts is None else {'accounts': accounts}), **({} if scan is None else {'scan': scan})),
+       ok({'entries': x}) if isinstance(x, list) else x, fs=fs, **kw)
+
+
+def everywhere(id, desc, fs, x, **kw):
+    mk('b4-sessions-for-all-' + id, desc, 'B4', op('sessions_for_all', cwd='/home/p'), ok({'sessions': x}) if isinstance(x, list) else x, fs=fs, **kw)
+
+
+def its(account, dir, id=None, mtime='2026-10-06T12:00:00.000Z'):
+    return {'id': SID, 'mtime': mtime, 'account': account, 'home': id, 'configDir': dir}
+
+
+CLIENT = wl('.claude-clientA')
+MANY = {**DEF, **at('default'), **home(ID1, login=LG2), **tr(hdir(ID1)), CLIENT + '/.claude.json': gconf(LG3), **tr(CLIENT), '/srv/cc': D(), **tr('/srv/cc')}
+HERE = {'env': env(dir='/srv/cc')}
+locate('everywhere', 'the accounts of detect, those without a name last and by directory', MANY,
+       [hit('default', wl('.claude')), hit(ID1, hdir(ID1), ID1), hit(None, CLIENT), hit(None, '/srv/cc')], **HERE)
+locate('everywhere-newest', 'the newest first, also without a name', {**MANY, **tr('/srv/cc', mtime='2026-10-06T13:00:00Z')},
+       [hit(None, '/srv/cc', mtime='2026-10-06T13:00:00.000Z'), hit('default', wl('.claude')), hit(ID1, hdir(ID1), ID1), hit(None, CLIENT)], **HERE)
+locate('homes-unlistable', 'managed homes that cannot be listed are among them', {**DEF, **at('default'), HOMES: D(unlistable=True)}, err('IO_ERROR', HOMES))
+locate('nothing-used', 'where Claude Code has not been used there is no session', {}, [])
+locate('closed-account', 'an account that cannot be looked into has none', {**DEF, **at('default'), wl('.claude-work'): D(unreadable=True)}, [hit('default', wl('.claude'))])
+locate('slot-home-without-name', 'the account in the slot by its own path', {**SLOT_UNNAMED, **tr(hdir(ID1))}, [hit('default', hdir(ID1), ID1)])
+TALK = '\n'.join(jd(x) for x in ({'cwd': '/home/p', 'type': 'user'}, {'type': 'session-owner', **LG1}, {'type': 'credential_org', 'organizationUuid': O2})) + '\n'
+READ = {'cwd': '/home/p', 'owner': LG1, 'orgsSeen': [O1, O2]}
+UNREAD = {'cwd': None, 'owner': None, 'orgsSeen': None}
+locate('scan', 'the transcript is read', {**DEF, **tr(wl('.claude'), TALK)}, [hit('default', wl('.claude'), **READ)], scan=True)
+locate('no-scan', 'without that three fields are not known, which is not the same as empty', {**DEF, **tr(wl('.claude'), TALK)}, [hit('default', wl('.claude'), **UNREAD)], scan=False)
+locate('no-scan-unreadable', 'and the transcript is not opened', {**DEF, **tr(wl('.claude'), TALK, unreadable=True)}, [hit('default', wl('.claude'), **UNREAD)], scan=False)
+locate('no-scan-status', 'whether it runs is still known', {'/srv/cc/.claude.json': F('{}'), '/srv/cc/sessions/7.json': HAS['sessions/7.json'], **tr('/srv/cc', TALK)}, [hit(None, '/srv/cc', **{**UNREAD, 'status': 'live'})], scan=False,
+       processes={'7': {'procStart': 'T1', 'pidDomain': 'host-1'}}, **HERE)
+locate('account-object', 'in an account object', MANY, [hit(None, '/srv/cc')], [{'detect': 'current'}], **HERE)
+locate('account-object-at', 'that of a directory', MANY, [hit(None, '/srv/cc')], [{'at': '/srv/cc'}])
+locate('account-objects-mixed', 'beside references', MANY, [hit('default', wl('.claude')), hit(None, '/srv/cc')], [{'at': '/srv/cc'}, 'default'])
+locate('account-object-twice', 'a directory once', {**DOCS, **at('work'), '/srv/w': L(wl('.claude-work'))}, [hit('work', wl('.claude-work'))], ['work', {'detect': wl('.claude-work')}, {'at': '/srv/w'}])
+locate('account-object-linked', 'by the directory it has', {**LINKED, **at('work')}, [hit('work', wl('.claude'))], [{'detect': 'current'}])
+locate('account-object-missing', 'a directory that is not there', DEF, [], [{'at': '/srv/gone'}])
+locate('account-object-none', 'no account', plain('work', LG1), err('ACCOUNT_NOT_FOUND', None), [{'detect': 'current'}])
+everywhere('everywhere', 'the same accounts as locateSession', MANY, [its('default', wl('.claude')), its(ID1, hdir(ID1), ID1), its(None, CLIENT), its(None, '/srv/cc')], **HERE)
+everywhere('everywhere-newest', 'the newest first', {**MANY, **tr('/srv/cc', mtime='2026-10-06T13:00:00Z')},
+           [its(None, '/srv/cc', mtime='2026-10-06T13:00:00.000Z'), its('default', wl('.claude')), its(ID1, hdir(ID1), ID1), its(None, CLIENT)], **HERE)
+everywhere('homes-unlistable', 'managed homes that cannot be listed', {**DEF, HOMES: D(unlistable=True)}, err('IO_ERROR', HOMES))
+everywhere('nothing-used', 'nothing has been used', {}, [])
+
+# ----- the records of sessions (B3)
+REC = {'pid': 7, 'sessionId': SID, 'procStart': 'T1', 'pidDomain': 'host-1', 'cwd': '/w', 'waitingFor': None, 'nested': {'a': [1, 'x', True]}}
+RECS = {**DEF, wl('.claude', 'sessions', '7.json'): F(jd(REC)), wl('.claude', 'sessions', '8.json'): F('{}'), wl('.claude', 'sessions', '9.json'): F('[]')}
+ON7 = {'processes': {'7': {'procStart': 'T1', 'pidDomain': 'host-1'}}}
+S7, S8 = {'pid': 7, 'sessionId': SID, 'status': 'live'}, {'pid': 8, 'sessionId': None, 'status': 'dead'}
+mk('b3-records', 'the whole record as Claude Code wrote it', 'B3', op('live_sessions', name='default', records=True), ok({'sessions': [{**S7, 'record': REC}, {**S8, 'record': {}}]}), fs=RECS, **ON7)
+mk('b3-records-off', 'only when asked for', 'B3', op('live_sessions', name='default', records=False), ok({'sessions': [S7, S8]}), fs=RECS, **ON7)
+given('live-sessions-records', 'the same for an account object', {'op': 'live_sessions', 'records': True}, {'sessions': [{**S7, 'record': REC}, {**S8, 'record': {}}]}, RECS, **ON7)
+given('session-of-pid', 'the conversation of a process on a custom directory', {'op': 'session_of_pid', 'pid': 7}, {'sessionId': SID}, CC, env=env(dir='/srv/cc'))
+given('session-of-pid-at', 'by the directory', {'op': 'session_of_pid', 'pid': 7}, {'sessionId': SID}, CC, at='/srv/cc')
+given('session-of-pid-none', 'a process that has none', {'op': 'session_of_pid', 'pid': 8}, {'sessionId': None}, CC, at='/srv/cc')
+given('none-session-of-pid', 'no account', {'op': 'session_of_pid', 'pid': 7}, err('ACCOUNT_NOT_FOUND', None), plain('work', LG1))
+
+# ----- the state of a directory (accountAt)
+account_at('state-default-only-config', 'plain claude can have its global config and no directory yet', wl('.claude'), E, {wl('.claude.json'): gconf(LG1)})
+account_at('state-file', 'a file is no directory', '/srv/f', entry(dir='/srv/f'), {**DEF, '/srv/f': F('')})
+account_at('state-dead-link', 'nor is a link that leads nowhere', '/srv/l', entry(dir='/srv/l', key='/mnt/gone'), {**DEF, '/srv/l': L('/mnt/gone')})
+account_at('state-loop', 'or to itself', '/srv/l', entry(dir='/srv/l'), {**DEF, '/srv/l': L('/srv/l')})
+account_at('state-closed', 'one that cannot be looked into', '/srv/cc', entry(dir='/srv/cc'), {**DEF, '/srv/cc': D(unreadable=True)})
+account_at('state-behind-closed', 'or that cannot be reached', '/srv/a/cc', entry(dir='/srv/a/cc'), {**DEF, '/srv/a': D(unreadable=True)})
+
+# ----- what plain claude uses (default of detect)
+ELSE = {'/srv/cc/.claude.json': gconf(LG3)}
+CUSTOM3 = entry(None, LG3, dir='/srv/cc')
+OWN = {**LINKED, wl('.claude-work', '.claude.json'): gconf(LG2), **ELSE}
+detect('default-linked-own-config', 'the login of plain claude, which is not the one of the account it leads to', OWN, [entry('work', LG2, aliases=ALIASES), CUSTOM3], CUSTOM3, **HERE)
+detect('default-slot', 'the account in the slot', {**SLOTTED, **ELSE}, [WS, CUSTOM3], CUSTOM3, **HERE)
+detect('default-unused', 'null when plain claude has not been used', {**plain('work', LG1), **ELSE}, [entry('work', LG1), CUSTOM3], CUSTOM3, **HERE)
+detect('default-dangling', 'or leads nowhere', {wl('.claude'): L('/mnt/c'), **ELSE}, [CUSTOM3], CUSTOM3, unavailable=[gone('default', 'dangling', key='/mnt/c')], **HERE)
+VIA = entry('default', LG2, key='/srv/dot', globalConfig='/srv/dot/.claude.json', launchEnv=go_dir('/srv/dot', 'default'))
+detect('default-by-target', 'the directory that ~/.claude links to is ~/.claude', {'/srv/dot/.claude.json': gconf(LG2), wl('.claude'): L('/srv/dot'), wl('.claude.json'): gconf(LG1)}, [VIA], {**VIA, 'configDir': '/srv/dot'},
+       env=env(dir='/srv/dot'))
+detect('default-no-logins', 'without logins', OWN, [entry('work', aliases=ALIASES), entry(dir='/srv/cc')], entry(dir='/srv/cc'), args={'logins': False}, **HERE)
+
+# ----- where Claude Code looks for the login of an account object (B1)
+
+
+def keychain(text=None):
+    return {'keychain': {'service': 'Claude Code-credentials' + ('-' + hashlib.sha256(text.encode()).hexdigest()[:8] if text else ''), 'account': 'user'}}
+
+
+def cred_of(id, desc, x, fs, plat='darwin', **kw):
+    given('credential-locations-' + id, desc, {'op': 'credential_locations'}, {'locations': x} if isinstance(x, list) else x, fs, plat=plat, **{**kw, 'env': {'USER': 'user', **kw.get('env', {})}})
+
+
+DW = plain('work', LG1, 'darwin')
+cred_of('devcontainer', 'CLAUDE_CONFIG_DIR is ~/.claude: a keychain item of its own', [keychain(wd('.claude')), {'file': wd('.claude', '.credentials.json')}], {wd('.claude', '.claude.json'): gconf(LG1)}, env=env(dir=wd('.claude')))
+cred_of('default', 'plain claude', [keychain(), {'file': wd('.claude', '.credentials.json')}], plain('default', LG1, 'darwin'))
+cred_of('custom', 'a directory without a name', [keychain('/srv/cc'), {'file': '/srv/cc/.credentials.json'}], {}, at='/srv/cc')
+cred_of('not-normalised', 'the text of the variable counts', [keychain(wd('.claude-work') + '//'), {'file': wd('.claude-work', '.credentials.json')}], DW, env=env(dir=wd('.claude-work') + '//'))
+cred_of('decomposed', 'in NFC, as Claude Code reads it', [keychain('/srv/jos\u00e9'), {'file': '/srv/jos\u00e9/.credentials.json'}], {'/srv/jose\u0301': D()}, env=env(dir='/srv/jose\u0301'))
+cred_of('linked', 'an account that only plain claude has used', [keychain(), {'file': wd('.claude', '.credentials.json')}], DLINKED, at=wd('.claude-work'))
+cred_of('linked-own-config', 'one with a global config of its own', [keychain(wd('.claude-work')), {'file': wd('.claude-work', '.credentials.json')}], {**DLINKED, wd('.claude-work', '.claude.json'): gconf(LG2)}, at=wd('.claude-work'))
+cred_of('none', 'no account', err('ACCOUNT_NOT_FOUND', None), DW)
+cred_of('linux', 'elsewhere a file', [{'file': '/srv/cc/.credentials.json'}], {'/srv/cc': D()}, 'linux', env=env(dir='/srv/cc'))
+CREDMAN = F(jd({'cachedGrowthBookFeatures': {'tengu_windows_credman': True}}))
+cred_of('win32', 'on Windows its global config decides', [{'credentialManager': {}}, {'file': 'D:\\cc\\.credentials.json'}], {'D:\\cc\\.claude.json': CREDMAN}, 'win32', at='D:\\cc')
+cred_of('win32-other', 'and not that of another account', [{'file': 'D:\\cc\\.credentials.json'}], {'D:\\cc': D(), ww('.claude.json'): CREDMAN}, 'win32', at='D:\\cc')
+
+# ----- keys of paths that cannot be resolved (A2)
+for i, desc, dir, want, fs in (
+        ('loop-of-two', 'a loop is a last component like any other', '/srv/l', '/srv/l', {'/srv/l': L('/srv/m'), '/srv/m': L('/srv/l')}),
+        ('below-loop', 'and so is what is below it', '/srv/l/x', '/srv/l/x', {'/srv/l': L('/srv/l')}),
+        ('dead-relative-link', 'a relative link starts where its directory really is', '/srv/d/l', '/mnt/a/gone', {'/srv/d': L('/mnt/a/b'), '/mnt/a/b/l': L('../gone')}),
+        ('dots-behind-link', '.. is taken away before links are followed', '/srv/d/../x', '/srv/x', {'/srv/d': L('/mnt/a/b'), '/mnt/a/b': D(), '/mnt/a/x': D()})):
+    mk('a2-key-' + i, desc, 'A2 Keys', op('config_dir_key', dir=dir), ok({'key': want}), fs=fs)
+
+
+# ----- what every earlier result has got besides
+def without_variable(c):
+    """`default` of detect: what current would be without CLAUDE_CONFIG_DIR."""
+    r, v, home = c['expect']['result'], c['env'].get('CLAUDE_CONFIG_DIR'), W(c['platform'])
+    first = r['accounts'][0] if r['accounts'] else None
+    if not v:
+        return r['current']
+    if v.endswith('.claude') and r['current'] and r['current']['launchEnv']['set'].get('CLAUDE_CONFIG_DIR') == v:
+        return r['current']  # it means ~/.claude
+    if first and 'default' in first['aliases']:  # what ~/.claude leads to, or the account in the slot
+        return first
+    return None
+
+
+DEFAULTS = {
+    'a2-detect-linked-config-dir': {**LW, 'configDir': wl('.claude')},
+    'a2-detect-devcontainer-slot': WS,  # a managed slot, so by its own path
+    'a2-detect-config-dir-closed-linked': entry('default', key=wl('.claude-work')),
+    'a2-detect-home-closed-config-dir': entry('default'),
+    'a2-detect-default-linked-own-config': {**LW, 'configDir': wl('.claude')},
+    'a2-detect-default-no-logins': {**LW, 'configDir': wl('.claude'), 'login': None},
+    'a2-detect-default-by-target': {**VIA, 'configDir': '/srv/dot'},
+}
+
+
+def state_of(c, path):
+    """The state of a directory for accountAt."""
+    w, fs = W(c['platform']), c['fs']
+    spelled = {k.lower(): k for k in fs} if c['caseInsensitive'] else {}
+    done = ''
+    parts, hops = path.replace('//', '/').rstrip(w.sep).split(w.sep), 0
+    while parts:
+        p = done + (w.sep if done or not w.win else '') + parts[0] if parts[0] else done
+        p = spelled.get(p.lower(), p)
+        e = fs.get(p)
+        if parts[0] and not (w.win and len(p) == 2):
+            if e is None and not any(k.startswith(p + w.sep) for k in fs):
+                return 'missing'
+            if e and 'target' in e:
+                hops += 1
+                if hops > 40:
+                    return 'missing'
+                parts, done = link_target(w, p, e['target']).split(w.sep) + parts[1:], ''
+                continue
+            if e and e['type'] != 'dir':
+                return 'missing'
+            if e and (e.get('unreadable') or e.get('unsearchable')):
+                return 'unreadable'
+        done, parts = p, parts[1:]
+    return 'ok'
+
+
+for c in CASES.values():
+    n, x = c['op']['name'], c['expect'].get('result')
+    if x is None:
+        continue
+    if n == 'detect':
+        x['default'] = DEFAULTS[c['id']] if c['id'] in DEFAULTS else without_variable(c)
+    elif n == 'account_at':
+        c['expect'] = ok({**x, 'state': state_of(c, x['configDir'])})
+    elif n == 'locate_session':
+        for a in x['entries']:
+            a['configDir'] = re.split(r'[/\\]projects[/\\]', a['transcriptPath'])[0]
+    elif n == 'sessions_for_all':
+        for a in x['sessions']:
+            if 'configDir' in a:
+                continue
+            w = W(c['platform'])
+            a['configDir'] = hdir(a['home'], c['platform']) if a['home'] else w('.claude' if a['account'] == 'default' else '.claude-' + a['account'])

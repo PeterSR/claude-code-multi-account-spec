@@ -19,7 +19,7 @@ import (
 // directory, home directory (Node's os.homedir rules: $HOME if set and non-empty, else the
 // password database; %USERPROFILE% on Windows), platform, user name from the OS user database,
 // the real filesystem, clock and process table. On Windows it also probes whether file symlinks
-// can be created. It also sets a short lock retry. A working directory that has been deleted is an empty Cwd. It is
+// can be created, and gives the variables that the library reads their usual spelling. It also sets a short lock retry. A working directory that has been deleted is an empty Cwd. It is
 // the only place the library reads process globals.
 func FromProcess() (Inputs, error) {
 	cwd, err := os.Getwd()
@@ -35,12 +35,7 @@ func FromProcess() (Inputs, error) {
 	case "windows":
 		platform = PlatformWin32
 	}
-	env := map[string]string{}
-	for _, kv := range os.Environ() {
-		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
-			env[k] = v
-		}
-	}
+	env := envMap(platform, os.Environ())
 	home := env["HOME"]
 	if platform == PlatformWin32 {
 		home = env["USERPROFILE"]
@@ -65,6 +60,40 @@ func FromProcess() (Inputs, error) {
 		in.NoFileSymlinks = !canCreateFileSymlink(home)
 	}
 	return in, nil
+}
+
+// readVariables are the variables the library reads, and the one that names the home directory on Windows (A4).
+var readVariables = []string{
+	"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "APPDATA", "CLAUDECODE", "CLAUDE_CODE_CUSTOM_OAUTH_URL",
+	"CLAUDE_CODE_FORCE_WINDOWS_CREDMAN", EnvMultiAccount, EnvSource, "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK",
+	"CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_VERTEX", EnvConfigDir, EnvSecureStorageConfigDir, "LOCALAPPDATA", "USER",
+	"USERPROFILE", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
+}
+
+// envMap is an environment in the form of [os.Environ] as a map. Windows finds a variable whatever its case, so there
+// the variables that the library reads get their usual spelling. Of several spellings the usual one wins, then the first.
+func envMap(platform string, environ []string) map[string]string {
+	usual := map[string]string{}
+	if platform == PlatformWin32 {
+		for _, k := range readVariables {
+			usual[fold(k)] = k
+		}
+	}
+	env := map[string]string{}
+	for _, kv := range environ {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || k == "" {
+			continue
+		}
+		name := k
+		if u := usual[fold(k)]; u != "" {
+			name = u
+		}
+		if _, has := env[name]; !has || name == k {
+			env[name] = v
+		}
+	}
+	return env
 }
 
 // canCreateFileSymlink creates and removes a file symlink in dir.

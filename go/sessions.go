@@ -1,6 +1,9 @@
 package multiaccount
 
 import (
+	"cmp"
+	"encoding/json"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +23,15 @@ type Session struct {
 	PID       int     `json:"pid"`
 	SessionID *string `json:"sessionId"`
 	Status    string  `json:"status"`
+	// Record is the file as Claude Code wrote it, only with [LiveSessionsOptions.Records]. Its fields are Claude Code's
+	// and may change or be missing. Numbers are [json.Number]. Do not pass it on unread.
+	Record map[string]any `json:"record,omitzero"`
+}
+
+// LiveSessionsOptions are the options of [LiveSessions] and [LiveSessionsFor]. Give at most one.
+type LiveSessionsOptions struct {
+	// Records gives each session its Record.
+	Records bool
 }
 
 // LiveSessionsResult is the result of LiveSessions.
@@ -60,7 +72,7 @@ func (w *world) sessions(configDir string) []Session {
 		if !ok {
 			continue
 		}
-		out = append(out, Session{PID: pid, SessionID: strField(d, "sessionId"), Status: w.sessionStatus(pid, d)})
+		out = append(out, Session{PID: pid, SessionID: strField(d, "sessionId"), Status: w.sessionStatus(pid, d), Record: d})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].PID < out[j].PID })
 	return out
@@ -143,24 +155,34 @@ func blockedBy(sessions []Session, force bool, id *string) error {
 // entry whose pidDomain differs from the caller's, or that has no start marker, is unknown, never
 // dead. A missing pidDomain means the caller's own. B3 is best effort: Claude Code does not
 // register every process.
-func LiveSessions(in Inputs, name string) (res *LiveSessionsResult, err error) {
+func LiveSessions(in Inputs, name string, opts ...LiveSessionsOptions) (res *LiveSessionsResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
 	a, err := w.gate(name)
 	if err != nil {
 		return nil, err
 	}
-	return &LiveSessionsResult{Sessions: w.sessions(a.dir)}, nil
+	return w.liveSessions(a.dir, opts), nil
 }
 
 // LiveSessionsFor is LiveSessions for an account from [Detect] or a resolution.
-func LiveSessionsFor(in Inputs, a AccountPlace) (res *LiveSessionsResult, err error) {
+func LiveSessionsFor(in Inputs, a AccountPlace, opts ...LiveSessionsOptions) (res *LiveSessionsResult, err error) {
 	defer func() { err = ioErr(err) }()
 	p, err := mustPlace(a)
 	if err != nil {
 		return nil, err
 	}
-	return &LiveSessionsResult{Sessions: newWorld(in).sessions(p.configDir)}, nil
+	return newWorld(in).liveSessions(p.configDir, opts), nil
+}
+
+func (w *world) liveSessions(configDir string, opts []LiveSessionsOptions) *LiveSessionsResult {
+	out := w.sessions(configDir)
+	if !slices.ContainsFunc(opts, func(o LiveSessionsOptions) bool { return o.Records }) {
+		for i := range out {
+			out[i].Record = nil
+		}
+	}
+	return &LiveSessionsResult{Sessions: out}
 }
 
 // SessionOfPidResult is the result of SessionOfPid.
@@ -178,18 +200,31 @@ func SessionOfPid(in Inputs, name string, pid int) (res *SessionOfPidResult, err
 	if err != nil {
 		return nil, err
 	}
-	name = a.name
+	return w.sessionOfPid(w.configHome(a.name), pid), nil
+}
+
+// SessionOfPidFor is SessionOfPid for an account from [Detect] or a resolution.
+func SessionOfPidFor(in Inputs, a AccountPlace, pid int) (res *SessionOfPidResult, err error) {
+	defer func() { err = ioErr(err) }()
+	p, err := mustPlace(a)
+	if err != nil {
+		return nil, err
+	}
+	return newWorld(in).sessionOfPid(p.configDir, pid), nil
+}
+
+func (w *world) sessionOfPid(configDir string, pid int) *SessionOfPidResult {
 	out := &SessionOfPidResult{}
 	if pid < 1 {
-		return out, nil
+		return out
 	}
-	d, ok := w.readJSONObject(w.p.join(w.configHome(name), "sessions", strconv.Itoa(pid)+".json"))
+	d, ok := w.readJSONObject(w.p.join(configDir, "sessions", strconv.Itoa(pid)+".json"))
 	if ok {
 		if s, ok := d["sessionId"].(string); ok && s != "" {
 			out.SessionID = &s
 		}
 	}
-	return out, nil
+	return out
 }
 
 // ProjectSession is one entry of SessionsFor.
@@ -307,47 +342,51 @@ func (w *world) sessionsFor(configDir, cwd string) *SessionsForResult {
 
 // AccountSession is one entry of SessionsForAll.
 type AccountSession struct {
+	// Account is empty for a directory without a name. Show ConfigDir then.
 	Account string `json:"account"`
 	// Home is the id of a managed home, nil for another.
-	Home  *string `json:"home"`
-	ID    string  `json:"id"`
-	Mtime string  `json:"mtime"`
+	Home *string `json:"home"`
+	// ConfigDir is that of the account in Accounts of [Detect].
+	ConfigDir string `json:"configDir"`
+	ID        string `json:"id"`
+	Mtime     string `json:"mtime"`
 }
 
-// SessionsForAll is SessionsFor for every account that is in use, one per alias group (named after its
-// representative), newest first, then account, then id (bytewise). The same id in two accounts is
-// listed twice. A home directory that cannot be listed is IO_ERROR. The list is never nil.
+// MarshalJSON writes an empty account as null.
+func (s AccountSession) MarshalJSON() ([]byte, error) {
+	type plain AccountSession
+	return json.Marshal(struct {
+		Account any `json:"account"`
+		plain
+	}{nullable(s.Account), plain(s)})
+}
+
+// SessionsForAll is SessionsFor for every account in Accounts of [Detect], newest first, then account (one without a
+// name last), then ConfigDir, then id (bytewise). The same id in two accounts is listed twice. When a directory that
+// has to be listed to know the accounts cannot be, that is IO_ERROR. The list is never nil.
 func SessionsForAll(in Inputs, cwd string) (res []AccountSession, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	type row struct {
-		ms        int64
-		account   string
-		home      *string
-		id, mtime string
-	}
-	var rows []row
-	if err := w.unlisted(w.nameDirs()...); err != nil {
+	search, err := w.everywhere()
+	if err != nil {
 		return nil, err
 	}
-	for _, a := range w.counted() {
+	type row struct {
+		ms int64
+		s  AccountSession
+	}
+	var rows []row
+	for _, a := range search {
 		for _, e := range w.projectSessions(a.dir, cwd) {
-			rows = append(rows, row{e.t.UnixMilli(), a.name, optStr(a.home), e.id, formatMtime(e.t)})
+			rows = append(rows, row{e.t.UnixMilli(), AccountSession{a.name, optStr(a.home), a.dir, e.id, formatMtime(e.t)}})
 		}
 	}
-	sort.SliceStable(rows, func(i, j int) bool {
-		a, b := rows[i], rows[j]
-		if a.ms != b.ms {
-			return a.ms > b.ms
-		}
-		if a.account != b.account {
-			return a.account < b.account
-		}
-		return a.id < b.id
+	slices.SortStableFunc(rows, func(a, b row) int {
+		return cmp.Or(cmp.Compare(b.ms, a.ms), compareNames(a.s.Account, b.s.Account), strings.Compare(a.s.ConfigDir, b.s.ConfigDir), strings.Compare(a.s.ID, b.s.ID))
 	})
 	out := make([]AccountSession, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, AccountSession{r.account, r.home, r.id, r.mtime})
+		out = append(out, r.s)
 	}
 	return out, nil
 }

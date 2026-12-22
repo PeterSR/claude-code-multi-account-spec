@@ -1,6 +1,6 @@
 {
   "id": "a2-kind-custom-locate",
-  "description": "a session in it is not found by its id",
+  "description": "a session in it is found while this runs on it",
   "spec": [
     "A1 Setups of your own"
   ],
@@ -41,7 +41,20 @@
   },
   "expect": {
     "result": {
-      "entries": []
+      "entries": [
+        {
+          "account": null,
+          "home": null,
+          "status": "none",
+          "mtime": "2026-10-06T12:00:00.000Z",
+          "transcriptPath": "/srv/cc/projects/-home-p/0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b.jsonl",
+          "slug": "-home-p",
+          "cwd": null,
+          "owner": null,
+          "orgsSeen": [],
+          "configDir": "/srv/cc"
+        }
+      ]
     }
   }
 }

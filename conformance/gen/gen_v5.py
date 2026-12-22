@@ -864,7 +864,8 @@ kind('custom-move-from', 'a session cannot be moved from it', op('plan_move', re
 kind('custom-move-to', 'nor to it', op('plan_move', ref='work:' + SID, to=AT), NO_NAME, MOVABLE, **IN_AT)
 kind('custom-handover-from', 'nor copied from it', op('handover_session', **{'id': SID, 'from': AT, 'to': 'work'}), NO_NAME, MOVABLE)
 kind('custom-handover-to', 'nor to it', op('handover_session', **{'id': SID, 'from': 'work', 'to': AT}), NO_NAME, MOVABLE)
-kind('custom-locate', 'a session in it is not found by its id', op('locate_session', id=SID), ok({'entries': []}), {**CUSTOM, AT + '/projects/-home-p/' + SID + '.jsonl': F('')}, **IN_AT)
+kind('custom-locate', 'a session in it is found while this runs on it', op('locate_session', id=SID),
+     ok({'entries': [{'account': None, 'home': None, 'status': 'none', 'mtime': '2026-10-06T12:00:00.000Z', 'transcriptPath': AT + '/projects/-home-p/' + SID + '.jsonl', 'slug': '-home-p', 'cwd': None, 'owner': None, 'orgsSeen': []}]}), {**CUSTOM, AT + '/projects/-home-p/' + SID + '.jsonl': F('')}, **IN_AT)
 kind('custom-slot', 'it cannot be in the slot', op('activate', name=AT), NO_NAME)
 kind('custom-alias', 'nor get a name', op('add_alias', ref=AT, alias='job'), NO_NAME)
 kind('custom-rename', 'or another one', op('rename_alias', alias=AT, to='job'), NO_NAME)

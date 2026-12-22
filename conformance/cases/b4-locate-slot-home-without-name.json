@@ -1,0 +1,62 @@
+{
+  "id": "b4-locate-slot-home-without-name",
+  "description": "the account in the slot by its own path",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.claude.json": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/.claude.json"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/projects/-home-p/0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b.jsonl": {
+      "type": "file",
+      "content": ""
+    }
+  },
+  "op": {
+    "name": "locate_session",
+    "args": {
+      "id": "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b"
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": [
+        {
+          "account": "default",
+          "home": "h.aaaaaaaaaaaa",
+          "status": "none",
+          "mtime": "2026-10-06T12:00:00.000Z",
+          "transcriptPath": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/projects/-home-p/0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b.jsonl",
+          "slug": "-home-p",
+          "cwd": null,
+          "owner": null,
+          "orgsSeen": [],
+          "configDir": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+        }
+      ]
+    }
+  }
+}

@@ -133,7 +133,30 @@
         }
       ],
       "complete": false,
-      "warnings": []
+      "warnings": [],
+      "default": {
+        "name": "work",
+        "home": null,
+        "kind": "plain",
+        "aliases": [
+          "default",
+          "work"
+        ],
+        "configDir": "/Users/p/.claude",
+        "globalConfig": "/Users/p/.claude.json",
+        "login": null,
+        "key": "/Users/p/.claude-work",
+        "launchEnv": {
+          "set": {
+            "CLAUDE_CODE_MULTI_ACCOUNT": "default"
+          },
+          "unset": [
+            "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+            "CLAUDE_CONFIG_DIR",
+            "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+          ]
+        }
+      }
     }
   }
 }

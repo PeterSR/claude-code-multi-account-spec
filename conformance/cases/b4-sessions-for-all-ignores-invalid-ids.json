@@ -46,7 +46,8 @@
           "account": "a",
           "id": "ok-1",
           "mtime": "2026-10-01T10:00:00.000Z",
-          "home": null
+          "home": null,
+          "configDir": "/home/p/.claude-a"
         }
       ]
     }

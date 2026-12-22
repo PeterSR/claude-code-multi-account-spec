@@ -168,6 +168,7 @@ func oneDescription(t *testing.T, platform string) {
 		{p.join(homes, "h.bbbbbbbbbbbb"), []MemEntry{{}, link(x)}},
 		{p.join(cc, ".claude.json"), []MemEntry{file}},
 		{p.join(h, ".claude-Big", ".claude.json"), []MemEntry{file}},
+		{p.join(h, ".claude-cur"), []MemEntry{{}, link(home)}},
 	}
 	if platform == PlatformDarwin {
 		choices = append(choices, struct {
@@ -216,7 +217,7 @@ func oneDescription(t *testing.T, platform string) {
 				t.Fatalf("machine %v\nwith CLAUDE_CONFIG_DIR=%q\n%s\n%+v\n%+v", fs, value, what, got, want)
 			}
 			exported := func(a DetectedAccount) {
-				if a.LaunchEnv.Set[EnvConfigDir] == home && value != home {
+				if set := a.LaunchEnv.Set[EnvConfigDir]; set == home && value != home || fs[home].Type.IsLink() && set == p.join(h, ".claude-cur") {
 					fail("exports ~/.claude", a, nil)
 				}
 			}
@@ -233,7 +234,11 @@ func oneDescription(t *testing.T, platform string) {
 				keys[a.Key] = true
 				exported(a)
 				for _, path := range slices.Compact([]string{a.ConfigDir, a.Key}) {
-					if got, err := AccountAt(in, path, DetectOptions{}); err != nil || !reflect.DeepEqual(*got, a) {
+					got, err := AccountAt(in, path, DetectOptions{})
+					if err != nil || got.State == "" {
+						t.Fatalf("AccountAt(%q) = %+v, %v", path, got, err)
+					}
+					if got.State = ""; !reflect.DeepEqual(*got, a) { // which only AccountAt gives
 						fail("AccountAt "+path, got, a)
 					}
 				}
@@ -245,7 +250,7 @@ func oneDescription(t *testing.T, platform string) {
 			}
 			for _, a := range d.Unavailable {
 				// one directory can be in both lists, and then it is the account
-				if got, err := AccountAt(in, a.ConfigDir, DetectOptions{}); err != nil || got.Key != a.Key || !keys[a.Key] && got.Name != a.Name && !slices.Contains([]string{"work", "abc", "job"}, got.Name) {
+				if got, err := AccountAt(in, a.ConfigDir, DetectOptions{}); err != nil || got.Key != a.Key || !keys[a.Key] && got.Name != a.Name && !slices.Contains([]string{"work", "abc", "job"}, got.Name) && (a.Name != "cur" || got.Name == "cur") {
 					fail("AccountAt of an unavailable one", got, a)
 				}
 			}

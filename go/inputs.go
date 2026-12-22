@@ -72,7 +72,8 @@ type ProcessTable interface {
 // particular it never looks at process globals or the real clock. [FromProcess] fills it from the
 // running process.
 type Inputs struct {
-	// Env is the whole environment.
+	// Env is the whole environment. Names are compared exactly, also on Windows, where [FromProcess] gives the ones
+	// that are read their usual spelling.
 	Env map[string]string
 	// Cwd is the absolute working directory. Use the physical one (realpath), never $PWD. Empty means that it
 	// is gone.

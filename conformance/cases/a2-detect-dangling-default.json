@@ -39,7 +39,8 @@
         }
       ],
       "complete": false,
-      "warnings": []
+      "warnings": [],
+      "default": null
     }
   }
 }

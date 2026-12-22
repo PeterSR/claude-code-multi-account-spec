@@ -18,6 +18,8 @@ const (
 	StateOK         = "ok"
 	StateDangling   = "dangling"
 	StateUnreadable = "unreadable"
+	// StateMissing is only a state of [AccountAt].
+	StateMissing = "missing"
 	// StateConflict is a name that means two different directories (macOS, A2).
 	StateConflict = "conflict"
 )

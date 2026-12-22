@@ -1,6 +1,6 @@
 # Cases changed for 0.5
 
-2266 cases, 485 of them new. 199 of the 1781 earlier ones changed: 196 of `discover`, `homes`, `locate_session`, `select_accounts` and
+2404 cases, 623 of them new. 204 of the 1781 earlier ones changed: 201 of `discover`, `homes`, `locate_session`, `select_accounts` and
 `sessions_for_all`, and three of `resolve` (below). None
 was removed. The cases of the other operations still use empty directories as accounts, which shows that an account that is named is not
 checked.
@@ -10,9 +10,9 @@ checked.
 | `discover` | 98 |
 | `resolve` | 3 |
 | `homes` | 5 |
-| `locate_session` | 66 |
+| `locate_session` | 69 |
 | `select_accounts` | 17 |
-| `sessions_for_all` | 10 |
+| `sessions_for_all` | 12 |
 
 `a2-discover-marker-file-in-home`, one of the changed `discover` cases, also lost its `NOT_A_DIRECTORY`: the marker file in the home
 directory is not reported any more.
@@ -92,6 +92,30 @@ The new tables are in `conformance/gen/gen_v5.py`. A `*` stands for the rest of 
 | `applyEnv` on a list | `b1-apply-env-win32-drive`, and `TestApplyEnvForExec` in Go |
 | `CONFIG_DIR_REDIRECTED` with its `target` | `*redirected*` |
 | A link makes a custom directory a plain account | `*-custom-linked*` |
+
+| Section 9 of the plan (`conformance/gen/gen_v6.py`) | Cases |
+|---|---|
+| A name that follows `~/.claude` | `*-follows*`, and on a real file system `go/follow_test.go`, which also tries many machines |
+| Searching in the accounts of `detect` | `b4-locate-everywhere*`, `b4-sessions-for-all-everywhere*`, `*-homes-unlistable`, `*-nothing-used`, `b4-locate-slot-home-without-name`, `b4-locate-closed-account`, `a2-kind-custom-locate` |
+| Account objects and `scan` | `b4-locate-account-object*`, `b4-locate-scan`, `b4-locate-no-scan*` |
+| `record`, `sessionOfPid` | `b3-records*`, `b1-account-live-sessions-records`, `b1-account-*session-of-pid*` |
+| `state` | `a2-account-at-state-*`, and every other `account_at` case |
+| `default` of `detect` | `a2-detect-default-*`, and every other `detect` case |
+| `credentialLocations` of an account object | `b1-account-credential-locations-*` |
+| Keys of what is not there | `a2-key-loop-of-two`, `a2-key-below-loop`, `a2-key-dead-relative-link`, `a2-key-dots-behind-link` |
+| Directories that cannot be looked into or are no directory | `a2-detect-home-is-file`, `b7-*-unsearchable`, `a4-marker-list-home-unlistable` |
+| A home in the slot without a name, one directory by two paths | `a4-env-id-slot-home-without-name`, `b6-next-from-slot-home-without-name`, `a2-detect-config-dir-same-inode` |
+
+## Cases new in 0.5 that section 9 changed
+
+None of these was in 0.4. A library that was built against them has to follow.
+
+| Operation | Changed | What |
+|---|---|---|
+| `detect` | 130 | Only the new field `default` |
+| `account_at` | 38 | Only the new field `state` |
+| `sessions_for_all` | 1 | Only the new field `configDir` |
+| `locate_session` | 7 | `configDir` in the entries. `a2-kind-custom-locate` finds the session now, since this runs on that directory |
 
 ## Changed cases
 
@@ -218,6 +242,8 @@ The new tables are in `conformance/gen/gen_v5.py`. A `*` stands for the rest of 
 
 ### `locate_session`
 
+Every entry also has `configDir`. What else changed:
+
 | Case | Reason |
 |---|---|
 | `b4-locate-alias-symlink-representative-is-first-name` | A plain account gets a global config, so that it is still listed |
@@ -286,6 +312,9 @@ The new tables are in `conformance/gen/gen_v5.py`. A `*` stands for the rest of 
 | `b4-locate-unreadable-account-skipped` | A plain account gets a global config, so that it is still listed |
 | `b4-locate-unreadable-transcript-io-error` | A plain account gets a global config, so that it is still listed |
 | `b4-locate-win32` | A plain account gets a global config, so that it is still listed |
+| `b4-home-locate` | Only `configDir` |
+| `b4-locate-alias-slot-reported-once` | Only `configDir` |
+| `b4-locate-default-account` | Only `configDir` |
 
 ### `select_accounts`
 
@@ -313,6 +342,8 @@ Every account in a result has the new fields `kind`, `aliases`, `key` and `launc
 
 ### `sessions_for_all`
 
+Every entry also has `configDir`. What else changed:
+
 | Case | Reason |
 |---|---|
 | `b4-sessions-for-all-empty` | A plain account gets a global config, so that it is still listed |
@@ -325,3 +356,5 @@ Every account in a result has the new fields `kind`, `aliases`, `key` and `launc
 | `b4-sessions-for-all-skips-accounts-that-are-not-ok` | A plain account gets a global config, so that it is still listed |
 | `b4-sessions-for-all-skips-linked-parents-and-transcripts` | A plain account gets a global config, so that it is still listed |
 | `b4-sessions-for-all-symlink-alias-listed-once` | A plain account gets a global config, so that it is still listed |
+| `b4-home-sessions-all` | Only `configDir` |
+| `b4-sessions-for-all-alias-listed-once` | Only `configDir` |

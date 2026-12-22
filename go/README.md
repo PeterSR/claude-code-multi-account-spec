@@ -35,7 +35,7 @@ func main() {
 		panic(err)
 	}
 	for _, h := range hits {
-		fmt.Println(h.Account, h.Status)
+		fmt.Println(h.Account, h.ConfigDir, h.Status) // Account is empty for a directory without a name
 	}
 
 	// hop a session to another account, keeping its id, and record the hop (B8)
