@@ -134,3 +134,6 @@ The interface and the rules of 0.5 are fixed. These were seen and left.
 - `FromProcess` on Windows makes and removes a probe link in the home directory on every call, to see whether links can be made.
 - There is no cheap way to ask only for the config directory of this process.
 - There is no path to show to people for a managed account: its `configDir` has only the id in it.
+- From [design/v0.5-stability.md](../design/v0.5-stability.md), what needs code: `FILE_NEWER`, so that a file of a newer version is read for what is
+  known and never written, `DEPRECATED` and the time that an old name keeps working, the label in the documentation of each operation, a check
+  that reads change nothing, ids for the facts about Claude Code with a script that checks them, and a suite on real file systems.
