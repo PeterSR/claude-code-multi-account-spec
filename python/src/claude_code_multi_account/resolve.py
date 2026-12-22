@@ -10,7 +10,7 @@ from .context import SPEC_FILE, Context
 from .env import config_after, kept_delta, name_delta, overridden_by
 from .errors import MultiAccountError
 from .fs import FsError
-from .homes import OTHER, check_login, login_warnings, means
+from .homes import OTHER, SPEC_INVALID, check_login, login_warnings, means
 from .inputs import Inputs, ResolveOptions
 from .ioerr import io_errors
 from .mapping import map_config_dir_in
@@ -126,10 +126,19 @@ def _account_result(
         warns.append(SpecWarning(E.RESERVED_NAME))
     global_config = ctx.global_config_path(name)
     if source != "config-dir":  # which has its own global config
-        if source in ("marker-file", "claim") and check_login(ctx, entry, global_config) == OTHER:
-            raise MultiAccountError(
-                E.LOGIN_MISMATCH, f"another account is signed in to {name!r} than the one it is meant for", ctx.P.join(config, SPEC_FILE)
-            )
+        if source in ("marker-file", "claim"):
+            login_check = check_login(ctx, entry, global_config)
+            if login_check == OTHER:
+                raise MultiAccountError(
+                    E.LOGIN_MISMATCH, f"another account is signed in to {name!r} than the one it is meant for",
+                    ctx.P.join(config, SPEC_FILE),
+                )
+            if login_check == SPEC_INVALID:
+                raise MultiAccountError(
+                    E.SPEC_FILE_INVALID,
+                    f"invalid spec file, so whether the right account is signed in to {name!r} cannot be checked",
+                    ctx.spec_file(entry).path,
+                )
         warns += login_warnings(ctx, entry, global_config)
     warns += redirect_warnings(ctx, config)
     return Resolution(

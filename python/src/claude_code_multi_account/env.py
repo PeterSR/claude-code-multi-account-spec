@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 
-from .authvars import AUTH_VARS, applies, settings_env
+from .authvars import AUTH_VARS, applies, settings_env, settings_text
 from .context import Context
 from .homes import name_for
 from .inputs import Inputs
@@ -65,12 +65,17 @@ def config_after(ctx: Context, delta: LaunchEnv) -> str:
 
 
 def overridden_by(ctx: Context, config_home: str | None, cleared: bool = False) -> list[str]:
-    """Things that replace the login, in the fixed order of A4: auth variables (from `env` unless
-    cleared, or from `settings.json` `env`), storage and OAuth overrides, then `apiKeyHelper`."""
+    """Things that replace the login, in the fixed order of A4: auth variables, storage and OAuth overrides, then
+    `apiKeyHelper`. A variable that is set in `settings.json` `env` has that value; another one that of `env`, unless
+    cleared."""
     from_settings, helper = settings_env(ctx, config_home)
     out: list[str] = []
     for key in AUTH_VARS:
-        if (not cleared and applies(key, ctx.env.get(key))) or applies(key, from_settings.get(key)):
+        if key in from_settings:
+            value: str | None = settings_text(from_settings[key])
+        else:
+            value = None if cleared else ctx.env.get(key)
+        if applies(key, value):
             out.append(key)
     if "CLAUDE_SECURESTORAGE_CONFIG_DIR" in ctx.env:
         out.append("CLAUDE_SECURESTORAGE_CONFIG_DIR")

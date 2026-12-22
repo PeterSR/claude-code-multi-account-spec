@@ -104,7 +104,7 @@ class Context:
         self.extras: list[Entry] = []  # managed homes without a name
         self._top_warnings: list[SpecWarning] = []
         self._specs: dict[str, SpecFile] = {}
-        self.settings: dict[str, Any] = {}  # each settings.json that was read, parsed
+        self.settings: dict[str, tuple[dict[str, object], bool]] = {}  # the `env` and helper of each settings.json read
         self._listings: dict[str, tuple[list[str], FsError | None]] = {}
         self._slot_managed: bool | None = None
         self.hook_dropped = False  # `ignore_hook_env` had something to drop

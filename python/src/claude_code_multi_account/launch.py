@@ -11,7 +11,7 @@ from .context import Context
 from .detect import detected, plain_claude
 from .env import overridden_by
 from .errors import MultiAccountError
-from .homes import is_other_login, login_warnings
+from .homes import login_warnings, refused
 from .inputs import Inputs, ResolveOptions, platform_name
 from .ioerr import io_errors
 from .models import DetectedAccount, LaunchResult, SpecWarning, sort_warnings
@@ -87,7 +87,7 @@ def _from_pool(ctx: Context, pool: str, marker: str) -> tuple[list[str], Detecte
     ctx.now()  # a clock is needed, also for a pool without members
     picked = first_available(ctx, names, None)
     if picked is None:
-        picked = next((n for n in names if not is_other_login(ctx, ctx.gate(n))), None)
+        picked = next((n for n in names if not refused(ctx, ctx.gate(n))), None)
         if picked is None:
             raise MultiAccountError(E.ACCOUNT_NOT_FOUND, f"no account of the pool {pool!r} can be used", marker)
     entry = ctx.gate(picked)

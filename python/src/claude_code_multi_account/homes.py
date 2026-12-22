@@ -19,7 +19,7 @@ from .references import account_ref, valid_home_id
 from .specfile import merge_spec, spec_lock
 
 # What a home's recorded login says about the current one.
-FINE, UNCLEAR, OTHER = range(3)
+FINE, UNCLEAR, OTHER, SPEC_INVALID = range(4)
 
 
 def _failure(code: str, path: str | None, message: str) -> MultiAccountError:
@@ -188,7 +188,10 @@ def expected_login(ctx: Context, entry: Entry) -> Login | None:
 
 def check_login(ctx: Context, entry: Entry, global_config: str) -> int:
     """Compares the login a home is meant for with the one in `global_config`. Nothing recorded, signed out
-    and replaced by settings are all `FINE`: no other account is billed."""
+    and replaced by settings are all `FINE`: no other account is billed. An invalid spec file is not: which login
+    it recorded is not known."""
+    if ctx.spec_file(entry).kind == "invalid":
+        return SPEC_INVALID
     want = expected_login(ctx, entry)
     if want is None or settings_replace_login(ctx, entry.dir):
         return FINE
@@ -204,8 +207,10 @@ def check_login(ctx: Context, entry: Entry, global_config: str) -> int:
     return OTHER if have is not None and have != want else FINE
 
 
-def is_other_login(ctx: Context, entry: Entry) -> bool:
-    return check_login(ctx, entry, ctx.global_config_path(entry.name)) == OTHER
+def refused(ctx: Context, entry: Entry) -> bool:
+    """Whether a marker or a claim would not start the home: another login than it is meant for, or an invalid
+    spec file."""
+    return check_login(ctx, entry, ctx.global_config_path(entry.name)) in (OTHER, SPEC_INVALID)
 
 
 def login_warnings(ctx: Context, entry: Entry, global_config: str) -> list[SpecWarning]:
@@ -215,6 +220,9 @@ def login_warnings(ctx: Context, entry: Entry, global_config: str) -> list[SpecW
         return [SpecWarning(E.LOGIN_MISMATCH, ctx.P.join(entry.dir, SPEC_FILE))]
     if result == UNCLEAR:
         return [SpecWarning(E.LOGIN_UNKNOWN, global_config)]
+    if result == SPEC_INVALID:
+        message = "whether the right account is signed in cannot be checked: the spec file of this home is invalid"
+        return [SpecWarning(E.LOGIN_UNKNOWN, ctx.spec_file(entry).path, message)]
     return []
 
 

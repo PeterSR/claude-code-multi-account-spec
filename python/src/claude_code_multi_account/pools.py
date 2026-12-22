@@ -7,7 +7,7 @@ from .context import Context
 from .errors import MultiAccountError
 from .inputs import Inputs
 from .ioerr import io_errors
-from .homes import is_other_login, known
+from .homes import known, refused
 from .limits import is_available, other_logins_first
 from .paths import is_valid_name
 
@@ -30,15 +30,15 @@ def members(ctx: Context, pool: str) -> list[str]:
 
 
 def first_available(ctx: Context, names: list[str], model: str | None) -> str | None:
-    """The first member that is free of limits and is not signed in to another login than it is meant for."""
-    return next((n for n in names if not is_other_login(ctx, ctx.gate(n)) and is_available(ctx, n, model)), None)
+    """The first member that is free of limits and is not refused (see `refused`)."""
+    return next((n for n in names if not refused(ctx, ctx.gate(n)) and is_available(ctx, n, model)), None)
 
 
 def _usable(ctx: Context, ref: str) -> bool:
-    """Whether a reference leads to one home that can be used now: it exists, and the login it is meant for has
-    not been replaced by another."""
+    """Whether a reference leads to one home that can be used now: it exists, its spec file is not invalid, and the
+    login it is meant for has not been replaced by another."""
     try:
-        return not is_other_login(ctx, ctx.gate(ref))
+        return not refused(ctx, ctx.gate(ref))
     except MultiAccountError:
         return False
 
@@ -88,7 +88,8 @@ def pick_from(inp: Inputs, candidates: list[str], model: str | None = None) -> s
     """The first available account of an ordered list (normally `Resolution.candidates`).
 
     Candidates that are not usable accounts are skipped, not errors, and so is a home where another account
-    is signed in than the one it is meant for; one that is not a reference is `INVALID_NAME`.
+    is signed in than the one it is meant for, or whose spec file is invalid; one that is not a reference is
+    `INVALID_NAME`.
     """
     ctx = Context(inp)
     _check_all(ctx, candidates)

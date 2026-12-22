@@ -337,3 +337,18 @@ def test_windows_finds_variables_whatever_their_case(tmp_path: Path, monkeypatch
     # and the change for the child takes such a variable away, or replaces it, in whatever case the parent has it
     changed = apply_env(env, LaunchEnv({"CLAUDE_CODE_MULTI_ACCOUNT": "work"}, ["CLAUDE_CONFIG_DIR"]), "win32")
     assert changed == {"UserProfile": str(tmp_path), "Path": "p", "CLAUDE_CODE_MULTI_ACCOUNT": "work"}
+
+
+def test_an_invalid_spec_file_is_the_path_of_login_unknown() -> None:
+    work = "/home/p/.claude-work"
+    spec_path = f"{work}/.claude-code-multi-account.json"
+    fs = MemoryFs(
+        {
+            f"{work}/.claude.json": {"type": "file", "content": "{}"},
+            spec_path: {"type": "file", "content": '{"version":1,"directories":5}'},
+        },
+        platform="linux", case_insensitive=False, now=datetime(2026, 10, 6, tzinfo=timezone.utc),
+    )
+    r = resolve(Inputs(env={"CLAUDE_CODE_MULTI_ACCOUNT": "work"}, cwd="/home/p", home="/home/p", platform="linux", fs=fs))
+    assert r is not None
+    assert [w.path for w in r.warnings if w.code == "LOGIN_UNKNOWN"] == [spec_path]

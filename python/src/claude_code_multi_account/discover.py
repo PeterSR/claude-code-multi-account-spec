@@ -81,6 +81,9 @@ def select_accounts(inp: Inputs, names: Sequence[str] | None = None, logins: boo
     and `IO_ERROR` when it cannot be found out which there are. Otherwise it is the references given, in that order;
     an account means every home signed in to it, and one that does not exist is an error, never skipped. An alias is
     given under the name of its group's representative. With `logins=False`, `login` is None everywhere.
+
+    A managed directory without a name is not among them without `names`. It is only in `detect`, which is the one
+    to use for "everything on this machine".
     """
     ctx = Context(inp)
     ctx.no_logins = not logins
