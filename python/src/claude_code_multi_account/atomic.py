@@ -12,7 +12,7 @@ from typing import Generic, TypeVar
 from . import errors as E
 from .context import Context
 from .errors import MultiAccountError
-from .fs import Fs, FsError
+from .fs import LINK_TYPES, Fs, FsError
 from .inputs import Inputs
 from .paths import PathOps
 from .timeutil import Clock
@@ -142,29 +142,39 @@ def in_account_dir(ctx: Context, directory: str) -> Iterator[None]:
                 pass
 
 
-def _slot_lock_for(ctx: Context, lock: str | None) -> str | None:
-    """The lock of the slot when `lock` is in `~/.claude`, else None. That directory can become another one while its
-    path stays the same, and the lock of the slot prevents it. It is always taken first."""
-    if lock is None or not ctx.same_dir(ctx.P.dirname(lock), ctx.P.join(ctx.home, ".claude")):
-        return None
-    slot_lock = ctx.P.join(ctx.home, ".claude-slot.lock")
-    return None if lock == slot_lock else slot_lock  # `~/.claude` can be a link to the home directory itself
-
-
 # the slot lock cannot be made, as in a container that mounts only `~/.claude`
 _NOT_WRITABLE = ("EACCES", "EPERM", "EROFS")
 
 
 @contextmanager
 def _slot_held(ctx: Context, lock: str | None, inp: Inputs, waited: Waited) -> Iterator[None]:
-    """The slot lock that a writer takes before that of its file. A writer goes on without it where it cannot be made:
-    who cannot write there cannot move `~/.claude` either."""
-    held = _held(ctx, lock, inp, waited)
+    """The lock of the slot, held by a writer whose lock `lock` is in `~/.claude`. That directory can become another one
+    while its path stays the same, and the lock of the slot prevents it. It is always taken first.
+
+    Where it cannot be made because the home directory is not writable the writer goes on without it. But not for a
+    path through a `~/.claude` that is a link: somebody else can be able to switch it, such as a process outside a
+    sandbox."""
+    link = ctx.P.join(ctx.home, ".claude")
+    slot_lock = ctx.P.join(ctx.home, ".claude-slot.lock")
+    directory = None if lock is None else ctx.P.dirname(lock)
+    # the path is compared first, since a switch between the two looks of `same_dir` makes one path two directories
+    by_path = directory is not None and ctx.fold_eq(ctx.P.normalize(directory), ctx.P.normalize(link))
+    if directory is None or lock == slot_lock or not (by_path or ctx.same_dir(directory, link)):
+        yield
+        return
+    held = _held(ctx, slot_lock, inp, waited)
     try:
         held.__enter__()
     except FsError as e:
         if e.code not in _NOT_WRITABLE:
             raise
+        if by_path:
+            try:
+                linked = ctx.lstat_type(link) in LINK_TYPES
+            except FsError:
+                linked = True
+            if linked:
+                raise e
         yield
         return
     try:
@@ -194,7 +204,7 @@ def locked(inp: Inputs, plan: Callable[[Context], Planned[T]]) -> T:
             continue
         looked = False
         try:
-            with _slot_held(ctx, _slot_lock_for(ctx, lock), inp, waited), in_account_dir(ctx, ctx.P.dirname(lock)):
+            with _slot_held(ctx, lock, inp, waited), in_account_dir(ctx, ctx.P.dirname(lock)):
                 with _held(ctx, lock, inp, waited):
                     looked = True
                     again = plan(Context(inp))

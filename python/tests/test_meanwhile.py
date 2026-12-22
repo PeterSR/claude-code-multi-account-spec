@@ -421,7 +421,7 @@ class NoSlotLock:
         return getattr(self.mem, name)
 
     def mkdir(self, path: str, mode: int) -> None:
-        if path.endswith("/.claude-slot.lock"):
+        if "/.claude-slot.lock" in path:
             raise FsError(self.code, path)
         self.mem.mkdir(path, mode)
 
@@ -476,3 +476,26 @@ def test_the_slot_that_is_the_home_directory() -> None:
     mem = memory({HP + "/.claude": {"type": "symlink", "target": HP}, HP + "/.claude.json": signed_in(7)})
     assert said(lambda: adopt(side(mem), "one")) == "SLOT_STATE"
     assert said(lambda: claim(side(mem), "default", "/x")) == "ok"
+
+
+@pytest.mark.parametrize("name", ["claim", "confirm_login", "claim by its own name"])
+def test_a_switch_outside_a_sandbox(name: str) -> None:
+    """A writer in a sandbox where the home directory is read-only, while somebody outside switches `~/.claude`."""
+    has = slotted(three_homes())
+    has[f"{HOME1}/{SPEC}"] = text('{"version":1,"directories":["/one"]}')
+    has[f"{HOME2}/{SPEC}"] = text('{"version":1,"directories":["/two"]}')
+    spec = f"{HOME2}/{SPEC}"[len(HP) + 1 :]
+    writer: Action = {
+        "claim": lambda i: claim(i, "default", "/x"),
+        "confirm_login": lambda i: confirm_login(i, "default"),
+        "claim by its own name": lambda i: claim(i, "work", "/x"),
+    }[name]
+
+    def inside(i: Inputs) -> object:
+        return writer(replace(i, fs=NoSlotLock(i.fs, "EROFS")))  # type: ignore[arg-type]
+
+    def check(at: str, got: Outcome, alone: Alone) -> None:
+        assert got.then == "ok" and got.tree.get(spec) == alone.only_b.get(spec), f"{name}, at {at}: {got}"
+        assert not [p for p in got.tree if ".lock" in p or ".tmp." in p], f"{name}, at {at}: left over: {got.tree}"
+
+    at_every_call(has, inside, lambda i: activate(i, "two"), 0, check)

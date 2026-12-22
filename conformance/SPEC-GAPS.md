@@ -115,3 +115,6 @@ The interface and the rules of 0.5 are fixed. These were seen and left.
 - `confirmLogin` of `default` in the middle of an `adopt` can say `LOGIN_UNKNOWN`. Nothing is changed, and the next call is right.
 - A takeover of a stale lock that was itself killed, or stood still for more than 10 seconds, leaves the race that it is there to prevent.
 - `detect` makes about twice as many file system calls as there are different ones, since each part looks for itself.
+- A plan can succeed where the move fails with `IO_ERROR`: when a directory inside `<id>/` of the source cannot be listed. The move changes nothing
+  then. Looking into the locations of the source would find it.
+- The Go tests of `unclaim` and `updateSpecFile` during a switch run only with `MULTIACCOUNT_LONG=1`, and no CI job sets it. Run it once before a release.

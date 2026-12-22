@@ -88,6 +88,16 @@ for id, (o, fs, file, done) in WRITERS.items():
 lock('a3-slot-lock-home-unwritable-stale', 'a slot lock that was left there cannot be taken over', CLAIM, ok({'directories': ['/srv/b']}), {**DEF, **SEALED, SLOT: OLD_LOCK}, {SLOT: THERE, SPEC + '.lock': None})
 lock('a3-slot-lock-home-unwritable-held', 'a slot lock that somebody holds counts there too', CLAIM, BUSY, {**DEF, **SEALED, SLOT: HELD}, {SLOT: THERE, SPEC: None})
 lock('a3-slot-lock-home-unwritable-file-busy', 'and so does the lock of the file', CLAIM, err('LOCK_BUSY', SPEC + '.lock'), {**DEF, **SEALED, SPEC + '.lock': HELD}, {SPEC: None, SPEC + '.lock': THERE})
+LINKED_SEALED = {**IN_SLOT, wl.h: D(unwritable=True)}
+for id in ('claim', 'confirm-login', 'mark-limited'):
+    lock('a3-slot-lock-' + id + '-home-unwritable-linked', '~/.claude is a link that somebody else can be able to switch', WRITERS[id][0], err('IO_ERROR', SLOT),
+         {**LINKED_SEALED, **({wl('.claude-work', '.claude.json'): gconf(LG1)} if id == 'confirm-login' else {})}, {SLOT: None, W_SPEC: None})
+lock('a3-slot-lock-home-unwritable-linked-follower', 'a name that follows it means the account by its own name', op('claim', name='cur', dir='/srv/b'), ok({'directories': ['/srv/b']}),
+     {**LINKED_SEALED, wl('.claude-cur'): L(wl('.claude'))}, {SLOT: None, W_SPEC: {'type': 'file'}})
+lock('a3-slot-lock-home-unwritable-linked-follower-only', 'and default when the account has no other name', op('claim', name='cur', dir='/srv/b'), err('IO_ERROR', SLOT),
+     {wl('.claude'): L('/srv/cc'), wl('.claude-cur'): L(wl('.claude')), '/srv/cc/.claude.json': gconf(LG1), wl.h: D(unwritable=True)}, {SLOT: None, '/srv/cc/.claude-code-multi-account.json': None})
+lock('a3-slot-lock-home-unwritable-linked-own-name', 'the account in the slot by its own name, which does not go through the link', op('claim', name='work', dir='/srv/b'), ok({'directories': ['/srv/b']}),
+     LINKED_SEALED, {SLOT: None, W_SPEC: {'type': 'file'}, W_SPEC + '.lock': None})
 for id, o in [('adopt', AD()), ('activate', AC('work'))]:
     mk('b7-' + id + '-home-unwritable', 'the slot is not changed without its lock', 'B7', o, err('IO_ERROR', SLOT), fs={**(unmanaged(wl) if id == 'adopt' else M2), wl.h: D(unwritable=True)}, expectFs={SLOT: None})
 mk('b7-adopt-claude-is-home', '~/.claude leads to the home directory, and the slot lock is taken once', 'B7', AD(), err('SLOT_STATE', None), fs={wl('.claude'): L(wl.h), wl('.claude.json'): F('{}')}, expectFs={SLOT: None})

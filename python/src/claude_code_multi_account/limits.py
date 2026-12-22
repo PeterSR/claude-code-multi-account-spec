@@ -178,8 +178,10 @@ def mark_limited_for(inp: Inputs, resolution: AccountPlace | None, entry: LimitE
     """Like `mark_limited` for a `resolve()` result or an account, for a program that runs inside a session, such as
     a status line or a hook.
 
-    A limit seen while the resolution has `overridden_by` is not the login's and must not be recorded. A
-    resolution without a directory (a pool) is `ACCOUNT_NOT_FOUND`.
+    A limit seen while a variable of the session's environment replaces the login (`ANTHROPIC_API_KEY` and such) is
+    not the login's and must not be recorded. When the account's own `settings.json` replaces it, which the
+    `overridden_by` of an account object says too, the limit is recorded in the account's directory, and that is right.
+    A resolution without a directory (a pool) is `ACCOUNT_NOT_FOUND`.
     """
     place = require_place(resolution)
     return _mark(inp, lambda ctx: _limits_file_at(ctx, place.config_dir, place.global_config), entry)
