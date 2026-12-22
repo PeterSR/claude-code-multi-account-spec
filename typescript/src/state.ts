@@ -1,4 +1,4 @@
-import { mkdirState, withFileLock, writeFileAtomic } from "./atomic.js";
+import { inAccountDir, mkdirState, withFileLock, writeFileAtomic } from "./atomic.js";
 import { decodeUtf8 } from "./bytes.js";
 import { Ctx, isObject, jsonDepth, MAX_DEPTH, parseRfc3339 } from "./ctx.js";
 import type { Entry } from "./ctx.js";
@@ -7,7 +7,8 @@ import { guarded, MultiAccountError } from "./errors.js";
 import { fsCode } from "./fs.js";
 import { loginKey, loginOf, sameLogin } from "./login.js";
 import { osDirs } from "./osdirs.js";
-import type { Inputs, Login, ResolveResult } from "./types.js";
+import { mustPlace } from "./place.js";
+import type { AccountArg, AccountPlace, Inputs, Login } from "./types.js";
 
 /** One availability limit (B5). `model` is null (or absent) for a window covering all models. */
 export interface LimitEntry {
@@ -44,9 +45,13 @@ async function limitsFile(ctx: Ctx, name: string): Promise<LimitsFile> {
   return limitsFileAt(ctx, await ctx.configHome(name), await ctx.globalConfigPath(name));
 }
 
-/** A home whose limits file is that of the reference. Every home of an account has the same, so any one will do. */
-async function sharedLimits(ctx: Ctx, ref: string): Promise<string> {
-  return ((await ctx.lookup(ref))[0] as Entry).name;
+/** The limits file of a reference, which every home of an account shares, or that of the account given. */
+async function fileFor(ctx: Ctx, ref: AccountArg): Promise<LimitsFile> {
+  if (typeof ref === "object") {
+    const p = mustPlace(ref);
+    return limitsFileAt(ctx, p.configDir, p.globalConfig);
+  }
+  return limitsFile(ctx, ((await ctx.lookup(ref))[0] as Entry).name);
 }
 
 async function limitsFileAt(ctx: Ctx, configDir: string, globalConfig: string): Promise<LimitsFile> {
@@ -101,8 +106,7 @@ function stateUnderstood(d: unknown, login: Login | null): d is Record<string, u
 }
 
 /** For reads: anything not understood is an empty state. */
-async function readState(ctx: Ctx, name: string): Promise<unknown[]> {
-  const f = await limitsFile(ctx, name);
+async function readState(ctx: Ctx, f: LimitsFile): Promise<unknown[]> {
   const d = await ctx.readJson(f.path);
   if (!stateUnderstood(d, f.login)) return [];
   return (d["limits"] as unknown[] | undefined) ?? [];
@@ -122,7 +126,7 @@ async function readStateForWrite(ctx: Ctx, { path, login }: LimitsFile): Promise
   if (type !== "file") throw invalid();
   let d: unknown;
   try {
-    d = JSON.parse(decodeUtf8(await ctx.readBytes(path)));
+    d = JSON.parse(decodeUtf8(await ctx.readJsonBytes(path)));
   } catch {
     throw invalid();
   }
@@ -158,35 +162,29 @@ function validEntry(e: unknown): e is LimitInput {
 const nowUs = (now: Date): number => now.getTime() * 1000;
 
 /**
- * `markLimited(name, entry)`: merge under the lock, keeping the new entry when its `until` is equal or later,
+ * `markLimited(account, entry)`: merge under the lock, keeping the new entry when its `until` is equal or later,
  * dropping past entries (B5). Entries and keys written by other tools are preserved verbatim. Fails with
  * INVALID_ENTRY for a bad entry and STATE_FILE_INVALID for a state file it does not understand.
  */
-export function markLimited(inputs: Inputs, name: string, entry: LimitInput): Promise<LimitsResult> {
+export function markLimited(inputs: Inputs, account: AccountArg, entry: LimitInput): Promise<LimitsResult> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    return mark(ctx, await limitsFile(ctx, await sharedLimits(ctx, name)), entry);
+    return mark(ctx, await fileFor(ctx, account), entry);
   });
 }
 
 /**
- * `markLimitedFor(resolution, entry)`: as `markLimited`, for a program that runs inside a session, such as a status
- * line or a hook. A limit seen while the resolution has `overriddenBy` is not the login's and must not be recorded.
- * A resolution without a directory (a pool) is `ACCOUNT_NOT_FOUND`.
+ * `markLimitedFor(resolution, entry)`: as `markLimited` with an account object, for a program that runs inside a session,
+ * such as a status line or a hook. A limit seen while the resolution has `overriddenBy` is not the login's and must not
+ * be recorded. Without a directory (a pool) it is `ACCOUNT_NOT_FOUND`.
  */
-export function markLimitedFor(
-  inputs: Inputs,
-  res: Pick<ResolveResult, "configDir" | "globalConfig">,
-  entry: LimitInput,
-): Promise<LimitsResult> {
-  return guarded(async () => {
-    if (res.configDir === null || res.globalConfig === null) {
-      throw new MultiAccountError("ACCOUNT_NOT_FOUND", "the resolution has no account directory");
-    }
-    const ctx = new Ctx(inputs);
-    return mark(ctx, await limitsFileAt(ctx, res.configDir, res.globalConfig), entry);
-  });
+export function markLimitedFor(inputs: Inputs, res: AccountPlace | null, entry: LimitInput): Promise<LimitsResult> {
+  return markLimited(inputs, res, entry);
 }
+
+/** `fn` under the lock of a state file, which can be in an account. */
+const lockedState = <T>(ctx: Ctx, path: string, fn: () => Promise<T>): Promise<T> =>
+  inAccountDir(ctx, ctx.P.parent(path) ?? path, () => withFileLock(ctx, path, fn));
 
 async function mark(ctx: Ctx, file: LimitsFile, entry: LimitInput): Promise<LimitsResult> {
   if (!validEntry(entry)) throw new MultiAccountError("INVALID_ENTRY", "invalid limit entry");
@@ -199,7 +197,7 @@ async function mark(ctx: Ctx, file: LimitsFile, entry: LimitInput): Promise<Limi
   };
   const path = file.path;
   if (file.login) await mkdirState(ctx, limitsDir(ctx), osDirs(ctx.inputs).state, limitsDir(ctx));
-  return withFileLock(ctx, path, async () => {
+  return lockedState(ctx, path, async () => {
     const st = await readStateForWrite(ctx, file);
     const limits = st.limits;
     const key = entryKey(e);
@@ -216,11 +214,11 @@ async function mark(ctx: Ctx, file: LimitsFile, entry: LimitInput): Promise<Limi
   });
 }
 
-/** `clearLimited(name, window, model)`: removes one entry and drops past ones; writes nothing if there is no state file. */
-export function clearLimited(inputs: Inputs, name: string, window: string, model: string | null = null): Promise<LimitsResult> {
+/** `clearLimited(account, window, model)`: removes one entry and drops past ones; writes nothing if there is no state file. */
+export function clearLimited(inputs: Inputs, account: AccountArg, window: string, model: string | null = null): Promise<LimitsResult> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    const file = await limitsFile(ctx, await sharedLimits(ctx, name));
+    const file = await fileFor(ctx, account);
     checkClear(file);
     const path = file.path;
     try {
@@ -229,7 +227,7 @@ export function clearLimited(inputs: Inputs, name: string, window: string, model
       return { limits: [] };
     }
     const now = ctx.requireClock().now();
-    return withFileLock(ctx, path, async () => {
+    return lockedState(ctx, path, async () => {
       const st = await readStateForWrite(ctx, file);
       const key = JSON.stringify([window, model]);
       st.limits = dropPast(
@@ -245,7 +243,10 @@ export function clearLimited(inputs: Inputs, name: string, window: string, model
 
 /** Availability of an already gated account (internal). */
 export async function isAvailable(ctx: Ctx, name: string, now: Date, model: string | null): Promise<boolean> {
-  const limits = await readState(ctx, name);
+  return availableIn(await readState(ctx, await limitsFile(ctx, name)), now, model);
+}
+
+function availableIn(limits: readonly unknown[], now: Date, model: string | null): boolean {
   for (const x of limits) {
     if (!isObject(x)) continue;
     const m = x["model"];
@@ -257,16 +258,16 @@ export async function isAvailable(ctx: Ctx, name: string, now: Date, model: stri
   return true;
 }
 
-/** `available(name, now, {model})`: true when no entry applying to `model` has `until > now` (B5). */
+/** `available(account, now, {model})`: true when no entry applying to `model` has `until > now` (B5). */
 export function available(
   inputs: Inputs,
-  name: string,
+  account: AccountArg,
   now: Date,
   opts: { model?: string | null } = {},
 ): Promise<boolean> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    return isAvailable(ctx, await sharedLimits(ctx, name), now, opts.model ?? null);
+    return availableIn(await readState(ctx, await fileFor(ctx, account)), now, opts.model ?? null);
   });
 }
 
@@ -281,16 +282,16 @@ export interface LimitView {
 }
 
 /**
- * `limits(name)`: the entries of the state file, in file order, past ones included (B5). Read only; a file
+ * `limits(account)`: the entries of the state file, in file order, past ones included (B5). Read only; a file
  * that is missing or not understood has none, and entries without a string `window` or a readable `until`
  * are left out.
  */
-export function limits(inputs: Inputs, name: string): Promise<{ limits: LimitView[] }> {
+export function limits(inputs: Inputs, account: AccountArg): Promise<{ limits: LimitView[] }> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
     const out: LimitView[] = [];
     const s = (x: unknown): string | null => (typeof x === "string" ? x : null);
-    for (const x of await readState(ctx, await sharedLimits(ctx, name))) {
+    for (const x of await readState(ctx, await fileFor(ctx, account))) {
       if (!isObject(x) || typeof x["window"] !== "string" || untilOf(x) === null) continue;
       out.push({
         window: x["window"],
@@ -312,12 +313,12 @@ function formatInstant(us: number): string {
 }
 
 /**
- * `availableAt(name, now, {model})`: null when the account is available now, else the latest `until` among the
+ * `availableAt(account, now, {model})`: null when the account is available now, else the latest `until` among the
  * entries that apply to `model`, as UTC (milliseconds only when non-zero) (B5).
  */
 export function availableAt(
   inputs: Inputs,
-  name: string,
+  account: AccountArg,
   now: Date,
   opts: { model?: string | null } = {},
 ): Promise<string | null> {
@@ -325,7 +326,7 @@ export function availableAt(
     const ctx = new Ctx(inputs);
     const model = opts.model ?? null;
     let latest: number | null = null;
-    for (const x of await readState(ctx, await sharedLimits(ctx, name))) {
+    for (const x of await readState(ctx, await fileFor(ctx, account))) {
       if (!isObject(x)) continue;
       const m = x["model"];
       if (!(m === undefined || m === null || (model !== null && m === model))) continue;

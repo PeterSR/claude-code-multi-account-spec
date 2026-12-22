@@ -1,23 +1,29 @@
 import { Ctx, isObject } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
-import type { Inputs, LiveSession, SessionStatus } from "./types.js";
+import { mustPlace } from "./place.js";
+import type { AccountArg, Inputs, LiveSession, SessionStatus } from "./types.js";
 
 /**
- * `liveSessions(name)`: reads `<config home>/sessions/<pid>.json` (B3). Only canonical file names count
+ * `liveSessions(account)`: reads `<config home>/sessions/<pid>.json` (B3). Only canonical file names count
  * (`[1-9][0-9]{0,9}.json`). The pid domain and start marker are compared as SPEC B3 says: another domain
  * is `unknown`, a missing process is `dead`, `procStartFt` (else `procStart`) equal is `live` and different
  * is `dead`, and a record with no marker for an existing pid is `unknown`. Sorted by pid.
  */
-export function liveSessions(inputs: Inputs, name: string): Promise<LiveSession[]> {
+export function liveSessions(inputs: Inputs, account: AccountArg): Promise<LiveSession[]> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    return readSessions(ctx, (await ctx.gate(name)).name);
+    if (typeof account === "object") return readSessionsIn(ctx, mustPlace(account).configDir);
+    return readSessions(ctx, (await ctx.gate(account)).name);
   });
 }
 
 /** Session listing without the account gate (shared with B4 and B7). */
 export async function readSessions(ctx: Ctx, name: string): Promise<LiveSession[]> {
-  const dir = ctx.P.join(await ctx.configHome(name), "sessions");
+  return readSessionsIn(ctx, await ctx.configHome(name));
+}
+
+async function readSessionsIn(ctx: Ctx, configDir: string): Promise<LiveSession[]> {
+  const dir = ctx.P.join(configDir, "sessions");
   let names: string[];
   try {
     names = await ctx.fs.readdir(dir);

@@ -34,8 +34,8 @@ export interface ProcessTable {
  */
 export interface Inputs {
   env: Env;
-  /** Absolute working directory. */
-  cwd: string;
+  /** Absolute working directory, or null when it is gone: the working directory of a process can be deleted. */
+  cwd: string | null;
   home: string;
   platform: Platform;
   fs: Fs;
@@ -157,6 +157,105 @@ export interface ResolveResult {
   ignoredMarkers: string[];
   warnings: import("./errors.js").Warning[];
 }
+
+/** `managed`, `plain` and `default` have names, `custom` is a directory in a place of the user's own choosing (A1). */
+export type AccountKind = "managed" | "plain" | "default" | "custom";
+
+/**
+ * An account as `detect`, `selectAccounts` and `accountAt` describe it (A2). Give it to the operations that take an
+ * account to read its data, and its `launchEnv` to `applyEnv` to start Claude Code on it.
+ */
+export interface DetectedAccount {
+  /** A reference to it, null when `kind` is `custom`: show `configDir` then. */
+  name: string | null;
+  /** The id of a managed home, null for another. */
+  home: string | null;
+  /** Most programs do not need it. */
+  kind: AccountKind;
+  /** All its names, sorted bytewise. */
+  aliases: string[];
+  /** Holds its sessions and settings. Do not export it as `CLAUDE_CONFIG_DIR`: use `launchEnv`. */
+  configDir: string;
+  /** The path of its `.claude.json`, which may not exist. */
+  globalConfig: string;
+  /** Who is signed in, null when nobody is or when logins were left out. */
+  login: Login | null;
+  /** The change that starts Claude Code on this account. */
+  launchEnv: LaunchEnv;
+  /** What to store data about it under. It survives a switch of the slot and a rename of a managed home. */
+  key: string;
+}
+
+/**
+ * A directory or link that is there but cannot be looked into, for example because its drive is not mounted. A program
+ * that deletes data about accounts it no longer finds has to keep that of these.
+ */
+export interface UnavailableAccount {
+  /** Null when `kind` is `custom`. */
+  name: string | null;
+  home: string | null;
+  kind: AccountKind;
+  configDir: string;
+  state: Exclude<AccountState, "ok">;
+  key: string;
+}
+
+/** The result of `detect`. */
+export interface Detected {
+  /** The accounts to read, each directory once. */
+  accounts: DetectedAccount[];
+  /**
+   * The account this process runs on, null when it is on none. Its directory is in `accounts` too, or in
+   * `unavailable`. Its `globalConfig`, `login` and `launchEnv` are those in use now.
+   */
+  current: DetectedAccount | null;
+  unavailable: UnavailableAccount[];
+  /**
+   * Everything could be listed and `unavailable` is empty. Delete stored data only when it is true, and even then only
+   * what is missing from a directory you have read yourself.
+   */
+  complete: boolean;
+  warnings: import("./errors.js").Warning[];
+}
+
+export interface DetectOptions {
+  /**
+   * False leaves out what takes reading a file of each account: `login` is null and nothing is said about settings
+   * that send sessions elsewhere. It is for programs that run on every repaint. Default true.
+   */
+  logins?: boolean;
+}
+
+/** The result of `launchEnv` (B1): the change to the environment, and what it is about. */
+export interface LaunchResult extends LaunchEnv {
+  /**
+   * The account's name, null when `CLAUDE_CONFIG_DIR` names a directory without one. When what applies is `default`
+   * and `~/.claude` leads to a named account, this is that name, and the login that runs can be another: take it from
+   * `current` of `detect`.
+   */
+  account: string | null;
+  /** What decided. */
+  source: ResolveSource;
+  /** The accounts there were to choose from, in order, when a marker names several or a pool does. */
+  candidates: string[];
+  warnings: import("./errors.js").Warning[];
+  /** What replaces the login of the account and is still there after the change. */
+  overriddenBy: string[];
+}
+
+/**
+ * Where an account is: a `DetectedAccount`, or the result of `resolve`. The operations on the data of one account take it
+ * in place of a reference, with no lookup and no gate.
+ */
+export interface AccountPlace {
+  configDir: string | null;
+  globalConfig: string | null;
+  name?: string | null;
+  account?: string | null;
+}
+
+/** An account given to an operation: a reference (A2), a place, or null for no account (`detect().current`). */
+export type AccountArg = string | AccountPlace | null;
 
 export interface CreateResult {
   name: string;

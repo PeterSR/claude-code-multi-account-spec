@@ -1,7 +1,8 @@
 import { byteCompare } from "./bytes.js";
 import { Ctx } from "./ctx.js";
 import { guarded } from "./errors.js";
-import type { Inputs } from "./types.js";
+import { mustPlace } from "./place.js";
+import type { AccountArg, Inputs } from "./types.js";
 
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 
@@ -27,9 +28,9 @@ export interface ProjectSession {
 }
 
 /** `(id, mtime ms)` of the transcripts of `cwd` in an account, newest first then id bytewise (no account gate). */
-async function sessionsIn(ctx: Ctx, name: string, cwd: string): Promise<{ id: string; ms: number }[]> {
+async function sessionsIn(ctx: Ctx, configDir: string, cwd: string): Promise<{ id: string; ms: number }[]> {
   const { P, fs } = ctx;
-  const projects = P.join(await ctx.configHome(name), "projects");
+  const projects = P.join(configDir, "projects");
   const dir = P.join(projects, projectSlug(cwd));
   const out: { id: string; ms: number }[] = [];
   try {
@@ -52,14 +53,14 @@ async function sessionsIn(ctx: Ctx, name: string, cwd: string): Promise<{ id: st
 }
 
 /**
- * `sessionsFor(name, cwd)`: the transcripts of a project, newest first (B4). `projects` and the project folder
+ * `sessionsFor(account, cwd)`: the transcripts of a project, newest first (B4). `projects` and the project folder
  * must be plain directories; only regular `<id>.jsonl` files (never links) with a valid id are listed.
  */
-export function sessionsFor(inputs: Inputs, name: string, cwd: string): Promise<{ sessions: ProjectSession[] }> {
+export function sessionsFor(inputs: Inputs, account: AccountArg, cwd: string): Promise<{ sessions: ProjectSession[] }> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    const account = (await ctx.gate(name)).name;
-    return { sessions: (await sessionsIn(ctx, account, cwd)).map((s) => ({ id: s.id, mtime: new Date(s.ms).toISOString() })) };
+    const dir = typeof account === "object" ? mustPlace(account).configDir : await ctx.configHome((await ctx.gate(account)).name);
+    return { sessions: (await sessionsIn(ctx, dir, cwd)).map((s) => ({ id: s.id, mtime: new Date(s.ms).toISOString() })) };
   });
 }
 
@@ -73,15 +74,15 @@ export interface AccountSession {
 }
 
 /**
- * `sessionsForAll(cwd)`: `sessionsFor` of every `ok` account, one per alias group (named after its representative),
+ * `sessionsForAll(cwd)`: `sessionsFor` of every `ok` account that is in use, one per alias group (named after its representative),
  * newest first, then account, then id (bytewise). The same id in two accounts is listed twice.
  */
 export function sessionsForAll(inputs: Inputs, cwd: string): Promise<AccountSession[]> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
     const rows: { account: string; home: string | null; id: string; ms: number }[] = [];
-    for (const e of await ctx.primaries()) {
-      for (const s of await sessionsIn(ctx, e.name, cwd)) rows.push({ account: e.name, home: e.home, id: s.id, ms: s.ms });
+    for (const e of await ctx.counted()) {
+      for (const s of await sessionsIn(ctx, await ctx.configHome(e.name), cwd)) rows.push({ account: e.name, home: e.home, id: s.id, ms: s.ms });
     }
     rows.sort((a, b) => b.ms - a.ms || byteCompare(a.account, b.account) || byteCompare(a.id, b.id));
     return rows.map((r) => ({ account: r.account, home: r.home, id: r.id, mtime: new Date(r.ms).toISOString() }));

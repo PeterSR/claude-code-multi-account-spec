@@ -3,13 +3,16 @@ import type { Entry } from "./ctx.js";
 import { guarded } from "./errors.js";
 import { isLink } from "./fs.js";
 import { usageFrom, usageOf } from "./usage.js";
-import type { Credentials, Identity, Inputs, ResolveResult, Usage } from "./types.js";
+import { placeOf } from "./place.js";
+import type { AccountArg, Credentials, Identity, Inputs, ResolveResult, Usage } from "./types.js";
 
-/** Global config of a name (gated) or of a resolution (its `globalConfig`, null gives no data). */
-async function globalConfig(ctx: Ctx, target: string | Pick<ResolveResult, "globalConfig">): Promise<Record<string, unknown> | null> {
-  const path = typeof target === "string" ? await ctx.globalConfigPath((await ctx.gate(target)).name) : target.globalConfig;
+/** Global config of a reference (gated) or of an account object, whose missing `globalConfig` gives no data. */
+async function globalConfig(ctx: Ctx, target: GlobalConfigOf): Promise<Record<string, unknown> | null> {
+  const path = typeof target === "object" ? (target?.globalConfig ?? null) : await ctx.globalConfigPath((await ctx.gate(target)).name);
   return path === null ? null : readConfig(ctx, path);
 }
+
+type GlobalConfigOf = AccountArg | Pick<ResolveResult, "globalConfig">;
 
 async function readConfig(ctx: Ctx, path: string): Promise<Record<string, unknown> | null> {
   const d = await ctx.readJson(path);
@@ -20,20 +23,20 @@ async function readConfig(ctx: Ctx, path: string): Promise<Record<string, unknow
 const str = (x: unknown): string | null => (typeof x === "string" ? x : null);
 
 /**
- * `identity(name or resolution)`: who is logged in, read from `oauthAccount` in the global config (B2).
+ * `identity(account)`: who is logged in, read from `oauthAccount` in the global config (B2).
  * A status line should pass the resolution, whose `globalConfig` is the file `claude` really uses.
  * No credential is read. Null when there is no data.
  */
-export function identity(inputs: Inputs, name: string): Promise<Identity | null> {
-  return identityOf(inputs, name);
+export function identity(inputs: Inputs, account: AccountArg): Promise<Identity | null> {
+  return identityOf(inputs, account);
 }
 
 /** `identityFor(resolution)`: as `identity`, from the resolution's `globalConfig`. */
-export function identityFor(inputs: Inputs, res: Pick<ResolveResult, "globalConfig">): Promise<Identity | null> {
+export function identityFor(inputs: Inputs, res: Pick<ResolveResult, "globalConfig"> | null): Promise<Identity | null> {
   return identityOf(inputs, res);
 }
 
-function identityOf(inputs: Inputs, target: string | Pick<ResolveResult, "globalConfig">): Promise<Identity | null> {
+function identityOf(inputs: Inputs, target: GlobalConfigOf): Promise<Identity | null> {
   return guarded(async () => {
     const d = await globalConfig(new Ctx(inputs), target);
     const o = d?.["oauthAccount"];
@@ -52,13 +55,17 @@ function identityOf(inputs: Inputs, target: string | Pick<ResolveResult, "global
 }
 
 /**
- * `usage(name)`: how much of its limits an account has used, from the best source there is (B2):
+ * `usage(account)`: how much of its limits an account has used, from the best source there is (B2):
  * `inputs.usageSource`, a report published with `publishUsage`, or the usage Claude Code cached.
  */
-export function usage(inputs: Inputs, name: string): Promise<Usage | null> {
+export function usage(inputs: Inputs, account: AccountArg): Promise<Usage | null> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    const homes = await ctx.lookup(name);
+    if (typeof account === "object") {
+      const p = placeOf(account);
+      return p ? usageFrom(ctx, await readConfig(ctx, p.globalConfig), p.name) : null;
+    }
+    const homes = await ctx.lookup(account);
     if (homes.length > 1) return usageOf(ctx, homes);
     const home = homes[0] as Entry;
     return usageFrom(ctx, await readConfig(ctx, await ctx.globalConfigPath(home.name)), home.name);
@@ -66,11 +73,14 @@ export function usage(inputs: Inputs, name: string): Promise<Usage | null> {
 }
 
 /** `usageFor(resolution)`: as `usage`, for the login in the resolution's `globalConfig`. */
-export function usageFor(inputs: Inputs, res: Pick<ResolveResult, "globalConfig"> & { account?: string | null }): Promise<Usage | null> {
+export function usageFor(
+  inputs: Inputs,
+  res: (Pick<ResolveResult, "globalConfig"> & { account?: string | null; name?: string | null }) | null,
+): Promise<Usage | null> {
   return guarded(async () => {
-    if (res.globalConfig === null) return null;
+    if (res === null || res.globalConfig === null) return null;
     const ctx = new Ctx(inputs);
-    return usageFrom(ctx, await globalConfig(ctx, res), res.account ?? null);
+    return usageFrom(ctx, await globalConfig(ctx, res), res.account ?? res.name ?? null);
   });
 }
 
@@ -81,16 +91,21 @@ function isoMillis(ms: number): string | null {
 }
 
 /**
- * `credentials(name)`: the stored OAuth token from `<config home>/.credentials.json`, read only, never a
+ * `credentials(account)`: the stored OAuth token from `<config home>/.credentials.json`, read only, never a
  * keychain (B2). A link there counts as unreadable, as it does for Claude Code (O_NOFOLLOW). The refresh
  * token is never returned. An expired token is reported as `expired: true`. Tools MUST NOT refresh tokens:
  * run `claude` under that account instead. Needs `inputs.clock`.
  */
-export function credentials(inputs: Inputs, name: string): Promise<Credentials | null> {
+export function credentials(inputs: Inputs, account: AccountArg): Promise<Credentials | null> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    const account = (await ctx.gate(name)).name;
-    const path = ctx.P.join(await ctx.configHome(account), ".credentials.json");
+    let dir: string;
+    if (typeof account === "object") {
+      const p = placeOf(account);
+      if (!p) return null;
+      dir = p.configDir;
+    } else dir = await ctx.configHome((await ctx.gate(account)).name);
+    const path = ctx.P.join(dir, ".credentials.json");
     try {
       if (isLink((await ctx.fs.lstat(path)).type)) return null;
     } catch {

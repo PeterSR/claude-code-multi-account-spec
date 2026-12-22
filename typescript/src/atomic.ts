@@ -125,6 +125,34 @@ export async function mkdirState(ctx: Ctx, path: string, state: string, dir: str
   }
 }
 
+/**
+ * Runs `fn`, which writes in an account's directory. `~/.claude` is made first when it is missing and `default` is in
+ * use, so there is a `~/.claude.json`, and removed again when nothing was written (A3).
+ */
+export async function inAccountDir<T>(ctx: Ctx, dir: string, fn: () => Promise<T>): Promise<T> {
+  const d = (await ctx.entry("default"))!;
+  let made = false;
+  if (dir === d.dir && (await ctx.counts(d))) {
+    const missing = await ctx.fs.lstat(dir).then(
+      () => false,
+      (e: unknown) => fsCode(e) === "ENOENT",
+    );
+    if (missing) {
+      try {
+        await ctx.fs.mkdir(dir, 0o700);
+        made = true;
+      } catch (e) {
+        if (fsCode(e) !== "EEXIST") throw e;
+      }
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    if (made) await ctx.fs.rmdir(dir).catch(() => undefined); // fails when it is not empty
+  }
+}
+
 /** Removes a link: a junction needs rmdir, a symlink unlink. Never its target. */
 export async function removeLink(ctx: Ctx, p: string): Promise<void> {
   const st = await ctx.fs.lstat(p);

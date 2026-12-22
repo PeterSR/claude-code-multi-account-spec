@@ -1,5 +1,6 @@
-export { canonicalPath, list, selectAccounts } from "./accounts.js";
-export type { AccountDir } from "./accounts.js";
+export { canonicalPath, list } from "./accounts.js";
+export { accountAt, configDirKey, detect, selectAccounts } from "./detect.js";
+export { applyEnv, launchEnv } from "./launch.js";
 export { create } from "./create.js";
 export { addAlias, confirmLogin, homes, removeAlias, renameAlias, resolveReference } from "./homes.js";
 export type { AliasOptions, AliasResult, ConfirmLoginResult, Home, ResolvedReference } from "./homes.js";

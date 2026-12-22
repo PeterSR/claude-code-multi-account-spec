@@ -17,6 +17,8 @@ export interface FakeEntry {
   inode?: number;
   dev?: number;
   unreadable?: boolean;
+  /** Only `readdir` of it fails. */
+  unlistable?: boolean;
   /** RFC 3339 UTC. Defaults to the fake clock's now. */
   mtime?: string;
 }
@@ -52,6 +54,7 @@ interface Node {
   mode: number;
   mtimeMs: number;
   unreadable: boolean;
+  unlistable: boolean;
 }
 
 interface Frame {
@@ -104,6 +107,7 @@ export class FakeFs implements Fs {
       mode: type === "dir" ? 0o755 : type === "symlink" || type === "junction" ? 0o777 : 0o644,
       mtimeMs: this.nowMs,
       unreadable: false,
+      unlistable: false,
       ...init,
     };
   }
@@ -160,7 +164,7 @@ export class FakeFs implements Fs {
         return;
       }
     }
-    const init: Partial<Node> = { dev, unreadable: e.unreadable === true };
+    const init: Partial<Node> = { dev, unreadable: e.unreadable === true, unlistable: e.unlistable === true };
     if (e.mode !== undefined) init.mode = parseInt(e.mode, 8);
     if (e.mtime !== undefined) init.mtimeMs = Date.parse(e.mtime);
     if (e.inode !== undefined) init.ino = e.inode;
@@ -270,7 +274,7 @@ export class FakeFs implements Fs {
   async readdir(path: string): Promise<string[]> {
     const n = this.last(path, true);
     if (n.type !== "dir") throw new FsError("ENOTDIR", path);
-    if (n.unreadable) throw new FsError("EACCES", path);
+    if (n.unreadable || n.unlistable) throw new FsError("EACCES", path);
     return [...(n.children?.keys() ?? [])].sort(byteCompare);
   }
 

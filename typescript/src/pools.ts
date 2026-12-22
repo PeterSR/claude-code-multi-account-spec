@@ -6,7 +6,7 @@ import { isAvailable, otherLoginsFirst } from "./state.js";
 import type { Entry } from "./ctx.js";
 import type { Inputs } from "./types.js";
 
-async function members(ctx: Ctx, pool: string): Promise<string[]> {
+export async function members(ctx: Ctx, pool: string): Promise<string[]> {
   if (!isValidName(pool)) throw new MultiAccountError("INVALID_NAME", `invalid pool name: ${JSON.stringify(pool)}`);
   const d = await ctx.accounts();
   for (const e of d.entries) {
@@ -26,7 +26,7 @@ async function members(ctx: Ctx, pool: string): Promise<string[]> {
 }
 
 /** The first member that is available and not signed in to another login than the one it is meant for. */
-async function firstAvailable(ctx: Ctx, names: readonly string[], now: Date, model: string | null): Promise<string | null> {
+export async function firstAvailable(ctx: Ctx, names: readonly string[], now: Date, model: string | null): Promise<string | null> {
   for (const n of names) {
     if (!(await isOtherLogin(ctx, (await ctx.entry(n)) as Entry)) && (await isAvailable(ctx, n, now, model))) return n;
   }

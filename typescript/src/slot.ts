@@ -21,7 +21,8 @@ export interface SlotOptions {
   force?: boolean;
   /**
    * Pids whose session records the live-session check skips. The caller asserts that those processes run with
-   * `CLAUDE_CONFIG_DIR` set to an account directory, so they do not follow the slot.
+   * `CLAUDE_CONFIG_DIR` set to an account directory, or otherwise do not follow the slot, such as a helper that only
+   * receives messages and keeps a session record for that.
    */
   exemptPids?: readonly number[];
 }
@@ -42,7 +43,7 @@ async function lstatOrNull(ctx: Ctx, p: string): Promise<Awaited<ReturnType<Ctx[
   }
 }
 
-async function slotState(ctx: Ctx): Promise<SlotInfo> {
+export async function slotState(ctx: Ctx): Promise<SlotInfo> {
   const { P, fs, inputs } = ctx;
   const L = P.join(ctx.home, ".claude");
   const J = P.join(ctx.home, ".claude.json");

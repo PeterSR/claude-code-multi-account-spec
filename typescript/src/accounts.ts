@@ -1,11 +1,11 @@
 import { byteCompare } from "./bytes.js";
 import { Ctx, isValidName } from "./ctx.js";
-import { guarded, MultiAccountError } from "./errors.js";
+import { notADirectory, redirectWarnings, Describer } from "./detect.js";
+import { guarded, MultiAccountError, sortWarnings } from "./errors.js";
 import type { Warning } from "./errors.js";
 import { identityKey } from "./fs.js";
 import { pathOps } from "./paths.js";
-import { loginAt } from "./login.js";
-import type { Account, ClaimConflict, Inputs, ListResult, Platform, Login } from "./types.js";
+import type { Account, ClaimConflict, Inputs, ListResult, Platform } from "./types.js";
 
 /**
  * Canonical config dir of an account: `join(home, ".claude-" + name)` in NFC with the platform's path
@@ -19,46 +19,10 @@ export function canonicalPath(home: string, name: string, platform: Platform): s
   return P.join(home, name === "default" ? ".claude" : `.claude-${name}`).normalize("NFC");
 }
 
-/** One account to look in. */
-export interface AccountDir {
-  name: string;
-  /** The id of a managed home, null for another. */
-  home: string | null;
-  /** Its config home. */
-  configDir: string;
-  /**
-   * Its own global config file (A1), for `default` outside the config home. "Global" is Claude Code's word for
-   * "not per project"; nothing is shared between accounts. It may not exist.
-   */
-  globalConfig: string;
-  /** Who is signed in there, or null. Two accounts can have the same login. */
-  login: Login | null;
-}
-
 /**
- * `selectAccounts(names)` (B1): the accounts a tool should look in, each directory once. Without `names` it is every
- * `ok` account, `default` first, then by name. Otherwise it is the references given, in that order. A reference to
- * an account means every home signed in to it. One that does not exist is an error, never skipped. An alias is given
- * under the name of its group's representative.
+ * `list()` (A2): the accounts that are in use under `home`, their alias relations and claim conflicts. When the home
+ * directory cannot be listed it has what can be found without, and the warning `LISTING_FAILED`.
  */
-export function selectAccounts(inputs: Inputs, names?: readonly string[] | null): Promise<AccountDir[]> {
-  return guarded(async () => {
-    const ctx = new Ctx(inputs);
-    let entries = names == null ? await ctx.primaries() : [];
-    for (const n of names ?? []) {
-      for (const e of await ctx.lookup(n)) entries.push(e.rep ?? e);
-    }
-    entries = entries.filter((e, i) => entries.findIndex((x) => x.name === e.name) === i);
-    const out: AccountDir[] = [];
-    for (const e of entries) {
-      const globalConfig = await ctx.globalConfigPath(e.name);
-      out.push({ name: e.name, home: e.home, configDir: await ctx.configHome(e.name), globalConfig, login: await loginAt(ctx, globalConfig) });
-    }
-    return out;
-  });
-}
-
-/** Lists the accounts under `home` (A2 discovery), their alias relations and claim conflicts. */
 export function list(inputs: Inputs): Promise<ListResult> {
   return guarded(() => listImpl(inputs));
 }
@@ -68,6 +32,7 @@ async function listImpl(inputs: Inputs): Promise<ListResult> {
   const d = await ctx.accounts();
   const accounts: Account[] = [];
   for (const e of d.entries) {
+    if (!(await ctx.counts(e))) continue;
     const ok = e.state === "ok";
     let hasSpecFile = false;
     let hasGlobalConfig = false;
@@ -78,10 +43,11 @@ async function listImpl(inputs: Inputs): Promise<ListResult> {
       const spec = await ctx.specFor(e);
       if (spec.status === "invalid") specError = { code: "SPEC_FILE_INVALID", path: spec.path };
     }
-    const warnings: Warning[] = [];
+    const warnings: Warning[] = ok ? await redirectWarnings(ctx, e.dir) : [];
     if (e.name !== "default" && ctx.reserved.includes(e.name)) {
-      warnings.push({ code: "RESERVED_NAME", message: `${e.name} is a reserved name`, path: e.dir });
+      warnings.push({ code: "RESERVED_NAME", message: `${e.name} is a reserved name` });
     }
+    sortWarnings(warnings);
     accounts.push({
       name: e.name,
       home: e.home,
@@ -122,10 +88,14 @@ async function listImpl(inputs: Inputs): Promise<ListResult> {
   }
   conflicts.sort((a, b) => byteCompare(a.path, b.path));
 
-  const warnings: Warning[] = d.notADirectory.map((path) => ({
-    code: "NOT_A_DIRECTORY" as const,
-    message: `${path} is not a directory`,
-    path,
-  }));
+  const { usable, unusable } = await new Describer(ctx, false).otherEntries();
+  const warnings: Warning[] = [...(await ctx.listingWarnings(ctx.nameDirs())), ...notADirectory(d.notADirectory)];
+  for (const e of usable) {
+    if (e.state === "ok") {
+      warnings.push({ code: "NAME_NOT_USABLE", message: "Claude Code has run on this directory, but its name cannot be the name of an account", path: e.dir });
+    }
+  }
+  warnings.push(...unusable);
+  sortWarnings(warnings);
   return { accounts, conflicts, warnings };
 }

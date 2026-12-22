@@ -116,9 +116,18 @@ export function probeFileSymlinks(dir: string): boolean {
   return true;
 }
 
+/** The physical working directory, or null when it is gone or cannot be resolved. */
+function physicalCwd(): string | null {
+  try {
+    return realpathSync(".");
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The convenience wrapper that fills `Inputs` from the running process: environment, the physical working
- * directory (`realpath(".")`, never `$PWD`), the home directory, the platform, the real filesystem, clock and
+ * directory (`realpath(".")`, never `$PWD`; null when it has been deleted), the home directory, the platform, the real filesystem, clock and
  * process table, Claude Code's own pid domain, `canCreateSymlinks` (probed on Windows, true elsewhere) and the
  * user name from the OS user database. This is the only place the library touches process globals.
  */
@@ -127,7 +136,7 @@ export function fromProcess(overrides: Partial<Inputs> = {}): Inputs {
   const home = overrides.home ?? homedir();
   const base: Inputs = {
     env: { ...process.env },
-    cwd: realpathSync("."),
+    cwd: physicalCwd(),
     home,
     platform,
     fs: new NodeFs({ caseInsensitive: platform !== "linux" }),

@@ -1,8 +1,9 @@
 import { fold } from "./bytes.js";
 import { Ctx, isValidName, validReference } from "./ctx.js";
 import type { Entry } from "./ctx.js";
-import { launchEnv, overriddenBy } from "./env.js";
-import { guarded, MultiAccountError } from "./errors.js";
+import { envDelta, keptDelta, overriddenBy } from "./env.js";
+import { redirectWarnings } from "./detect.js";
+import { guarded, MultiAccountError, sortWarnings } from "./errors.js";
 import type { Warning } from "./errors.js";
 import { identityKey } from "./fs.js";
 import { checkLogin } from "./homes.js";
@@ -10,6 +11,7 @@ import type { LoginCheck } from "./homes.js";
 import { parseMarker } from "./marker.js";
 import type {
   Inputs,
+  LaunchEnv,
   MapConfigDirResult,
   MapReason,
   ResolveOptions,
@@ -26,7 +28,8 @@ interface Mapping {
 const warn = (code: Warning["code"], message: string, path?: string): Warning =>
   path === undefined ? { code, message } : { code, message, path };
 
-async function mapping(ctx: Ctx, v: string): Promise<Mapping> {
+/** The A4 mapping of a `CLAUDE_CONFIG_DIR` value (internal). */
+export async function mapping(ctx: Ctx, v: string): Promise<Mapping> {
   const { P, fs } = ctx;
   const d = await ctx.accounts();
   const named = d.entries.filter((e) => e.name !== "default" && e.state === "ok");
@@ -46,7 +49,7 @@ async function mapping(ctx: Ctx, v: string): Promise<Mapping> {
   if (n === (await ctx.configHome("default"))) return found("default", false, "default-via-config-dir");
   try {
     const rv = await fs.realpath(v);
-    for (const e of [...named, d.entries[0] as Entry]) {
+    for (const e of [...named, ...d.entries.slice(0, 1).filter((x) => x.state === "ok")]) {
       try {
         if ((await fs.realpath(e.dir)) === rv) return found(e.name, false, "resolved-target");
       } catch {
@@ -89,7 +92,7 @@ async function mapConfigDirImpl(inputs: Inputs, value: string): Promise<MapConfi
   };
 }
 
-const loginWarnings = (check: LoginCheck, path?: string): Warning[] =>
+export const loginWarnings = (check: LoginCheck, path?: string): Warning[] =>
   check === "other"
     ? [warn("LOGIN_MISMATCH", "another account is signed in than the one this home is meant for", path)]
     : check === "unclear"
@@ -110,9 +113,9 @@ async function bindAccount(
   const entry = await ctx.gate(ref, bindPath);
   const { name } = entry;
   const w = [...warnings];
-  if (name !== "default" && ctx.reserved.includes(name)) w.push(warn("RESERVED_NAME", `${name} is a reserved name`, entry.dir));
-  const globalConfig = await ctx.globalConfigPath(name);
+  if (name !== "default" && ctx.reserved.includes(name)) w.push(warn("RESERVED_NAME", `${name} is a reserved name`));
   if (source !== "config-dir") {
+    const globalConfig = await ctx.globalConfigPath(name);
     // config-dir has its own global config, checked by the caller
     const check = await checkLogin(ctx, entry, globalConfig);
     if (check === "other" && (source === "marker-file" || source === "claim")) {
@@ -121,6 +124,8 @@ async function bindAccount(
     }
     w.push(...loginWarnings(check));
   }
+  w.push(...(await redirectWarnings(ctx, entry.dir)));
+  const globalConfig = await ctx.globalConfigPath(name);
   return {
     account: name,
     home: entry.home,
@@ -135,7 +140,7 @@ async function bindAccount(
     candidates: [...(candidates ?? [name])],
     applied: true,
     globalConfig,
-    launchEnv: await launchEnv(ctx, name),
+    launchEnv: await envDelta(ctx, name),
     overriddenBy: await overriddenBy(ctx, entry.dir),
     ignoredMarkers: ignored,
     warnings: w,
@@ -167,14 +172,20 @@ async function bindList(
  * All inputs are explicit; nothing is read from the process.
  */
 export function resolve(inputs: Inputs, opts: ResolveOptions = {}): Promise<ResolveResult> {
-  return guarded(() => resolveImpl(inputs, opts));
+  return guarded(() => resolveIn(new Ctx(inputs), opts));
 }
 
-async function resolveImpl(inputs: Inputs, opts: ResolveOptions): Promise<ResolveResult> {
-  const ctx = new Ctx(inputs);
+/** `resolve` on a context, which is left with the environment after step 0 (internal). */
+export async function resolveIn(ctx: Ctx, opts: ResolveOptions): Promise<ResolveResult> {
+  const r = await decide(ctx, opts);
+  sortWarnings(r.warnings);
+  return r;
+}
+
+async function decide(ctx: Ctx, opts: ResolveOptions): Promise<ResolveResult> {
   const { P, fs } = ctx;
   const warnings: Warning[] = [];
-  const env: Record<string, string | undefined> = { ...inputs.env };
+  const env: Record<string, string | undefined> = { ...ctx.inputs.env };
   for (const k of ["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_MULTI_ACCOUNT", "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE"]) {
     if (env[k] === "") {
       delete env[k];
@@ -184,7 +195,9 @@ async function resolveImpl(inputs: Inputs, opts: ResolveOptions): Promise<Resolv
   if (opts.ignoreHookEnv && env["CLAUDE_CODE_MULTI_ACCOUNT_SOURCE"] === "hook") {
     delete env["CLAUDE_CODE_MULTI_ACCOUNT"];
     delete env["CLAUDE_CONFIG_DIR"];
+    ctx.hookDropped = true;
   }
+  ctx.env = env;
   const M = env["CLAUDE_CODE_MULTI_ACCOUNT"];
   const V = env["CLAUDE_CONFIG_DIR"];
   if (M !== undefined && !validReference(M)) {
@@ -224,13 +237,19 @@ async function resolveImpl(inputs: Inputs, opts: ResolveOptions): Promise<Resolv
         launchEnv: null,
         overriddenBy: await overriddenBy(ctx, V),
         ignoredMarkers: [],
-        warnings: w,
+        warnings: [...w, ...(await redirectWarnings(ctx, V))],
       };
     }
     const r = await bindAccount(ctx, m.account, "config-dir", null, [], [], null);
     const check = globalConfig === null ? "fine" : await checkLogin(ctx, (await ctx.entry(m.account)) as Entry, globalConfig);
+    // the change has to lead to the global config that the value leads to (A4 Result)
+    let launchEnv = r.launchEnv as LaunchEnv;
+    if (globalConfig !== null && (await ctx.key(await configAfter(ctx, launchEnv))) !== (await ctx.key(globalConfig))) {
+      launchEnv = await keptDelta(ctx, m.account, V);
+    }
     return {
       ...r,
+      launchEnv,
       configDir: V,
       canonical: m.canonical,
       reason: m.reason,
@@ -255,12 +274,28 @@ async function resolveImpl(inputs: Inputs, opts: ResolveOptions): Promise<Resolv
   return walk(ctx, opts, warnings);
 }
 
+/** The global config that Claude Code reads once a change to start an account is made. */
+async function configAfter(ctx: Ctx, d: LaunchEnv): Promise<string> {
+  const dir = d.set["CLAUDE_CONFIG_DIR"];
+  return dir === undefined ? ctx.ownGlobalConfigPath("default") : ctx.globalConfigForHome(dir);
+}
+
 async function walk(ctx: Ctx, opts: ResolveOptions, warnings: Warning[]): Promise<ResolveResult> {
   const { P, fs } = ctx;
+  const cwd = ctx.inputs.cwd;
+  if (cwd === null) {
+    // a deleted working directory: markers and claims cannot be looked up
+    await ctx.claimsKnown();
+    if ((await ctx.counted()).length > 1) {
+      throw new MultiAccountError("CWD_UNAVAILABLE", "the working directory is gone, so which account it belongs to is not known");
+    }
+    const gone: Warning = { code: "CWD_UNAVAILABLE", message: "the working directory is gone, so which account it belongs to is not known" };
+    return bindAccount(ctx, "default", "default", null, [...warnings, gone], [], null);
+  }
   const levels: string[] = [];
   const ceilings = (opts.ceilingDirs ?? []).map((c) => P.normalize(c));
   const same = (a: string, b: string): boolean => (fs.caseInsensitive ? fold(a) === fold(b) : a === b);
-  for (let cur: string | null = P.normalize(ctx.inputs.cwd); cur !== null; cur = P.parent(cur)) {
+  for (let cur: string | null = P.normalize(cwd); cur !== null; cur = P.parent(cur)) {
     levels.push(cur);
     if (ceilings.some((c) => same(cur as string, c))) break;
   }
@@ -323,6 +358,7 @@ async function walk(ctx: Ctx, opts: ResolveOptions, warnings: Warning[]): Promis
     }
 
     if (claims === undefined) {
+      await ctx.claimsKnown();
       const okEntries = (await ctx.accounts()).entries.filter((e) => e.state === "ok");
       for (const e of okEntries) {
         const s = await ctx.specFor(e);

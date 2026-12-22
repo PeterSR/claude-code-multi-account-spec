@@ -1,6 +1,6 @@
 import { Ctx, isObject } from "./ctx.js";
 import { guarded } from "./errors.js";
-import type { Inputs, Login, ResolveResult } from "./types.js";
+import type { AccountArg, Inputs, Login, ResolveResult } from "./types.js";
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 
@@ -24,18 +24,19 @@ export async function loginAt(ctx: Ctx, globalConfig: string): Promise<Login | n
 }
 
 /**
- * `login(name)`: who is signed in to an account, by Claude Code's own ids (B2). Null when nobody is or it uses an
+ * `login(account)`: who is signed in to an account, by Claude Code's own ids (B2). Null when nobody is or it uses an
  * API key. Compare logins, not names: a name is only a local alias.
  */
-export function login(inputs: Inputs, name: string): Promise<Login | null> {
+export function login(inputs: Inputs, account: AccountArg): Promise<Login | null> {
+  if (typeof account === "object") return loginFor(inputs, account);
   return guarded(async () => {
     const ctx = new Ctx(inputs);
-    const a = await ctx.gate(name);
+    const a = await ctx.gate(account);
     return loginAt(ctx, await ctx.globalConfigPath(a.name));
   });
 }
 
 /** `loginFor(resolution)`: as `login`, from the resolution's `globalConfig`. */
-export function loginFor(inputs: Inputs, res: Pick<ResolveResult, "globalConfig">): Promise<Login | null> {
-  return guarded(async () => (res.globalConfig === null ? null : loginAt(new Ctx(inputs), res.globalConfig)));
+export function loginFor(inputs: Inputs, res: Pick<ResolveResult, "globalConfig"> | null): Promise<Login | null> {
+  return guarded(async () => (res === null || res.globalConfig === null ? null : loginAt(new Ctx(inputs), res.globalConfig)));
 }

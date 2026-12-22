@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { mkdirState, removeLink, withLock } from "./atomic.js";
-import { byteCompare, encodeUtf8 } from "./bytes.js";
+import { encodeUtf8 } from "./bytes.js";
 import { Ctx, isObject, isValidName } from "./ctx.js";
 import type { Entry } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
@@ -8,7 +8,7 @@ import { fsCode, isLink } from "./fs.js";
 import { loginAt, loginOf, sameLogin } from "./login.js";
 import { settingsReplaceLogin } from "./env.js";
 import { updateSpecFile } from "./spec-file.js";
-import type { Inputs, Login } from "./types.js";
+import type { AccountKind, Inputs, Login } from "./types.js";
 
 /** The result of `resolveReference`: every entry of `homes` is a reference to one home, its name or else its id. */
 export interface ResolvedReference {
@@ -21,7 +21,7 @@ export interface ResolvedReference {
 export interface Home {
   /** A managed home's id, null for the others: their name cannot change. */
   id: string | null;
-  kind: "managed" | "plain" | "default";
+  kind: Exclude<AccountKind, "custom">;
   /** A reference to it: its first name, or its id when no name leads to it. */
   name: string;
   configDir: string;
@@ -66,27 +66,32 @@ export function resolveReference(inputs: Inputs, ref: string): Promise<ResolvedR
   });
 }
 
-/** `homes()`: every home once with all its names, also managed homes without one (A2). Default first, then by name, then by id. */
+/**
+ * `homes()`: every home once with all its names, also managed homes without one (A2). Default first when it is in use,
+ * then by name, then by id. A directory that Claude Code has not run on is left out. When a directory that has to be
+ * listed for this cannot be, that is `IO_ERROR`.
+ */
 export function homes(inputs: Inputs): Promise<Home[]> {
   return guarded(async () => {
     const ctx = new Ctx(inputs);
+    await ctx.requireListed(ctx.accountDirs());
     const describe = async (e: Entry): Promise<Home> => {
       const gc = await ctx.globalConfigPath(e.name);
       const ok = e.state === "ok";
       return {
         id: e.home,
-        kind: e.home !== null ? "managed" : e.name === "default" ? "default" : "plain",
+        kind: ctx.kindOf(e) as Home["kind"],
         name: e.name,
         configDir: e.dir,
-        aliases: (e.group ?? [e]).filter((m) => m.name !== m.home).map((m) => m.name).sort(byteCompare),
+        aliases: ctx.aliasesOf(e),
         login: ok ? await loginAt(ctx, gc) : null,
         expectedLogin: ok ? await expectedLogin(ctx, e) : null,
         state: e.state,
       };
     };
     const out: Home[] = [];
-    for (const e of (await ctx.accounts()).entries) if (e.rep === null || e.rep === e) out.push(await describe(e));
-    for (const e of await ctx.allHomes()) if (e.name === e.home && e.rep === e) out.push(await describe(e));
+    for (const e of (await ctx.accounts()).entries) if ((e.rep === null || e.rep === e) && (await ctx.counts(e))) out.push(await describe(e));
+    for (const e of await ctx.unnamedHomes()) out.push(await describe(e));
     return out;
   });
 }
@@ -95,7 +100,7 @@ export function homes(inputs: Inputs): Promise<Home[]> {
 
 export async function checkNewName(ctx: Ctx, name: string): Promise<void> {
   if (!isValidName(name)) throw new MultiAccountError("INVALID_NAME", `invalid account name: ${JSON.stringify(name)}`);
-  if (ctx.reserved.includes(name)) throw new MultiAccountError("RESERVED_NAME", `reserved account name: ${name}`);
+  if (name === "default" || ctx.reserved.includes(name)) throw new MultiAccountError("RESERVED_NAME", `reserved account name: ${name}`);
 }
 
 /** The entry that already has a name, null when it is free. */

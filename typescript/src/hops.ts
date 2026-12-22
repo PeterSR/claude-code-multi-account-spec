@@ -1,6 +1,6 @@
 import { mkdirState } from "./atomic.js";
 import { byteCompare, decodeUtf8, encodeUtf8 } from "./bytes.js";
-import { Ctx, isObject, validHomeId } from "./ctx.js";
+import { Ctx, isObject, MAX_JSON_BYTES, validHomeId } from "./ctx.js";
 import type { Entry } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { fsCode } from "./fs.js";
@@ -248,11 +248,12 @@ async function allHops(ctx: Ctx, inputs: Inputs): Promise<StoredHop[]> {
   for (const name of names.filter((n) => HOP_FILE.test(n)).sort(byteCompare)) {
     let data: Uint8Array;
     try {
-      data = await ctx.readBytes(ctx.P.join(dir, name));
+      data = await ctx.readBytes(ctx.P.join(dir, name), [], MAX_JSON_BYTES + 1);
     } catch (e) {
       if (fsCode(e) === "ENOENT") continue;
       throw e;
     }
+    if (data.length > MAX_JSON_BYTES) continue;
     let rec: unknown;
     try {
       rec = JSON.parse(decodeUtf8(data));

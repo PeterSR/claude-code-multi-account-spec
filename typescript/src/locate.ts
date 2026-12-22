@@ -1,5 +1,7 @@
 import { byteCompare, decodeUtf8 } from "./bytes.js";
 import { Ctx, isObject } from "./ctx.js";
+import type { Entry } from "./ctx.js";
+import { chosen } from "./detect.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { projectSlug } from "./project.js";
 import { SESSION_ID } from "./sessionref.js";
@@ -84,18 +86,20 @@ async function scan(ctx: Ctx, path: string, slug: string): Promise<Scan> {
 }
 
 /**
- * `locateSession(id)` (B4): finds a session in every `ok` account (one per alias group, named after its
- * representative). One entry per project folder that holds `<id>.jsonl` as a regular file; folders and
+ * `locateSession(id, accounts?)` (B4): finds a session in every `ok` account that is in use (one per alias group, named
+ * after its representative), or in the accounts given as to `selectAccounts`. One entry per project folder that holds `<id>.jsonl` as a regular file; folders and
  * transcripts that are links are skipped. Newest transcript first, then account, then folder. No match is an
  * empty list. `INVALID_SESSION_ID` for an id that fails the grammar; a transcript that cannot be read is
  * `IO_ERROR`.
  */
-export function locateSession(inputs: Inputs, id: string): Promise<SessionLocation[]> {
+export function locateSession(inputs: Inputs, id: string, accounts?: readonly string[] | null): Promise<SessionLocation[]> {
   return guarded(async () => {
     if (typeof id !== "string" || !SESSION_ID.test(id)) {
       throw new MultiAccountError("INVALID_SESSION_ID", `invalid session id: ${JSON.stringify(id)}`);
     }
-    return (await locateIn(new Ctx(inputs), id)).map((l) => l.loc);
+    const ctx = new Ctx(inputs);
+    const search = accounts == null ? await ctx.counted() : await chosen(ctx, accounts);
+    return (await locateAmong(ctx, id, search)).map((l) => l.loc);
   });
 }
 
@@ -105,18 +109,17 @@ export interface LocatedSession {
   derived: unknown[] | null;
 }
 
-/**
- * `locateSession` on a prepared context, for a valid id. `only` restricts the search to the account of that
- * (representative) name.
- */
-export async function locateIn(ctx: Ctx, id: string, only?: string): Promise<LocatedSession[]> {
+/** `locateSession` in the account of that (representative) name, for a valid id. */
+export async function locateIn(ctx: Ctx, id: string, name: string): Promise<LocatedSession[]> {
+  const search = [...(await ctx.primaries()), ...ctx.lookedUpHomes()];
+  return locateAmong(ctx, id, search.filter((e) => e.name === name));
+}
+
+async function locateAmong(ctx: Ctx, id: string, search: readonly Entry[]): Promise<LocatedSession[]> {
   const { P, fs } = ctx;
   const rows: { ms: number; entry: LocatedSession }[] = [];
-  // a home that no name leads to is found only when asked for
-  const search = [...(await ctx.primaries()), ...(only === undefined ? [] : ctx.unnamedHomes())];
   for (const acct of search) {
     const name = acct.name;
-    if (only !== undefined && name !== only) continue;
     const projects = P.join(await ctx.configHome(name), "projects");
     const hits: { slug: string; path: string; ms: number }[] = [];
     try {

@@ -1,5 +1,5 @@
-import { withFileLock, writeFileAtomic } from "./atomic.js";
-import { Ctx, isObject } from "./ctx.js";
+import { inAccountDir, withFileLock, writeFileAtomic } from "./atomic.js";
+import { Ctx, isObject, MAX_JSON_BYTES } from "./ctx.js";
 import type { Entry } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { identityKey } from "./fs.js";
@@ -32,8 +32,14 @@ export function specFile(inputs: Inputs, name: string): Promise<Record<string, u
 async function writeSpec(ctx: Ctx, e: Entry, next: Spec): Promise<void> {
   const path = specPath(ctx, e);
   if (ctx.validateSpec(next, path).status !== "ok") throw new MultiAccountError("INVALID_ENTRY", "the result is not a valid spec file");
-  await writeFileAtomic(ctx, path, JSON.stringify(next));
+  const text = JSON.stringify(next);
+  if (Buffer.byteLength(text) > MAX_JSON_BYTES) throw new MultiAccountError("INVALID_ENTRY", "the spec file would be too long");
+  await writeFileAtomic(ctx, path, text);
 }
+
+/** `fn` under the lock of the spec file of an account. */
+const lockedSpec = <T>(ctx: Ctx, e: Entry, fn: () => Promise<T>): Promise<T> =>
+  inAccountDir(ctx, e.dir, () => withFileLock(ctx, specPath(ctx, e), fn));
 
 /**
  * `updateSpecFile(name, patch)`: merges keys into the spec file under the lock (A3). A null value deletes a key,
@@ -44,7 +50,7 @@ export function updateSpecFile(inputs: Inputs, name: string, patch: Record<strin
     const ctx = new Ctx(inputs);
     const e = await ctx.gate(name);
     if (!isObject(patch)) throw new MultiAccountError("INVALID_ENTRY", "patch must be an object");
-    return withFileLock(ctx, specPath(ctx, e), async () => {
+    return lockedSpec(ctx, e, async () => {
       const next: Spec = { ...((await readSpec(ctx, e)) ?? { version: 1 }) };
       for (const [k, v] of Object.entries(patch)) {
         if (v === null) delete next[k];
@@ -103,7 +109,7 @@ export function claim(inputs: Inputs, name: string, dir: string): Promise<{ dire
         if (p !== null && (await sameDir(ctx, p, e))) throw new MultiAccountError("CLAIM_CONFLICT", `${o.name} already claims ${e}`, e);
       }
     }
-    return withFileLock(ctx, specPath(ctx, me), async () => {
+    return lockedSpec(ctx, me, async () => {
       const spec = await readSpec(ctx, me);
       const have = await entriesOf(spec);
       for (const x of have) {
@@ -123,7 +129,7 @@ export function unclaim(inputs: Inputs, name: string, dir: string): Promise<{ di
     const ctx = new Ctx(inputs);
     const me = await ctx.gate(name);
     const e = expand(ctx, dir);
-    return withFileLock(ctx, specPath(ctx, me), async () => {
+    return lockedSpec(ctx, me, async () => {
       const spec = await readSpec(ctx, me);
       if (spec === null) return { directories: [] };
       const have = await entriesOf(spec);
