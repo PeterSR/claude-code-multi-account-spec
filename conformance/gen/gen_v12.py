@@ -2,6 +2,7 @@
 from gen_lib import *
 from gen_v5 import *
 import gen_v4 as h4
+from gen_b import CLEARED
 
 # ----- an invalid spec file of the account that was chosen (A3, A4 "The login it is meant for")
 SFW = wl('.claude-work', SF)
@@ -53,8 +54,7 @@ def settings(id, desc, text, over, env=None, clear=False):
     """text is that of the file. What applies is the same for env, which also has the variables of the process."""
     change = go_dir(wl('.claude-work'), 'work')
     if clear:
-        change = {**change, 'unset': sorted(change['unset'] + ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX',
-                                                                'CLAUDE_CODE_USE_FOUNDRY', 'ANTHROPIC_PROFILE'])}
+        change = {**change, 'unset': sorted(change['unset'] + CLEARED)}
     mk('b1-env-settings-' + id, desc, 'B1', op('env', name='work', **({'clearAuthOverrides': True} if clear else {})), ok({**change, 'overriddenBy': over}),
        fs={**plain('work', LG1), SETW: text if isinstance(text, dict) else F(text)}, env=env)
 
@@ -105,3 +105,19 @@ for i, v in (('number', 5), ('true', True), ('null', None), ('object', {})):
            SEEN(BOTH[0], warnings=['CONFIG_DIR_REDIRECTED']))
 detect('redirected-list-empty', 'an empty list is empty', {**DOCS, SETW: F(jd({'env': {'CLAUDE_CONFIG_DIR': []}}))}, SEEN(BOTH[0]))
 detect('redirected-settings-ignored', 'nor in settings that Claude Code ignores', {**DOCS, SETW: F(jd({'apiKeyHelper': 1, 'env': {'CLAUDE_CONFIG_DIR': '/srv/s'}}))}, SEEN(BOTH[0]))
+
+# ----- the other providers (A1). They come after CLAUDE_CODE_USE_FOUNDRY
+AWS, MANTLE, GCLOUD = 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD'
+for i, k in (('aws', AWS), ('mantle', MANTLE), ('google-cloud', GCLOUD)):
+    settings('provider-' + i, 'this provider replaces the login', jd({'env': {k: 1}}), [k])
+    settings('provider-' + i + '-variable', 'also from the environment', '{}', [k], env={k: ' Yes '})
+    settings('provider-' + i + '-off', 'when it is on', jd({'env': {k: '0'}}), [], env={k: '1'})
+EVERY = {k: '1' for k in (GCLOUD, 'ANTHROPIC_PROFILE', MANTLE, AWS, 'CLAUDE_CODE_USE_FOUNDRY')}
+settings('providers-order', 'the fixed order', '{}', ['CLAUDE_CODE_USE_FOUNDRY', AWS, MANTLE, GCLOUD, 'ANTHROPIC_PROFILE'], env=EVERY)
+settings('providers-clear', 'they are cleared like the others', '{}', [], env=EVERY, clear=True)
+settings('gateway', 'a gateway needs a token as well, and that is what replaces the login', jd({'env': {'CLAUDE_CODE_USE_GATEWAY': '1'}}), [], env={'ANTHROPIC_BASE_URL': 'https://gw.example'})
+AWS_ON = F(jd({'env': {AWS: '1'}}))
+h4.res('a4-login-replaced-by-provider', 'the login is not compared', {**MEANT, SETW: AWS_ON}, 'work', 'marker-file', cwd=P4, over={**MK4, 'overriddenBy': [AWS]})
+start('provider', 'the caller is told', 'work', 'env', GO_WORK, {**DOCS, SETW: AWS_ON}, env=env(name='work'), over=[AWS])
+h3.lmark('b5-login-replaced-provider', 'the limit is not the login\'s', {**h3.lf('work'), h3.SET: AWS_ON},
+         expectFs={h3.OWN: {'contentJson': {'version': 1, 'limits': [h3.LS]}}, h3.LFILE: None})
