@@ -1,65 +1,325 @@
-# claude-code-multi-account-spec/go
+# Go library for several Claude Code accounts
 
-Go library for version 0.4.0 of the
-[Claude Code multi account spec](https://github.com/PeterSR/claude-code-multi-account-spec): where
-several Claude Code accounts live on one machine (`~/.claude-<name>`), which one applies in a
-directory, and building blocks such as session lookup, handover between accounts, the active slot
-and limit records. Go 1.25 or newer, standard library only.
+Some people have two Claude Code accounts on one machine, `~/.claude` and `~/.claude-work`. This package finds them, starts
+Claude Code as the right one, and finds the sessions of all of them. With one account the same code works, and nothing has to be
+set up.
 
 ```sh
-go get github.com/PeterSR/claude-code-multi-account-spec/go@v0.4.0
+go get github.com/PeterSR/claude-code-multi-account-spec/go@latest
 ```
 
+Go 1.25 or newer, standard library only. The import path ends in `go` and the package is named `multiaccount`:
+
 ```go
-package main
+import multiaccount "github.com/PeterSR/claude-code-multi-account-spec/go"
+```
 
-import (
-	"fmt"
+Every example below is the body of a function that returns an error, and `in` is what the program knows about the machine:
 
-	multiaccount "github.com/PeterSR/claude-code-multi-account-spec/go"
-)
-
-func main() {
-	in, err := multiaccount.FromProcess()
-	if err != nil {
-		panic(err)
-	}
-	res, err := multiaccount.Resolve(in, multiaccount.ResolveOptions{})
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println(*res.Account, *res.ConfigDir)
-
-	hits, err := multiaccount.LocateSession(in, "4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10")
-	if err != nil {
-		panic(err)
-	}
-	for _, h := range hits {
-		fmt.Println(h.Account, h.ConfigDir, h.Status) // Account is empty for a directory without a name
-	}
-
-	// hop a session to another account, keeping its id, and record the hop (B8)
-	plan, err := multiaccount.PlanMove(in, "work:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10", "personal")
-	if err != nil {
-		fmt.Println(err) // for example SESSION_NOT_FOUND
-		return
-	}
-	fmt.Println(plan.TargetHolds, plan.CrossesOrg, plan.Resume.Args)
+<!-- example: inputs -->
+```go
+in, err := multiaccount.FromProcess()
+if err != nil {
+	return err
 }
 ```
 
-`Detect` gives every account with a `Label` to show, `AllSessions` every session of every account, and `AccountOfFile` the account that a
-transcript belongs to.
+## The three usual jobs
 
-`MoveSession(in, ref, to, MoveOptions{})` performs the hop, `HopsOf` reads the records and `Ancestors` walks
-a session back through hops and `derived-from` records.
+### List the accounts
 
-Every operation takes an `Inputs` value (environment, working directory, home, platform,
-filesystem, clock, process table), so it can run against the in-memory filesystem in tests.
-`FromProcess` fills it from the running process. The full list of operations is in the spec and in
-[PARITY.md](../PARITY.md).
+<!-- example: list -->
+```go
+claude, err := multiaccount.Detect(in, multiaccount.DetectOptions{})
+if err != nil {
+	return err // CLAUDE_NOT_FOUND: Claude Code has not been used here
+}
+for _, account := range claude.Accounts {
+	fmt.Println(account.Label, account.ConfigDir)
+}
+for _, gone := range claude.Unavailable {
+	fmt.Println(gone.Label, "cannot be read:", gone.State)
+}
+```
 
-For a ready-made switcher and launcher built on this library, see
-[claude-code-multi-account](https://github.com/PeterSR/claude-code-multi-account).
+Show `Label` to people. `Unavailable` has accounts that are there but cannot be read, such as one on a drive that is not mounted.
+`Complete` is false when something may be missing. Show both, or the user looks for sessions that you left out.
 
-MIT licensed, see [LICENSE](LICENSE).
+### Start Claude Code
+
+As the account that applies in this directory:
+
+<!-- example: start-here -->
+```go
+launch, err := multiaccount.LaunchEnv(in, multiaccount.ResolveOptions{})
+if err != nil {
+	return err // do not start it: it would run on the wrong account
+}
+cmd := exec.Command("claude")
+cmd.Env = multiaccount.ApplyEnv(in.Platform, os.Environ(), launch.EnvDelta)
+cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+return cmd.Run()
+```
+
+Show `launch.Warnings` to the user. One can say, for example, that an account could not be read and may
+have claimed this directory.
+
+As the account that the user chose:
+
+<!-- example: start-chosen -->
+```go
+accounts, err := multiaccount.SelectAccounts(in, []string{"work"}, multiaccount.DetectOptions{})
+if err != nil {
+	return err // ACCOUNT_NOT_FOUND: there is no such account
+}
+if by := accounts[0].OverriddenBy; len(by) > 0 {
+	fmt.Println("another login is used, because of", by) // such as ANTHROPIC_API_KEY
+}
+cmd := exec.Command("claude")
+cmd.Env = multiaccount.ApplyEnv(in.Platform, os.Environ(), accounts[0].LaunchEnv)
+cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+return cmd.Run()
+```
+
+Always apply the whole change with `ApplyEnv`. Do not set `CLAUDE_CONFIG_DIR` yourself: for `~/.claude` it has to be unset, or
+Claude Code looks signed out.
+
+### Find the sessions of all accounts
+
+<!-- example: sessions -->
+```go
+found, err := multiaccount.AllSessions(in)
+if err != nil {
+	return err
+}
+for _, session := range found.Sessions { // newest first
+	transcript, err := os.ReadFile(session.TranscriptPath)
+	if err != nil {
+		return err
+	}
+	fmt.Println(session.Account, session.ID, bytes.Count(transcript, []byte("\n")))
+}
+for _, path := range found.Unread {
+	fmt.Println("there may be more sessions in", path)
+}
+```
+
+`SessionsForAll(in, in.Cwd)` gives those of one project, and `LocateSession(in, id)` finds one by its id. `Account` is empty for a
+directory without a name. Show `ConfigDir` then.
+
+## Which function do I want?
+
+| You want to | Use |
+|---|---|
+| Know every account on this machine | `Detect` |
+| Know which account this program runs on | `Detect`, field `Current` |
+| Get the accounts that have a name, or those that the user named | `SelectAccounts` |
+| Start Claude Code in this directory | `LaunchEnv`, `ApplyEnv` |
+| Get an account back from a path that you stored | `AccountAt` |
+| Know which account a transcript belongs to | `AccountOfFile` |
+| List sessions | `AllSessions`, `SessionsForAll` |
+| Find one session by its id | `LocateSession` |
+| See how much is used | `UsageFor` |
+| Remember a limit, and pick another account | `MarkLimitedFor`, `NextFrom` |
+| Go on with a session on another account | `PlanMove`, `MoveSession` |
+| Make an account, or tie a directory to one | `Create`, `Claim` |
+
+`Detect` is for everything on the machine. `SelectAccounts` is for accounts with a name.
+[PARITY.md](../PARITY.md) lists every function, and the [reference](../docs/REFERENCE.md#find-an-operation) says exactly what each
+one does.
+
+## Recipes
+
+Look once, then decide. Do not keep a result while you wait for something: the user can switch accounts meanwhile.
+
+### Show the usage of all accounts
+
+<!-- example: usage -->
+```go
+claude, err := multiaccount.Detect(in, multiaccount.DetectOptions{})
+if err != nil {
+	return err
+}
+for _, account := range claude.Accounts {
+	usage, err := multiaccount.UsageFor(in, account)
+	if err != nil {
+		return err
+	}
+	if usage == nil || usage.Windows["five_hour"].Utilization == nil {
+		fmt.Println(account.Label, "unknown")
+		continue
+	}
+	fmt.Println(account.Label, *usage.Windows["five_hour"].Utilization, "percent, old:", usage.Stale)
+}
+```
+
+Run all of it again for each poll, so that new accounts show up. The library asks no server. It gives what Claude Code or another
+tool wrote down last. A tool that has newer numbers shares them with `PublishUsage`. Two accounts with the same `Login` share one
+limit, so do not add them up.
+
+### A status line or a hook
+
+<!-- example: status-line -->
+```go
+claude, err := multiaccount.Detect(in, multiaccount.DetectOptions{NoLogins: true})
+if err != nil {
+	return err
+}
+if claude.Current != nil {
+	fmt.Println(claude.Current.Label)
+}
+```
+
+`NoLogins` skips the files that say who is signed in. Use it for whatever runs often. `Login` and `OverriddenBy` are nil then.
+
+### Store something about an account
+
+Store the `Key` for what belongs to the directory, such as sessions or the user's choice of an account. Store the `Login` for what
+belongs to the person, such as limits. Never store `LaunchEnv`: the right one can change.
+
+<!-- example: store -->
+```go
+accounts, err := multiaccount.SelectAccounts(in, nil, multiaccount.DetectOptions{})
+if err != nil {
+	return err
+}
+if len(accounts) == 0 {
+	return nil
+}
+stored := accounts[len(accounts)-1].Key // write this to your settings
+
+// later, in another run
+account, err := multiaccount.AccountAt(in, stored, multiaccount.DetectOptions{})
+if err != nil {
+	return err
+}
+fmt.Println(account.Label, account.State) // start it with account.LaunchEnv
+```
+
+`State` is `missing` when the directory is not there now. That is no reason to delete what you stored: a drive may not be mounted.
+
+### Put files of your own in every account
+
+For a tool that installs a skill or a command. It leaves out `custom` accounts, which are directories that the user keeps somewhere
+else. On a new machine it takes the place where Claude Code will look.
+
+<!-- example: own-files -->
+```go
+var dirs []string
+claude, err := multiaccount.Detect(in, multiaccount.DetectOptions{NoLogins: true})
+var known *multiaccount.Error
+if errors.As(err, &known) && known.Code == multiaccount.CodeClaudeNotFound {
+	dir, err := multiaccount.CanonicalPath(in, multiaccount.DefaultName)
+	if err != nil {
+		return err
+	}
+	dirs = append(dirs, dir)
+} else if err != nil {
+	return err
+} else {
+	for _, account := range claude.Accounts {
+		if account.Kind != multiaccount.KindCustom {
+			dirs = append(dirs, account.ConfigDir)
+		}
+	}
+}
+fmt.Println(strings.Join(dirs, " "))
+```
+
+[SPEC.md, section 10](../SPEC.md#10-what-a-tool-must-never-do) lists the files that a tool must not copy between accounts.
+
+### React to a limit
+
+A status line gets the limits from Claude Code. Write them down, and every tool on the machine knows:
+
+<!-- example: limit-record -->
+```go
+var payload any
+if err := json.NewDecoder(os.Stdin).Decode(&payload); err != nil {
+	return err
+}
+limits := multiaccount.LimitFromStatusLine(payload, time.Now())
+if len(limits) == 0 {
+	return nil // the usual case, and nothing was read
+}
+claude, err := multiaccount.Detect(in, multiaccount.DetectOptions{})
+if err != nil {
+	return err
+}
+if claude.Current == nil || len(claude.Current.OverriddenBy) > 0 {
+	return nil // an API key was used, so it is not the limit of this login
+}
+for _, limit := range limits {
+	limit.UpdatedBy = "my-tool"
+	if _, err := multiaccount.MarkLimitedFor(in, claude.Current, limit); err != nil {
+		return err
+	}
+	fmt.Println(claude.Current.Label, "is limited until", limit.Until.Year())
+}
+```
+
+Then find another account that has no limit now:
+
+<!-- example: limit-next -->
+```go
+accounts, err := multiaccount.SelectAccounts(in, nil, multiaccount.DetectOptions{NoLogins: true})
+if err != nil {
+	return err
+}
+var names []string
+for _, account := range accounts {
+	names = append(names, account.Name)
+}
+next, err := multiaccount.NextFrom(in, names, "default", time.Now(), "")
+if err != nil {
+	return err
+}
+if next.Account == nil {
+	fmt.Println("every account has a limit")
+} else {
+	fmt.Println("go on with", *next.Account)
+}
+```
+
+With one account that is not limited, the answer is that account.
+
+### Go on with a session on another account
+
+<!-- example: move -->
+```go
+session := "default:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10"
+plan, err := multiaccount.PlanMove(in, session, "work") // changes nothing
+if err != nil {
+	return err
+}
+if plan.CrossesOrg != multiaccount.TriFalse {
+	return errors.New("ask the user: the admins of the other organization can read it")
+}
+moved, err := multiaccount.MoveSession(in, session, "work", multiaccount.MoveOptions{})
+if err != nil {
+	return err // SESSION_LIVE: it still runs
+}
+accounts, err := multiaccount.SelectAccounts(in, []string{"work"}, multiaccount.DetectOptions{})
+if err != nil {
+	return err
+}
+cmd := exec.Command("claude", moved.Resume.Args...)
+if moved.Resume.Cwd != nil {
+	cmd.Dir = *moved.Resume.Cwd
+}
+cmd.Env = multiaccount.ApplyEnv(in.Platform, os.Environ(), accounts[0].LaunchEnv)
+cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+return cmd.Run()
+```
+
+The original stays where it was.
+
+## Only in Go
+
+- **Errors** are `*multiaccount.Error`, with a `Code` such as `multiaccount.CodeAccountNotFound`. Use `errors.As`.
+- **Two functions instead of one.** `Usage(in, "work")` takes a name, and `UsageFor(in, account)` an account from `Detect`. Prefer the
+  second. It also works for an account without a name.
+- **Tests.** `Inputs` is a plain struct. Take that of `FromProcess` and replace `Home`, `Cwd` and `Env`, and your test does not see
+  the accounts of the person who runs it.
+
+[MIT](LICENSE)
