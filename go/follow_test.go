@@ -145,6 +145,8 @@ func switchChangesNothing(t *testing.T, platform string) {
 	run := rand.New(rand.NewPCG(3, 4)).Perm(machines)
 	if os.Getenv("MULTIACCOUNT_LONG") == "" {
 		run = run[:150]
+	} else {
+		run = run[:4000] // all of them take many minutes
 	}
 	load := func(fs map[string]MemEntry) *MemFS {
 		mem := NewMemFS(platform, in.CaseInsensitive, time.Unix(0, 0))
