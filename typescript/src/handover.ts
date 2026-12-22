@@ -185,7 +185,7 @@ async function spellAs(ctx: Ctx, l: Layout, src: HomeSurvey): Promise<Map<string
 
 /** Two project folders of the source are one in the destination, which cannot hold both. */
 const oneFolder = (path: string, other: string): MultiAccountError =>
-  new MultiAccountError("DESTINATION_BLOCKED", `${path} is the same folder as "${other}" there, and the source has the session in both`, path);
+  new MultiAccountError("DESTINATION_BLOCKED", `${path} is the same folder as "${other}" there, and the source has the session in both: one of the two in the source has to be renamed or removed first`, path);
 
 /**
  * Looks at the source and then at the destination (B4). What cannot be looked at is IO_ERROR when a handover could
@@ -228,6 +228,52 @@ async function requireRemovable(ctx: Ctx, path: string): Promise<void> {
   for (const n of names) await requireRemovable(ctx, ctx.P.join(path, n));
 }
 
+/** Gives the next bytes of a content, at most `max` of them, and none at its end. */
+export type Reader = (max: number) => Promise<Uint8Array>;
+
+/** Whether one content begins the other. Both are read in pieces, since transcripts can be large. */
+export async function isPrefix(old: Reader, longer: Reader): Promise<boolean> {
+  for (;;) {
+    let left = await old(65536);
+    if (left.length === 0) return true;
+    while (left.length > 0) {
+      const piece = await longer(left.length);
+      if (piece.length === 0 || Buffer.compare(piece, left.subarray(0, piece.length)) !== 0) return false;
+      left = left.subarray(piece.length);
+    }
+  }
+}
+
+/** `isPrefix` of two files. A failure is IO_ERROR naming the file. */
+async function isPrefixFile(ctx: Ctx, old: string, longer: string): Promise<boolean> {
+  const open = async (p: string): Promise<{ read: Reader; close: () => Promise<void> }> => {
+    let h: FsHandle;
+    try {
+      h = await ctx.fs.open(p, ["RDONLY", "NONBLOCK", "NOFOLLOW"]);
+    } catch (e) {
+      throw ioError("open", p, e);
+    }
+    return {
+      read: (max) =>
+        h.read(max).catch((e: unknown) => {
+          throw ioError("read", p, e);
+        }),
+      close: () => h.close(),
+    };
+  };
+  const b = await open(longer);
+  try {
+    const a = await open(old);
+    try {
+      return await isPrefix(a.read, b.read);
+    } finally {
+      await a.close();
+    }
+  } finally {
+    await b.close();
+  }
+}
+
 export type TargetHolds = "none" | "prefix" | "diverged" | "other";
 
 /**
@@ -243,8 +289,7 @@ export async function fastForwardState(ctx: Ctx, id: string, sv: HandoverSurvey)
     if (!has(sv.dst, rel, "file")) continue;
     pairs++;
     const [sp, dp] = [at(ctx, sv.src.root, rel), at(ctx, sv.dst.root, rel)];
-    const [sb, db] = [await ctx.readBytes(sp, ["NOFOLLOW"]), await ctx.readBytes(dp, ["NOFOLLOW"])];
-    if (db.length > sb.length || Buffer.compare(sb.subarray(0, db.length), db) !== 0) return { holds: "diverged", path: dp };
+    if (!(await isPrefixFile(ctx, dp, sp))) return { holds: "diverged", path: dp };
   }
   return { holds: pairs > 0 ? "prefix" : "other", path: null };
 }
@@ -261,7 +306,7 @@ const isTranscript = (rel: string): boolean => rel.startsWith("projects/") && re
 async function swap(
   ctx: Ctx,
   dst: string,
-  old: readonly string[],
+  old: readonly { rel: string; type: string }[],
   built: readonly { rel: string; tmp: string; final: string }[],
   cleanup: () => Promise<void>,
   compare: boolean,
@@ -285,7 +330,7 @@ async function swap(
     return new MultiAccountError("IO_ERROR", `the old copy could not be put back and is in ${kept.join(", ")}: ${cause.message}`, first);
   };
   const last = (a: boolean, b: boolean): number => Number(a) - Number(b);
-  for (const rel of [...old].sort((a, b) => last(isTranscript(a), isTranscript(b)))) {
+  for (const { rel } of [...old].sort((a, b) => last(isTranscript(a.rel), isTranscript(b.rel)))) {
     const p = at(ctx, dst, rel);
     const aside = `${p}.old.${ctx.tempId()}`;
     try {
@@ -298,12 +343,12 @@ async function swap(
   // what was added to an old transcript since it was compared is not to be lost
   for (const s of compare ? steps : []) {
     const b = built.find((x) => x.final === s.from);
-    if (b === undefined || !isTranscript(b.rel)) continue;
+    if (b === undefined || !isTranscript(b.rel) || !old.some((l) => l.rel === b.rel && l.type === "file")) continue;
     let prefix: boolean;
     try {
       prefix = await isPrefixFile(ctx, s.to, b.tmp);
     } catch (e) {
-      throw await undo(e instanceof MultiAccountError ? e : ioError("read", s.to, e));
+      throw await undo(ioError("compare", s.from, e));
     }
     if (!prefix) {
       throw await undo(new MultiAccountError("SESSION_DIVERGED", `${s.from} is not a prefix of the source transcript`, s.from));
@@ -322,43 +367,6 @@ async function swap(
   }
   // they are out of the way, so what cannot be removed does no harm
   for (const s of steps) if (s.aside) await removeAll(ctx, s.to).catch(() => undefined);
-}
-
-/** Whether the content of one file begins the content of another, read in pieces. */
-async function isPrefixFile(ctx: Ctx, short: string, long: string): Promise<boolean> {
-  const open = async (p: string): Promise<FsHandle> => {
-    try {
-      return await ctx.fs.open(p, ["RDONLY", "NONBLOCK", "NOFOLLOW"]);
-    } catch (e) {
-      throw ioError("open", p, e);
-    }
-  };
-  const read = async (h: FsHandle, p: string, max: number): Promise<Uint8Array> => {
-    try {
-      return await h.read(max);
-    } catch (e) {
-      throw ioError("read", p, e);
-    }
-  };
-  const a = await open(short);
-  try {
-    const b = await open(long);
-    try {
-      for (;;) {
-        let left = await read(a, short, 65536);
-        if (left.length === 0) return true;
-        while (left.length > 0) {
-          const piece = await read(b, long, left.length);
-          if (piece.length === 0 || Buffer.compare(piece, left.subarray(0, piece.length)) !== 0) return false;
-          left = left.subarray(piece.length);
-        }
-      }
-    } finally {
-      await b.close();
-    }
-  } finally {
-    await a.close();
-  }
 }
 
 async function handover(inputs: Inputs, id: string, source: string, target: string, opts: HandoverOptions): Promise<HandoverResult> {
@@ -406,7 +414,10 @@ async function handover(inputs: Inputs, id: string, source: string, target: stri
     overwrite = ff.holds === "prefix";
   }
   if (dstLocs.length > 0 && !overwrite) {
-    throw new MultiAccountError("SESSION_EXISTS", `session ${id} exists in ${to}`);
+    throw new MultiAccountError(
+      "SESSION_EXISTS",
+      `session ${id} already exists in ${to}: fastForward goes on when the source continues it, also after an interrupted handover, and overwrite replaces it`,
+    );
   }
   // each is taken away or replaced: all of it or nothing
   for (const { rel } of dstLocs) await requireRemovable(ctx, at(ctx, dst, rel));
@@ -498,6 +509,6 @@ async function handover(inputs: Inputs, id: string, source: string, target: stri
     throw e;
   }
 
-  await swap(ctx, dst, dstLocs.map((l) => l.rel), built, cleanup, opts.fastForward === true && opts.overwrite !== true);
+  await swap(ctx, dst, dstLocs, built, cleanup, opts.fastForward === true && opts.overwrite !== true);
   return { copied: copied.sort(byteCompare), skipped: [...new Set(skipped)].sort(byteCompare) };
 }

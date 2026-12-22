@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { FakeFs, handoverSession, moveSession, MultiAccountError, planMove } from "../src/index.js";
 import type { FakeEntry, Fs, Inputs } from "../src/index.js";
+import { isPrefix } from "../src/handover.js";
+import type { Reader } from "../src/handover.js";
 
 const A = "/home/p/.claude-a";
 const B = "/home/p/.claude-b";
@@ -18,10 +20,8 @@ class TwoDisks {
   stuck = false;
   dead = false;
   failed = false;
-  /** Runs once, when the first file of the source is read. */
-  during: (() => Promise<void>) | undefined;
-  /** Runs before the first rename (0) and after the nth one that was done. */
-  between: ((n: number) => Promise<void>) | undefined;
+  /** Runs before every operation on the destination, except the renames of copies and old copies, which look first. */
+  before: ((op: string, path: string) => Promise<void>) | undefined;
   /** Every rename that was tried, as [from, to] without the config home. */
   readonly log: [string, string][] = [];
   readonly a: FakeFs;
@@ -43,28 +43,24 @@ class TwoDisks {
     const gone = (): void => {
       if (this.failed && this.dead) throw fail("EIO");
     };
+    const event = async (op: string, p: string): Promise<void> => {
+      if (this.before && on(p) === this.b) await this.before(op, p);
+    };
     const dev = (p: string, st: Awaited<ReturnType<FakeFs["lstat"]>>): typeof st => (on(p) === this.b ? { ...st, dev: 2 } : st);
     this.fs = {
       caseInsensitive: false,
-      lstat: async (p) => (gone(), dev(p, await on(p).lstat(p))),
+      lstat: async (p) => (gone(), await event("lstat", p), dev(p, await on(p).lstat(p))),
       stat: async (p) => dev(p, await on(p).stat(p)),
-      readdir: (p) => on(p).readdir(p),
+      readdir: async (p) => (await event("readdir", p), on(p).readdir(p)),
       realpath: (p) => on(p).realpath(p),
       readlink: (p) => on(p).readlink(p),
-      open: async (p, flags, mode) => {
-        const run = this.during;
-        if (run && p.endsWith(".claude-a/projects/P/s-1.jsonl")) {
-          this.during = undefined;
-          await run();
-        }
-        return on(p).open(p, flags, mode);
-      },
-      mkdir: (p, mode) => on(p).mkdir(p, mode),
+      open: async (p, flags, mode) => (await event("open", p), on(p).open(p, flags, mode)),
+      mkdir: async (p, mode) => (await event("mkdir", p), on(p).mkdir(p, mode)),
       symlink: (t, p, kind) => on(p).symlink(t, p, kind),
-      rmdir: async (p) => (gone(), on(p).rmdir(p)),
-      unlink: async (p) => (gone(), on(p).unlink(p)),
+      rmdir: async (p) => (gone(), await event("rmdir", p), on(p).rmdir(p)),
+      unlink: async (p) => (gone(), await event("unlink", p), on(p).unlink(p)),
       rename: async (from, to) => {
-        if (this.log.length === 0) await this.between?.(0);
+        if (!`${from}${to}`.includes(".tmp.") && !from.includes(".old.")) await event("rename", from);
         this.log.push([from.slice(B.length + 1), to.slice(B.length + 1)]);
         if (this.failed && (this.stuck || this.dead)) throw fail("EIO");
         if (--this.renames === 0) {
@@ -72,7 +68,6 @@ class TwoDisks {
           throw fail("EACCES");
         }
         await on(from).rename(from, to);
-        await this.between?.(this.log.length);
       },
     };
   }
@@ -106,24 +101,6 @@ const fails = async (p: Promise<unknown>, code: string, path: string | null): Pr
   const e = await caught(p);
   assert.deepEqual([e?.code, e?.path ?? null], [code, path], e?.message);
 };
-
-test("a session made in the destination during the copy is not replaced", async () => {
-  const a: Files = { "projects/P/s-1.jsonl": text("1\n2\n"), "tasks/s-1/a": text("new") };
-  for (const made of ["projects/P/s-1.jsonl", "tasks/s-1/a"]) {
-    const d = new TwoDisks(false, false, a, {});
-    d.during = async () => {
-      const parts = made.split("/").slice(0, -1);
-      for (let i = 1; i <= parts.length; i++) await d.b.mkdir(`${B}/${parts.slice(0, i).join("/")}`, 0o700).catch(() => undefined);
-      const h = await d.b.open(`${B}/${made}`, ["CREAT_EXCL_WRONLY"]);
-      await h.write(new TextEncoder().encode("theirs"));
-      await h.close();
-    };
-    await fails(handoverSession(d.inputs, id, "a", "b", { overwrite: true }), "SESSION_EXISTS", null);
-    const after = held(d.b, B);
-    assert.equal(after[made], "=theirs");
-    assert.ok(Object.keys(after).length <= 5, JSON.stringify(after));
-  }
-});
 
 describe("a swap that stops", () => {
   const a: Files = {
@@ -230,55 +207,16 @@ test("a swap is undone in reverse", async () => {
   assert.deepEqual(d.log.slice(6), done.map(([from, to]): [string, string] => [to, from]).reverse());
 });
 
-test("a session written in the destination during the copy, where an old one was, is not lost", async () => {
-  const d = new TwoDisks(false, false, source, older);
-  d.during = () => add(d.b, transcript, "theirs\n");
-  await fails(handoverSession(d.inputs, id, "a", "b", { fastForward: true }), "SESSION_DIVERGED", `${B}/${transcript}`);
-  assert.deepEqual(held(d.b, B)[transcript], "=1\ntheirs\n");
-  assert.ok(Object.keys(held(d.b, B)).every((p) => !p.includes(".old.") && !p.includes(".tmp.")));
-});
-
 test("overwrite does not compare", async () => {
   const d = new TwoDisks(false, false, source, older);
-  d.during = () => add(d.b, transcript, "theirs\n");
+  let added = false;
+  d.before = async (op) => {
+    if (added || op !== "open") return;
+    added = true;
+    await add(d.b, transcript, "theirs\n");
+  };
   await handoverSession(d.inputs, id, "a", "b", { overwrite: true });
   assert.equal(held(d.b, B)[transcript], "=1\n2\n");
-});
-
-// not between the look at a location and the rename to it: that moment cannot be closed
-test("a line added to the destination between any two steps of the swap is not lost", async () => {
-  const codes = new Set<string>();
-  for (let n = 0; n <= 6; n++) {
-    const d = new TwoDisks(false, false, source, older);
-    d.between = async (at) => {
-      if (at === n) await add(d.b, transcript, "added\n");
-    };
-    const e = await caught(handoverSession(d.inputs, id, "a", "b", { fastForward: true }));
-    const after = held(d.b, B);
-    assert.ok(Object.values(after).some((c) => c.includes("added\n")), `${n}: ${e?.message} ${JSON.stringify(after)}`);
-    codes.add(e?.code ?? "done");
-    // where it was made after the old one stepped aside, the old one stays beside it and is named
-    if (e?.code === "IO_ERROR") {
-      assert.ok(e.path?.startsWith(`${B}/${transcript}.old.`), e.message);
-      assert.equal(after[(e.path as string).slice(B.length + 1)], "=1\n", `${n}`);
-      assert.equal(after[transcript], "=added\n", `${n}`);
-    }
-  }
-  // before the transcript steps aside it is compared; after that the place is taken
-  assert.deepEqual([...codes].sort(), ["IO_ERROR", "SESSION_DIVERGED", "done"]);
-});
-
-test("a location that cannot be looked at is not renamed back to", async () => {
-  const d = new TwoDisks(false, false, source, older);
-  d.renames = 4; // the first one that comes in
-  const lstat = d.fs.lstat;
-  d.fs.lstat = async (p) => {
-    if (d.failed && p === `${B}/${transcript}`) throw Object.assign(new Error("EACCES"), { code: "EACCES" });
-    return lstat(p);
-  };
-  const e = await caught(handoverSession(d.inputs, id, "a", "b", { fastForward: true }));
-  assert.equal(e?.code, "IO_ERROR");
-  assert.ok(e.path?.startsWith(`${B}/${transcript}.old.`), e.message);
 });
 
 test("every old copy that cannot be put back is named", async () => {
@@ -288,6 +226,130 @@ test("every old copy that cannot be put back is named", async () => {
   const left = Object.keys(held(d.b, B)).filter((p) => /\.old\.[^/]*$/.test(p));
   assert.equal(left.length, 3);
   for (const p of left) assert.ok(e?.message.includes(`${B}/${p}`), e?.message);
+});
+
+// What Claude Code or somebody else makes in the destination while a session is swapped in stays, with the old copy
+// beside it.
+test("a session made in the destination during the copy stays", async () => {
+  const a: Files = { [transcript]: text("1\n2\n"), "tasks/s-1/a": text("new") };
+  const b: Files = { [transcript]: text("1\n"), "tasks/s-1/a": text("old") };
+  for (const opts of [{ overwrite: true }, { fastForward: true }]) {
+    for (const made of [transcript, "tasks/s-1/a"]) {
+      for (const had of [{}, b] as Files[]) {
+        const d = new TwoDisks(false, false, a, had);
+        const location = made.replace(/\/a$/, "");
+        const at = `${B}/${location}`;
+        // when the old one, if any, has stepped aside
+        d.before = async (op, path) => {
+          if (op !== "lstat" || path !== at) return;
+          const now = held(d.b, B);
+          if (location in now || !Object.keys(now).some((p) => p.startsWith(`${location}.tmp.`))) return;
+          const parts = made.split("/");
+          for (let i = 1; i < parts.length; i++) await d.b.mkdir(`${B}/${parts.slice(0, i).join("/")}`, 0o700).catch(() => undefined);
+          await add(d.b, made, "theirs");
+        };
+        const e = await caught(handoverSession(d.inputs, id, "a", "b", opts));
+        const after = held(d.b, B);
+        const context = `${JSON.stringify(opts)} ${made}: ${e?.message} ${JSON.stringify(after)}`;
+        assert.equal(after[made], "=theirs", context);
+        if (Object.keys(had).length === 0) {
+          assert.deepEqual([e?.code, e?.path ?? null], ["SESSION_EXISTS", null], context);
+          assert.ok(Object.keys(after).length <= 5, context);
+          continue;
+        }
+        assert.equal(e?.code, "IO_ERROR", context);
+        const path = e.path as string;
+        assert.ok(path.startsWith(`${at}.old.`) && e.message.includes(path), context);
+        const rel = path.slice(B.length + 1);
+        const old = `=${(had[made] as FakeEntry).content}`;
+        assert.ok(after[rel] === old || after[`${rel}/a`] === old, context);
+        // the other one is back
+        for (const [p, f] of Object.entries(had)) if (p !== made) assert.equal(after[p], `=${f.content}`, context);
+      }
+    }
+  }
+});
+
+test("an old copy goes nowhere unseen", async () => {
+  const d = new TwoDisks(false, false, { [transcript]: text("1\n2\n") }, { [transcript]: text("1\n"), "tasks/s-1/a": text("old") });
+  d.renames = 3; // the copy of the transcript cannot come in
+  const place = `${B}/${transcript}`;
+  d.before = async (op, path) => {
+    if (d.failed && op === "lstat" && path === place) throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+  };
+  const e = await caught(handoverSession(d.inputs, id, "a", "b", { fastForward: true }));
+  assert.equal(e?.code, "IO_ERROR", e?.message);
+  assert.ok(e.path?.startsWith(`${place}.old.`), e.message);
+  const after = held(d.b, B);
+  assert.equal(after["tasks/s-1/a"], "=old");
+  assert.equal(after[(e.path as string).slice(B.length + 1)], "=1\n");
+});
+
+test("a line added to the transcript in the destination before any step is never lost by a fast-forward", async () => {
+  const codes = new Set<string>();
+  // byOpen: by somebody who has the file open, up to where it is compared
+  for (const byOpen of [false, true]) {
+    for (let n = 1; ; n++) {
+      const d = new TwoDisks(
+        false,
+        false,
+        { [transcript]: text("1\n2\n"), "projects/Q/s-1.jsonl": text("q\n"), "tasks/s-1/a": text("new") },
+        { [transcript]: text("1\n"), "tasks/s-1/a": text("old") },
+      );
+      let [seen, added] = [0, false];
+      d.before = async (op, path) => {
+        if (byOpen && op !== "rename" && !(op === "open" && path.includes(".old."))) return;
+        if (++seen !== n) return;
+        added = true;
+        const beside = byOpen ? Object.keys(held(d.b, B)).find((p) => p.startsWith(`${transcript}.old.`)) : undefined;
+        await add(d.b, beside ?? transcript, "theirs\n");
+      };
+      const e = await caught(handoverSession(d.inputs, id, "a", "b", { fastForward: true }));
+      if (!added) {
+        assert.ok(e === null && n >= 3, `after ${n} steps: ${e?.message}`);
+        break;
+      }
+      codes.add(e?.code ?? "done");
+      const after = held(d.b, B);
+      const context = `step ${n}, by open ${byOpen}: ${e?.message} ${JSON.stringify(after)}`;
+      assert.ok(Object.entries(after).some(([p, c]) => p.startsWith(transcript) && c.includes("theirs\n")), context);
+      if (byOpen) {
+        assert.deepEqual([e?.code, e?.path], ["SESSION_DIVERGED", `${B}/${transcript}`], context);
+        assert.equal(after["tasks/s-1/a"], "=old", context);
+        assert.equal(Object.keys(after).length, 7, context);
+      }
+    }
+  }
+  for (const code of ["SESSION_DIVERGED", "IO_ERROR", "done"]) assert.ok(codes.has(code), `not every way was seen: ${[...codes].join(" ")}`);
+});
+
+test("transcripts are compared in pieces, whatever a read gives", async () => {
+  // gives half of what is asked for
+  const half = (s: string): Reader => {
+    let at = 0;
+    return async (max) => {
+      const piece = Buffer.from(s.slice(at, at + Math.ceil(max / 2)));
+      at += piece.length;
+      return piece;
+    };
+  };
+  const size = 65536;
+  const long = "0123456789abcdef".repeat((3 * size) / 16);
+  const cases: [string, string, boolean][] = [
+    ["", "", true],
+    ["", "a", true],
+    ["a", "", false],
+    [long, long, true],
+    [long, `${long}x`, true],
+    [`${long}x`, long, false],
+    [long.slice(0, size), long, true],
+    [long.slice(0, size + 1), long.slice(0, size), false],
+    [`${long.slice(0, size)}x`, long, false],
+    [`${long.slice(0, -1)}x`, long, false],
+  ];
+  for (const [old, longer, want] of cases) assert.equal(await isPrefix(half(old), half(longer)), want, `${old.length}, ${longer.length}`);
+  const failing: Reader = () => Promise.reject(new Error("timeout"));
+  await assert.rejects(isPrefix(failing, half(long)), /timeout/);
 });
 
 // A small seeded generator, so that a failure can be repeated.
