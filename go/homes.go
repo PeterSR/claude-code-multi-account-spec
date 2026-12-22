@@ -505,7 +505,7 @@ func (w *world) writeAliasFile(id, name string) error {
 	}
 	f, err := w.fs.Open(path, OpenCreateExcl, 0o600)
 	if err != nil {
-		return err
+		return inUse(err, path, name)
 	}
 	if _, err = io.WriteString(f, id+"\n"); err == nil {
 		err = f.Sync()
@@ -524,7 +524,31 @@ func (w *world) writeAlias(id, dir, name string) error {
 	if w.usesAliasFiles() {
 		return w.writeAliasFile(id, name)
 	}
-	return w.fs.Symlink(dir, w.entryPath(name), LinkDir)
+	return w.linkEntry(dir, name)
+}
+
+// linkEntry makes the link ~/.claude-<name>. When somebody took the name since it was looked for, it is in use.
+func (w *world) linkEntry(dir, name string) error {
+	p := w.entryPath(name)
+	return inUse(w.fs.Symlink(dir, p, LinkDir), p, name)
+}
+
+func inUse(err error, path, name string) error {
+	if isErrno(err, EEXIST) {
+		return newError(CodeAccountExists, path, "%q is in use", name)
+	}
+	return err
+}
+
+// nameHome is writeAlias with, on macOS, the link beside the alias file. It makes both or none.
+func (w *world) nameHome(id, dir, name string, link bool) error {
+	err := w.writeAlias(id, dir, name)
+	if err == nil && link {
+		if err = w.linkEntry(dir, name); err != nil {
+			_ = w.fs.Unlink(w.aliasFile(name))
+		}
+	}
+	return err
 }
 
 // dropLink removes the link of an alias, and nothing else: a real directory is never touched.
@@ -677,18 +701,12 @@ func AddAlias(in Inputs, ref, alias string, opts AliasOptions) (res *AliasResult
 		return a, home, func() error {
 			have := w.account(alias)
 			if link && have != nil && have.home == a.home && have.file && !hasEntryLink(w, alias) {
-				return w.fs.Symlink(home, w.entryPath(alias), LinkDir)
+				return w.linkEntry(home, alias)
 			}
 			if err := w.free(alias); err != nil {
 				return err
 			}
-			if err := w.writeAlias(a.home, home, alias); err != nil {
-				return err
-			}
-			if link {
-				return w.fs.Symlink(home, w.entryPath(alias), LinkDir)
-			}
-			return nil
+			return w.nameHome(a.home, home, alias, link)
 		}, nil
 	})
 }
@@ -753,13 +771,8 @@ func RenameAlias(in Inputs, old, name string) (res *AliasResult, err error) {
 				return err
 			}
 			link := w.usesAliasFiles() && hasEntryLink(w, old)
-			if err := w.writeAlias(a.home, a.dir, name); err != nil {
+			if err := w.nameHome(a.home, a.dir, name, link); err != nil {
 				return err
-			}
-			if link {
-				if err := w.fs.Symlink(a.dir, w.entryPath(name), LinkDir); err != nil {
-					return err
-				}
 			}
 			return w.dropAlias(a)
 		}, nil

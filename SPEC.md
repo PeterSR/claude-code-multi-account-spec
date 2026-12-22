@@ -690,7 +690,8 @@ entry. On macOS an alias file blocks it too. Logging in is left to `claude` itse
 - They check the reference or alias first, then that the home is managed, then the new name. The rest is only checked under the lock,
   after these have been checked again there (A3). So of two `removeAlias` for the last two names, one is `LAST_ALIAS`. The lock
   is beside the homes directory that holds the home, and is left out when that directory is gone. `create` and `adopt` need no
-  lock, since making a link or file fails when the name is taken.
+  lock for the name, since making a link or file fails when it is taken. That is `ACCOUNT_EXISTS` in all four, also when somebody took the
+  name after it was looked for.
 - A new name is checked as in `create`: `INVALID_NAME`, `RESERVED_NAME`, `ACCOUNT_EXISTS`.
 - Removing the last name of a home that exists is `LAST_ALIAS`. A name whose home is gone can be removed.
 - An alias that `~/.claude` goes through (B7) cannot be renamed or removed: `SLOT_STATE`. Activate the account again first, which
@@ -853,17 +854,29 @@ Every file the spec defines is written like this:
 
 1. Take a lock directory `<file>.lock` using the layout `proper-lockfile` uses (which Claude Code
    uses): `mkdir <file>.lock`; a lock whose mtime is more than 10 s old is stale and may be taken
-   over by removing it and trying `mkdir` once more. Read, modify and write under the lock, then
+   over (below). Read, modify and write under the lock, then
    remove the lock, also on error. The lock is named after the path as the spec names it (for
    example `<account>/.claude-code-multi-account-state.json.lock`), never after a link target, so every
    conforming tool locks the same name for the same file. A tool that resolves links first (such
    as `proper-lockfile` itself) does not exclude us on a symlinked file. The spec does not
    prescribe a retry policy: an implementation MAY retry while the lock is held, but MUST bound
-   the retries (by count or time), and giving up is the error `LOCK_BUSY`. A lost race when taking
-   over a stale lock is also `LOCK_BUSY`, never a raw `EEXIST`. Release removes the lock
+   the retries (by count or time), and giving up is the error `LOCK_BUSY`. The bound is for the whole operation, not
+   for each lock that it takes. Release removes the lock
    unconditionally, so an operation that outlives the stale window can remove a lock someone else
    took over; the operations here are short and this is accepted. A lock that cannot be removed is not an error: the operation
    has the result it would have had, and the lock is stale after 10 s.
+
+   **Taking over a stale lock** has a lock of its own, `<lock>.takeover`. Without it two that see the same stale lock can
+   both go on: the second removes the fresh lock of the first.
+   1. `mkdir <lock>.takeover`. When it is there already, it is `LOCK_BUSY` (path: the lock). When it is itself more than 10 s old, it is
+      removed first, so that a later try can go on.
+   2. Look at the age of the lock again. When it is gone or no longer stale, it is `LOCK_BUSY`.
+   3. Remove the lock, where one that is gone is fine, and `mkdir` it once more. When somebody else was faster, it is `LOCK_BUSY`, never a
+      raw `EEXIST`.
+   4. Remove `<lock>.takeover`, also on error.
+
+   Wherever it is `LOCK_BUSY` here, the retries above go on. What remains: a takeover that was killed, or stood still for more than 10 s
+   between two of these steps, leaves the same race for its own directory. `adopt` therefore also checks what it has moved (B7).
 2. If the path is a symlink, read it once and write to its target (one hop), as Claude Code does.
    Never replace the link itself. A link whose target is missing counts as an absent file and is
    written through. The account's spec file is the exception: there such a link is invalid (above), so its writers refuse.
@@ -881,13 +894,25 @@ holds for every operation that takes a lock: that of a file (this section), of t
 
 - Once it has the lock, it looks again at everything it decides on: what a reference leads to, who is signed in, which names there are,
   what other accounts claim, the state of the slot, what is at the places it writes to or moves.
+- **A lock in `~/.claude` needs the slot lock too.** `~/.claude` can be a link, and `activate` and `adopt` make another directory of it
+  while its path stays the same. The lock, the file that is read and the file that is written would then be in different homes. So an
+  operation whose lock is in `~/.claude`, by that path or by another one of the same directory (device and inode), takes
+  `~/.claude-slot.lock` (B7) first and the lock of its file second, holds both, and releases them in the other order. These are the
+  writers of the spec file, and of the state file in the account's directory (B5). The order is always the slot first, and `adopt` and
+  `activate` take no other lock, so nobody waits in a circle.
 - It makes all its checks again on that, in their order and with their errors. Nothing that was read before the lock is used any more,
   a listing or the time of the clock included.
 - The checks are also made before the lock, so that an operation that must fail does not wait or write. That look can fall in the middle of
-  somebody else's change and give an error that fits only this moment, such as `SLOT_CONFLICT` for the second of two `adopt`. Nothing is
-  changed then, and the same call gives the right answer afterwards.
+  somebody else's change and give an error that fits only this moment. Nothing is changed then, and the same call gives the right answer
+  afterwards. `adopt` and `activate` do not leave it at that, since the user would be told to repair a slot that is only being
+  switched: when their first look fails, they take the lock all the same and look again, and that error counts. `SLOT_UNSUPPORTED`,
+  `INVALID_NAME` and `RESERVED_NAME` are the same at any moment and are given at once. When somebody else keeps the lock it is `LOCK_BUSY`, and
+  when it cannot be made for another reason, such as a home directory that is not writable, it is the error of the first look.
+- `~/.claude` that has to be made for a file in it (2 above) is made after the first look and after the slot lock, and before the lock
+  of the file, which is in it. The second look finds it.
 - When what it sees now belongs under another lock, it releases this one and starts again. That happens when the reference leads to
-  another home or somebody else is signed in. An implementation MUST bound how often. Giving up is `LOCK_BUSY` (path: the last lock).
+  another home or somebody else is signed in. Another lock is one in another directory. Comparing the paths is enough only because
+  of the slot lock above. An operation starts at most 10 times. Then it is `LOCK_BUSY` (path: the last lock).
 
 `create`, `publishUsage` and the hop records of `moveSession` decide nothing under a lock: they make what must not be there yet, or replace a
 whole file.
@@ -2025,7 +2050,11 @@ effort, this narrows the window; it does not close it.
   It MUST verify that links can be created before moving anything (a failed probe is `SLOT_UNSUPPORTED` on Windows and
   `IO_ERROR` elsewhere) and roll back every
   step if a later one fails, never over something that is there by then. What cannot go back makes it `IO_ERROR` (path: where it is
-  now, the directory before the global config), and the message names every such place and where it belongs. Without a
+  now, the directory before the global config), and the message names every such place and where it belongs.
+  It MUST look at what it has moved: after the first move the new home has to be a directory and not a link, and before the second
+  `~/.claude.json` has to be a regular file still and nothing may be in its new place. Else it undoes what it did, and it is `SLOT_STATE`, or
+  `SLOT_CONFLICT` for the last. It is `SLOT_STATE` too when something is where one of the two links has to go. When it stood still for longer than its lock lasts, somebody else may have finished an `adopt`
+  meanwhile. Both would then be links into the new home, and the second move would replace the real global config. Without a
   `~/.claude.json` the link is created dangling, which is `managed`.
 - `activate(name, {force, exemptPids})` re-points a managed slot. Checks in order: `SLOT_UNSUPPORTED`,
   `INVALID_NAME`, the account gate for the target, `SLOT_STATE` (the slot is not `managed`),
@@ -2348,6 +2377,9 @@ elsewhere are not looked for. A program that is started on one still finds it, a
 - A2, A3, B5, B7: fixed: loss of data. Operations that take a lock decided on what they had seen before they got it. Two `adopt` at the same
   time could destroy `~/.claude.json`, and `activate` could overlook a session. This is older than v0.5.0. Two alias operations could take
   the last name of a home away. Now they look again under the lock.
+- A3, B7: fixed: loss of data. A change to the spec file of `default` while the slot was switched could replace that of another
+  account. It takes the slot lock too now. Two that took over one stale lock could both go on. Now that has a lock of its own, and `adopt`
+  checks what it has moved. All tools on a machine need this version for it to hold.
 - B7: `activate` that fails halfway puts the first link back. `adopt` that cannot undo everything says where the data is.
 - B8: `sourceStatus` and `targetStatus` are at least `unknown` when the records of sessions cannot be read.
 - A2: `renameAlias` and `removeAlias` say `IO_ERROR` when they cannot see whether another name goes through the one that goes. An entry

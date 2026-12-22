@@ -301,10 +301,15 @@ given value, key order irrelevant). Paths not listed are not checked, except for
   0 to 59.
 - **Locks and atomic writes** (A3 file safety rules) as used by `create`, `mark_limited`,
   `clear_limited` and the slot ops. `lock(file)`: `mkdir <file>.lock` (mode 0700). If it exists and
-  its `mtime` is more than 10 seconds before `now`, `rmdir` it and `mkdir` once more; any other
+  its `mtime` is more than 10 seconds before `now`, take it over: `mkdir <file>.lock.takeover`; `lstat` the lock again; `rmdir` it and `mkdir`
+  it once more; `rmdir` the takeover directory, also on error. If the takeover directory exists, remove it when it is more than 10 seconds
+  old, and fail with `LOCK_BUSY` either way. Any other
   `EEXIST`, including a lost race on that second `mkdir`, fails with error code `LOCK_BUSY` (path =
-  the lock). With the lock held, the operation makes all its checks again on a fresh look (A3), and what this file calls "under the
-  lock" follows. A case cannot show the difference, since nothing changes meanwhile.
+  the lock, never the takeover directory). When the lock is in `join(home, ".claude")` or in a directory with the same `dev` and `ino`, first
+  `lock(join(home, ".claude-slot"))`, released last. With the lock held, the operation makes all its checks again on a fresh look (A3), and what this file calls "under the
+  lock" follows. When the first checks of `adopt` or `activate` fail with anything but `SLOT_UNSUPPORTED`, `INVALID_NAME` or `RESERVED_NAME`, they go on
+  to the lock and check again, so a fresh lock is `LOCK_BUSY` and comes before those errors. A lock that cannot be made for another reason
+  gives the error of the first checks. A case cannot show the difference, since nothing changes meanwhile.
   The fake clock never advances, so there is no waiting: the suite pins immediate
   `LOCK_BUSY`, while real implementations MAY retry a bounded number of times first. The lock is
   named after the path as the spec names it (`<file>.lock`), not after a link target. Under the
