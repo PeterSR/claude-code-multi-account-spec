@@ -170,7 +170,7 @@ func Adopt(in Inputs, name string, opts SlotOptions) (res *SlotInfo, err error) 
 	defer func() { err = ioErr(err) }()
 	err = locked(in, func(w *world) (planned, error) {
 		had, err := w.adoptable(name)
-		return planned{w.slotLock(), func() error {
+		return planned{w.slotLockUnless(err), func() error {
 			if err := w.notInUse(w.configHome(DefaultName), opts.Force, opts.ExemptPids, nil); err != nil {
 				return err
 			}
@@ -192,6 +192,14 @@ func Adopt(in Inputs, name string, opts SlotOptions) (res *SlotInfo, err error) 
 }
 
 func (w *world) slotLock() string { return w.p.join(w.in.Home, ".claude-slot.lock") }
+
+// slotLockUnless is the lock of the slot, or "" for an error that would be the same at any other moment.
+func (w *world) slotLockUnless(err error) string {
+	if e, ok := err.(*Error); ok && slices.Contains([]string{CodeSlotUnsupported, CodeInvalidName, CodeReservedName}, e.Code) {
+		return ""
+	}
+	return w.slotLock()
+}
 
 // slotHas says which of ~/.claude and ~/.claude.json are there.
 type slotHas struct{ dir, config bool }
@@ -294,7 +302,21 @@ func (w *world) adopt(name string, had slotHas) error {
 	if err != nil {
 		return err
 	}
+	// What was moved must be what was looked at. When this process stood still for longer than its lock lasts, both can be
+	// links into the home that somebody else has made meanwhile, and moving the second would replace the real file there.
+	if fi, err := w.fs.Lstat(a); err != nil || fi.Type != TypeDir {
+		return fail(changed())
+	}
 	if had.config {
+		if fi, err := w.lookAt(aj); err != nil {
+			return fail(err)
+		} else if fi != nil {
+			inner := w.p.join(l, ".claude.json")
+			return fail(newError(CodeSlotConflict, inner, "both %s and %s exist", j, inner))
+		}
+		if fi, err := w.fs.Lstat(j); err != nil || fi.Type != TypeFile {
+			return fail(changed())
+		}
 		if err := w.fs.Rename(j, aj); err != nil {
 			return fail(err)
 		}
@@ -304,15 +326,21 @@ func (w *world) adopt(name string, had slotHas) error {
 		return fail(err)
 	}
 	named = true
-	if err := w.fs.Symlink(a, l, LinkDir); err != nil {
+	if err := w.fs.Symlink(a, l, LinkDir); isErrno(err, EEXIST) {
+		return fail(changed())
+	} else if err != nil {
 		return fail(err)
 	}
 	linked = true
-	if err := w.fs.Symlink(aj, j, LinkFile); err != nil {
+	if err := w.fs.Symlink(aj, j, LinkFile); isErrno(err, EEXIST) {
+		return fail(changed())
+	} else if err != nil {
 		return fail(err)
 	}
 	return nil
 }
+
+func changed() error { return newError(CodeSlotState, "", "the slot was changed by somebody else") }
 
 // renameBack undoes a rename, never over what somebody has made there in the meantime.
 func (w *world) renameBack(from, to string) error {
@@ -358,7 +386,7 @@ func Activate(in Inputs, name string, opts SlotOptions) (res *SlotInfo, err erro
 	defer func() { err = ioErr(err) }()
 	err = locked(in, func(w *world) (planned, error) {
 		s, home, err := w.activatable(name)
-		return planned{w.slotLock(), func() error {
+		return planned{w.slotLockUnless(err), func() error {
 			if err := w.notInUse(w.configHome(*s.Name), opts.Force, opts.ExemptPids, nil); err != nil {
 				return err
 			}

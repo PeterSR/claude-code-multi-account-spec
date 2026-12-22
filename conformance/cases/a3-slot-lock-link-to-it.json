@@ -1,0 +1,53 @@
+{
+  "id": "a3-slot-lock-link-to-it",
+  "description": "a name that is a link to ~/.claude",
+  "spec": [
+    "A3"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude-x": {
+      "type": "symlink",
+      "target": "/home/p/.claude"
+    },
+    "/home/p/.claude-slot.lock": {
+      "type": "dir",
+      "mtime": "2026-10-06T12:00:00Z"
+    }
+  },
+  "op": {
+    "name": "claim",
+    "args": {
+      "name": "x",
+      "dir": "/srv/b"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "LOCK_BUSY",
+      "path": "/home/p/.claude-slot.lock"
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-slot.lock": {
+      "type": "dir"
+    },
+    "/home/p/.claude/.claude-code-multi-account.json": null
+  }
+}

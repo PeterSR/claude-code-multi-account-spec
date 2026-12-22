@@ -1,0 +1,65 @@
+{
+  "id": "b7-first-look-activate-stale",
+  "description": "the slot looks broken in the middle of a switch, with a lock that was left behind",
+  "spec": [
+    "B7"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "symlink",
+      "target": "/home/p/.claude-work"
+    },
+    "/home/p/.claude.json": {
+      "type": "symlink",
+      "target": "/home/p/.claude-personal/.claude.json"
+    },
+    "/home/p/.claude-work": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude-personal/.claude.json": {
+      "type": "file",
+      "content": "{\"p\":1}"
+    },
+    "/home/p/.claude-personal/.credentials.json": {
+      "type": "file",
+      "content": "pc"
+    },
+    "/home/p/.claude-work/.credentials.json": {
+      "type": "file",
+      "content": "wc"
+    },
+    "/home/p/.claude-slot.lock": {
+      "type": "dir",
+      "mtime": "2026-10-06T11:59:49Z"
+    }
+  },
+  "op": {
+    "name": "activate",
+    "args": {
+      "name": "personal"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "SLOT_STATE",
+      "path": null
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-slot.lock": null
+  }
+}

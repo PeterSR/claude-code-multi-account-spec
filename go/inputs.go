@@ -97,8 +97,8 @@ type Inputs struct {
 	// NoFileSymlinks models a platform where the process cannot create file symlinks (Windows
 	// without the privilege). It makes the slot (B7) unsupported there. [FromProcess] probes it.
 	NoFileSymlinks bool
-	// LockWait bounds how long a held lock is retried before LOCK_BUSY. Zero means no retry. The
-	// wait goes through the clock when it implements [Sleeper], so without one nothing waits.
+	// LockWait bounds how long an operation waits for held locks, all of them together, before LOCK_BUSY. Zero means no
+	// retry. The wait goes through the clock when it implements [Sleeper], so without one nothing waits.
 	LockWait time.Duration
 	// UsageSource is this program's own usage provider (B2), asked first by [Usage]. Nil means none.
 	UsageSource UsageSource

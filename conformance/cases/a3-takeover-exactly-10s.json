@@ -1,0 +1,55 @@
+{
+  "id": "a3-takeover-exactly-10s",
+  "description": "the age of a takeover is judged like that of a lock",
+  "spec": [
+    "A3"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\"}}"
+    },
+    "/home/p/.claude-b/.claude-code-multi-account.json.lock": {
+      "type": "dir",
+      "mtime": "2026-10-06T11:59:49Z"
+    },
+    "/home/p/.claude-b/.claude-code-multi-account.json.lock.takeover": {
+      "type": "dir",
+      "mtime": "2026-10-06T11:59:50Z"
+    }
+  },
+  "op": {
+    "name": "claim",
+    "args": {
+      "name": "b",
+      "dir": "/srv/b"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "LOCK_BUSY",
+      "path": "/home/p/.claude-b/.claude-code-multi-account.json.lock"
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-b/.claude-code-multi-account.json.lock": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b/.claude-code-multi-account.json.lock.takeover": {
+      "type": "dir"
+    }
+  }
+}
