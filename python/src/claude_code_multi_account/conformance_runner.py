@@ -16,7 +16,13 @@ from typing import Any
 
 from . import (
     FixedClock,
+    account_at,
     ancestors,
+    apply_env,
+    config_dir_key,
+    detect,
+    launch_env,
+    LaunchEnv,
     move_session,
     plan_move,
     hops_of,
@@ -83,7 +89,7 @@ from . import (
     slot,
     usage,
 )
-from .models import Usage, UsageReport, jsonable
+from .models import DetectedAccount, Usage, UsageReport, jsonable
 from .timeutil import parse_time
 
 WRITE_OPS = {"add_alias", "rename_alias", "remove_alias", "confirm_login", "publish_usage", "move_session", "update_spec_file", "claim", "unclaim", "create", "handover_session", "mark_limited", "clear_limited", "adopt", "activate"}
@@ -115,7 +121,7 @@ def _build(case: Mapping[str, Any]) -> tuple[Inputs, MemoryFs]:
         platform=case["platform"],
         case_insensitive=case["caseInsensitive"],
         now=now,
-        extra_roots=[case["home"], case["cwd"]],
+        extra_roots=[case["home"]] + ([case["cwd"]] if case["cwd"] is not None else []),
     )
     inp = Inputs(
         env=case["env"],
@@ -155,6 +161,17 @@ def _signal(e: LimitEntry) -> dict[str, Any]:
     return {"window": e.window, "model": e.model, "until": e.until, "reason": e.reason}
 
 
+def _account(inp: Inputs, args: Mapping[str, Any]) -> DetectedAccount | None:
+    """The account a case gives in place of a name: from `account_at`, or from `detect`, the current one or the one
+    with the given key."""
+    if args.get("at"):
+        return account_at(inp, args["at"])
+    found = detect(inp)
+    if args["detect"] == "current":
+        return found.current
+    return next((a for a in found.accounts if a.key == args["detect"]), None)
+
+
 def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
     op = case["op"]["name"]
     args = case["op"].get("args", {})
@@ -166,10 +183,32 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
     )
     if "source" in args and op == "usage":
         inp = replace(inp, usage_source=lambda who: _report(args["source"].get(f"{who.login.account_uuid}.{who.login.organization_uuid}" if who.login else "")))
+    logins = args.get("logins", True) is not False
+    if args.get("detect") or args.get("at"):
+        account = _account(inp, args)
+        on_account: dict[str, Callable[[], Any]] = {
+            "login": lambda: login(inp, account),
+            "identity": lambda: identity(inp, account),
+            "usage": lambda: usage(inp, account),
+            "credentials": lambda: credentials(inp, account),
+            "limits": lambda: limits(inp, account),
+            "available": lambda: {"available": available(inp, account, args.get("model"))},
+            "available_at": lambda: {"availableAt": available_at(inp, account, args.get("model"))},
+            "mark_limited": lambda: mark_limited(inp, account, _entry(args["entry"])),
+            "clear_limited": lambda: clear_limited(inp, account, args["window"], args.get("model")),
+            "live_sessions": lambda: {"sessions": live_sessions(inp, account)},
+            "sessions_for": lambda: {"sessions": sessions_for(inp, account, args["cwd"])},
+        }
+        return on_account[op]()
     ops: dict[str, Callable[[], Any]] = {
         "canonical_path": lambda: {"path": canonical_path(inp.home, args["name"], inp.platform)},
         "discover": lambda: list_accounts(inp),
         "resolve": lambda: resolve(inp, options),
+        "detect": lambda: detect(inp, logins),
+        "account_at": lambda: account_at(inp, args["dir"], logins),
+        "launch_env": lambda: launch_env(inp, options),
+        "apply_env": lambda: {"env": apply_env(args["env"], LaunchEnv(args["change"]["set"], args["change"]["unset"]), inp.platform)},
+        "config_dir_key": lambda: {"key": config_dir_key(inp, args["dir"])},
         "map_config_dir": lambda: map_config_dir(inp, args["value"]),
         "parse_marker": lambda: parse_marker(inp.fs, args["path"]),
         "create": lambda: create(inp, args["name"]),
@@ -210,9 +249,9 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
         "ancestors": lambda: {"entries": ancestors(inp, args["ref"])},
         "parse_session_ref": lambda: parse_session_ref(args["ref"]),
         "format_session_ref": lambda: {"ref": format_session_ref(args["account"], args["sessionId"])},
-        "locate_session": lambda: {"entries": locate_session(inp, args["id"])},
+        "locate_session": lambda: {"entries": locate_session(inp, args["id"], args.get("accounts"))},
         "sessions_for_all": lambda: {"sessions": sessions_for_all(inp, args["cwd"])},
-        "select_accounts": lambda: {"accounts": select_accounts(inp, args.get("names"))},
+        "select_accounts": lambda: {"accounts": select_accounts(inp, args.get("names"), logins)},
         "publish_usage": lambda: {"path": publish_usage(inp, _login(args["login"]), _report(args["report"]))},  # type: ignore[arg-type]
         "limit_from_usage": lambda: {"entries": [_signal(e) for e in limit_from_usage(_usage(args["usage"]), parse_time(case["now"]))]},
         "limit_from_status_line": lambda: {"entries": [_signal(e) for e in limit_from_status_line(args["payload"], parse_time(case["now"]))]},

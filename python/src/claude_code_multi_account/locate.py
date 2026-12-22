@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from . import errors as E
-from .context import Context
+from .context import Context, Entry
+from .discover import chosen
 from .errors import MultiAccountError
 from .fs import DIR, FILE, FsError
 from .inputs import Inputs
@@ -58,16 +61,17 @@ def _scan(ctx: Context, path: str, slug: str) -> tuple[str | None, SessionOwner 
     return cwd, owner, orgs, derived
 
 
-def locate_in(ctx: Context, session_id: str, only: str | None = None) -> list[tuple[SessionLocation, list[object] | None]]:
-    """`locate_session` on a prepared context, with the first `derived-from` sessions of each
-    transcript (B8). `only` restricts the search to the account of that (representative) name."""
+def locate_in(ctx: Context, session_id: str, only: str) -> list[tuple[SessionLocation, list[object] | None]]:
+    """`locate_among` the account of one (representative) name."""
+    return locate_among(ctx, session_id, [e for e in ctx.primaries() + ctx.extras if e.name == only])
+
+
+def locate_among(ctx: Context, session_id: str, search: list[Entry]) -> list[tuple[SessionLocation, list[object] | None]]:
+    """`locate_session` on a prepared context, with the first `derived-from` sessions of each transcript (B8)."""
     P, fs = ctx.P, ctx.fs
     rows: list[tuple[int, str, str, tuple[SessionLocation, list[object] | None]]] = []
-    searched = ctx.primaries() + (ctx.extras if only is not None else [])
-    for acct in searched:
+    for acct in search:
         name = acct.name
-        if only is not None and name != only:
-            continue
         root = ctx.config_home(name)
         projects = P.join(root, "projects")
         hits: list[tuple[str, str, int]] = []
@@ -90,7 +94,7 @@ def locate_in(ctx: Context, session_id: str, only: str | None = None) -> list[tu
                 hits.append((slug, path, round(st.mtime * 1000)))
         if not hits:
             continue
-        states = {s.status for s in live_sessions_in(ctx, name) if s.session_id == session_id}
+        states = {s.status for s in live_sessions_in(ctx, root) if s.session_id == session_id}
         status = next((x for x in ("live", "unknown", "dead") if x in states), "none")
         for slug, path, ms in hits:
             cwd, owner, orgs, derived = _scan(ctx, path, slug)
@@ -101,8 +105,9 @@ def locate_in(ctx: Context, session_id: str, only: str | None = None) -> list[tu
 
 
 @io_errors
-def locate_session(inp: Inputs, session_id: str) -> list[SessionLocation]:
-    """Find `session_id` in every `ok` account (one per alias group, named after its representative).
+def locate_session(inp: Inputs, session_id: str, accounts: Sequence[str] | None = None) -> list[SessionLocation]:
+    """Find `session_id` in every account that is in use, or in the given `accounts` (references), which can be new.
+    Each directory is searched once, under the name of its group's representative.
 
     One entry per project folder that holds `<id>.jsonl` as a regular file. Folders and transcripts
     that are links are skipped. Newest transcript first, then account, then folder. No match is an
@@ -111,4 +116,6 @@ def locate_session(inp: Inputs, session_id: str) -> list[SessionLocation]:
     """
     if not isinstance(session_id, str) or SESSION_ID_RE.fullmatch(session_id) is None:
         raise MultiAccountError(E.INVALID_SESSION_ID, f"invalid session id {session_id!r}")
-    return [loc for loc, _ in locate_in(Context(inp), session_id)]
+    ctx = Context(inp)
+    search = ctx.counted() if accounts is None else chosen(ctx, accounts)
+    return [loc for loc, _ in locate_among(ctx, session_id, search)]

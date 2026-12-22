@@ -1,0 +1,310 @@
+"""A2: the accounts on this machine, the account of a directory and the key to store data about one under."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import replace
+
+from . import errors as E
+from .authvars import redirect_warnings
+from .context import Context, Entry
+from .env import dir_delta, kept_delta, name_delta
+from .errors import MultiAccountError
+from .fs import DIR, FsError
+from .homes import unnamed_homes
+from .inputs import Inputs
+from .ioerr import io_errors
+from .loginid import config_login
+from .mapping import map_config_dir_in
+from .models import (
+    Detected,
+    DetectedAccount,
+    LaunchEnv,
+    Login,
+    SpecWarning,
+    UnavailableAccount,
+    sort_warnings,
+)
+from .paths import fold, is_valid_name
+
+
+def _login(ctx: Context, global_config: str) -> Login | None:
+    return None if ctx.no_logins else config_login(ctx.read_json(global_config))
+
+
+def _describe(ctx: Context, e: Entry, directory: str, global_config: str, delta: LaunchEnv) -> DetectedAccount:
+    return DetectedAccount(
+        e.name or None, e.home, e.kind, e.aliases, directory, global_config, _login(ctx, global_config), delta, ctx.key(directory)
+    )
+
+
+def _custom(ctx: Context, directory: str) -> DetectedAccount:
+    """A directory that no name leads to."""
+    global_config = ctx.global_config_in(directory)
+    return DetectedAccount(
+        None, None, "custom", [], directory, global_config, _login(ctx, global_config),
+        dir_delta(ctx, None, directory), ctx.key(directory),
+    )
+
+
+def names_dir(ctx: Context, value: str) -> bool:
+    """Whether a `CLAUDE_CONFIG_DIR` leads to a directory, also one that cannot be looked at."""
+    if not ctx.P.is_abs(value):
+        return False
+    try:
+        return ctx.fs.stat(value).type == DIR
+    except FsError as e:
+        return e.code not in ("ENOENT", "ENOTDIR", "ELOOP")
+
+
+def _default_via(ctx: Context) -> str:
+    """The value of `CLAUDE_CONFIG_DIR` when it means `~/.claude`, as in a development container, else "". Claude
+    Code then has its global config inside that directory, and the account would look signed out by another. In a
+    managed slot both are one file."""
+    if ctx.via_default is None:
+        value = ctx.env.get("CLAUDE_CONFIG_DIR", "")
+        if value and (not names_dir(ctx, value) or map_config_dir_in(ctx, value)[0] != "default" or ctx.slot_managed()):
+            value = ""
+        ctx.via_default = value
+    return ctx.via_default
+
+
+def detected(ctx: Context, e: Entry) -> DetectedAccount:
+    """An account by its own directory."""
+    is_default = e.name == "default" or ctx.leads_to_default(e)
+    via = _default_via(ctx) if is_default else ""
+    if via:
+        return _describe(ctx, e, e.dir, ctx.global_config_in(via), kept_delta(ctx, "default", via))
+    if (e.name == "default" and (e.home is None or not ctx.slot_managed())) or ctx.uses_default_config(e):
+        return _as_default(ctx, e)
+    directory = ctx.real_dir(e)
+    # default gets here only in a managed slot that holds a managed home, whose path says which home it is
+    return _describe(ctx, e, directory, ctx.global_config_in(directory), dir_delta(ctx, e.name, directory))
+
+
+def _as_default(ctx: Context, e: Entry) -> DetectedAccount:
+    """An account as plain `claude` uses it."""
+    return _describe(ctx, e, e.dir, ctx.own_global_config_path("default"), name_delta(ctx, "default"))
+
+
+def _default_rep(ctx: Context) -> Entry:
+    return ctx.entries()[0].rep
+
+
+def plain_claude(ctx: Context) -> DetectedAccount:
+    """What `claude` runs on when `CLAUDE_CONFIG_DIR` is not set. The account in a managed slot is given by its own
+    path, so that a later switch does not change it."""
+    e = _default_rep(ctx)
+    if ctx.slot_managed():
+        return detected(ctx, e)
+    return replace(_as_default(ctx, e), config_dir=ctx.config_home("default"), key=ctx.key(ctx.config_home("default")))
+
+
+def other_entries(ctx: Context) -> tuple[list[Entry], list[SpecWarning]]:
+    """The directories `~/.claude-<x>` whose `x` is not a name but that Claude Code has run on. Those that only have
+    upper case letters too many can be used as they are (`custom`). For the others, most often copies, there is a
+    warning. A link to an account that has a name is neither."""
+    known = [*ctx.entries(), *unnamed_homes(ctx)]
+    seen = {i for e in known if e.state == "ok" and (i := ctx.ident(e.dir)) is not None}
+    usable: list[Entry] = []
+    unusable: list[SpecWarning] = []
+    for n in ctx.names_in(ctx.home):
+        x = n[len(".claude-"):]
+        if not n.startswith(".claude-") or (is_valid_name(x) and x != "default"):
+            continue
+        directory = ctx.P.join(ctx.home, n)
+        state, is_dir = ctx.entry_state(directory)
+        if state == "ok" and (not is_dir or not ctx.has_evidence(directory) or ctx.ident(directory) in seen):
+            continue
+        try:
+            ctx.fs.lstat(directory)
+        except FsError as e:
+            if e.code == "ENOENT":
+                continue  # it has just been removed
+        if not is_valid_name(fold(x)):
+            if state == "ok":
+                unusable.append(SpecWarning(E.NAME_NOT_USABLE, directory))
+            continue
+        if state == "ok" and (ident := ctx.ident(directory)) is not None:
+            seen.add(ident)
+        usable.append(Entry("", directory, state))
+    return usable, unusable
+
+
+def _unavailable_at(unavailable: list[UnavailableAccount], key: str) -> tuple[UnavailableAccount | None, list[str]]:
+    """What is known about a directory that cannot be looked into, with all its names. `default` represents it only
+    when there is no other."""
+    found: UnavailableAccount | None = None
+    aliases: list[str] = []
+    for a in unavailable:
+        if a.key != key:
+            continue
+        if found is None or (found.name == "default" and a.name is not None):
+            found = a
+        if a.name is not None and a.name != a.home:
+            aliases.append(a.name)
+    return found, sorted(aliases)
+
+
+def _detect(ctx: Context) -> tuple[Detected, bool]:
+    """What there is. The flag is False when nothing was found for certain: an entry at a known path that cannot be
+    looked at may as well not be there."""
+    accounts: list[DetectedAccount] = []
+    unavailable: list[UnavailableAccount] = []
+    seen = False
+
+    def add_unavailable(e: Entry, kind: str) -> None:
+        nonlocal seen
+        unavailable.append(UnavailableAccount(e.name or None, e.home, kind, e.dir, e.state, ctx.key(e.dir)))
+        seen = seen or e.name != "default" or ctx.is_there(e.dir)
+
+    accounts += [detected(ctx, e) for e in ctx.counted()]
+    for e in ctx.entries():
+        if e.state != "ok":
+            add_unavailable(e, e.kind)
+    for e in unnamed_homes(ctx):
+        if e.state == "ok":
+            accounts.append(detected(ctx, e))
+        else:
+            add_unavailable(e, "managed")
+    warnings = ctx.listing_warnings(ctx.account_dirs()) + ctx.top_warnings()
+    custom, unusable = other_entries(ctx)
+    for e in custom:
+        if e.state == "ok":
+            accounts.append(_custom(ctx, e.dir))
+        else:
+            add_unavailable(e, "custom")
+    warnings += unusable
+    current = _current(ctx, accounts, unavailable, warnings)
+    listed = {i for a in accounts if (i := ctx.ident(a.config_dir)) is not None}
+    warnings = [w for w in warnings if not (w.code == E.NAME_NOT_USABLE and w.path and ctx.ident(w.path) in listed)]
+    if not ctx.no_logins:
+        for a in accounts:
+            warnings += redirect_warnings(ctx, a.config_dir)
+    complete = not unavailable and all(ctx.list_error(d) is None for d in ctx.account_dirs())
+    seen = seen or bool(accounts) or (current is not None and ctx.is_there(current.config_dir))
+    return Detected(accounts, current, unavailable, complete, sort_warnings(warnings)), seen
+
+
+def _current(
+    ctx: Context, accounts: list[DetectedAccount], unavailable: list[UnavailableAccount], warnings: list[SpecWarning]
+) -> DetectedAccount | None:
+    """The account this process runs on, by `CLAUDE_CONFIG_DIR` alone. Its directory is added to `accounts` or
+    `unavailable` when it is in neither."""
+    value = ctx.env.get("CLAUDE_CONFIG_DIR", "")
+    if not value:
+        default = ctx.entries()[0]
+        if ctx.counts(default) and (default.state != "dangling" or ctx.has_home_config()):
+            return plain_claude(ctx)
+        return None
+    if not names_dir(ctx, value):
+        warnings.append(SpecWarning(E.CONFIG_DIR_MISSING, value))
+        return None
+    current = _custom(ctx, value)
+    mapped = map_config_dir_in(ctx, value)[0]
+    if mapped is not None:
+        e = ctx.entry(mapped)
+        assert e is not None
+        if mapped == "default":
+            e = e.rep
+        current = replace(
+            current, name=e.name, home=e.home, kind=e.kind, aliases=e.aliases, launch_env=kept_delta(ctx, mapped, value)
+        )
+    for a in accounts:
+        if a.key != current.key and not ctx.same_dir(a.config_dir, value):
+            continue
+        current = replace(current, key=a.key)
+        if mapped is None:
+            current = replace(current, name=a.name, home=a.home, kind=a.kind, aliases=a.aliases)
+        return current
+    found, aliases = _unavailable_at(unavailable, current.key)
+    if found is not None:
+        if mapped is None:
+            current = replace(current, name=found.name, home=found.home, kind=found.kind, aliases=aliases)
+        return current
+    try:
+        ctx.fs.stat(value)
+        closed = ctx.closed(value)
+    except FsError:
+        closed = True
+    if closed:
+        unavailable.append(UnavailableAccount(current.name, current.home, current.kind, value, "unreadable", current.key))
+    elif mapped is not None:
+        e = ctx.entry(mapped)
+        assert e is not None
+        accounts.append(detected(ctx, e.rep))
+    else:
+        accounts.append(current)
+    return current
+
+
+@io_errors
+def detect(inp: Inputs, logins: bool = True) -> Detected:
+    """The Claude Code accounts on this machine (A2), one or several.
+
+    A machine where Claude Code has not been used gives `CLAUDE_NOT_FOUND`. Where not everything can be listed it
+    gives what it finds, with `complete` False and the warning `LISTING_FAILED`, and only when that is nothing it is
+    `IO_ERROR`. With `logins=False` no login or settings of an account are read, for programs that run on every
+    repaint.
+    """
+    ctx = Context(inp)
+    ctx.no_logins = not logins
+    result, seen = _detect(ctx)
+    if not seen:
+        ctx.require_listed(ctx.account_dirs())
+        if not result.unavailable:
+            raise MultiAccountError(
+                E.CLAUDE_NOT_FOUND, "Claude Code has not been used here: there is no ~/.claude and no other account",
+                ctx.config_home("default"),
+            )
+    return result
+
+
+def _checked_dir(ctx: Context, directory: str | os.PathLike[str]) -> str:
+    path = os.fspath(directory)
+    if not ctx.P.is_abs(path):
+        raise MultiAccountError(E.INVALID_ENTRY, f"the directory must be an absolute path, got {path!r}")
+    return path
+
+
+@io_errors
+def config_dir_key(inp: Inputs, directory: str | os.PathLike[str]) -> str:
+    """The key to store data about a config directory under (A2): its real path, with links and junctions followed.
+    It is the `key` of an account from `detect`, for a directory from somewhere else, such as a setting of your own.
+    The directory can be missing. A path that is not absolute is `INVALID_ENTRY`."""
+    ctx = Context(inp)
+    return ctx.key(_checked_dir(ctx, directory))
+
+
+@io_errors
+def account_at(inp: Inputs, directory: str | os.PathLike[str], logins: bool = True) -> DetectedAccount:
+    """The account of a directory, for a program that has stored a path (A2): the one `detect` gives for it, under
+    whichever path, and else a custom one, whose `launch_env` starts Claude Code on the path as given. The directory
+    can be missing. A path that is not absolute is `INVALID_ENTRY`.
+
+    It looks for all accounts each time. For many paths, compare `config_dir_key` with the keys from `detect` first.
+    """
+    ctx = Context(inp)
+    path = _checked_dir(ctx, directory)
+    ctx.no_logins = True  # of the others
+    found, _ = _detect(ctx)
+    ctx.no_logins = not logins
+    key = ctx.key(path)
+    for a in found.accounts:
+        if a.key == key or ctx.same_dir(a.config_dir, path):
+            return replace(a, login=_login(ctx, a.global_config))
+    # an account that is not listed: it has not been used yet, or cannot be looked into
+    mapped = map_config_dir_in(ctx, path)[0]
+    if mapped is not None:
+        e = ctx.entry(mapped)
+        assert e is not None
+        return detected(ctx, e.rep)
+    there, aliases = _unavailable_at(found.unavailable, key)
+    default = ctx.key(ctx.config_home("default"))
+    if there is not None and there.name != "default":
+        return replace(_custom(ctx, there.config_dir), name=there.name, home=there.home, kind=there.kind, aliases=aliases)
+    if there is not None or ctx.fold_eq(key, default):
+        e = ctx.entry("default")
+        assert e is not None
+        return detected(ctx, e)
+    return _custom(ctx, path)

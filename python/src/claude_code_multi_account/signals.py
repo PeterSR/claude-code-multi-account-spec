@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, TypeGuard
 
 from .models import LimitEntry, Usage
 from .timeutil import instant_of, parse_instant
@@ -12,7 +12,7 @@ from .timeutil import instant_of, parse_instant
 _LAST_SECOND_OF_9999 = 253402300799
 
 
-def _is_number(v: object) -> bool:
+def _is_number(v: object) -> TypeGuard[float]:
     if isinstance(v, bool):
         return False
     if isinstance(v, int):

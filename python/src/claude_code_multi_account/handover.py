@@ -232,13 +232,13 @@ def handover_session(
     found = [r for r in src_rels if _lstat_type(ctx, _abs(ctx, src, r)) is not None]
     if not any(_lstat_type(ctx, _abs(ctx, src, r)) in (FILE, DIR) for r in found):
         raise MultiAccountError(E.SESSION_NOT_FOUND, f"no session {session_id!r} in {from_name!r}")
-    for s in live_sessions_in(ctx, from_name):
+    for s in live_sessions_in(ctx, ctx.config_home(from_name)):
         if s.session_id == session_id and blocks(s.status, force):
             raise MultiAccountError(E.SESSION_LIVE, f"session {session_id!r} is {s.status} in {from_name!r}")
     if fast_forward and not overwrite:
         # the target's copy is about to be replaced: refuse while it is in use, and refuse a transcript
         # under a slug where the source has none (it would be deleted without being compared)
-        for s in live_sessions_in(ctx, to_name):
+        for s in live_sessions_in(ctx, ctx.config_home(to_name)):
             if s.session_id == session_id and blocks(s.status, force):
                 raise MultiAccountError(E.SESSION_LIVE, f"session {session_id!r} is {s.status} in {to_name!r}")
         bad_dst = set(_bad_parents(ctx, dst))

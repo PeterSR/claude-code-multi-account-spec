@@ -6,6 +6,9 @@ import json
 from typing import Any
 
 MAX_DEPTH = 100
+# The longest file that is read as JSON; a longer one is not valid JSON (A3). Read it through this module, since
+# the tests of the rule lower it.
+MAX_JSON_BYTES = 64 << 20
 
 
 def _reject_constant(name: str) -> Any:

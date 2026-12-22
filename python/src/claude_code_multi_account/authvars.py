@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from . import errors as E
+from .models import SpecWarning
+
 if TYPE_CHECKING:
     from .context import Context
 
@@ -20,13 +23,31 @@ def applies(key: str, value: object) -> bool:
     return value.strip().lower() in TRUTHY if key in USE_VARS else True
 
 
+def settings_env(ctx: Context, config_home: str | None) -> tuple[dict[str, str], bool]:
+    """The string values of the `env` object of the `settings.json` in an absolute config home, and whether it has an
+    `apiKeyHelper`. An unreadable file gives nothing."""
+    if not config_home or not ctx.P.is_abs(config_home):
+        return {}, False
+    settings = ctx.read_json(ctx.P.join(config_home, "settings.json"))
+    if not isinstance(settings, dict):
+        return {}, False
+    block, helper = settings.get("env"), settings.get("apiKeyHelper")
+    env = {k: v for k, v in block.items() if isinstance(v, str)} if isinstance(block, dict) else {}
+    return env, isinstance(helper, str) and helper != ""
+
+
 def settings_replace_login(ctx: Context, config_home: str) -> bool:
     """Whether the account's own `settings.json` makes Claude Code use something else than the login. Unlike
     a variable, that holds for every program that asks."""
-    settings = ctx.read_json(ctx.P.join(config_home, "settings.json"))
-    if not isinstance(settings, dict):
-        return False
-    env_block, helper = settings.get("env"), settings.get("apiKeyHelper")
-    if isinstance(helper, str) and helper:
-        return True
-    return isinstance(env_block, dict) and any(applies(k, env_block.get(k)) for k in AUTH_VARS)
+    env, helper = settings_env(ctx, config_home)
+    return helper or any(applies(k, env.get(k)) for k in AUTH_VARS)
+
+
+def redirect_warnings(ctx: Context, config_dir: str) -> list[SpecWarning]:
+    """`CONFIG_DIR_REDIRECTED` when the settings of an account set `CLAUDE_CONFIG_DIR`, so that its sessions are
+    elsewhere (A1)."""
+    target = settings_env(ctx, config_dir)[0].get("CLAUDE_CONFIG_DIR")
+    if not target or (ctx.P.is_abs(target) and ctx.key(target) == ctx.key(config_dir)):
+        return []
+    path = ctx.P.join(config_dir, "settings.json")
+    return [SpecWarning(E.CONFIG_DIR_REDIRECTED, path, target=target)]

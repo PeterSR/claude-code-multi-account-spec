@@ -146,6 +146,8 @@ def test_realpath_reports_loops(tmp_path: Path, fs: OsFs) -> None:  # Windows ha
 def test_library_on_real_tree(tmp_path: Path) -> None:
     home = tmp_path / "home"
     (home / ".claude-work").mkdir(parents=True)
+    (home / ".claude-work" / ".claude.json").write_text("{}")  # Claude Code has run on it
+    (home / ".claude.json").write_text("{}")
     (home / "proj").mkdir()
     (home / "proj" / ".claude-code-multi-account").write_text("work\n")
     platform = platform_name()

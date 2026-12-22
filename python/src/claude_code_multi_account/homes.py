@@ -71,7 +71,7 @@ def by_name(ctx: Context, name: str, bind_path: str | None = None) -> Entry:
 def by_home(ctx: Context, home: str, bind_path: str | None = None) -> Entry:
     """A managed home by id: through its names, else in the homes directory."""
     for e in ctx.extras:
-        if e.name == home:
+        if e.name == home and e.state == "ok":
             return e
     for e in ctx.entries()[1:]:
         if e.home != home:
@@ -89,18 +89,28 @@ def by_home(ctx: Context, home: str, bind_path: str | None = None) -> Entry:
 
 
 def all_homes(ctx: Context) -> list[Entry]:
-    """Every home once: those with a name first, default before the others, then the managed homes that
-    no name leads to."""
-    out = ctx.primaries()
-    known = {e.home for e in ctx.entries() if e.home}
-    try:
-        ids = ctx.fs.readdir(ctx.homes_dir)
-    except FsError:
-        ids = []
-    for hid in ids:
+    """Every home once that can be read: those with a name first, default before the others, then the managed homes
+    that no name leads to."""
+    return ctx.primaries() + [e for e in unnamed_homes(ctx) if e.state == "ok"]
+
+
+def unnamed_homes(ctx: Context) -> list[Entry]:
+    """The managed homes that no name leads to, by id, also those that cannot be read. A directory is given once:
+    one that is listed by a name, or under an earlier id, is left out."""
+    named = ctx.entries()
+    known = {e.home for e in named if e.home}
+    seen = {i for e in named if e.state in ("ok", "unreadable") and ctx.counts(e) and (i := ctx.ident(e.dir)) is not None}
+    out: list[Entry] = []
+    for hid in ctx.names_in(ctx.homes_dir):
         directory = ctx.P.join(ctx.homes_dir, hid)
-        if valid_home_id(hid) and hid not in known and ctx.dir_state(directory) == "ok":
-            out.append(ctx.extra(hid, directory))
+        if not valid_home_id(hid) or hid in known or ctx.dir_state(directory) == "dangling":
+            continue
+        ident = ctx.ident(directory)
+        if ident is not None:
+            if ident in seen:
+                continue
+            seen.add(ident)
+        out.append(ctx.extra(hid, directory))
     return out
 
 
@@ -192,22 +202,21 @@ def resolve_reference(inp: Inputs, ref: str) -> ResolvedReference:
 
 @io_errors
 def homes(inp: Inputs) -> list[Home]:
-    """Every home once with all its names, also managed homes without one (A2). Default is first, then by
-    name, then by id."""
+    """Every home once with all its names, also managed homes without one (A2). Default is first when it is used,
+    then by name, then by id. A directory that Claude Code has not run on is left out. When a directory that has to
+    be listed for this cannot be, that is `IO_ERROR`."""
     ctx = Context(inp)
+    ctx.require_listed(ctx.account_dirs())
 
     def describe(e: Entry) -> Home:
-        kind = "managed" if e.home else "default" if e.name == "default" else "plain"
-        aliases = sorted(m.name for m in (e.group or [e]) if m.name != m.home)
         login = expected = None
         if e.state == "ok":
             login = config_login(ctx.read_json(ctx.global_config_path(e.name)))
             expected = expected_login(ctx, e)
-        return Home(e.home, kind, e.name, e.dir, aliases, login, expected, e.state)
+        return Home(e.home, e.kind, e.name, e.dir, e.aliases, login, expected, e.state)
 
-    named = [describe(e) for e in ctx.entries() if e.is_primary]
-    unnamed = [describe(e) for e in all_homes(ctx) if e.name == e.home and e.representative is e]
-    return named + unnamed
+    named = [describe(e) for e in ctx.entries() if e.is_primary and ctx.counts(e)]
+    return named + [describe(e) for e in unnamed_homes(ctx)]
 
 
 @io_errors

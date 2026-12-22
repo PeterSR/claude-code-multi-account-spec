@@ -6,12 +6,16 @@ import os
 import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import TYPE_CHECKING
 
 from . import errors as E
 from .errors import MultiAccountError
 from .fs import Fs, FsError
 from .paths import PathOps
 from .timeutil import Clock
+
+if TYPE_CHECKING:
+    from .context import Context
 
 STALE_LOCK_SECONDS = 10
 RETRY_STEP = 0.05
@@ -67,6 +71,33 @@ def lock_dir(fs: Fs, lock: str, clock: Clock, wait: float = 0.0) -> Iterator[Non
             fs.rmdir(lock)
         except FsError:
             pass
+
+
+@contextmanager
+def in_account_dir(ctx: Context, directory: str) -> Iterator[None]:
+    """For a write in an account's directory. `~/.claude` is made first when it is missing and only `~/.claude.json`
+    exists, and removed again when nothing was written."""
+    default = ctx.entries()[0]
+    made = False
+    if directory == default.dir and ctx.counts(default):
+        try:
+            ctx.fs.lstat(directory)
+        except FsError as e:
+            if e.code == "ENOENT":
+                try:
+                    ctx.fs.mkdir(directory, 0o700)
+                    made = True
+                except FsError as again:
+                    if again.code != "EEXIST":
+                        raise
+    try:
+        yield
+    finally:
+        if made:
+            try:
+                ctx.fs.rmdir(directory)  # fails when it is not empty
+            except FsError:
+                pass
 
 
 def write_file_atomic(fs: Fs, ops: PathOps, path: str, data: bytes) -> None:

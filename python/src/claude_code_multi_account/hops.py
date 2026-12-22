@@ -94,7 +94,7 @@ def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[MovePlan, Sessi
     args = ["--resume", r.session_id]
     if differ is not False:
         args.append("--allow-account-switch")
-    to_states = {x.status for x in live_sessions_in(ctx, to) if x.session_id == r.session_id}
+    to_states = {x.status for x in live_sessions_in(ctx, dst) if x.session_id == r.session_id}
     target_status = next((x for x in ("live", "unknown", "dead") if x in to_states), "none")
     plan = MovePlan(source.status, target_status, holds, differ, crosses, Resume(source.cwd, args))
     return plan, r, source, _representative(ctx, to), ident
@@ -179,11 +179,13 @@ def _all_hops(ctx: Context, inp: Inputs) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for name in sorted(n for n in names if HOP_FILE_RE.fullmatch(n)):
         try:
-            data = ctx.fs.read_file(ctx.P.join(directory, name))
+            data = ctx.read_capped(ctx.P.join(directory, name))
         except FsError as e:
             if e.code == "ENOENT":
                 continue
             raise
+        if data is None:
+            continue
         try:
             rec = parse_json(data)
         except ValueError:
@@ -239,7 +241,9 @@ def ancestors(inp: Inputs, ref: str) -> list[Ancestor]:
     def derived_parent(key: tuple[str, str]) -> tuple[str, str | None] | None:
         entries = lookup(key)
         for item in (entries[0][1] if entries else None) or []:
-            sid = item.get("id") if isinstance(item, dict) else None
+            if not isinstance(item, dict):
+                continue
+            sid = item.get("id")
             if isinstance(sid, str) and sid != key[1] and SESSION_ID_RE.fullmatch(sid) is not None:
                 via = item.get("via")
                 return sid, via if isinstance(via, str) else None
@@ -253,6 +257,7 @@ def ancestors(inp: Inputs, ref: str) -> list[Ancestor]:
     seen = {(cur, bound)}
     for _ in range(MAX_STEPS):
         hop = next(((f, frm) for f, frm in reversed(hops_into.get(cur, [])) if bound == "" or f < bound), None)
+        via: str | None
         if hop is not None:
             parent, via, pbound = hop[1], "switch", hop[0]
         else:

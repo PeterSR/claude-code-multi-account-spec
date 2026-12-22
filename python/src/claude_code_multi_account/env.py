@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import re
-from typing import Any
 
-from .authvars import AUTH_VARS, applies
+from .authvars import AUTH_VARS, applies, settings_env
 from .context import Context
 from .homes import name_for
 from .inputs import Inputs
@@ -17,42 +16,66 @@ _ACCOUNT_RE = re.compile(r"[a-zA-Z0-9._-]+")
 _FALLBACK_USER = "claude-code-user"
 
 
-def launch_env(ctx: Context, name: str, clear_auth_overrides: bool = False) -> LaunchEnv:
-    """The env delta for `name` (sorted `unset`, no duplicates)."""
-    set_: dict[str, str] = {"CLAUDE_CODE_MULTI_ACCOUNT": name}
-    unset = {"CLAUDE_CODE_MULTI_ACCOUNT_SOURCE", "CLAUDE_SECURESTORAGE_CONFIG_DIR"}
+def started_as(ctx: Context, name: str) -> str:
+    """The name of the account Claude Code is started on for `name`. One that only plain `claude` has used is started
+    as plain `claude`, since it is signed out by its path (A2)."""
+    e = ctx.entry(name)
+    return "default" if e is not None and ctx.uses_default_config(e) else name
+
+
+def name_delta(ctx: Context, name: str, clear_auth_overrides: bool = False) -> LaunchEnv:
+    """The env delta for a name (sorted `unset`, no duplicates)."""
+    name = started_as(ctx, name)
     if name == "default":
-        unset.add("CLAUDE_CONFIG_DIR")
+        unset = ["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE", "CLAUDE_SECURESTORAGE_CONFIG_DIR"]
+        delta = LaunchEnv({"CLAUDE_CODE_MULTI_ACCOUNT": name}, unset)
     else:
-        set_["CLAUDE_CONFIG_DIR"] = ctx.config_home(name)
-        if ctx.managed_home(set_["CLAUDE_CONFIG_DIR"]) is not None:
-            # the path already says which home, and an alias would be wrong after a rename
-            del set_["CLAUDE_CODE_MULTI_ACCOUNT"]
-            unset.add("CLAUDE_CODE_MULTI_ACCOUNT")
-    if clear_auth_overrides:
-        unset.update(AUTH_VARS)
+        delta = dir_delta(ctx, name, ctx.config_home(name))
+    cleared = AUTH_VARS if clear_auth_overrides else ()
+    return LaunchEnv(delta.set, sorted({*delta.unset, *cleared}))
+
+
+def dir_delta(ctx: Context, name: str | None, directory: str) -> LaunchEnv:
+    """Start Claude Code on a directory by its path. The path of a managed home already says which home it is, and an
+    alias would be wrong after a rename, so its name is left out, and a custom directory has none."""
+    set_ = {"CLAUDE_CONFIG_DIR": directory}
+    unset = ["CLAUDE_CODE_MULTI_ACCOUNT_SOURCE", "CLAUDE_SECURESTORAGE_CONFIG_DIR"]
+    if not name or ctx.managed_home(directory) is not None:
+        unset.append("CLAUDE_CODE_MULTI_ACCOUNT")
+    else:
+        set_["CLAUDE_CODE_MULTI_ACCOUNT"] = name
     return LaunchEnv(set_, sorted(unset))
+
+
+def kept_delta(ctx: Context, mapped: str, value: str) -> LaunchEnv:
+    """Start Claude Code with the `CLAUDE_CONFIG_DIR` value given, which means the account `mapped`."""
+    e = ctx.entry(mapped)
+    assert e is not None
+    if mapped == "default":
+        e = e.rep
+    return dir_delta(ctx, None if e.home else e.name, value)
+
+
+def config_after(ctx: Context, delta: LaunchEnv) -> str:
+    """The global config that Claude Code reads once a change from `name_delta` is made."""
+    directory = delta.set.get("CLAUDE_CONFIG_DIR")
+    return ctx.own_global_config_path("default") if directory is None else ctx.global_config_in(directory)
 
 
 def overridden_by(ctx: Context, config_home: str | None, cleared: bool = False) -> list[str]:
     """Things that replace the login, in the fixed order of A4: auth variables (from `env` unless
     cleared, or from `settings.json` `env`), storage and OAuth overrides, then `apiKeyHelper`."""
-    settings = ctx.read_json(ctx.P.join(config_home, "settings.json")) if config_home is not None else None
-    settings_env: dict[str, Any] = {}
-    if isinstance(settings, dict) and isinstance(settings.get("env"), dict):
-        settings_env = settings["env"]
+    from_settings, helper = settings_env(ctx, config_home)
     out: list[str] = []
     for key in AUTH_VARS:
-        if (not cleared and applies(key, ctx.env.get(key))) or applies(key, settings_env.get(key)):
+        if (not cleared and applies(key, ctx.env.get(key))) or applies(key, from_settings.get(key)):
             out.append(key)
     if "CLAUDE_SECURESTORAGE_CONFIG_DIR" in ctx.env:
         out.append("CLAUDE_SECURESTORAGE_CONFIG_DIR")
     if ctx.env_set("CLAUDE_CODE_CUSTOM_OAUTH_URL"):
         out.append("CLAUDE_CODE_CUSTOM_OAUTH_URL")
-    if isinstance(settings, dict):
-        helper = settings.get("apiKeyHelper")
-        if isinstance(helper, str) and helper:
-            out.append("apiKeyHelper")
+    if helper:
+        out.append("apiKeyHelper")
     return out
 
 
@@ -61,7 +84,7 @@ def env(inp: Inputs, name: str, clear_auth_overrides: bool = False) -> EnvDelta:
     """Delta to launch `name`: what to set, what to unset, and what still overrides the login."""
     ctx = Context(inp)
     name = name_for(ctx, name)
-    delta = launch_env(ctx, name, clear_auth_overrides)
+    delta = name_delta(ctx, name, clear_auth_overrides)
     return EnvDelta(delta.set, delta.unset, overridden_by(ctx, ctx.config_home(name), clear_auth_overrides))
 
 
@@ -81,7 +104,7 @@ def credential_manager_in_use(ctx: Context, global_config: str) -> bool:
 def credential_locations(inp: Inputs, name: str) -> list[CredentialLocation]:
     """Ordered places Claude Code looks for the login of `name` on `inp.platform`."""
     ctx = Context(inp)
-    name = name_for(ctx, name)
+    name = started_as(ctx, name_for(ctx, name))
     home = ctx.config_home(name)
     file_loc = CredentialLocation(file=ctx.P.join(home, ".credentials.json"))
     if inp.platform == "darwin":

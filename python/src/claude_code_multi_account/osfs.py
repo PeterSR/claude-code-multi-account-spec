@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import errno
 import os
+import posixpath
 import stat as stat_mod
 import sys
 from collections.abc import Callable
 from typing import TypeVar
 
 from .fs import DEVICE, DIR, FIFO, FILE, JUNCTION, SYMLINK, FsError, Stat
+from .nfc import nfc
 
 _T = TypeVar("_T")
 
@@ -25,6 +27,26 @@ def _call(path: str, fn: Callable[[], _T]) -> _T:
         return fn()
     except OSError as exc:
         raise FsError(_code(exc), path) from exc
+    except ValueError as exc:  # a NUL or a lone surrogate, which no file system path holds
+        raise FsError("EINVAL", path) from exc
+
+
+def _stored_case(path: str, listings: dict[str, list[str]]) -> str:
+    """Spell every part of an absolute POSIX path as its directory lists it (macOS). What cannot be listed stays
+    as it is."""
+    out = "/"
+    for part in filter(None, path.split("/")):
+        names = listings.get(out)
+        if names is None:
+            try:
+                names = listings[out] = os.listdir(out)
+            except OSError:
+                names = listings[out] = []
+        if part not in names:
+            wanted = nfc(part).casefold()
+            part = next((n for n in names if nfc(n).casefold() == wanted), part)
+        out = posixpath.join(out, part)
+    return out
 
 
 _MOUNT_POINT_TAG = getattr(stat_mod, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
@@ -77,12 +99,16 @@ class OsFs:
         return sorted(_call(path, lambda: os.listdir(path)))
 
     def realpath(self, path: str) -> str:
+        """Links and junctions followed; on macOS and Windows every part is spelled as it is stored."""
         try:
-            return os.path.realpath(path, strict=True)
-        except RuntimeError as exc:  # symlink loop on older Pythons
+            real = os.path.realpath(path, strict=True)
+        except RuntimeError as exc:  # a loop, or more links than can be followed
             raise FsError("ELOOP", path) from exc
         except OSError as exc:
             raise FsError(_code(exc), path) from exc
+        except ValueError as exc:
+            raise FsError("EINVAL", path) from exc
+        return _stored_case(real, {}) if sys.platform == "darwin" else real
 
     def read_file(self, path: str, cap: int | None = None, *, nofollow: bool = False) -> bytes:
         flags = os.O_RDONLY | _BINARY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)

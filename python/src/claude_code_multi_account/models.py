@@ -5,20 +5,53 @@ from __future__ import annotations
 from dataclasses import dataclass, field, fields, is_dataclass
 from typing import Any, ClassVar
 
+_WARNING_MESSAGES = {
+    "EMPTY_ENV": "an empty environment variable is treated as unset",
+    "ENV_NOT_APPLIED": "CLAUDE_CODE_MULTI_ACCOUNT was not applied: claude ignores it",
+    "NON_CANONICAL_CONFIG_DIR": "CLAUDE_CONFIG_DIR is not the canonical path of its account",
+    "NOT_A_DIRECTORY": "an account entry is not a directory",
+    "MARKER_IGNORED_IN_REPO": "a marker file in a git repository was ignored",
+    "RESERVED_NAME": "this account name is reserved",
+    "CANDIDATE_UNAVAILABLE": "a later marker list entry is not a usable account",
+    "LOGIN_MISMATCH": "another account is signed in than the one this home is meant for",
+    "LOGIN_UNKNOWN": "who is signed in cannot be checked: the global config cannot be read",
+    "CWD_UNAVAILABLE": "the working directory is gone, so which account it belongs to is not known",
+    "ACCOUNT_UNAVAILABLE": "this account cannot be looked into, so whether it claims the working directory is not known",
+    "NAME_NOT_USABLE": "Claude Code has run on this directory, but its name cannot be the name of an account",
+    "LISTING_FAILED": "this directory cannot be listed, so accounts may be missing",
+    "CONFIG_DIR_MISSING": "CLAUDE_CONFIG_DIR does not name a directory that is there",
+    "CONFIG_DIR_REDIRECTED": "the settings of this account set CLAUDE_CONFIG_DIR, so its sessions are elsewhere",
+    "DEFAULT_UNUSED": "no account applies and ~/.claude is not in use: Claude Code will ask for a sign-in",
+}
+
 
 @dataclass(frozen=True)
 class SpecWarning:
-    """A non-fatal finding `{code, message, path?}`; `message` defaults to the code."""
+    """A non-fatal finding `{code, message, path?, target?}`. Only `CONFIG_DIR_REDIRECTED` has a `target`: where the
+    sessions of the account are, as its settings say."""
 
     _omit_none: ClassVar[bool] = True
 
     code: str
     path: str | None = None
     message: str | None = None
+    target: str | None = None
 
     def __post_init__(self) -> None:
         if self.message is None:
-            object.__setattr__(self, "message", self.code)
+            object.__setattr__(self, "message", _WARNING_MESSAGES.get(self.code, self.code))
+
+
+def sort_warnings(warnings: list[SpecWarning]) -> list[SpecWarning]:
+    """The order of every result: those without a path first, as they were found, then by path and code."""
+
+    def key(w: SpecWarning) -> tuple[bool, bytes, str]:
+        if not w.path:
+            return False, b"", ""
+        # bytewise; a path can hold what the file system gave and UTF-8 does not
+        return True, w.path.encode("utf-8", "surrogatepass"), w.code
+
+    return sorted(warnings, key=key)
 
 
 @dataclass(frozen=True)
@@ -57,7 +90,8 @@ class AccountList:
 
 @dataclass(frozen=True)
 class LaunchEnv:
-    """Environment delta to launch an account: variables to set and to unset."""
+    """A change to the environment that starts Claude Code on an account: variables to set and to unset. Apply all
+    of it, with `apply_env`."""
 
     set: dict[str, str]
     unset: list[str]
@@ -159,16 +193,79 @@ class Login:
 
 
 @dataclass(frozen=True)
-class AccountDir:
-    """B1: one account to look in: its name, its config home and its global config file (A1), which
-    for `default` is outside the config home. Every account has its own; "global" is Claude Code's
-    word for "not per project". The file may not exist."""
+class DetectedAccount:
+    """An account as `detect`, `select_accounts` and `account_at` describe it. Give it to an operation in place of a
+    name (`login`, `usage`, `sessions_for`, ...) to read its data, and its `launch_env` to `apply_env` to start
+    Claude Code on it.
 
-    name: str
+    `name` is None for the kind `custom`; show `config_dir` then. `home` is the id of a managed home. `kind` is
+    `managed`, `plain`, `default` or `custom`; most programs do not need it. `config_dir` holds its sessions and
+    settings: do not export it as `CLAUDE_CONFIG_DIR`, use `launch_env`. `global_config` is the path of its
+    `.claude.json`, which may not exist. Store data about the account under `key`.
+    """
+
+    name: str | None
     home: str | None
+    kind: str
+    aliases: list[str]
     config_dir: str
     global_config: str
     login: Login | None  # who is signed in there; two accounts can have the same one
+    launch_env: LaunchEnv
+    key: str
+
+
+@dataclass(frozen=True)
+class UnavailableAccount:
+    """A directory or link that is there and cannot be looked into, for example because its drive is not mounted.
+    `state` is `dangling`, `unreadable` or `conflict`. A program that deletes data about accounts it no longer
+    finds has to keep that of these."""
+
+    name: str | None
+    home: str | None
+    kind: str
+    config_dir: str
+    state: str
+    key: str
+
+
+@dataclass(frozen=True)
+class Detected:
+    """The result of `detect` (A2).
+
+    `accounts` are the accounts to read, each directory once. `current` is the account this process runs on, None
+    when it is on none; its directory is in `accounts` too, or in `unavailable`, and its `global_config`, `login`
+    and `launch_env` are the ones in use now. `complete` says that everything could be listed and `unavailable` is
+    empty: delete stored data only when it is True, and even then only what is missing from a directory you have
+    read yourself. It says nothing about custom directories, except the one this process runs on.
+    """
+
+    accounts: list[DetectedAccount]
+    current: DetectedAccount | None
+    unavailable: list[UnavailableAccount]
+    complete: bool
+    warnings: list[SpecWarning]
+
+
+@dataclass(frozen=True)
+class LaunchResult:
+    """The result of `launch_env` (B1): the change to the environment (`set`, `unset`, for `apply_env`) and what it
+    is about.
+
+    `account` is the name of the account, None when `CLAUDE_CONFIG_DIR` names a directory without one. When what
+    applies is `default` and `~/.claude` leads to a named account, it is that name, and the login that runs can be
+    another: take it from `detect(...).current`. `source` is `env`, `config-dir`, `marker-file`, `claim` or
+    `default`. `candidates` are the accounts there were to choose from when a marker names several or a pool.
+    `overridden_by` lists what replaces the login of the account and is still there after the change.
+    """
+
+    set: dict[str, str]
+    unset: list[str]
+    account: str | None
+    source: str
+    candidates: list[str]
+    warnings: list[SpecWarning]
+    overridden_by: list[str]
 
 
 @dataclass(frozen=True)

@@ -7,10 +7,10 @@ from collections.abc import Callable
 from typing import Any
 
 from . import errors as E
-from .atomic import lock_dir, write_file_atomic
+from . import jsonio
+from .atomic import in_account_dir, lock_dir, write_file_atomic
 from .context import SPEC_FILE, Context, Entry
 from .errors import MultiAccountError
-from .fs import FsError
 from .inputs import Inputs
 from .ioerr import io_errors
 from .models import Claims
@@ -43,7 +43,7 @@ def _modify(
     clock = ctx.inp.clock
     if clock is None:
         raise ValueError("this operation needs Inputs.clock")
-    with lock_dir(ctx.fs, path + ".lock", clock, ctx.inp.lock_wait):
+    with in_account_dir(ctx, entry.dir), lock_dir(ctx.fs, path + ".lock", clock, ctx.inp.lock_wait):
         sf = ctx.read_spec_fresh(entry)
         if sf.kind == "invalid":
             raise _invalid(path)
@@ -54,7 +54,10 @@ def _modify(
             return data
         if not ctx.valid_spec_data(new):
             raise MultiAccountError(E.INVALID_ENTRY, "result is not a valid spec file")
-        write_file_atomic(ctx.fs, ctx.P, path, json.dumps(new, indent=2).encode("utf-8"))
+        encoded = json.dumps(new, indent=2).encode("utf-8")
+        if len(encoded) > jsonio.MAX_JSON_BYTES:  # it would not be read again
+            raise MultiAccountError(E.INVALID_ENTRY, "the result is not a valid spec file")
+        write_file_atomic(ctx.fs, ctx.P, path, encoded)
         return new
 
 
@@ -77,17 +80,6 @@ def update_spec_file(inp: Inputs, name: str, patch: dict[str, Any]) -> dict[str,
     result = _modify(ctx, entry, change)
     assert result is not None
     return result
-
-
-def _same_dir(ctx: Context, a: str, b: str) -> bool:
-    """Same directory by `(dev, ino)`; when either cannot be stat'ed, equal normalised paths."""
-    try:
-        sa, sb = ctx.fs.stat(a), ctx.fs.stat(b)
-        return (sa.dev, sa.ino) == (sb.dev, sb.ino)
-    except FsError:
-        pass
-    na, nb = ctx.P.normalize(a), ctx.P.normalize(b)
-    return fold(na) == fold(nb) if ctx.case_insensitive else na == nb
 
 
 def _expand(ctx: Context, directory: str) -> str:
@@ -131,14 +123,14 @@ def claim(inp: Inputs, name: str, directory: str) -> Claims:
         if sf.kind == "invalid":
             raise _invalid(sf.path)
         for c in ctx.claims(other):
-            if _same_dir(ctx, c, expanded):
+            if ctx.same_dir(c, expanded):
                 raise MultiAccountError(E.CLAIM_CONFLICT, f"{other.name!r} already claims {expanded}", expanded)
     stored = _stored_form(ctx, expanded)
 
     def change(data: dict[str, Any], existed: bool) -> dict[str, Any] | None:
         for d in _directories(data):
             e = ctx.expand_claim(d)
-            if e is not None and _same_dir(ctx, e, expanded):
+            if e is not None and ctx.same_dir(e, expanded):
                 return None
         data["directories"] = _directories(data) + [stored]
         return data
@@ -172,4 +164,4 @@ def unclaim(inp: Inputs, name: str, directory: str) -> Claims:
 
 def _same_claim(ctx: Context, stored: str, expanded: str) -> bool:
     e = ctx.expand_claim(stored)
-    return e is not None and _same_dir(ctx, e, expanded)
+    return e is not None and ctx.same_dir(e, expanded)

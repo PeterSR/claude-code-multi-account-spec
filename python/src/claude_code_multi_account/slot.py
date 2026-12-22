@@ -7,7 +7,7 @@ import secrets
 from collections.abc import Callable, Iterable
 
 from . import errors as E
-from .aliases import check_new_name, new_home_dir, real_dir, remove_link, taken, write_alias, drop_link
+from .aliases import check_new_name, new_home_dir, remove_link, taken, write_alias, drop_link
 from .atomic import lock_dir
 from .context import Context
 from .env import credential_manager_in_use
@@ -138,7 +138,8 @@ def adopt(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[int
     Refuses on an existing account, on two competing `.claude.json` files and on a live (or,
     without `force`, unknown) session of `default`; rolls back every step if a later one fails.
     Session records whose pid is in `exempt_pids` are skipped by that check: the caller asserts that
-    those processes run with `CLAUDE_CONFIG_DIR` set to an account directory and do not follow the slot.
+    those processes run with `CLAUDE_CONFIG_DIR` set to an account directory, or otherwise do not follow the slot,
+    such as a helper that only receives messages and keeps a session record for that.
     """
     ctx = Context(inp)
     exempt = frozenset(exempt_pids)
@@ -166,7 +167,7 @@ def adopt(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[int
         raise MultiAccountError(E.SLOT_TARGET_INVALID, f"{creds} is a link", creds)
     assert inp.clock is not None
     with lock_dir(fs, P.join(ctx.home, ".claude-slot.lock"), inp.clock, inp.lock_wait):
-        if any(blocks(s.status, force) for s in live_sessions_in(ctx, "default") if s.pid not in exempt):
+        if any(blocks(s.status, force) for s in live_sessions_in(ctx, ctx.config_home("default")) if s.pid not in exempt):
             raise MultiAccountError(E.SESSION_LIVE, "default has a live or unknown session")
         _probe_links(ctx)
         home_id, account = new_home_dir(ctx)
@@ -212,7 +213,7 @@ def activate(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[
     target = ctx.gate(name)
     if state.state != "managed" or state.name is None:
         raise MultiAccountError(E.SLOT_STATE, f"slot is {state.state}, expected managed")
-    account = real_dir(ctx, target)
+    account = ctx.real_dir(target)
     creds = P.join(account, ".credentials.json")
     target_json = P.join(account, ".claude.json")
     if _lstat_type(ctx, creds) in (SYMLINK, JUNCTION):
@@ -223,7 +224,7 @@ def activate(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[
     json_link = P.join(ctx.home, ".claude.json")
     assert inp.clock is not None
     with lock_dir(fs, P.join(ctx.home, ".claude-slot.lock"), inp.clock, inp.lock_wait):
-        if any(blocks(s.status, force) for s in live_sessions_in(ctx, state.name) if s.pid not in exempt):
+        if any(blocks(s.status, force) for s in live_sessions_in(ctx, ctx.config_home(state.name)) if s.pid not in exempt):
             raise MultiAccountError(E.SESSION_LIVE, f"{state.name!r} has a live or unknown session")
         tmp = _temp(json_link)
         fs.symlink(target_json, tmp, "file")

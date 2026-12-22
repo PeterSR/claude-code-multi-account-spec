@@ -5,8 +5,9 @@ from __future__ import annotations
 from dataclasses import replace
 
 from . import errors as E
+from .authvars import redirect_warnings
 from .context import SPEC_FILE, Context
-from .env import launch_env, overridden_by
+from .env import config_after, kept_delta, name_delta, overridden_by
 from .errors import MultiAccountError
 from .fs import FsError
 from .homes import OTHER, check_login, login_warnings, means
@@ -14,7 +15,7 @@ from .inputs import Inputs, ResolveOptions
 from .ioerr import io_errors
 from .mapping import map_config_dir_in
 from .marker import parse_marker
-from .models import Resolution, SpecWarning
+from .models import Resolution, SpecWarning, sort_warnings
 from .paths import is_valid_name, nfc
 
 _EMPTY_CHECKED = ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_MULTI_ACCOUNT", "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE")
@@ -22,11 +23,21 @@ _EMPTY_CHECKED = ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_MULTI_ACCOUNT", "CLAUDE_CODE
 
 @io_errors
 def resolve(inp: Inputs, options: ResolveOptions | None = None) -> Resolution:
-    """Resolve the account for `inp`: env, then directory binding, then `default`."""
-    opts = options or ResolveOptions()
-    ctx = Context(inp)
+    """Resolve the account for `inp`: env, then directory binding, then `default`.
+
+    It is the detailed answer. To start Claude Code, use `launch_env`."""
+    return resolve_in(Context(inp), options or ResolveOptions())
+
+
+def resolve_in(ctx: Context, opts: ResolveOptions) -> Resolution:
+    """`resolve` on a context, which is left with the environment after step 0."""
+    res = _decide(ctx, opts)
+    return replace(res, warnings=sort_warnings(res.warnings))
+
+
+def _decide(ctx: Context, opts: ResolveOptions) -> Resolution:
     warnings: list[SpecWarning] = []
-    env = dict(inp.env)
+    env = dict(ctx.env)
     for key in _EMPTY_CHECKED:
         if env.get(key) == "":
             del env[key]
@@ -34,6 +45,8 @@ def resolve(inp: Inputs, options: ResolveOptions | None = None) -> Resolution:
     if opts.ignore_hook_env and env.get("CLAUDE_CODE_MULTI_ACCOUNT_SOURCE") == "hook":
         env.pop("CLAUDE_CODE_MULTI_ACCOUNT", None)
         env.pop("CLAUDE_CONFIG_DIR", None)
+        ctx.hook_dropped = True
+    ctx.env = env
 
     selected = env.get("CLAUDE_CODE_MULTI_ACCOUNT")
     config_dir = env.get("CLAUDE_CONFIG_DIR")
@@ -68,15 +81,21 @@ def _from_config_dir(ctx: Context, value: str, selected: str | None, warnings: l
     if account is None:
         return Resolution(
             None, None, None, value, False, "foreign", "config-dir", None, exists, None, [], True, global_config, None,
-            overridden_by(ctx, value), [], warns,
+            overridden_by(ctx, value), [], warns + redirect_warnings(ctx, value),
         )
     base = _account_result(ctx, account, "config-dir", None, [], [])
     warns += base.warnings
+    delta = base.launch_env
+    assert delta is not None
     if global_config is not None:  # the value has its own global config
-        warns += login_warnings(check_login(ctx, ctx.gate(account), global_config))
+        if ctx.key(config_after(ctx, delta)) != ctx.key(global_config):
+            delta = kept_delta(ctx, account, value)
+        entry = ctx.entry(account)
+        assert entry is not None
+        warns += login_warnings(check_login(ctx, entry, global_config))
     return replace(
         base, config_dir=value, canonical=canonical, reason=reason, exists=exists, global_config=global_config,
-        overridden_by=overridden_by(ctx, value), warnings=warns,
+        launch_env=delta, overridden_by=overridden_by(ctx, value), warnings=warns,
     )
 
 
@@ -113,16 +132,17 @@ def _account_result(
                 E.LOGIN_MISMATCH, f"another account is signed in to {name!r} than the one it is meant for", ctx.P.join(config, SPEC_FILE)
             )
         warns += login_warnings(check)
+    warns += redirect_warnings(ctx, config)
     return Resolution(
         name, entry.home, None, config, True, None, source, matched, True, entry.alias_of, candidates or [name], True,
-        global_config, launch_env(ctx, name), overridden_by(ctx, config), list(ignored), warns,
+        global_config, name_delta(ctx, name), overridden_by(ctx, config), list(ignored), warns,
     )
 
 
-def _levels(ctx: Context, opts: ResolveOptions) -> list[str]:
+def _levels(ctx: Context, opts: ResolveOptions, cwd: str) -> list[str]:
     ceilings = [ctx.P.normalize(c) for c in opts.ceiling_dirs]
     levels: list[str] = []
-    cur: str | None = ctx.P.normalize(ctx.inp.cwd)
+    cur: str | None = ctx.P.normalize(cwd)
     while cur is not None:
         levels.append(cur)
         if any(ctx.fold_eq(cur, c) for c in ceilings):
@@ -148,7 +168,12 @@ def _has_git(ctx: Context, level: str) -> bool:
 
 
 def _walk(ctx: Context, opts: ResolveOptions, warnings: list[SpecWarning]) -> Resolution:
-    levels = _levels(ctx, opts)
+    if not ctx.inp.cwd:  # deleted: markers and claims cannot be looked up
+        ctx.claims_known()
+        if len(ctx.counted()) > 1:
+            raise MultiAccountError(E.CWD_UNAVAILABLE, "the working directory is gone, so which account it belongs to is not known")
+        return _account_result(ctx, "default", "default", None, [*warnings, SpecWarning(E.CWD_UNAVAILABLE)], [])
+    levels = _levels(ctx, opts, ctx.inp.cwd)
     git = [_has_git(ctx, d) for d in levels]
     ignored: list[str] = []
     warns = list(warnings)
@@ -168,6 +193,7 @@ def _walk(ctx: Context, opts: ResolveOptions, warnings: list[SpecWarning]) -> Re
                     None, overridden_by(ctx, None), ignored, warns,
                 )
         if not claimants_loaded:
+            ctx.claims_known()
             for e in ctx.entries():
                 if e.state == "ok":
                     sf = ctx.spec_file(e)
@@ -184,6 +210,7 @@ def _walk(ctx: Context, opts: ResolveOptions, warnings: list[SpecWarning]) -> Re
 
 def _bind(ctx: Context, refs: list[str], marker_path: str, warnings: list[SpecWarning], ignored: list[str]) -> Resolution:
     """Bind to the first reference of a marker. A later one that does not lead to a usable home is a warning."""
+    ctx.gate(refs[0], marker_path)  # the first entry comes first
     warns = list(warnings)
     for later in refs[1:]:
         try:

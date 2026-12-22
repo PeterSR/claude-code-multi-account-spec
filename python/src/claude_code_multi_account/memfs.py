@@ -15,7 +15,7 @@ _MAX_HOPS = 40
 
 
 class _Node:
-    __slots__ = ("type", "children", "content", "target", "dev", "ino", "mode", "mtime", "unreadable")
+    __slots__ = ("type", "children", "content", "target", "dev", "ino", "mode", "mtime", "unreadable", "unlistable")
 
     def __init__(self, type_: str, dev: int, ino: int, mode: int, mtime: float) -> None:
         self.type = type_
@@ -27,6 +27,7 @@ class _Node:
         self.mode = mode
         self.mtime = mtime
         self.unreadable = False
+        self.unlistable = False
 
 
 class _Root:
@@ -123,6 +124,7 @@ class MemoryFs:
         ino = int(e["inode"]) if "inode" in e else self._new_ino()
         node = _Node(type_, dev, ino, mode, mtime)
         node.unreadable = bool(e.get("unreadable", False))
+        node.unlistable = bool(e.get("unlistable", False))
         if "inode" in e:
             self._by_inode[(dev, ino)] = node
         if type_ == FILE:
@@ -228,7 +230,7 @@ class MemoryFs:
         n = self._node(path, True)
         if n.type != DIR:
             raise FsError("ENOTDIR", path)
-        if n.unreadable:
+        if n.unreadable or n.unlistable:
             raise FsError("EACCES", path)
         return sorted(n.children)
 

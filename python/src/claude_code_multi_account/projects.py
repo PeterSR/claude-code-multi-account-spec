@@ -9,6 +9,7 @@ from .fs import DIR, FILE, FsError
 from .inputs import Inputs
 from .ioerr import io_errors
 from .models import AccountSession, ProjectSession
+from .place import AccountArg, require_place
 from .timeutil import format_millis
 
 _ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", re.ASCII)
@@ -46,12 +47,12 @@ def project_slug(cwd: str) -> str:
     return slug[:200] + "-" + (digits or "0")
 
 
-def sessions_in(ctx: Context, name: str, cwd: str) -> list[tuple[int, str]]:
-    """`(mtime in ms, id)` of the transcripts of `cwd` in an account, newest first, then id ascending.
+def sessions_in(ctx: Context, config_dir: str, cwd: str) -> list[tuple[int, str]]:
+    """`(mtime in ms, id)` of the transcripts of `cwd` in a config dir, newest first, then id ascending.
 
     No account gate. `projects` and the project folder must be plain directories, else the list is empty.
     """
-    projects = ctx.P.join(ctx.config_home(name), "projects")
+    projects = ctx.P.join(config_dir, "projects")
     folder = ctx.P.join(projects, project_slug(cwd))
     found: list[tuple[int, str]] = []
     try:
@@ -74,23 +75,24 @@ def sessions_in(ctx: Context, name: str, cwd: str) -> list[tuple[int, str]]:
 
 
 @io_errors
-def sessions_for(inp: Inputs, name: str, cwd: str) -> list[ProjectSession]:
-    """Sessions stored for the project of `cwd`, newest first (then id ascending)."""
+def sessions_for(inp: Inputs, name: AccountArg, cwd: str) -> list[ProjectSession]:
+    """Sessions of an account (a reference or an account object) stored for the project of `cwd`, newest first (then
+    id ascending)."""
     ctx = Context(inp)
-    name = ctx.gate(name).name
-    return [ProjectSession(sid, format_millis(ms) or "") for ms, sid in sessions_in(ctx, name, cwd)]
+    config_dir = ctx.config_home(ctx.gate(name).name) if isinstance(name, str) else require_place(name).config_dir
+    return [ProjectSession(sid, format_millis(ms) or "") for ms, sid in sessions_in(ctx, config_dir, cwd)]
 
 
 @io_errors
 def sessions_for_all(inp: Inputs, cwd: str) -> list[AccountSession]:
-    """`sessions_for` of every `ok` account (one per alias group, named after its representative).
+    """`sessions_for` of every account that is in use (one per alias group, named after its representative).
 
     Sorted by mtime newest first, then account, then id (bytewise). The same id in two accounts is
     listed twice.
     """
     ctx = Context(inp)
     rows: list[tuple[int, str, str | None, str]] = []
-    for acct in ctx.primaries():
-        rows += [(ms, acct.name, acct.home, sid) for ms, sid in sessions_in(ctx, acct.name, cwd)]
+    for acct in ctx.counted():
+        rows += [(ms, acct.name, acct.home, sid) for ms, sid in sessions_in(ctx, acct.dir, cwd)]
     rows.sort(key=lambda t: (-t[0], t[1], t[3]))
     return [AccountSession(name, home, sid, format_millis(ms) or "") for ms, name, home, sid in rows]

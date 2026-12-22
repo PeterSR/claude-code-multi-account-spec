@@ -9,6 +9,7 @@ from .fs import FsError
 from .inputs import Inputs
 from .ioerr import io_errors
 from .models import Session
+from .place import AccountArg, require_place
 
 _SESSION_FILE = re.compile(r"([1-9][0-9]{0,9})\.json", re.ASCII)
 
@@ -18,10 +19,10 @@ def blocks(status: str, force: bool) -> bool:
     return status == "live" or (status == "unknown" and not force)
 
 
-def live_sessions_in(ctx: Context, name: str) -> list[Session]:
-    """Sessions registered under `<config home>/sessions`, sorted by pid (no account gate)."""
+def live_sessions_in(ctx: Context, config_dir: str) -> list[Session]:
+    """Sessions registered under `<config dir>/sessions`, sorted by pid (no account gate)."""
     inp = ctx.inp
-    sessions_dir = ctx.P.join(ctx.config_home(name), "sessions")
+    sessions_dir = ctx.P.join(config_dir, "sessions")
     try:
         names = ctx.fs.readdir(sessions_dir)
     except FsError:
@@ -59,12 +60,14 @@ def _status(ctx: Context, inp: Inputs, pid: int, data: dict[str, object]) -> str
 
 
 @io_errors
-def live_sessions(inp: Inputs, name: str) -> list[Session]:
-    """Sessions of `name`. `live`: the pid exists and its start marker matches the record;
+def live_sessions(inp: Inputs, name: AccountArg) -> list[Session]:
+    """Sessions of `name`, a reference or an account. `live`: the pid exists and its start marker matches the record;
     `dead`: no such pid or a different start marker; `unknown`: another pid domain, or a record
     without a start marker. Best effort: Claude Code does not register every process."""
     ctx = Context(inp)
-    return live_sessions_in(ctx, ctx.gate(name).name)
+    if isinstance(name, str):
+        return live_sessions_in(ctx, ctx.config_home(ctx.gate(name).name))
+    return live_sessions_in(ctx, require_place(name).config_dir)
 
 
 @io_errors

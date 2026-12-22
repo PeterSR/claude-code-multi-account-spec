@@ -23,7 +23,7 @@ def check_new_name(ctx: Context, name: str) -> None:
     """`INVALID_NAME`, then `RESERVED_NAME`."""
     if not is_valid_name(name):
         raise MultiAccountError(E.INVALID_NAME, f"invalid account name {name!r}")
-    if name in ctx.reserved:
+    if name == "default" or name in ctx.reserved:
         raise MultiAccountError(E.RESERVED_NAME, f"account name {name!r} is reserved")
 
 
@@ -104,19 +104,6 @@ def _drop_alias(ctx: Context, entry: Entry) -> None:
     drop_link(ctx, entry.name)
 
 
-def real_dir(ctx: Context, entry: Entry) -> str:
-    """The path of a managed home, also when the account is `default` because the slot holds it."""
-    if entry.name != "default" or entry.home is None:
-        return entry.dir
-    for m in entry.group:
-        if m.name != "default":
-            return m.dir
-    try:
-        return ctx.link_target(ctx.fs.readlink(ctx.P.join(ctx.home, ".claude")))
-    except FsError:
-        return entry.dir
-
-
 @contextmanager
 def _alias_lock(ctx: Context, home_dir: str) -> Iterator[None]:
     """Every change to the aliases of a homes directory takes the lock `aliases.lock` beside it."""
@@ -181,7 +168,7 @@ def add_alias(inp: Inputs, ref: str, alias: str, link: bool = False) -> AliasRes
         raise _not_managed(entry.name)
     check_new_name(ctx, alias)
     link = link and ctx.uses_alias_files
-    directory = real_dir(ctx, entry)
+    directory = ctx.real_dir(entry)
     with _alias_lock(ctx, directory):
         have = ctx.entry(alias)
         if link and have is not None and have.home == entry.home and have.file and not _has_link(ctx, alias):
