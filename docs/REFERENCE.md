@@ -609,7 +609,7 @@ Each account is
   `settings.json` in it, in the same order. `CLAUDE_SECURESTORAGE_CONFIG_DIR` is in it only when the settings have it, since
   `launchEnv` unsets the other. `[]` means that nothing does. `null` means that it was not read, which is so with `logins: false`
   and only then.
-- `key`: what to store data about it under ([Keys](#keys)).
+- `key`: what to group data about it under ([Keys](#keys)). To start it again later, store `configDir`.
 
 #### `label`
 
@@ -760,6 +760,8 @@ not in it.
 **Remembering a choice.** Store the `configDir` of an entry of `accounts`, and start with the `launchEnv` that
 `accountAt(configDir)` gives then.
 
+- Do not store the `key` for this. It is the real path, and on macOS the login belongs to the path as it is written, so a custom
+  directory behind a link would be another login.
 - Do not store a `launchEnv`: which one is right can change.
 - For "whatever plain `claude` uses", store that choice and not a path, and take `default` when it is needed.
 

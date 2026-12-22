@@ -130,17 +130,19 @@ if (current) console.log(current.label);
 
 ### Store something about an account
 
-Store the `key` for what belongs to the directory, such as sessions or the user's choice of an account. Store the `login` for what
-belongs to the person, such as limits. Never store `launchEnv`: the right one can change.
+To remember which account the user chose, store its `configDir`, and get the account back with `accountAt`. Never store `launchEnv`: the right
+one can change. To group data that belongs to the directory, such as sessions or a cache, use the `key`. Do not start an account by
+its `key`: that is the real path, and on macOS the login belongs to the path as it is written. Use the `login` for what belongs to
+the person, such as limits.
 
 <!-- example: store -->
 ```ts
-const stored = (await selectAccounts(inputs)).at(-1)?.key; // write this to your settings
+const stored = (await selectAccounts(inputs)).at(-1)?.configDir; // write this to your settings
 
 // later, in another run
 if (stored) {
   const account = await accountAt(inputs, stored);
-  console.log(account.label, account.state); // start it with account.launchEnv
+  console.log(account.label, account.state, account.configDir); // start it with account.launchEnv
 }
 ```
 

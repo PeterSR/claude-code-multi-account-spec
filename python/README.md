@@ -135,17 +135,19 @@ if current:
 
 ### Store something about an account
 
-Store the `key` for what belongs to the directory, such as sessions or the user's choice of an account. Store the `login` for what
-belongs to the person, such as limits. Never store `launch_env`: the right one can change.
+To remember which account the user chose, store its `config_dir`, and get the account back with `account_at`. Never store `launch_env`: the right
+one can change. To group data that belongs to the directory, such as sessions or a cache, use the `key`. Do not start an account by
+its `key`: that is the real path, and on macOS the login belongs to the path as it is written. Use the `login` for what belongs to
+the person, such as limits.
 
 <!-- example: store -->
 ```python
-stored = [account.key for account in cc.select_accounts(inp)]  # write one of these to your settings
+stored = [account.config_dir for account in cc.select_accounts(inp)]  # write one of these to your settings
 
 # later, in another run
 if stored:
     account = cc.account_at(inp, stored[-1])
-    print(account.label, account.state)  # start it with account.launch_env
+    print(account.label, account.state, account.config_dir)  # start it with account.launch_env
 ```
 
 `state` is `missing` when the directory is not there now. That is no reason to delete what you stored: a drive may not be mounted.

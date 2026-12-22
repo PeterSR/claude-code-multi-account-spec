@@ -174,8 +174,10 @@ if claude.Current != nil {
 
 ### Store something about an account
 
-Store the `Key` for what belongs to the directory, such as sessions or the user's choice of an account. Store the `Login` for what
-belongs to the person, such as limits. Never store `LaunchEnv`: the right one can change.
+To remember which account the user chose, store its `ConfigDir`, and get the account back with `AccountAt`. Never store `LaunchEnv`: the right
+one can change. To group data that belongs to the directory, such as sessions or a cache, use the `Key`. Do not start an account by
+its `Key`: that is the real path, and on macOS the login belongs to the path as it is written. Use the `Login` for what belongs to
+the person, such as limits.
 
 <!-- example: store -->
 ```go
@@ -186,14 +188,14 @@ if err != nil {
 if len(accounts) == 0 {
 	return nil
 }
-stored := accounts[len(accounts)-1].Key // write this to your settings
+stored := accounts[len(accounts)-1].ConfigDir // write this to your settings
 
 // later, in another run
 account, err := multiaccount.AccountAt(in, stored, multiaccount.DetectOptions{})
 if err != nil {
 	return err
 }
-fmt.Println(account.Label, account.State) // start it with account.LaunchEnv
+fmt.Println(account.Label, account.State, account.ConfigDir) // start it with account.LaunchEnv
 ```
 
 `State` is `missing` when the directory is not there now. That is no reason to delete what you stored: a drive may not be mounted.

@@ -378,9 +378,10 @@ see section 9. When some account is not usable, warn: its claims could not be re
 
 | Store | For |
 |---|---|
-| The id of a managed account, or the name of a plain one | Something that belongs to the directory, such as sessions. Keep the name beside an id, to show it |
+| The id of a managed account, or the name of a plain one | Saying on which account something was, such as a session in a record. Keep the name beside an id, to show it |
 | The login | Something that belongs to the person, such as limits and usage, or that has to work on another machine |
-| The real path of the config directory | Data under a path. It stays the same when `~/.claude` is switched to another account |
+| The path of the config directory as it is spelled in section 3, for a custom one as the user gave it | A choice of an account, to start it again later. Look up then which account it is, and make the change of section 3 for that one |
+| The real path of the config directory | Grouping data that belongs to the directory, such as sessions or a cache. It stays the same when `~/.claude` is switched to another account. Do not start an account by it: on macOS that can be another login |
 
 - **Read the email address, the organization and the plan when they are needed.** Do not write them to the spec file.
 - Do not store the environment of section 3. Work it out at every start.

@@ -50,7 +50,8 @@ The files that 0.4 wrote are read as before.
 - `launchEnv` and `applyEnv`: start Claude Code in a directory as the right account.
 - `allSessions`: the sessions of every project in every account.
 - `accountAt` and `accountOfFile`: the account of a directory that you stored, or of a transcript.
-- Account objects have `label` to show, `launchEnv` to start it, `overriddenBy`, `projectsDir`, and `key` to store data under.
+- Account objects have `label` to show, `launchEnv` to start it, `overriddenBy`, `projectsDir`, and `key` to group data by. To remember a
+  choice, store `configDir`.
 - They can be given to `usage`, `login`, `markLimited` and others in place of a name. This also works for an account without one.
 - `logins: false` for a status line or a hook, and `scan: false` to find a session without opening it.
 - The text is in three parts: [SPEC.md](SPEC.md) has the rules for all tools, [docs/REFERENCE.md](docs/REFERENCE.md) the behaviour of

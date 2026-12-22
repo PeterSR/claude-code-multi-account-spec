@@ -112,6 +112,21 @@ Section ids are those of the reference. What is left:
 
 The interface and the rules of 0.5 are fixed. These were seen and left.
 
+**First**, since they are about how easy the libraries are to use. They came up while the examples of the READMEs were written:
+
+- `accountDirs(inputs)`: where a tool puts files of its own. Now a caller catches `CLAUDE_NOT_FOUND`, asks for the canonical path and leaves out `custom`.
+- `selectAccount(inputs, name)`: one account. Now it is the first entry of the list of `selectAccounts`.
+- `recordStatusLine(inputs, payload, updatedBy)`: record the limits of a status line in one call. Now it takes four.
+- `nextFrom` that takes account objects, or nothing for every account. Now a caller makes a list of names.
+- `label` in the entries of sessions. Now a caller shows `account`, or `configDir` when that is `null`.
+- Go: a function that gives an `*exec.Cmd` with the environment and the terminal set, and one name for `launch.EnvDelta` and `account.LaunchEnv`.
+- Python: `code` and `path` in `str(error)`. Now it is only the message.
+- TypeScript: exports such as `next`, `limits`, `list` and `env` have the names that a caller would give to a variable.
+
+**The rest:**
+
+- `credentialLocations` gives the account's own places also when its settings move the credentials with `CLAUDE_SECURESTORAGE_CONFIG_DIR`.
+- On macOS, the account's own directory in another spelling in `CLAUDE_SECURESTORAGE_CONFIG_DIR` may be another login. Here it counts as the same.
 - `confirmLogin` of `default` in the middle of an `adopt` can say `LOGIN_UNKNOWN`. Nothing is changed, and the next call is right.
 - A takeover of a stale lock that was itself killed, or stood still for more than 10 seconds, leaves the race that it is there to prevent.
 - `detect` makes about twice as many file system calls as there are different ones, since each part looks for itself.

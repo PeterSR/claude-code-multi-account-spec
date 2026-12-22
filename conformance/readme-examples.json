@@ -62,8 +62,8 @@
     },
     "store": {
       "none": [],
-      "one": ["default ok"],
-      "two": ["work ok"]
+      "one": ["default ok {home}/.claude"],
+      "two": ["work ok {home}/.claude-work"]
     },
     "own-files": {
       "none": ["{home}/.claude"],
