@@ -17,6 +17,14 @@ export interface FakeEntry {
   inode?: number;
   dev?: number;
   unreadable?: boolean;
+  /** Only `readdir` of it fails. */
+  unlistable?: boolean;
+  /** `readdir` of it works and every lookup inside fails. */
+  unsearchable?: boolean;
+  /** Every look at this entry fails; not for a directory. What is beside it can be reached. */
+  denied?: boolean;
+  /** Entries directly in this directory cannot be added, renamed or removed. */
+  unwritable?: boolean;
   /** RFC 3339 UTC. Defaults to the fake clock's now. */
   mtime?: string;
 }
@@ -52,6 +60,10 @@ interface Node {
   mode: number;
   mtimeMs: number;
   unreadable: boolean;
+  unlistable: boolean;
+  unsearchable: boolean;
+  denied: boolean;
+  unwritable: boolean;
 }
 
 interface Frame {
@@ -104,6 +116,10 @@ export class FakeFs implements Fs {
       mode: type === "dir" ? 0o755 : type === "symlink" || type === "junction" ? 0o777 : 0o644,
       mtimeMs: this.nowMs,
       unreadable: false,
+      unlistable: false,
+      unsearchable: false,
+      denied: false,
+      unwritable: false,
       ...init,
     };
   }
@@ -160,7 +176,7 @@ export class FakeFs implements Fs {
         return;
       }
     }
-    const init: Partial<Node> = { dev, unreadable: e.unreadable === true };
+    const init: Partial<Node> = { dev, unreadable: e.unreadable === true, unlistable: e.unlistable === true, unsearchable: e.unsearchable === true, denied: e.denied === true, unwritable: e.unwritable === true };
     if (e.mode !== undefined) init.mode = parseInt(e.mode, 8);
     if (e.mtime !== undefined) init.mtimeMs = Date.parse(e.mtime);
     if (e.inode !== undefined) init.ino = e.inode;
@@ -194,10 +210,11 @@ export class FakeFs implements Fs {
       }
       const cur = (stack[stack.length - 1] as Frame).node;
       if (cur.type !== "dir") throw new FsError("ENOTDIR", path);
-      if (cur.unreadable) throw new FsError("EACCES", path);
+      if (cur.unreadable || cur.unsearchable) throw new FsError("EACCES", path);
       const child = this.lookupChild(cur, c);
       if (!child) throw new FsError("ENOENT", path);
       const n = child.node;
+      if (n.denied) throw new FsError("EACCES", path);
       if (isLink(n.type) && (queue.length > 0 || followLast)) {
         hops++;
         if (hops > MAX_HOPS) throw new FsError("ELOOP", path);
@@ -227,6 +244,7 @@ export class FakeFs implements Fs {
     if (par === null) throw new FsError("EINVAL", path);
     const dir = this.last(par, true);
     if (dir.type !== "dir") throw new FsError("ENOTDIR", path);
+    if (dir.unwritable) throw new FsError("EACCES", path);
     return { dir, name: this.P.split(p).parts.at(-1) as string };
   }
 
@@ -270,7 +288,7 @@ export class FakeFs implements Fs {
   async readdir(path: string): Promise<string[]> {
     const n = this.last(path, true);
     if (n.type !== "dir") throw new FsError("ENOTDIR", path);
-    if (n.unreadable) throw new FsError("EACCES", path);
+    if (n.unreadable || n.unlistable) throw new FsError("EACCES", path);
     return [...(n.children?.keys() ?? [])].sort(byteCompare);
   }
 

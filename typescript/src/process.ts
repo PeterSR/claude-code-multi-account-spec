@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { homedir, hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import { NodeFs } from "./node-fs.js";
-import type { Inputs, Platform, ProcessInfo, ProcessTable } from "./types.js";
+import type { Env, Inputs, Platform, ProcessInfo, ProcessTable } from "./types.js";
 
 /**
  * The start marker Claude Code stores as `procStart` on Linux: field 22 (`starttime`) of `/proc/<pid>/stat`
@@ -116,18 +116,84 @@ export function probeFileSymlinks(dir: string): boolean {
   return true;
 }
 
+/** The variables that the library reads, as they are usually spelled. */
+const READ_VARIABLES = [
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_PROFILE",
+  "APPDATA",
+  "CLAUDECODE",
+  "CLAUDE_CODE_CUSTOM_OAUTH_URL",
+  "CLAUDE_CODE_FORCE_WINDOWS_CREDMAN",
+  "CLAUDE_CODE_MULTI_ACCOUNT",
+  "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+  "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+  "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_FOUNDRY",
+  "CLAUDE_CODE_USE_MANTLE",
+  "CLAUDE_CODE_USE_VERTEX",
+  "CLAUDE_CONFIG_DIR",
+  "CLAUDE_SECURESTORAGE_CONFIG_DIR",
+  "LOCALAPPDATA",
+  "USER",
+  "XDG_CONFIG_HOME",
+  "XDG_DATA_HOME",
+  "XDG_STATE_HOME",
+];
+
+/**
+ * Windows finds a variable whatever its case, and a copy of `process.env` does not. Gives the variables that the
+ * library reads their usual spelling. Of several spellings the usual one wins.
+ */
+export function usualSpelling(env: Env): Env {
+  const out: Record<string, string | undefined> = { ...env };
+  const usual = new Map(READ_VARIABLES.map((n) => [n, n]));
+  for (const key of Object.keys(env)) {
+    // the case of ASCII letters only: `toUpperCase` would also make an S of a long s
+    const name = usual.get(key.replace(/[a-z]+/g, (c) => c.toUpperCase()));
+    if (name === undefined || name === key) continue;
+    out[name] ??= out[key];
+    delete out[key];
+  }
+  return out;
+}
+
+/** The home directory: `HOME`, on Windows `USERPROFILE`, and without one that of the user database (A2). */
+function userHome(): string {
+  const home = homedir();
+  if (home !== "") return home;
+  try {
+    return userInfo().homedir;
+  } catch {
+    return "";
+  }
+}
+
+/** The physical working directory, or null when it is gone or cannot be resolved. */
+function physicalCwd(): string | null {
+  try {
+    // `realpathSync` starts from `process.cwd()`, which Node remembers and which is wrong after a rename. The native
+    // one asks the system about `.`. Windows does not let the directory be renamed.
+    return process.platform === "win32" ? realpathSync(".") : realpathSync.native(".");
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The convenience wrapper that fills `Inputs` from the running process: environment, the physical working
- * directory (`realpath(".")`, never `$PWD`), the home directory, the platform, the real filesystem, clock and
+ * directory (`realpath(".")`, never `$PWD`; null when it has been deleted), the home directory, the platform, the real filesystem, clock and
  * process table, Claude Code's own pid domain, `canCreateSymlinks` (probed on Windows, true elsewhere) and the
  * user name from the OS user database. This is the only place the library touches process globals.
  */
 export function fromProcess(overrides: Partial<Inputs> = {}): Inputs {
   const platform: Platform = process.platform === "win32" || process.platform === "darwin" ? process.platform : "linux";
-  const home = overrides.home ?? homedir();
+  const home = overrides.home ?? userHome();
   const base: Inputs = {
     env: { ...process.env },
-    cwd: realpathSync("."),
+    cwd: physicalCwd(),
     home,
     platform,
     fs: new NodeFs({ caseInsensitive: platform !== "linux" }),
@@ -146,5 +212,7 @@ export function fromProcess(overrides: Partial<Inputs> = {}): Inputs {
   } catch {
     /* no passwd entry */
   }
-  return { ...base, ...overrides };
+  const inputs = { ...base, ...overrides };
+  return inputs.platform === "win32" ? { ...inputs, env: usualSpelling(inputs.env) } : inputs;
 }
+

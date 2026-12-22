@@ -1,13 +1,15 @@
 import { byteCompare } from "./bytes.js";
 import { Ctx, isValidName, validReference } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
-import { isOtherLogin } from "./homes.js";
+import { refused } from "./homes.js";
 import { isAvailable, otherLoginsFirst } from "./state.js";
 import type { Entry } from "./ctx.js";
 import type { Inputs } from "./types.js";
 
-async function members(ctx: Ctx, pool: string): Promise<string[]> {
+export async function members(ctx: Ctx, pool: string): Promise<string[]> {
   if (!isValidName(pool)) throw new MultiAccountError("INVALID_NAME", `invalid pool name: ${JSON.stringify(pool)}`);
+  // a list of members cannot say that one is missing
+  await ctx.requireListed(ctx.nameDirs());
   const d = await ctx.accounts();
   for (const e of d.entries) {
     if (e.state !== "ok") continue;
@@ -26,9 +28,9 @@ async function members(ctx: Ctx, pool: string): Promise<string[]> {
 }
 
 /** The first member that is available and not signed in to another login than the one it is meant for. */
-async function firstAvailable(ctx: Ctx, names: readonly string[], now: Date, model: string | null): Promise<string | null> {
+export async function firstAvailable(ctx: Ctx, names: readonly string[], now: Date, model: string | null): Promise<string | null> {
   for (const n of names) {
-    if (!(await isOtherLogin(ctx, (await ctx.entry(n)) as Entry)) && (await isAvailable(ctx, n, now, model))) return n;
+    if (!(await refused(ctx, (await ctx.entry(n)) as Entry)) && (await isAvailable(ctx, n, now, model))) return n;
   }
   return null;
 }
@@ -37,7 +39,7 @@ async function firstAvailable(ctx: Ctx, names: readonly string[], now: Date, mod
 async function firstUsableAvailable(ctx: Ctx, cands: readonly string[], now: Date, model: string | null): Promise<string | null> {
   for (const n of cands) {
     const e = await ctx.tryGate(n);
-    if (e && !(await isOtherLogin(ctx, e)) && (await isAvailable(ctx, e.name, now, model))) return n;
+    if (e && !(await refused(ctx, e)) && (await isAvailable(ctx, e.name, now, model))) return n;
   }
   return null;
 }
@@ -119,6 +121,8 @@ export function nextFrom(
   return guarded(async () => {
     checkNames(candidates);
     const ctx = new Ctx(inputs);
+    // every one of them is compared with current, so none may be left unknown
+    for (const c of [current, ...candidates]) await ctx.tryGate(c);
     const same = async (c: string): Promise<boolean> => c === current || ctx.sameAccount(await ctx.known(c), await ctx.known(current));
     let pos = -1;
     for (const [i, c] of candidates.entries()) {

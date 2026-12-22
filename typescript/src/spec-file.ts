@@ -1,5 +1,5 @@
-import { withFileLock, writeFileAtomic } from "./atomic.js";
-import { Ctx, isObject } from "./ctx.js";
+import { locked, writeFileAtomic } from "./atomic.js";
+import { Ctx, isObject, MAX_JSON_BYTES } from "./ctx.js";
 import type { Entry } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { identityKey } from "./fs.js";
@@ -32,7 +32,22 @@ export function specFile(inputs: Inputs, name: string): Promise<Record<string, u
 async function writeSpec(ctx: Ctx, e: Entry, next: Spec): Promise<void> {
   const path = specPath(ctx, e);
   if (ctx.validateSpec(next, path).status !== "ok") throw new MultiAccountError("INVALID_ENTRY", "the result is not a valid spec file");
-  await writeFileAtomic(ctx, path, JSON.stringify(next));
+  const text = JSON.stringify(next);
+  if (Buffer.byteLength(text) > MAX_JSON_BYTES) throw new MultiAccountError("INVALID_ENTRY", "the spec file would be too long");
+  await writeFileAtomic(ctx, path, text);
+}
+
+export const specLock = (ctx: Ctx, e: Entry): string => `${specPath(ctx, e)}.lock`;
+
+/** Merges keys into the spec file of an account, whose lock is held. A null value deletes a key. */
+export async function mergeSpec(ctx: Ctx, e: Entry, patch: Record<string, unknown>): Promise<Spec> {
+  const next: Spec = { ...((await readSpec(ctx, e)) ?? { version: 1 }) };
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === null) delete next[k];
+    else next[k] = v;
+  }
+  await writeSpec(ctx, e, next);
+  return next;
 }
 
 /**
@@ -40,20 +55,13 @@ async function writeSpec(ctx: Ctx, e: Entry, next: Spec): Promise<void> {
  * any other sets it; a result that is not a valid spec file is INVALID_ENTRY. Returns the new object.
  */
 export function updateSpecFile(inputs: Inputs, name: string, patch: Record<string, unknown>): Promise<Spec> {
-  return guarded(async () => {
-    const ctx = new Ctx(inputs);
-    const e = await ctx.gate(name);
-    if (!isObject(patch)) throw new MultiAccountError("INVALID_ENTRY", "patch must be an object");
-    return withFileLock(ctx, specPath(ctx, e), async () => {
-      const next: Spec = { ...((await readSpec(ctx, e)) ?? { version: 1 }) };
-      for (const [k, v] of Object.entries(patch)) {
-        if (v === null) delete next[k];
-        else next[k] = v;
-      }
-      await writeSpec(ctx, e, next);
-      return next;
-    });
-  });
+  return guarded(() =>
+    locked(inputs, async (ctx) => {
+      const e = await ctx.gate(name);
+      if (!isObject(patch)) throw new MultiAccountError("INVALID_ENTRY", "patch must be an object");
+      return { lock: specLock(ctx, e), run: () => mergeSpec(ctx, e, patch) };
+    }),
+  );
 }
 
 /** Expands a claim argument; INVALID_ENTRY unless absolute or `~/`. */
@@ -91,50 +99,55 @@ async function entriesOf(spec: Spec | null): Promise<string[]> {
  * account already claims the same directory, and writes nothing when this account does. Returns the list after.
  */
 export function claim(inputs: Inputs, name: string, dir: string): Promise<{ directories: string[] }> {
-  return guarded(async () => {
-    const ctx = new Ctx(inputs);
-    const me = await ctx.gate(name);
-    const e = expand(ctx, dir);
-    for (const o of await ctx.primaries()) {
-      if (o === me || o === me.rep) continue;
-      const s = await readSpec(ctx, o);
-      for (const x of await entriesOf(s)) {
-        const p = ctx.expandClaim(x);
-        if (p !== null && (await sameDir(ctx, p, e))) throw new MultiAccountError("CLAIM_CONFLICT", `${o.name} already claims ${e}`, e);
-      }
+  return guarded(() =>
+    locked(inputs, async (ctx) => {
+      const me = await ctx.gate(name);
+      const e = expand(ctx, dir);
+      await unclaimedByOthers(ctx, me, e);
+      const run = async (): Promise<{ directories: string[] }> => {
+        const have = await entriesOf(await readSpec(ctx, me));
+        for (const x of have) {
+          const p = ctx.expandClaim(x);
+          if (p !== null && (await sameDir(ctx, p, e))) return { directories: have };
+        }
+        const next = await mergeSpec(ctx, me, { directories: [...have, stored(ctx, e)] });
+        return { directories: next["directories"] as string[] };
+      };
+      return { lock: specLock(ctx, me), run };
+    }),
+  );
+}
+
+/** Fails when an account other than `me` claims the directory `e`, or when that cannot be found out. */
+async function unclaimedByOthers(ctx: Ctx, me: Entry, e: string): Promise<void> {
+  await ctx.requireListed(ctx.nameDirs());
+  for (const o of await ctx.primaries()) {
+    if (o === me || o === me.rep) continue;
+    for (const x of await entriesOf(await readSpec(ctx, o))) {
+      const p = ctx.expandClaim(x);
+      if (p !== null && (await sameDir(ctx, p, e))) throw new MultiAccountError("CLAIM_CONFLICT", `${o.name} already claims ${e}`, e);
     }
-    return withFileLock(ctx, specPath(ctx, me), async () => {
-      const spec = await readSpec(ctx, me);
-      const have = await entriesOf(spec);
-      for (const x of have) {
-        const p = ctx.expandClaim(x);
-        if (p !== null && (await sameDir(ctx, p, e))) return { directories: have };
-      }
-      const next: Spec = { ...(spec ?? { version: 1 }), directories: [...have, stored(ctx, e)] };
-      await writeSpec(ctx, me, next);
-      return { directories: next["directories"] as string[] };
-    });
-  });
+  }
 }
 
 /** `unclaim(name, dir)`: removes every claim of the same directory; writes only if something was removed (A3). */
 export function unclaim(inputs: Inputs, name: string, dir: string): Promise<{ directories: string[] }> {
-  return guarded(async () => {
-    const ctx = new Ctx(inputs);
-    const me = await ctx.gate(name);
-    const e = expand(ctx, dir);
-    return withFileLock(ctx, specPath(ctx, me), async () => {
-      const spec = await readSpec(ctx, me);
-      if (spec === null) return { directories: [] };
-      const have = await entriesOf(spec);
-      const keep: string[] = [];
-      for (const x of have) {
-        const p = ctx.expandClaim(x);
-        if (!(p !== null && (await sameDir(ctx, p, e)))) keep.push(x);
-      }
-      if (keep.length === have.length) return { directories: have };
-      await writeSpec(ctx, me, { ...spec, directories: keep });
-      return { directories: keep };
-    });
-  });
+  return guarded(() =>
+    locked(inputs, async (ctx) => {
+      const me = await ctx.gate(name);
+      const e = expand(ctx, dir);
+      const run = async (): Promise<{ directories: string[] }> => {
+        const have = await entriesOf(await readSpec(ctx, me));
+        const keep: string[] = [];
+        for (const x of have) {
+          const p = ctx.expandClaim(x);
+          if (!(p !== null && (await sameDir(ctx, p, e)))) keep.push(x);
+        }
+        if (keep.length === have.length) return { directories: have };
+        await mergeSpec(ctx, me, { directories: keep });
+        return { directories: keep };
+      };
+      return { lock: specLock(ctx, me), run };
+    }),
+  );
 }

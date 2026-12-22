@@ -1,16 +1,17 @@
+import type { FsStat } from "./fs.js";
 import { mkdirState } from "./atomic.js";
 import { byteCompare, decodeUtf8, encodeUtf8 } from "./bytes.js";
-import { Ctx, isObject, validHomeId } from "./ctx.js";
+import { Ctx, isObject, MAX_JSON_BYTES, validHomeId } from "./ctx.js";
 import type { Entry } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { fsCode } from "./fs.js";
-import { fastForwardState, handoverSession, surveyHandover } from "./handover.js";
+import { canReplace, fastForwardState, handoverSession, looksAt, sessionNotFound, sourceBlocked, surveyHandover, targetBlocked, transcriptPaths, unpaired } from "./handover.js";
 import type { TargetHolds } from "./handover.js";
-import { readSessions } from "./sessions.js";
+import { statusFor } from "./sessions.js";
 import { identity } from "./identity.js";
 import { loginOf, sameLogin } from "./login.js";
 import { locateIn } from "./locate.js";
-import type { LocatedSession, SessionLocation } from "./locate.js";
+import type { LocatedSession, ScannedLocation } from "./locate.js";
 import { osDirs } from "./osdirs.js";
 import { parseSessionRef, SESSION_ID } from "./sessionref.js";
 import type { SessionRef } from "./sessionref.js";
@@ -56,6 +57,8 @@ export interface MoveResult {
   hop: HopRecord;
   copied: string[];
   skipped: string[];
+  /** That of `HandoverResult`: old transcripts in the target to tell the user about. */
+  kept?: string[];
   resume: Resume;
 }
 
@@ -85,24 +88,46 @@ async function representative(ctx: Ctx, name: string): Promise<string> {
 
 /**
  * Turns the account of a session reference into a name. An account that is signed in at several homes means the one
- * that holds the session.
+ * that holds the session. With `move` it must not have a newer one behind a link in another home.
  */
-async function homeOfSession(ctx: Ctx, r: SessionRef): Promise<SessionRef> {
+async function homeOfSession(ctx: Ctx, r: SessionRef, move: boolean): Promise<SessionRef> {
   let homes = await ctx.lookup(r.account);
   if (homes.length > 1) {
     const holding: Entry[] = [];
-    for (const e of homes) if ((await locateIn(ctx, r.sessionId, e.name)).length > 0) holding.push(e);
-    if (holding.length === 0) throw new MultiAccountError("SESSION_NOT_FOUND", `session ${r.sessionId} not found in ${r.account}`);
+    const have: string[] = [];
+    for (const e of homes) {
+      const found = await locateIn(ctx, r.sessionId, e.name);
+      if (found.length > 0) holding.push(e);
+      have.push(...found.map((l) => l.loc.transcriptPath));
+    }
     if (holding.length > 1) {
       throw new MultiAccountError("REFERENCE_AMBIGUOUS", `session ${r.sessionId} is in several homes of ${r.account}: ${holding.map((e) => e.name).join(", ")}`);
     }
+    if (move) await anyBlocked(ctx, r.sessionId, homes, await looksAt(ctx, have));
+    if (holding.length === 0) throw sessionNotFound(r.sessionId, r.account);
     homes = holding;
   }
   return { account: (homes[0] as Entry).name, sessionId: r.sessionId };
 }
 
+/** `sourceBlocked` for several homes: a session behind a link comes before a home where that cannot be seen. */
+async function anyBlocked(ctx: Ctx, id: string, homes: readonly Entry[], have: readonly FsStat[]): Promise<void> {
+  let closed: { error: unknown } | null = null;
+  for (const e of homes) {
+    try {
+      await sourceBlocked(ctx, id, e.name, e.dir, have);
+    } catch (error) {
+      if (error instanceof MultiAccountError && error.code === "SOURCE_BLOCKED") throw error;
+      closed ??= { error };
+    }
+  }
+  if (closed !== null) throw closed.error;
+}
+
 /** The name records of a managed home are compared by: its first one, since any of them may have been written. */
 async function recordName(ctx: Ctx, name: string): Promise<string> {
+  // what a name that follows ~/.claude meant when it was written is not known
+  if (await ctx.follower(name)) return name;
   const e = await ctx.entry(name);
   return e && e.home !== null && e.name !== "default" ? representative(ctx, name) : name;
 }
@@ -110,7 +135,7 @@ async function recordName(ctx: Ctx, name: string): Promise<string> {
 /** `homeOfSession` for reading records, whose accounts may be gone: then it is the reference as given. */
 async function recordRef(ctx: Ctx, r: SessionRef): Promise<SessionRef> {
   try {
-    return { account: await recordName(ctx, (await homeOfSession(ctx, r)).account), sessionId: r.sessionId };
+    return { account: await recordName(ctx, (await homeOfSession(ctx, r, false)).account), sessionId: r.sessionId };
   } catch (e) {
     if (e instanceof MultiAccountError && e.code !== "REFERENCE_AMBIGUOUS" && e.code !== "IO_ERROR") return r;
     throw e;
@@ -121,23 +146,26 @@ interface Planned {
   plan: MovePlan;
   account: string;
   sessionId: string;
-  source: SessionLocation;
+  source: ScannedLocation;
   toRep: string;
   ident: Identity | null;
 }
 
 async function checkMove(ctx: Ctx, inputs: Inputs, ref: string, to: string): Promise<Planned> {
-  const { account, sessionId } = await homeOfSession(ctx, parseSessionRef(ref));
+  const { account, sessionId } = await homeOfSession(ctx, parseSessionRef(ref), true);
   to = (await ctx.gate(to)).name;
   if (await ctx.sameAccount(account, to)) throw new MultiAccountError("SAME_ACCOUNT", `${account} and ${to} are the same account`);
+  const sv = await surveyHandover(ctx, sessionId, account, to); // IO_ERROR as in a handover, before "not found"
+  await sourceBlocked(ctx, sessionId, account, sv.src.root, await looksAt(ctx, transcriptPaths(ctx, sv.src, sessionId)), to, sv.dst.root);
   const entries = await locateIn(ctx, sessionId, await representative(ctx, account));
   const first = entries[0];
-  if (first === undefined) throw new MultiAccountError("SESSION_NOT_FOUND", `session ${sessionId} not found in ${account}`);
+  if (first === undefined) throw sessionNotFound(sessionId, account);
   const source = first.loc;
-  const sv = await surveyHandover(ctx, sessionId, account, to);
+  if (unpaired(sessionId, sv) === undefined) await targetBlocked(ctx, sessionId, to, sv); // else that comes first, in `targetHolds`
   const { holds } = await fastForwardState(ctx, sessionId, sv);
-  const toStates = new Set((await readSessions(ctx, to)).filter((x) => x.sessionId === sessionId).map((x) => x.status));
-  const targetStatus = (["live", "unknown", "dead"] as const).find((x) => toStates.has(x)) ?? "none";
+  if (holds === "prefix") await canReplace(ctx, sv.dst);
+  const sourceStatus = await statusFor(ctx, await ctx.configHome(account), sessionId);
+  const targetStatus = await statusFor(ctx, await ctx.configHome(to), sessionId);
   const ident = await identity(inputs, to);
   const [fromLogin, toLogin] = [loginOf(source.owner), loginOf(ident)];
   const loginsDiffer: boolean | "unknown" = fromLogin && toLogin ? !sameLogin(fromLogin, toLogin) : "unknown";
@@ -148,7 +176,7 @@ async function checkMove(ctx: Ctx, inputs: Inputs, ref: string, to: string): Pro
   const args = ["--resume", sessionId];
   if (loginsDiffer !== false) args.push("--allow-account-switch");
   return {
-    plan: { sourceStatus: source.status, targetStatus, targetHolds: holds, loginsDiffer, crossesOrg, resume: { cwd: source.cwd, args } },
+    plan: { sourceStatus, targetStatus, targetHolds: holds, loginsDiffer, crossesOrg, resume: { cwd: source.cwd, args } },
     account,
     sessionId,
     source,
@@ -160,8 +188,9 @@ async function checkMove(ctx: Ctx, inputs: Inputs, ref: string, to: string): Pro
 /**
  * `planMove(ref, to)`: describes a hop of `ref` (`<account>:<session-id>`) to the account `to` without changing
  * anything (B8). Errors in order: `INVALID_SESSION_REF`, the account gate for the ref's account then `to`,
- * `SAME_ACCOUNT`, `SESSION_NOT_FOUND` (the source account holds no `<id>.jsonl`). Liveness is reported in
- * `sourceStatus`, never refused.
+ * `SAME_ACCOUNT`, then every error that `moveSession` would give before it writes. Only what the plan can say itself is
+ * no error: `SESSION_LIVE` is in `sourceStatus` and `targetStatus`, `SESSION_DIVERGED` and `SESSION_EXISTS` in
+ * `targetHolds`.
  */
 export function planMove(inputs: Inputs, ref: string, to: string): Promise<MovePlan> {
   return guarded(async () => (await checkMove(new Ctx(inputs), inputs, ref, to)).plan);
@@ -224,7 +253,8 @@ export function moveSession(inputs: Inputs, ref: string, to: string, opts: MoveO
       },
     };
     await writeHop(ctx, inputs, hop);
-    return { hop, copied: moved.copied, skipped: moved.skipped, resume: p.plan.resume };
+    const { copied, skipped, kept } = moved;
+    return { hop, copied, skipped, ...(kept ? { kept } : {}), resume: p.plan.resume };
   });
 }
 
@@ -248,11 +278,12 @@ async function allHops(ctx: Ctx, inputs: Inputs): Promise<StoredHop[]> {
   for (const name of names.filter((n) => HOP_FILE.test(n)).sort(byteCompare)) {
     let data: Uint8Array;
     try {
-      data = await ctx.readBytes(ctx.P.join(dir, name));
+      data = await ctx.readBytes(ctx.P.join(dir, name), [], MAX_JSON_BYTES + 1);
     } catch (e) {
       if (fsCode(e) === "ENOENT") continue;
       throw e;
     }
+    if (data.length > MAX_JSON_BYTES) continue;
     let rec: unknown;
     try {
       rec = JSON.parse(decodeUtf8(data));

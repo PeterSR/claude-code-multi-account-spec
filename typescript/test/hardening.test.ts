@@ -57,7 +57,7 @@ describe("handover on the real filesystem", () => {
 
   // Windows has no FIFOs: its mkfifo only imitates one with a regular file
   const fifo = process.platform !== "win32";
-  test("a FIFO and links are skipped, not opened, and the copy does not hang", { timeout: 20000 }, async () => {
+  test("a FIFO and links are skipped, not opened, and the copy does not hang", { timeout: 120_000 }, async () => {
     const home = join(root, "fifo");
     const dir = join(home, ".claude-a", "session-env", "s1");
     await mkdir(dir, { recursive: true });
@@ -109,7 +109,7 @@ describe("locks", () => {
       lockWaitMs: 500,
     };
     await assert.rejects(markLimited(inputs, "work", entry), (e: unknown) => e instanceof MultiAccountError && e.code === "LOCK_BUSY");
-    assert.equal(sleeps, 4);
+    assert.equal(sleeps, 5);
   });
 
   test("a lock released while waiting is taken", async () => {

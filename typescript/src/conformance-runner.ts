@@ -3,8 +3,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  accountAt,
+  accountOfFile,
+  allSessions,
+  applyEnv,
   canonicalPath,
+  configDirKey,
   create,
+  detect,
+  launchEnv,
   credentialLocations,
   env,
   activate,
@@ -64,13 +71,13 @@ import {
   login,
   loginFor,
 } from "./index.js";
-import type { FakeEntry, Inputs, LimitInput, Login, Platform, ProcessInfo, ProcessTable, ResolveOptions, Usage, UsageReport } from "./index.js";
+import type { AccountArg, FakeEntry, Inputs, LaunchEnv, LimitInput, Login, Platform, ProcessInfo, ProcessTable, ResolveOptions, Usage, UsageReport } from "./index.js";
 
 interface Case {
   platform: Platform;
   caseInsensitive: boolean;
   home: string;
-  cwd: string;
+  cwd: string | null;
   env: Record<string, string>;
   options?: ResolveOptions & { canCreateSymlinks?: boolean; userName?: string };
   now: string;
@@ -98,9 +105,18 @@ function reservedFor(c: Case): readonly string[] {
   }
 }
 
+/** The account of an op that takes `detect` (`"current"` or a key) or `at` (a directory) in place of `name`. */
+async function accountArg(inputs: Inputs, a: Record<string, unknown>): Promise<AccountArg> {
+  if (a["at"] !== undefined) return accountAt(inputs, a["at"] as string);
+  if (a["detect"] === undefined) return a["name"] as string;
+  const d = await detect(inputs);
+  return a["detect"] === "current" ? d.current : (d.accounts.find((x) => x.key === a["detect"]) ?? null);
+}
+
 async function run(c: Case, inputs: Inputs): Promise<unknown> {
   const a = (c.op.args ?? {}) as Record<string, unknown>;
   const name = a["name"] as string;
+  const logins = { logins: a["logins"] !== false };
   switch (c.op.name) {
     case "canonical_path":
       return { path: canonicalPath(c.home, name, c.platform) };
@@ -117,13 +133,13 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
     case "env":
       return env(inputs, name, { clearAuthOverrides: a["clearAuthOverrides"] === true });
     case "credentials":
-      return credentials(inputs, name);
+      return credentials(inputs, await accountArg(inputs, a));
     case "credential_locations":
-      return { locations: await credentialLocations(inputs, name) };
+      return { locations: await credentialLocations(inputs, await accountArg(inputs, a)) };
     case "identity":
-      return a["resolve"] === true ? identityFor(inputs, await resolve(inputs, c.options ?? {})) : identity(inputs, name);
+      return a["resolve"] === true ? identityFor(inputs, await resolve(inputs, c.options ?? {})) : identity(inputs, await accountArg(inputs, a));
     case "login":
-      return a["resolve"] === true ? loginFor(inputs, await resolve(inputs, c.options ?? {})) : login(inputs, name);
+      return a["resolve"] === true ? loginFor(inputs, await resolve(inputs, c.options ?? {})) : login(inputs, await accountArg(inputs, a));
     case "resolve_reference":
       return resolveReference(inputs, a["ref"] as string);
     case "homes":
@@ -141,9 +157,9 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
         const reports = a["source"] as Record<string, UsageReport | null>;
         inputs.usageSource = ({ login: l }) => reports[l ? `${l.accountUuid}.${l.organizationUuid}` : ""] ?? null;
       }
-      return a["resolve"] === true ? usageFor(inputs, await resolve(inputs, c.options ?? {})) : usage(inputs, name);
+      return a["resolve"] === true ? usageFor(inputs, await resolve(inputs, c.options ?? {})) : usage(inputs, await accountArg(inputs, a));
     case "live_sessions":
-      return { sessions: await liveSessions(inputs, name) };
+      return { sessions: await liveSessions(inputs, await accountArg(inputs, a), { records: a["records"] === true }) };
     case "handover_session":
       return handoverSession(inputs, a["id"] as string, a["from"] as string, a["to"] as string, {
         overwrite: a["overwrite"] === true,
@@ -163,11 +179,33 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
     case "format_session_ref":
       return { ref: formatSessionRef(a["account"] as string, a["sessionId"] as string) };
     case "locate_session":
-      return { entries: await locateSession(inputs, a["id"] as string) };
+      {
+      // an item is a reference, or says which account object it stands for
+      const items = a["accounts"] as (string | Record<string, unknown>)[] | undefined;
+      const accounts: AccountArg[] | undefined = items && [];
+      for (const x of items ?? []) accounts?.push(typeof x === "string" ? x : await accountArg(inputs, x));
+      return { entries: await locateSession(inputs, a["id"] as string, accounts, { scan: a["scan"] !== false }) };
+    }
     case "sessions_for_all":
       return { sessions: await sessionsForAll(inputs, a["cwd"] as string) };
     case "select_accounts":
-      return { accounts: await selectAccounts(inputs, a["names"] as string[] | undefined) };
+      return { accounts: await selectAccounts(inputs, a["names"] as string[] | undefined, logins) };
+    case "detect":
+      return detect(inputs, logins);
+    case "account_at":
+      return accountAt(inputs, a["dir"] as string, logins);
+    case "account_of_file": {
+      const found = a["detected"] === true ? { detected: await detect(inputs, { logins: false }) } : {};
+      return { account: await accountOfFile(inputs, a["path"] as string, { ...logins, ...found }) };
+    }
+    case "all_sessions":
+      return allSessions(inputs);
+    case "launch_env":
+      return launchEnv(inputs, c.options ?? {});
+    case "apply_env":
+      return { env: applyEnv(a["env"] as Record<string, string>, a["change"] as LaunchEnv, c.platform) };
+    case "config_dir_key":
+      return { key: await configDirKey(inputs, a["dir"] as string) };
     case "publish_usage":
       return { path: await publishUsage(inputs, a["login"] as Login, a["report"] as UsageReport) };
     case "limit_from_usage":
@@ -177,11 +215,11 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
     case "mark_limited":
       return a["resolve"] === true
         ? markLimitedFor(inputs, await resolve(inputs, c.options ?? {}), a["entry"] as LimitInput)
-        : markLimited(inputs, name, a["entry"] as LimitInput);
+        : markLimited(inputs, await accountArg(inputs, a), a["entry"] as LimitInput);
     case "clear_limited":
-      return clearLimited(inputs, name, a["window"] as string, (a["model"] as string | null | undefined) ?? null);
+      return clearLimited(inputs, await accountArg(inputs, a), a["window"] as string, (a["model"] as string | null | undefined) ?? null);
     case "available":
-      return { available: await available(inputs, name, new Date(c.now), { model: (a["model"] as string | undefined) ?? null }) };
+      return { available: await available(inputs, await accountArg(inputs, a), new Date(c.now), { model: (a["model"] as string | undefined) ?? null }) };
     case "pick":
       return { account: await pick(inputs, a["pool"] as string, new Date(c.now), { model: (a["model"] as string | undefined) ?? null }) };
     case "next":
@@ -201,19 +239,19 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
         }),
       };
     case "limits":
-      return limits(inputs, name);
+      return limits(inputs, await accountArg(inputs, a));
     case "available_at":
-      return { availableAt: await availableAt(inputs, name, new Date(c.now), { model: (a["model"] as string | undefined) ?? null }) };
+      return { availableAt: await availableAt(inputs, await accountArg(inputs, a), new Date(c.now), { model: (a["model"] as string | undefined) ?? null }) };
     case "pool_members":
       return { members: await poolMembers(inputs, a["pool"] as string) };
     case "session_of_pid":
-      return { sessionId: await sessionOfPid(inputs, name, a["pid"] as number) };
+      return { sessionId: await sessionOfPid(inputs, await accountArg(inputs, a), a["pid"] as number) };
     case "os_dirs":
       return osDirs(inputs);
     case "project_slug":
       return { slug: projectSlug(a["cwd"] as string) };
     case "sessions_for":
-      return sessionsFor(inputs, name, a["cwd"] as string);
+      return sessionsFor(inputs, await accountArg(inputs, a), a["cwd"] as string);
     case "spec_file":
       return specFile(inputs, name);
     case "update_spec_file":
@@ -241,7 +279,7 @@ async function main(): Promise<void> {
     caseInsensitive: c.caseInsensitive,
     now,
     entries: c.fs,
-    roots: [c.home, c.cwd],
+    roots: c.cwd === null ? [c.home] : [c.home, c.cwd],
   });
   const procs = c.processes ?? {};
   const processTable: ProcessTable = {
@@ -255,7 +293,6 @@ async function main(): Promise<void> {
       return info;
     },
   };
-  let n = 0;
   const inputs: Inputs = {
     env: c.env,
     cwd: c.cwd,
@@ -268,7 +305,7 @@ async function main(): Promise<void> {
     canCreateSymlinks: c.options?.canCreateSymlinks ?? true,
     reserved: reservedFor(c),
     homeId: () => "h.0123456789ab",
-    tempId: () => `1234.${(n++).toString(16).padStart(12, "0")}`,
+    tempId: () => "1234.abcdef012345",
   };
   if (c.options?.userName !== undefined) inputs.userName = c.options.userName;
 

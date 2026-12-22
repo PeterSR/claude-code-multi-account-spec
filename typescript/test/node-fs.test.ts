@@ -115,6 +115,8 @@ describe("library over the real filesystem", () => {
     if (modes) assert.equal((await nodeStat(made.configDir)).mode & 0o777, 0o700);
 
     await mkdir(join(root, "elsewhere"));
+    // a directory is listed once Claude Code has used it
+    await writeFile(join(root, "elsewhere", ".claude.json"), "{}");
     await link(join(root, "elsewhere"), join(home, ".claude-moved"));
     await link(join(root, "nowhere"), join(home, ".claude-gone"));
     const listed = await list(inputs);

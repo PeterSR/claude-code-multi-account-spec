@@ -34,8 +34,8 @@ export interface ProcessTable {
  */
 export interface Inputs {
   env: Env;
-  /** Absolute working directory. */
-  cwd: string;
+  /** Absolute working directory, or null when it is gone: the working directory of a process can be deleted. */
+  cwd: string | null;
   home: string;
   platform: Platform;
   fs: Fs;
@@ -49,13 +49,13 @@ export interface Inputs {
   userName?: string;
   /** False models Windows without permission to create file symlinks (B7). Default true. */
   canCreateSymlinks?: boolean;
-  /** Upper bound in ms for retrying a held lock when `clock.sleep` exists. Default 0 (no wait); `fromProcess` sets 2000. */
+  /** Upper bound in ms for waiting on held locks when `clock.sleep` exists, over a whole operation. Default 0 (no wait); `fromProcess` sets 2000. */
   lockWaitMs?: number;
   /** Replaces the embedded reserved-name list. */
   reserved?: readonly string[];
   /** This program's own usage provider (B2), asked first by `usage`. */
   usageSource?: UsageSource;
-  /** Returns the `<pid>.<12 hex>` part of temp file names. Default: pid 0 and random hex. */
+  /** Returns the `<pid>.<12 hex>` part of temp file names. Default: pid 0 and random hex; `fromProcess` has the real pid. */
   tempId?: () => string;
   /** Returns the id of a new managed home (`h.` and 12 hex digits). Default: random. Tests can set it. */
   homeId?: () => string;
@@ -158,6 +158,151 @@ export interface ResolveResult {
   warnings: import("./errors.js").Warning[];
 }
 
+/** `managed`, `plain` and `default` have names, `custom` is a directory in a place of the user's own choosing (A1). */
+export type AccountKind = "managed" | "plain" | "default" | "custom";
+
+/**
+ * An account as `detect`, `selectAccounts` and `accountAt` describe it (A2). Give it to the operations that take an
+ * account to read its data, and its `launchEnv` to `applyEnv` to start Claude Code on it.
+ */
+export interface DetectedAccount {
+  /** A reference to it, null when `kind` is `custom`: show `configDir` then. */
+  name: string | null;
+  /**
+   * What to show to a person: the name, or the directory of an account without one. Not a reference: use `name` or
+   * `configDir` for that.
+   */
+  label: string;
+  /** The id of a managed home, null for another. */
+  home: string | null;
+  /** Most programs do not need it. */
+  kind: AccountKind;
+  /** All its names, sorted bytewise. */
+  aliases: string[];
+  /** Holds its sessions and settings. Do not export it as `CLAUDE_CONFIG_DIR`: use `launchEnv`. */
+  configDir: string;
+  /**
+   * Where its transcripts are, links followed. Two accounts can share one. A path found by walking it goes to
+   * `accountOfFile`. It may not exist.
+   */
+  projectsDir: string;
+  /** The path of its `.claude.json`, which may not exist. */
+  globalConfig: string;
+  /** Who is signed in, null when nobody is or when logins were left out. */
+  login: Login | null;
+  /** The change that starts Claude Code on this account. Check `overriddenBy`: an API key in the environment still replaces this login. */
+  launchEnv: LaunchEnv;
+  /**
+   * What still replaces the login when Claude Code is started with `launchEnv`, from the environment of this process and
+   * the settings of the account. Empty when nothing does, and null when it was not read, which is only so with
+   * `logins: false`.
+   */
+  overriddenBy: string[] | null;
+  /** What to store data about it under. It survives a switch of the slot and a rename of a managed home. */
+  key: string;
+}
+
+/**
+ * What `accountAt` gives. To keep a choice of an account, store the `configDir` of an entry of `accounts` of `detect`,
+ * and start with the `launchEnv` that `accountAt` gives for it then. Never store a `launchEnv`.
+ */
+export type AccountOfDirectory = DetectedAccount & {
+  /**
+   * About the directory: `missing` is nothing there, a file, or a link that leads nowhere. That is normal for `default`
+   * and for a new account. For `custom` it means that Claude Code would start signed out in a new directory.
+   */
+  state: "ok" | "unreadable" | "missing";
+};
+
+/** A `DetectedAccount` that has a name, which every one of `selectAccounts` has. */
+export type NamedAccount = DetectedAccount & { name: string };
+
+/**
+ * A directory or link that is there but cannot be looked into, for example because its drive is not mounted. A program
+ * that deletes data about accounts it no longer finds has to keep that of these.
+ */
+export interface UnavailableAccount {
+  /** Null when `kind` is `custom`. */
+  name: string | null;
+  /** What to show to a person, as in `DetectedAccount`. */
+  label: string;
+  home: string | null;
+  kind: AccountKind;
+  configDir: string;
+  state: Exclude<AccountState, "ok">;
+  key: string;
+}
+
+/** The result of `detect`. */
+export interface Detected {
+  /** The accounts to read, each directory once. */
+  accounts: DetectedAccount[];
+  /**
+   * The account this process runs on, null when it is on none. Its directory is in `accounts` too, or in
+   * `unavailable`. Its `globalConfig`, `login` and `launchEnv` are those in use now.
+   */
+  current: DetectedAccount | null;
+  /**
+   * What plain `claude` uses: what `current` would be without `CLAUDE_CONFIG_DIR`, null when plain `claude` has not
+   * been used. When `CLAUDE_CONFIG_DIR` means `~/.claude` it is `current`. It can be signed in to another login than the
+   * entry of `accounts` with the same `key`.
+   */
+  default: DetectedAccount | null;
+  unavailable: UnavailableAccount[];
+  /**
+   * Everything could be listed, `unavailable` is empty and `CLAUDE_CONFIG_DIR` does not name a missing directory. It
+   * says nothing about custom directories, except the one this process runs on.
+   *
+   * Delete a record you have stored when you have just read the directory it came from and the record is not in it.
+   * An account that is not in `accounts` is no reason to delete. For data you cannot tie to a directory you read,
+   * such as rows under an old path, `complete` must be true as well.
+   */
+  complete: boolean;
+  warnings: import("./errors.js").Warning[];
+}
+
+export interface DetectOptions {
+  /**
+   * False leaves out what takes reading a file of each account: `login` is null and nothing is said about settings
+   * that send sessions elsewhere. It is for programs that run on every repaint. Default true.
+   */
+  logins?: boolean;
+}
+
+/** The result of `launchEnv` (B1): the change to the environment, and what it is about. */
+export interface LaunchResult extends LaunchEnv {
+  /**
+   * The account's name, null when `CLAUDE_CONFIG_DIR` names a directory without one. When what applies is `default`
+   * and `~/.claude` leads to a named account, this is that name, and the login that runs can be another: take it from
+   * `current` of `detect`.
+   */
+  account: string | null;
+  /** What decided. */
+  source: ResolveSource;
+  /** The accounts there were to choose from, in order, when a marker names several or a pool does. */
+  candidates: string[];
+  warnings: import("./errors.js").Warning[];
+  /** What replaces the login of the account and is still there after the change. */
+  overriddenBy: string[];
+}
+
+/**
+ * Where an account is: a `DetectedAccount`, or the result of `resolve`. The operations on the data of one account take it
+ * in place of a reference, with no lookup and no gate.
+ */
+export interface AccountPlace {
+  configDir: string | null;
+  globalConfig: string | null;
+  home?: string | null;
+  /** How Claude Code is started on it, which `credentialLocations` follows. */
+  launchEnv?: LaunchEnv | null;
+  name?: string | null;
+  account?: string | null;
+}
+
+/** An account given to an operation: a reference (A2), a place, or null for no account (`detect().current`). */
+export type AccountArg = string | AccountPlace | null;
+
 export interface CreateResult {
   name: string;
   /** The id of the new managed home. */
@@ -166,7 +311,11 @@ export interface CreateResult {
 }
 
 export interface EnvOptions {
-  /** Also unset `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_API_KEY`. */
+  /**
+   * Also unset `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`,
+   * `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_CODE_USE_MANTLE`,
+   * `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD` and `ANTHROPIC_PROFILE`.
+   */
   clearAuthOverrides?: boolean;
 }
 
@@ -272,6 +421,11 @@ export interface LiveSession {
   pid: number;
   sessionId: string | null;
   status: SessionStatus;
+  /**
+   * The file as Claude Code wrote it, only with `records`. Its fields are Claude Code's and may change or be missing.
+   * Do not pass it on unread: it says what somebody works on and where.
+   */
+  record?: Record<string, unknown>;
 }
 
 export interface HandoverResult {
@@ -279,4 +433,10 @@ export interface HandoverResult {
   copied: string[];
   /** Relative paths of links, FIFOs and devices that were not copied. */
   skipped: string[];
+  /**
+   * Absent except when somebody added to the old copy of the transcript in the destination while it was replaced, which
+   * only happens with `fastForward`: the full paths of the old transcripts, which stay beside the new ones. Tell the user
+   * where they are: lines in them may be missing from the session, and they can be deleted once the user has seen to that.
+   */
+  kept?: string[];
 }

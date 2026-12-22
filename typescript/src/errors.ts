@@ -1,9 +1,13 @@
+import { byteCompare } from "./bytes.js";
+
 /** Error codes defined by the spec (and the harness additions listed in conformance/FORMAT.md). */
 export type ErrorCode =
   | "INVALID_NAME"
   | "RESERVED_NAME"
   | "ACCOUNT_NOT_FOUND"
   | "ACCOUNT_UNAVAILABLE"
+  | "CLAUDE_NOT_FOUND"
+  | "CWD_UNAVAILABLE"
   | "ACCOUNT_EXISTS"
   | "ENV_CONFLICT"
   | "MARKER_INVALID"
@@ -14,6 +18,7 @@ export type ErrorCode =
   | "SESSION_LIVE"
   | "SESSION_EXISTS"
   | "SESSION_NOT_FOUND"
+  | "SOURCE_BLOCKED"
   | "SLOT_UNSUPPORTED"
   | "SLOT_STATE"
   | "SLOT_CONFLICT"
@@ -53,16 +58,34 @@ export type WarningCode =
   | "NON_CANONICAL_CONFIG_DIR"
   | "NOT_A_DIRECTORY"
   | "MARKER_IGNORED_IN_REPO"
+  | "MARKER_UNKNOWN"
   | "CANDIDATE_UNAVAILABLE"
   | "LOGIN_MISMATCH"
   | "LOGIN_UNKNOWN"
-  | "RESERVED_NAME";
+  | "RESERVED_NAME"
+  | "ACCOUNT_UNAVAILABLE"
+  | "CWD_UNAVAILABLE"
+  | "NAME_NOT_USABLE"
+  | "CONFIG_DIR_REDIRECTED"
+  | "CONFIG_DIR_MISSING"
+  | "LISTING_FAILED"
+  | "DEFAULT_UNUSED";
 
 /** A non-fatal finding. `path` is set when it concerns one file or directory. */
 export interface Warning {
   code: WarningCode;
   message: string;
   path?: string;
+  /** Where the sessions of the account are, for `CONFIG_DIR_REDIRECTED`: the value in its settings. */
+  target?: string;
+}
+
+/** The order of every `warnings` list (A4): those without a path first, as found, then by path and code. */
+export function sortWarnings(warnings: Warning[]): Warning[] {
+  return warnings.sort((a, b) => {
+    if (a.path === undefined || b.path === undefined) return (a.path === undefined ? 0 : 1) - (b.path === undefined ? 0 : 1);
+    return byteCompare(a.path, b.path) || byteCompare(a.code, b.code);
+  });
 }
 
 /**
