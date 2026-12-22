@@ -135,6 +135,11 @@ func (w *world) locateIn(id, name string) ([]located, error) {
 			search = append(search, a)
 		}
 	}
+	if search == nil { // it may be there
+		if err := w.unlisted(w.nameDirs()...); err != nil {
+			return nil, err
+		}
+	}
 	return w.locateAmong(id, search)
 }
 

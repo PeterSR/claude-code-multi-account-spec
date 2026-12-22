@@ -198,6 +198,9 @@ func Claim(in Inputs, name, dir string) (res *ClaimResult, err error) {
 	if !ok {
 		return nil, newError(CodeInvalidEntry, "", "directory must be absolute or start with ~/")
 	}
+	if err := w.unlisted(w.nameDirs()...); err != nil { // another account may claim it
+		return nil, err
+	}
 	for _, p := range w.primaries() {
 		if p == a || p == a.rep {
 			continue

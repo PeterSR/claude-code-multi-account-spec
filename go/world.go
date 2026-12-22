@@ -3,6 +3,7 @@ package multiaccount
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math"
 	"slices"
@@ -89,7 +90,7 @@ func (w *world) entryPath(name string) string { return w.p.join(w.in.Home, ".cla
 // configHome of an account: $HOME/.claude for default, the real path of a managed home, else ~/.claude-<name>.
 func (w *world) configHome(name string) string {
 	if name == DefaultName {
-		return w.p.join(w.in.Home, ".claude")
+		return nfc(w.p.join(w.in.Home, ".claude")) // as Claude Code computes it (A1)
 	}
 	if a := w.account(name); a != nil {
 		return a.dir
@@ -270,8 +271,12 @@ func (w *world) list(dir string) []string {
 	l, ok := w.lists[dir]
 	if !ok {
 		l.names, l.err = w.fs.ReadDir(dir)
-		if (isErrno(l.err, ENOENT) || dir != w.in.Home && isErrno(l.err, ENOTDIR)) && !w.behindDeadLink(dir) {
-			l.err = nil
+		if isErrno(l.err, ENOENT) || dir != w.in.Home && isErrno(l.err, ENOTDIR) {
+			if at := w.deadLink(dir); at == "" {
+				l.err = nil
+			} else {
+				l.err = &Error{Code: CodeIOError, Path: dir, Message: fmt.Sprintf("cannot list %s: the link %s on the way leads nowhere", dir, at)}
+			}
 		}
 		// alias files that are listed and cannot be reached must not be passed over
 		if l.err == nil && len(l.names) > 0 && w.usesAliasFiles() && dir == w.aliasesDir() && w.closed(dir) {
@@ -282,22 +287,23 @@ func (w *world) list(dir string) []string {
 	return l.names
 }
 
-// behindDeadLink says whether a part of path is a link that leads nowhere. What is behind it may well be there.
-func (w *world) behindDeadLink(path string) bool {
+// deadLink is the first part of path that is a link that leads nowhere, "" when there is none. What is behind
+// such a link may well be there.
+func (w *world) deadLink(path string) string {
 	at, comps := w.p.split(path)
 	for _, c := range comps {
 		at = w.p.join(at, c)
 		l, err := w.fs.Lstat(at)
 		if err != nil {
-			return false
+			return ""
 		}
 		if l.Type.IsLink() {
 			if _, err := w.fs.Stat(at); err != nil {
-				return true
+				return at
 			}
 		}
 	}
-	return false
+	return ""
 }
 
 // unlisted is the IO_ERROR for the first of the directories that cannot be listed, nil when all can.

@@ -946,5 +946,60 @@ for i, o in (('pick-from', op('pick_from', candidates=['work', 'default'])), ('p
              ('next-current', op('next', pool='p', current=R1))):
     mk('b6-' + i + '-home-unlistable', 'a reference that cannot be followed is not skipped', 'B6', o, err('IO_ERROR', wl()), fs={**DEF, **UNLISTED})
 
+# ----- what is not found where not everything can be listed, for every operation that follows a name or looks through accounts
+MAC_UNLISTED = {**plain('default', LG1, 'darwin'), AFILES: D(unlistable=True)}
+HUN = {**DEF, **UNLISTED}
+
+
+def hidden(id, desc, sec, o, x=None, fs=None, **kw):
+    mk(id + '-unlistable', desc, sec, o, x or err('IO_ERROR', AFILES if kw.get('plat') == 'darwin' else wl()), fs=fs or (MAC_UNLISTED if kw.get('plat') == 'darwin' else HUN), **kw)
+
+
+hidden('b1-env-name-home', 'a name that is not found may be there', 'B1', op('env', name='work'))
+hidden('b1-env-name-aliases', 'also as a file', 'B1', op('env', name='work'), plat='darwin')
+hidden('b1-cred-name-home', 'nor are its credentials guessed', 'B1', op('credential_locations', name='work'))
+hidden('b6-pick-home', 'there may be more members', 'B6', op('pick', pool='p'))
+hidden('b6-next-home', 'for the next one too', 'B6', op('next', pool='p', current='default'))
+hidden('b6-pool-members-home', 'a list of members cannot say that one is missing', 'B6', op('pool_members', pool='p'))
+hidden('b6-pool-members-aliases', 'on macOS also the alias files', 'B6', op('pool_members', pool='p'), plat='darwin')
+mk('b6-next-current-homes-unlistable', 'the login of current may be anywhere', 'B6', op('next', pool='p', current=R1), err('IO_ERROR', HOMES), fs={**DEF, HOMES: D(unlistable=True)})
+mk('b6-next-from-last-unknown-home-unlistable', 'also when one before it is available', 'B6', op('next_from', candidates=['default', ID1, 'work'], current='default'),
+   err('IO_ERROR', wl()), fs={**HUN, **home(ID1, login=LG2)})
+mk('b6-pick-from-first-found-home-unlistable', 'a later candidate is not reached', 'B6', op('pick_from', candidates=['default', 'work']), ok({'account': 'default'}), fs=HUN)
+hidden('a3-claim-home', 'another account may claim it', 'A3', op('claim', name='default', dir='/srv/a'), expectFs={wl('.claude', SF): None})
+hidden('b8-ancestors-home', 'the parent may be there, so the walk does not stop short', 'B8', op('ancestors', ref='default:x'),
+       fs={**HUN, wl('.claude', 'projects', '-home-p', 'x.jsonl'): F(''), wl('.local', 'state', N, 'hops', '20261001T100000Z-1.json'): F(jd({'version': 1, 'via': 'switch', 'at': NOW,
+           'from': {'account': 'work', 'sessionId': 'x', 'accountUuid': None, 'organizationUuid': None}, 'to': {'account': 'default', 'sessionId': 'x', 'accountUuid': None, 'organizationUuid': None}}))})
+MACH = {**plain('default', LG1, 'darwin'), **home(ID1, 'work', 'abc', plat='darwin', login=LG2), wd(): D(unlistable=True)}
+for i, o in (('rename', op('rename_alias', alias='work', to='job')), ('remove', op('remove_alias', alias='work'))):
+    mk('a2-alias-' + i + '-darwin-home-unlistable', 'another name may go through this one', 'A2 Aliases', o, err('IO_ERROR', wd()), plat='darwin', fs=MACH, expectFs={})
+
+mk('a2-alias-add-by-id-home-unlistable', 'the names of the home cannot be given', 'A2 Aliases', op('add_alias', ref=ID1, alias='job'), err('IO_ERROR', wl()), fs={**home(ID1, login=LG2), **UNLISTED}, expectFs={wl('.claude-job'): None})
+
+# a home id that leads to a file is nothing
+TOFILE = {**DEF, '/srv/f': F(''), hdir(ID1): L('/srv/f')}
+mk('a2-ref-id-link-to-file', 'a link to a file is no home', 'A2 References', op('resolve_reference', ref=ID1), err('ACCOUNT_NOT_FOUND', hdir(ID1)), fs=TOFILE)
+homes('a2-homes-id-link-to-file', 'nor is it listed', TOFILE, hm('default', login=LG1))
+
+# ----- rules that need their own case
+reference('login-aliases-unlistable', 'on macOS a home may be named by a file', R1, err('IO_ERROR', AFILES), MAC_UNLISTED, plat='darwin')
+reference('name-aliases-unlistable', 'and so may a name', 'work', err('IO_ERROR', AFILES), MAC_UNLISTED, plat='darwin')
+reference('id-homes-unlistable', 'a home may be behind the homes directory', ID1, err('IO_ERROR', HOMES), {**DEF, HOMES: D(unlistable=True)})
+hidden('b4-sessions-for-all-aliases', 'on macOS also the alias files', 'B4', op('sessions_for_all', cwd='/home/p'), plat='darwin')
+detect('home-is-dangling-link', 'a home directory on a drive that is not there', {wl(): L('/mnt/h')}, err('IO_ERROR', wl()))
+detect('aliases-unsearchable-empty', 'with no file in it there is nothing to miss', {**plain('default', LG1, 'darwin'), AFILES: D(unsearchable=True)}, [entry('default', LG1, 'darwin')], plat='darwin')
+
+# ----- the marker file in the home directory is ours, not an entry that should be a directory
+HM = wl('.' + N)
+for i, desc, fs in (('file', 'a marker file in the home directory', {HM: F('default\n')}), ('link', 'or a link to one', {HM: L('/srv/m'), '/srv/m': F('default\n')})):
+    detect('home-marker-' + i, desc, {**DEF, **fs}, [E])
+    found('a2-discover-home-marker-' + i, desc, {**plain('default'), **fs})
+
+# ----- the config dir of default is the NFC form, as Claude Code computes it
+NFD, NFCH = '/home/jose\u0301', '/home/jos\u00e9'
+detect('default-decomposed-home', 'a home directory in decomposed Unicode', {NFCH + '/.claude': D(), NFD + '/.claude.json': gconf(LG1)},
+       [entry('default', LG1, dir=NFCH + '/.claude', globalConfig=NFD + '/.claude.json')], home=NFD)
+mk('a2-canonical-default-nfc', 'the canonical path of default is NFC too', ['A2 Canonical path', 'A1'], op('canonical_path', name='default'), ok({'path': NFCH + '/.claude'}), home=NFD, nohome=True)
+
 # ----- applyEnv
 apply('win32-drive', "Windows' own entries stay", {'=C:': 'C:\\x', 'A': '1'}, {'set': {}, 'unset': ['A']}, {'=C:': 'C:\\x'}, 'win32')

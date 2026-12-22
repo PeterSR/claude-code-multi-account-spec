@@ -659,3 +659,47 @@ func TestListWarningsSortedByPath(t *testing.T) {
 		t.Errorf("warnings of the account = %v, want %v", got, want)
 	}
 }
+
+// The cases compare warnings by code, so their paths are checked here (SPEC.md, the table of codes).
+func TestLoginWarningPaths(t *testing.T) {
+	const h = "/home/p"
+	const work = h + "/.claude-work"
+	const gc = work + "/.claude.json"
+	login := func(account string) string {
+		return `{"accountUuid":"` + account + `","organizationUuid":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}`
+	}
+	for _, c := range []struct{ config, code, path string }{
+		{`{"oauthAccount":` + login("22222222-2222-4222-8222-222222222222") + `}`, WarnLoginMismatch, work + "/" + SpecFileName},
+		{`not json`, WarnLoginUnknown, gc},
+	} {
+		m := NewMemFS(PlatformLinux, false, time.Unix(0, 0))
+		err := m.Load(map[string]MemEntry{
+			gc:                         {Type: "file", Content: c.config},
+			work + "/" + SpecFileName:  {Type: "file", Content: `{"version":1,"login":` + login("11111111-1111-4111-8111-111111111111") + `}`},
+			h + "/a/" + MarkerFileName: {Type: "file", Content: "default, work"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := Inputs{Env: map[string]string{EnvMultiAccount: "work"}, Cwd: h, Home: h, Platform: PlatformLinux, FS: m, Clock: FixedClock(time.Unix(0, 0))}
+		check := func(what string, r *Resolution, err error) {
+			t.Helper()
+			if err != nil {
+				t.Errorf("%s: %v", what, err)
+				return
+			}
+			i := slices.IndexFunc(r.Warnings, func(w Warning) bool { return w.Code == c.code })
+			if i < 0 || r.Warnings[i].Path != c.path {
+				t.Errorf("%s: %+v, want %s at %s", what, r.Warnings, c.code, c.path)
+			}
+		}
+		r, err := Resolve(in, ResolveOptions{})
+		check("a named account", r, err)
+		in.Env = map[string]string{EnvConfigDir: work}
+		r, err = Resolve(in, ResolveOptions{})
+		check("CLAUDE_CONFIG_DIR", r, err)
+		in.Env, in.Cwd = map[string]string{}, h+"/a"
+		r, err = Resolve(in, ResolveOptions{})
+		check("a later entry of a marker", r, err)
+	}
+}

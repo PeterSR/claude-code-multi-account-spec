@@ -159,7 +159,8 @@ func (w *world) overriddenBy(cfg string, clear bool) []string {
 }
 
 // Env returns the launch delta for an account (B1). It reads where the account is and
-// its settings.json, for what still overrides the login, and does not gate on a named account existing.
+// its settings.json, for what still overrides the login, and does not gate on a named account existing. A name that
+// is not found while the home directory cannot be listed is IO_ERROR, since it may be there.
 func Env(in Inputs, name string, opts EnvOptions) (res *EnvResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
