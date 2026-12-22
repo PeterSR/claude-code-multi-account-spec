@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import io
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
@@ -53,7 +55,11 @@ class ReadHandle(Protocol):
 
 @runtime_checkable
 class Fs(Protocol):
-    """Filesystem operations the library needs. All failures raise `FsError`."""
+    """Filesystem operations the library needs. All failures raise `FsError`.
+
+    A filesystem may also have `open_read(path, *, nofollow=False) -> ReadHandle`, so that large files are compared
+    in pieces (`OsFs` and `MemoryFs` do). One without it is read with `read_file`.
+    """
 
     def lstat(self, path: str) -> Stat:
         """Like `stat` but does not follow a link in the last component."""
@@ -82,10 +88,6 @@ class Fs(Protocol):
         """
         ...
 
-    def open_read(self, path: str, *, nofollow: bool = False) -> ReadHandle:
-        """Like `read_file`, for a file that is read in pieces."""
-        ...
-
     def mkdir(self, path: str, mode: int) -> None: ...
 
     def write_new(self, path: str, data: bytes, mode: int) -> None:
@@ -101,3 +103,12 @@ class Fs(Protocol):
     def rmdir(self, path: str) -> None: ...
 
     def unlink(self, path: str) -> None: ...
+
+
+def open_read(fs: Fs, path: str, *, nofollow: bool = False) -> ReadHandle:
+    """The file at `path`, to be read in pieces: with the `open_read` of the filesystem when it has one, else the
+    whole of it as `read_file` gives it."""
+    own: Callable[..., ReadHandle] | None = getattr(fs, "open_read", None)
+    if own is not None:
+        return own(path, nofollow=nofollow)
+    return io.BytesIO(fs.read_file(path, nofollow=nofollow))

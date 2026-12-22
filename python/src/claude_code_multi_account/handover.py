@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from . import errors as E
 from .context import Context
 from .errors import MultiAccountError
-from .fs import DIR, FILE, JUNCTION, FsError, ReadHandle, Stat
+from .fs import DIR, FILE, JUNCTION, FsError, ReadHandle, Stat, open_read
 from .inputs import Inputs
 from .ioerr import io_errors
 from .models import HandoverResult
@@ -380,9 +380,9 @@ def _is_prefix(old: ReadHandle, new: ReadHandle) -> bool:
 
 
 def _is_prefix_file(ctx: Context, old: str, new: str) -> bool:
-    copy = ctx.fs.open_read(new, nofollow=True)
+    copy = open_read(ctx.fs, new, nofollow=True)
     try:
-        before = ctx.fs.open_read(old, nofollow=True)
+        before = open_read(ctx.fs, old, nofollow=True)
         try:
             return _is_prefix(before, copy)
         finally:

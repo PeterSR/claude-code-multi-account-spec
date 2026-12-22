@@ -14,6 +14,7 @@ import pytest
 
 from claude_code_multi_account import (
     FixedClock,
+    Fs,
     FsError,
     Inputs,
     MemoryFs,
@@ -567,3 +568,66 @@ def test_a_transcript_that_cannot_be_read_again(fails: str) -> None:
     error = raised(lambda: handover_session(inp, "s-1", "a", "b", fast_forward=True))
     assert error.code == "IO_ERROR" and error.path is not None and error.path.endswith("s-1.jsonl")
     assert held(fs.b, B) == before
+
+
+class WithoutOpenRead:
+    """A filesystem as callers wrote it before there was `open_read`."""
+
+    def __init__(self, fs: MemoryFs) -> None:
+        self.fs = fs
+
+    def lstat(self, path: str) -> Stat:
+        return self.fs.lstat(path)
+
+    def stat(self, path: str) -> Stat:
+        return self.fs.stat(path)
+
+    def readlink(self, path: str) -> str:
+        return self.fs.readlink(path)
+
+    def readdir(self, path: str) -> list[str]:
+        return self.fs.readdir(path)
+
+    def realpath(self, path: str) -> str:
+        return self.fs.realpath(path)
+
+    def read_file(self, path: str, cap: int | None = None, *, nofollow: bool = False) -> bytes:
+        return self.fs.read_file(path, cap, nofollow=nofollow)
+
+    def mkdir(self, path: str, mode: int) -> None:
+        self.fs.mkdir(path, mode)
+
+    def write_new(self, path: str, data: bytes, mode: int) -> None:
+        self.fs.write_new(path, data, mode)
+
+    def rename(self, src: str, dst: str) -> None:
+        self.fs.rename(src, dst)
+
+    def symlink(self, target: str, path: str, kind: str) -> None:
+        self.fs.symlink(target, path, kind)
+
+    def rmdir(self, path: str) -> None:
+        self.fs.rmdir(path)
+
+    def unlink(self, path: str) -> None:
+        self.fs.unlink(path)
+
+
+@pytest.mark.parametrize("continues", [True, False])
+def test_a_filesystem_without_open_read(continues: bool) -> None:
+    """The comparisons of a fast-forward read with `read_file` then."""
+    older = "1\n" * _COMPARE_SIZE
+    newer = older + "2\n" if continues else "3\n" + older
+    entries = {A + "/projects/P/s-1.jsonl": text(newer), B + "/projects/P/s-1.jsonl": text(older)}
+    for root in (A, B):
+        entries[root + "/.claude.json"] = text("{}")
+    fs = MemoryFs(entries, platform="linux", case_insensitive=False, now=NOW)
+    old_style = WithoutOpenRead(fs)
+    assert isinstance(old_style, Fs) and not hasattr(old_style, "open_read")
+    inp = Inputs(env={}, cwd="/home/p", home="/home/p", platform="linux", fs=old_style, clock=FixedClock(NOW))
+    if continues:
+        handover_session(inp, "s-1", "a", "b", fast_forward=True)
+    else:
+        assert raised(lambda: handover_session(inp, "s-1", "a", "b", fast_forward=True)).code == "SESSION_DIVERGED"
+    assert held(fs, B)["projects/P/s-1.jsonl"] == "=" + (newer if continues else older)
+
