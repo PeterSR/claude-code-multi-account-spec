@@ -39,12 +39,17 @@ const (
 	envCustomOAuth   = "CLAUDE_CODE_CUSTOM_OAUTH_URL"
 )
 
-// launchEnv starts Claude Code on an account. One that only plain claude has used is started as plain claude,
-// since it is signed out by its path (A2).
-func (w *world) launchEnv(name string, clear bool) EnvDelta {
+// startedAs is the name of the account that Claude Code is started on for name. One that only plain claude has
+// used is started as plain claude, since it is signed out by its path (A2).
+func (w *world) startedAs(name string) string {
 	if a := w.account(name); a != nil && w.usesDefaultConfig(a) {
-		name = DefaultName
+		return DefaultName
 	}
+	return name
+}
+
+func (w *world) launchEnv(name string, clear bool) EnvDelta {
+	name = w.startedAs(name)
 	d := EnvDelta{Set: map[string]string{EnvMultiAccount: name}, Unset: []string{EnvConfigDir, EnvSource, envSecureStorage}}
 	if name != DefaultName {
 		d = w.launchDelta(name, w.configHome(name))
@@ -67,6 +72,26 @@ func (w *world) launchDelta(name, dir string) EnvDelta {
 	}
 	sort.Strings(d.Unset)
 	return d
+}
+
+// keptDelta starts Claude Code with the CLAUDE_CONFIG_DIR value v, which means the account mapped.
+func (w *world) keptDelta(mapped, v string) EnvDelta {
+	a := w.account(mapped)
+	if mapped == DefaultName && a.rep != nil {
+		a = a.rep
+	}
+	if a.home != "" {
+		return w.launchDelta("", v)
+	}
+	return w.launchDelta(a.name, v)
+}
+
+// configAfter is the global config that Claude Code reads once a change from launchEnv is made.
+func (w *world) configAfter(d EnvDelta) string {
+	if dir, ok := d.Set[EnvConfigDir]; ok {
+		return w.globalConfigForHome(dir)
+	}
+	return w.ownGlobalConfigPath(DefaultName)
 }
 
 // settingsEnv reads the string values of the env object and the apiKeyHelper of a settings.json

@@ -1,14 +1,14 @@
 # Cases changed for 0.5
 
-2070 cases, 289 of them new. 194 of the 1781 earlier ones changed: 193 of `discover`, `homes`, `locate_session`, `select_accounts` and
-`sessions_for_all`, and one of `resolve`, whose layout is the one the rule for an account that only plain `claude` has used is about. None
+2083 cases, 302 of them new. 196 of the 1781 earlier ones changed: 193 of `discover`, `homes`, `locate_session`, `select_accounts` and
+`sessions_for_all`, and three of `resolve` (below). None
 was removed. The cases of the other operations still use empty directories as accounts, which shows that an account that is named is not
 checked.
 
 | Operation | Changed |
 |---|---|
 | `discover` | 98 |
-| `resolve` | 1 |
+| `resolve` | 3 |
 | `homes` | 5 |
 | `locate_session` | 66 |
 | `select_accounts` | 14 |
@@ -73,6 +73,12 @@ The new tables are in `conformance/gen/gen_v5.py`. A `*` stands for the rest of 
 | `NAME_NOT_USABLE` only for what is not listed | `a2-detect-config-dir-unusable-name`, `a2-detect-upper-case-link-to-unusable` |
 | A directory once | `a2-detect-unnamed-home-is-link`, `a2-detect-two-ids-one-directory`, `a2-homes-one-directory`, `a2-detect-upper-case-twice` |
 | `default` in `detect` | `a2-detect-linked-unnamed-home-own-config`, `b2-login-linked-unnamed-home` |
+| `launchEnv` and `globalConfig` of one result | `a4-config-dir-*`, `a4-linked-config-dir` |
+| Credential locations of an account that only plain `claude` has used | `b1-cred-*linked*` |
+| `default` is no new name | `*-default-not-reserved` |
+| A link to a home without a name | `a2-detect-config-dir-link-to-unnamed-home` |
+| Foreign directories in order | `a2-detect-foreign-order` |
+| A closed home by its id after a lookup by account | `a4-home-marker-list-closed-home` |
 
 ## Changed cases
 
@@ -81,6 +87,8 @@ The new tables are in `conformance/gen/gen_v5.py`. A `*` stands for the rest of 
 | Case | Reason |
 |---|---|
 | `a4-claim-alias-group-named-represents` | `~/.claude` links to `~/.claude-work`, which has no global config of its own: `globalConfig` and `launchEnv` are now those of `default` |
+| `a4-config-dir-default-via-config-dir` | `launchEnv` sets `CLAUDE_CONFIG_DIR` to the value: without it Claude Code would read `~/.claude.json`, and `globalConfig` is `~/.claude/.claude.json` |
+| `a4-env-config-dir-multi-default-agree` | The same |
 
 ### `discover`
 

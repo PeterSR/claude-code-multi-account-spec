@@ -1,0 +1,74 @@
+{
+  "id": "a4-config-dir-linked-own-config",
+  "description": "the value is kept, with the name that ~/.claude leads to",
+  "spec": [
+    "A4 Result"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {
+    "CLAUDE_CONFIG_DIR": "/home/p/.claude"
+  },
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "symlink",
+      "target": "/home/p/.claude-work"
+    },
+    "/home/p/.claude-work": {
+      "type": "dir"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude-work/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\"}}"
+    }
+  },
+  "op": {
+    "name": "resolve",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "account": "default",
+      "pool": null,
+      "configDir": "/home/p/.claude",
+      "canonical": false,
+      "reason": "default-via-config-dir",
+      "source": "config-dir",
+      "matchedPath": null,
+      "exists": true,
+      "aliasOf": "work",
+      "launchEnv": {
+        "set": {
+          "CLAUDE_CONFIG_DIR": "/home/p/.claude",
+          "CLAUDE_CODE_MULTI_ACCOUNT": "work"
+        },
+        "unset": [
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+        ]
+      },
+      "overriddenBy": [],
+      "ignoredMarkers": [],
+      "warnings": [
+        "NON_CANONICAL_CONFIG_DIR"
+      ],
+      "applied": true,
+      "candidates": [
+        "default"
+      ],
+      "globalConfig": "/home/p/.claude/.claude.json",
+      "home": null
+    }
+  }
+}

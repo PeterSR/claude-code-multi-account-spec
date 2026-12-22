@@ -74,8 +74,11 @@ res('a4-env-config-dir-canonical', 'canonical CLAUDE_CONFIG_DIR is config-dir so
     ok(rr(wl, 'work', 'config-dir')), env={CC: '/home/p/.claude-work'}, fs=WORK)
 res('a4-env-config-dir-and-multi-agree', 'both set and agreeing', 'A4 Step 1.2',
     ok(rr(wl, 'work', 'config-dir')), env={CC: '/home/p/.claude-work', MA: 'work'}, fs=WORK)
+# the value names another global config than plain claude reads, so the change keeps it
+BY_DEFAULT_DIR = {'set': {'CLAUDE_CONFIG_DIR': '/home/p/.claude', 'CLAUDE_CODE_MULTI_ACCOUNT': 'default'},
+                  'unset': ['CLAUDE_CODE_MULTI_ACCOUNT_SOURCE', 'CLAUDE_SECURESTORAGE_CONFIG_DIR']}
 res('a4-env-config-dir-multi-default-agree', 'MULTI=default agrees with CONFIG_DIR=$HOME/.claude', 'A4 Step 1.2',
-    ok(rr(wl, 'default', 'config-dir', configDir='/home/p/.claude', canonical=False, reason='default-via-config-dir', warnings=[NCD])),
+    ok(rr(wl, 'default', 'config-dir', configDir='/home/p/.claude', canonical=False, reason='default-via-config-dir', warnings=[NCD], launchEnv=BY_DEFAULT_DIR)),
     env={CC: '/home/p/.claude', MA: 'default'}, fs={'/home/p/.claude': D()})
 res('a4-env-conflict-different-account', 'two named accounts disagree', 'A4 Step 1.2',
     err('ENV_CONFLICT', None), env={CC: '/home/p/.claude-work', MA: 'personal'}, fs=WP)
@@ -95,7 +98,7 @@ res('a4-config-dir-not-normalized', 'trailing separator: same account, non canon
     ok(rr(wl, 'work', 'config-dir', configDir='/home/p/.claude-work/', canonical=False, reason='not-normalized', warnings=[NCD])),
     env={CC: '/home/p/.claude-work/'}, fs=WORK)
 res('a4-config-dir-default-via-config-dir', 'CONFIG_DIR=$HOME/.claude is default but flagged', ['A2 Canonical path', 'A4 Step 1 mapping'],
-    ok(rr(wl, 'default', 'config-dir', configDir='/home/p/.claude', canonical=False, reason='default-via-config-dir', warnings=[NCD])),
+    ok(rr(wl, 'default', 'config-dir', configDir='/home/p/.claude', canonical=False, reason='default-via-config-dir', warnings=[NCD], launchEnv=BY_DEFAULT_DIR)),
     env={CC: '/home/p/.claude'}, fs={'/home/p/.claude': D()})
 res('a4-config-dir-resolved-target', 'a link elsewhere to an account dir', 'A4 Step 1 mapping',
     ok(rr(wl, 'work', 'config-dir', configDir='/data/wlink', canonical=False, reason='resolved-target', warnings=[NCD])),

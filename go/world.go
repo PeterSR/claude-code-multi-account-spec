@@ -110,19 +110,20 @@ func (w *world) isRegular(path string) bool {
 	return err == nil && fi.Type == TypeFile
 }
 
-// maxJSONBytes is the longest file that is read as JSON. A longer one is one that is not valid JSON (A3).
-const maxJSONBytes = 64 << 20
+// maxJSONBytes is the longest file that is read as JSON. A longer one is one that is not valid JSON (A3). Only
+// tests change it.
+var maxJSONBytes = 64 << 20
 
 // readCapped reads all of f, ok false when it is longer than maxJSONBytes.
 func readCapped(f io.Reader) (b []byte, ok bool, err error) {
-	b, err = io.ReadAll(io.LimitReader(f, maxJSONBytes+1))
+	b, err = io.ReadAll(io.LimitReader(f, int64(maxJSONBytes)+1))
 	return b, len(b) <= maxJSONBytes, err
 }
 
 // readFileFlags reads a regular file (after Stat follows links) of at most maxJSONBytes. ok is false on any failure.
 func (w *world) readFileFlags(path string, flags OpenFlag) ([]byte, bool) {
 	fi, err := w.fs.Stat(path)
-	if err != nil || fi.Type != TypeFile || fi.Size > maxJSONBytes {
+	if err != nil || fi.Type != TypeFile || fi.Size > int64(maxJSONBytes) {
 		return nil, false
 	}
 	f, err := w.fs.Open(path, flags, 0)

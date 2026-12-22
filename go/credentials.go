@@ -70,6 +70,7 @@ func CredentialLocations(in Inputs, name string) (res *CredentialLocationsResult
 	if err != nil {
 		return nil, err
 	}
+	name = w.startedAs(name)
 	ch := w.configHome(name)
 	file := CredentialLocation{File: w.p.join(ch, ".credentials.json")}
 	locs := []CredentialLocation{file}

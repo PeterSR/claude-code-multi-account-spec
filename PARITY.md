@@ -137,6 +137,8 @@ the working directory is gone.
 ## Rules
 
 - **Behaviour parity is the contract; naming is idiomatic.** A capability missing in one library is a parity break.
+- **Two rules the cases do not cover**, so each library needs its own test of them: the order of `warnings` (SPEC A4), which the runner does not
+  compare, and the 64 MiB limit on files read as JSON (SPEC A3).
 - **Everything is an explicit input.** The core never reads process globals, the real clock, the real filesystem or the real process table; only the `from_process` wrapper does.
 - **Constants and data come from the spec**, never re-derived per library: error and warning codes, `spec/reserved.json`, the name grammar (full match), the env variable names.
 - **Empty lists are `[]`**, never null or nil, at every result surface (`warnings`, `overriddenBy`, `ignoredMarkers`, `unset`, `accounts`, `limits`, `copied`, `skipped`, `candidates`, `sessions`, `hops`, `entries`).

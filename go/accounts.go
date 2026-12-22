@@ -362,7 +362,7 @@ func (w *world) readSpec(a *acct) *specResult {
 		return invalid
 	}
 	fi, err := w.fs.Stat(p)
-	if err != nil || fi.Type != TypeFile || fi.Size > maxJSONBytes {
+	if err != nil || fi.Type != TypeFile || fi.Size > int64(maxJSONBytes) {
 		return invalid
 	}
 	f, err := w.fs.Open(p, OpenRead|OpenNonBlock, 0)
@@ -465,6 +465,7 @@ func List(in Inputs) (res *ListResult, err error) {
 		if a.name != DefaultName && w.isReserved(a.name) {
 			acc.Warnings = append(acc.Warnings, warn(WarnReservedName, ""))
 		}
+		sortWarnings(acc.Warnings)
 		res.Accounts = append(res.Accounts, acc)
 	}
 	foreign, unusable := w.otherEntries()
@@ -474,6 +475,7 @@ func List(in Inputs) (res *ListResult, err error) {
 		}
 	}
 	res.Warnings = append(res.Warnings, unusable...)
+	sortWarnings(res.Warnings)
 	type claim struct{ path, name string }
 	var order [][2]uint64
 	byIdent := map[[2]uint64][]claim{}

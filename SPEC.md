@@ -156,8 +156,8 @@ Conforming tools MUST NOT copy or rewrite credentials between accounts in order 
 no global config file of its own (none of the three names under Discovery), and the slot is not `managed` (B7), the global config
 file of that account is the one of `default`, and Claude Code is started on it as on `default`. Every operation that takes the
 account by name does both: `login` and the other readers, `env` (B1), and the `globalConfig` and `launchEnv` of `resolve` (A4). Started by its
-path it would be signed out. The one exception: with `CLAUDE_CONFIG_DIR` set, `resolve` reports that value as given, and its `globalConfig`
-follows from the value.
+path it would be signed out. With `CLAUDE_CONFIG_DIR` set, `resolve` reports that value as given, and its `globalConfig` and `launchEnv`
+follow from the value (A4 Result).
 
 ### Managed homes
 
@@ -209,7 +209,8 @@ account, claims nothing and is in no pool, but its id is a reference to it, and 
   warning too.
 - **`default` is never a name taken from an entry in the home directory.** `~/.claude-default` is not `default` and has no name. It is like a
   directory whose name does not match the grammar: `detect` has it as `foreign` and `list` gives `NAME_NOT_USABLE` (both below), it claims
-  nothing, is in no pool and cannot be named. A macOS alias file named `default` is ignored.
+  nothing, is in no pool and cannot be named. A macOS alias file named `default` is ignored. `create`, `addAlias` and `renameAlias` refuse
+  it as a new name with `RESERVED_NAME`, whatever the list of reserved names holds.
 - **Case folding** where this spec compares paths case-insensitively (case-insensitive filesystems
   and Windows) is ASCII-only: `A-Z` map to `a-z`, every other character compares exactly. Names are
   ASCII, so only the home part of a path can differ in non-ASCII case, which is not folded.
@@ -375,8 +376,9 @@ returns `{accounts, current, unavailable, warnings}`.
 
 1. those of `selectAccounts` (B1), in its order;
 2. managed homes without a name, by id, each directory once (above). They are left when somebody deletes the link. `name` is the id;
-3. directories `~/.claude-<x>` with evidence, where `<x>` matches the name grammar once its upper case letters are folded, such as
-   `~/.claude-clientA`, bytewise, and `~/.claude-default`. They are `foreign`: they claim nothing and are in no pool;
+3. `~/.claude-default`, and directories `~/.claude-<x>` where `<x>` does not match the name grammar but does once its upper case letters are
+   folded, such as `~/.claude-clientA`: those with evidence, all sorted bytewise together. They are `foreign`: they claim nothing and are in
+   no pool;
 4. the directory of `current`, when it is not one of these. It needs no evidence.
 
 Two directories are the same when their `key` is equal or their device and inode are. Each account is
@@ -621,8 +623,8 @@ Every file the spec defines is written like this:
 4. Directories the spec creates are mode 0700.
 
 **Length of JSON files.** A file that the spec reads as JSON, its own or Claude Code's, is read up to 64 MiB (67108864 bytes). A longer
-one counts as a file that is not valid JSON, by every rule that exists for such a file. No operation writes a longer one: where it would,
-`updateSpecFile` and `claim` refuse with `INVALID_ENTRY`. Transcripts are not affected.
+one counts as a file that is not valid JSON, by every rule that exists for such a file. No operation writes a longer spec file:
+`updateSpecFile` and `claim` refuse with `INVALID_ENTRY` where they would. Transcripts are not affected.
 
 Any unexpected filesystem error (one the spec does not name) surfaces as `IO_ERROR` with the path,
 never as a raw platform error.
@@ -836,8 +838,15 @@ with a named account (the slot, B7) it carries `aliasOf: <that account>`.
   use: the account's for every source except `config-dir`, where it is derived from the value as
   given. It is `null` for a pool and for a relative `CLAUDE_CONFIG_DIR`. The account's is that of A2, so for an account that only plain
   `claude` has used it is `default`'s. The login it is meant for is compared with that file.
-- `launchEnv` is the B1 delta for `account`; `null` for a pool or a foreign directory. It is
+- `launchEnv` is the B1 delta for `account`; `null` for a pool or a foreign directory, which has no name to start by. It is
   always complete: a hook exports all of it and never `CLAUDE_CODE_MULTI_ACCOUNT` alone.
+- **`launchEnv` and `globalConfig` of one result lead to the same global config file.** A change leads to the file that A1 gives for the
+  `CLAUDE_CONFIG_DIR` it sets, and to that of `default` when it sets none. With `source: "config-dir"`, `launchEnv` is that of
+  `env(account)` when it leads to the same file as the value (compared by `key`, A2). Otherwise it is the one that `current` of `detect` has
+  for the value (A2), also when the directory is not there: set `CLAUDE_CONFIG_DIR` to the value as given, set
+  `CLAUDE_CODE_MULTI_ACCOUNT` to the name of `account`, or when that is `default` and `~/.claude` leads to a named account, to that name,
+  unset it for a managed home, and unset what `env` always unsets. So `CLAUDE_CONFIG_DIR=$HOME/.claude` is kept, except in a `managed` slot,
+  where plain `claude` reads the same file.
 - `overriddenBy` lists, in this fixed order, those that apply: `CLAUDE_CODE_OAUTH_TOKEN`,
   `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
   `CLAUDE_CODE_USE_FOUNDRY`, `ANTHROPIC_PROFILE`, `CLAUDE_SECURESTORAGE_CONFIG_DIR`,
@@ -987,7 +996,9 @@ also unsets `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKE
 account's `settings.json` stays reported because an env delta cannot clear it. `env` looks up where a name leads, but does not
 require a name or home id to exist and ignores reservation.
 
-`credentialLocations(name, platform)` returns the ordered list of places Claude Code looks:
+`credentialLocations(name, platform)` returns the ordered list of places Claude Code looks. For an account that `~/.claude` leads to and that
+has no global config of its own, unless the slot is `managed` (A2), they are those of `default`, since it is started as `default`: the
+keychain service without the hash, and the file in `$HOME/.claude`.
 
 - Linux: `[{file: "<config home>/.credentials.json"}]`.
 - macOS: `[{keychain: {service, account}}, {file: ...}]`. `service` per A2 with the OAuth suffix;
@@ -1012,13 +1023,14 @@ that matches decides:
 | A pool | That of the member `pick` gives (B6). When none is available, the first member in pick order whose login is not another than the recorded one. Without one, `ACCOUNT_NOT_FOUND` (path: the marker) |
 | Nothing decides | None, except that `CLAUDE_SECURESTORAGE_CONFIG_DIR` is unset |
 
-- An account's change is its `launchEnv` as `detect` defines it (A2): that of `env(name)` and of the result of `resolve`, so an account
-  that only plain `claude` has used is started as plain `claude`. They differ in a `managed` slot, which the third row is about. A plain account with several names is started by the name that was
+- An account's change is its `launchEnv` as `detect` defines it (A2): that of `env(name)` and, without `CLAUDE_CONFIG_DIR`, of the result
+  of `resolve`, so an account that only plain `claude` has used is started as plain `claude`. They differ in a `managed` slot, which the
+  third row is about. A plain account with several names is started by the name that was
   asked for, since on macOS each path has a login of its own.
 - A pool member gets the warnings that `resolve` gives an account it is told to use: `LOGIN_UNKNOWN`, `RESERVED_NAME` and
   `CONFIG_DIR_REDIRECTED`. `overriddenBy` and `CONFIG_DIR_REDIRECTED` come from the settings of the member.
-- `account` names what is started. It is not always whose login runs: when nothing decides and `~/.claude` leads to a named account with a
-  global config of its own, plain `claude` reads the login of `default` while `account` is that name. For the login that will run, take
+- `account` names what is started. It is not always whose login runs: when the result is `default` and `~/.claude` leads to a named account
+  with a global config of its own, plain `claude` reads the login of `default` while `account` is that name. For the login that will run, take
   `current` of `detect` (A2).
 - The two rows that say None change nothing else.
 - `account` is the name of the account by the rules of `detect`, `null` for a foreign directory. `source` is that of `resolve`. `candidates`
@@ -1786,6 +1798,10 @@ elsewhere are not looked for. A program that is started on one still finds it, a
 - A2: breaking: `~/.claude-default` is no account named `default`.
 - A2: breaking: a managed home without a name whose directory is already listed is not listed again.
 - A3: a file read as JSON is read up to 64 MiB.
+- A4: breaking: with `CLAUDE_CONFIG_DIR` set, `launchEnv` of a result leads to the same global config as `globalConfig`. It now sets
+  `CLAUDE_CONFIG_DIR` to the value where `env(name)` would read another file, as with `CLAUDE_CONFIG_DIR=$HOME/.claude` outside a slot.
+- B1: `credentialLocations` of an account that only plain `claude` has used gives those of `default`.
+- A2: `default` is refused as a new name also when the list of reserved names does not hold it.
 - A4: the order of `warnings`.
 - A2, B1: new `detect`, `configDirKey`, `launchEnv` and `applyEnv`. A tool that uses them needs nothing special for one account.
 - B1: the operations on the data of one account take an account from `detect`, or a resolution, in place of a reference.

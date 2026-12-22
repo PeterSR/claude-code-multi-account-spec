@@ -39,11 +39,11 @@
       "aliasOf": null,
       "launchEnv": {
         "set": {
+          "CLAUDE_CONFIG_DIR": "/home/p/.claude",
           "CLAUDE_CODE_MULTI_ACCOUNT": "default"
         },
         "unset": [
           "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
-          "CLAUDE_CONFIG_DIR",
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },

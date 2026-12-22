@@ -231,10 +231,7 @@ func (w *world) addCurrent(d *Detected) {
 			a = a.rep
 		}
 		c.Name, c.Home, c.Kind, c.Aliases = a.name, optStr(a.home), a.kind(), a.aliases()
-		c.LaunchEnv = w.launchDelta(a.name, v)
-		if a.home != "" {
-			c.LaunchEnv = w.launchDelta("", v)
-		}
+		c.LaunchEnv = w.keptDelta(mapped, v)
 	}
 	for i, a := range d.Accounts {
 		if a.Key != c.Key && !w.sameDir(a.ConfigDir, v) {

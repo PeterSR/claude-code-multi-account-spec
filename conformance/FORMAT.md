@@ -267,7 +267,7 @@ given value, key order irrelevant). Paths not listed are not checked, except for
   `env.CLAUDE_CODE_CUSTOM_OAUTH_URL` is set and non-empty, else empty; for `default` it sits in
   `home`, for others in the config home. For an account that `~/.claude` leads to, that has none of `.claude.json`,
   `.claude-custom-oauth.json` and `.config.json`, and that is not in a `managed` slot, it is the file of `default` (SPEC.md A2), and `env`
-  and the `launchEnv` of `resolve` give the change of `default`. For a `CLAUDE_CONFIG_DIR` value `V` (resolve, source
+  and the `launchEnv` of `resolve` give the change of `default`, and `credential_locations` those of `default`. For a `CLAUDE_CONFIG_DIR` value `V` (resolve, source
   `config-dir`), the same rule with `V` as the config home (`join(V, ...)`, not NFC normalised); a
   relative `V` has none.
 - **Reading JSON files**: read the whole file as UTF-8 (strictly, invalid bytes fail), parse. A file longer than 67108864 bytes is a parse
@@ -427,7 +427,8 @@ Result fields by source:
   null`, `exists: false`, `aliasOf: null`, `launchEnv: null`, `globalConfig: null`, `applied: true`,
   `source` `marker-file`, `matchedPath` the marker.
 - Foreign config dir: `account: null`, `launchEnv: null`, `aliasOf: null`.
-- `launchEnv` for an account is `env(name)` (below) with `set`/`unset` only. `overriddenBy` as
+- `launchEnv` for an account is `env(name)` (below) with `set`/`unset` only. With source `config-dir` it is that only when it leads to the
+  same global config file as the value, else the change that keeps the value (SPEC.md A4 Result). `overriddenBy` as
   `env` below, from the case env and the settings file at `<configDir>/settings.json` (for
   config-dir: `<V>/settings.json`; for a pool: none).
 - `aliasOf`: as `discover`, for the resolved account (so `default` in a group with a named account
@@ -568,9 +569,10 @@ without a usable member.
 **`apply_env`** args `{env, change: {"set": {..}, "unset": [..]}}`. Pure; only the case's `platform` counts. Result `{"env": {..}}`. On win32
 names compare with `fold`.
 
-**`env`** args `{name, clearAuthOverrides?}`. Pure. Result `{"set": {..}, "unset": [..],
-"overriddenBy": [..]}`. Named: `set` is `CLAUDE_CONFIG_DIR` = canonical path and
-`CLAUDE_CODE_MULTI_ACCOUNT` = name. `default`: no `CLAUDE_CONFIG_DIR` in `set`; `CLAUDE_CODE_MULTI_ACCOUNT`
+**`env`** args `{name, clearAuthOverrides?}`. Reads where the name leads and `settings.json`. Result `{"set": {..}, "unset": [..],
+"overriddenBy": [..]}`. A plain account: `set` is `CLAUDE_CONFIG_DIR` = canonical path and
+`CLAUDE_CODE_MULTI_ACCOUNT` = name. A managed home: `CLAUDE_CONFIG_DIR` = its path, and `CLAUDE_CODE_MULTI_ACCOUNT` is in `unset`.
+`default`, and an account that only plain `claude` has used (section 4): no `CLAUDE_CONFIG_DIR` in `set`; `CLAUDE_CODE_MULTI_ACCOUNT`
 = `default`; `CLAUDE_CONFIG_DIR` is in `unset`. Always in `unset`: `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE`,
 `CLAUDE_SECURESTORAGE_CONFIG_DIR`. With `clearAuthOverrides`: also `CLAUDE_CODE_OAUTH_TOKEN`,
 `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
@@ -585,7 +587,8 @@ under `env` in `<config home>/settings.json`, which clearing does not remove), t
 (if non-empty in `env`), `apiKeyHelper` (if `<config home>/settings.json` parses as a JSON object
 whose `apiKeyHelper` is a non-empty string). Each name at most once.
 
-**`credential_locations`** args `{name}`. Pure. Result `{"locations": [...]}` of items
+**`credential_locations`** args `{name}`. Reads where the name leads, and on win32 the global config. An account that only plain `claude`
+has used (section 4) has those of `default`. Result `{"locations": [...]}` of items
 `{"file": path}`, `{"keychain": {"service", "account"}}`, `{"credentialManager": {}}`. `file` is
 `<config home>/.credentials.json`.
 

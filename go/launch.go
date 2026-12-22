@@ -9,8 +9,8 @@ import (
 type LaunchResult struct {
 	// EnvDelta is the change to the environment. Give it to [ApplyEnv].
 	EnvDelta
-	// Account is the name of the account, nil when CLAUDE_CONFIG_DIR names a directory without one. When nothing
-	// decides, take the login that will run from Current of [Detect]: this name can be that of a directory whose
+	// Account is the name of the account, nil when CLAUDE_CONFIG_DIR names a directory without one. When it is
+	// default, take the login that will run from Current of [Detect]: this name can be that of a directory whose
 	// own login is another.
 	Account *string `json:"account"`
 	// Source says what decided: env, config-dir, marker-file, claim or default.

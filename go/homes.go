@@ -409,7 +409,7 @@ func (w *world) checkNewName(name string) error {
 	if !ValidName(name) {
 		return newError(CodeInvalidName, "", "invalid account name %q", name)
 	}
-	if w.isReserved(name) {
+	if name == DefaultName || w.isReserved(name) {
 		return newError(CodeReservedName, "", "account name %q is reserved", name)
 	}
 	return nil

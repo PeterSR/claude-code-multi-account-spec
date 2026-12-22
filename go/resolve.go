@@ -140,6 +140,10 @@ func (w *world) resolveConfigDir(v string, mp mapping, warnings []Warning) (*Res
 	r.ConfigDir, r.Canonical, r.Reason, r.Exists, r.GlobalConfig = strp(v), mp.canonical, optStr(mp.reason), exists, gc
 	r.Warnings = nonNil(append(warnings, r.Warnings...))
 	r.OverriddenBy = w.overriddenBy(v, false)
+	if gc != nil && w.key(w.configAfter(*r.LaunchEnv)) != w.key(*gc) {
+		kept := w.keptDelta(mp.account, v)
+		r.LaunchEnv = &kept
+	}
 	if a := w.account(mp.account); gc != nil {
 		r.Warnings = append(r.Warnings, loginWarnings(w.checkLogin(a, *gc), "")...)
 	}

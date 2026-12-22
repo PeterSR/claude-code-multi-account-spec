@@ -2,6 +2,7 @@
 import posixpath
 import re
 from gen_lib import *
+import hashlib
 from gen_v4 import *
 
 # ----- earlier tables: a plain directory is listed when Claude Code has run on it, so these get a global config
@@ -616,7 +617,7 @@ for i, source, extra, matched, kw in (
         ('marker', 'marker-file', marker('work'), MARK, {'cwd': CW})):
     mk('a4-linked-' + i, 'resolve starts it as plain claude too', 'A4 Resolution', op('resolve'), ok(rr(wl, 'work', source, matched, **LINKED_WORK)), fs={**LINKED, **extra}, **kw)
 mk('a4-linked-config-dir', 'with CLAUDE_CONFIG_DIR the value is reported as given', 'A4 Resolution', op('resolve'),
-   ok(rr(wl, 'work', 'config-dir', home=None, configDir=wl('.claude-work'), globalConfig=wl('.claude-work', '.claude.json'), launchEnv=go_plain())), fs=LINKED, env=env(dir=wl('.claude-work')))
+   ok(rr(wl, 'work', 'config-dir', home=None, configDir=wl('.claude-work'), globalConfig=wl('.claude-work', '.claude.json'), launchEnv=GO_WORK)), fs=LINKED, env=env(dir=wl('.claude-work')))
 
 # ----- NAME_NOT_USABLE only for what is not in the list
 BAK = wl('.claude-work.bak')
@@ -650,3 +651,49 @@ detect('config-dir-closed-home', 'a home without a name has no aliases', {**DEF,
 key('loop-relative', 'a longer loop with relative targets', '/a', '/a', {'/a': L('b'), '/b': L('c'), '/c': L('a')})
 key('link-below-closed', 'a link that cannot be read keeps its name, below the real path of its parent', '/l/closed/x', '/srv/closed/x',
     {'/srv': D(), '/l': L('/srv'), '/srv/closed': D(unreadable=True), '/srv/closed/x': L('/other'), '/other': D()})
+
+
+# ----- the launchEnv and the globalConfig of one result lead to the same file
+INNER_DEFAULT = dict(canonical=False, reason='default-via-config-dir', home=None, configDir=wl('.claude'), globalConfig=wl('.claude', '.claude.json'), warnings=['NON_CANONICAL_CONFIG_DIR'])
+mk('a4-config-dir-slot', 'in a managed slot plain claude reads the same file', 'A4 Result', op('resolve'),
+   ok(rr(wl, 'default', 'config-dir', **{**INNER_DEFAULT, 'home': ID1, 'aliasOf': 'work'})), fs=SLOTTED, env=env(dir=wl('.claude')))
+mk('a4-config-dir-linked-own-config', 'the value is kept, with the name that ~/.claude leads to', 'A4 Result', op('resolve'),
+   ok(rr(wl, 'default', 'config-dir', **{**INNER_DEFAULT, 'aliasOf': 'work', 'launchEnv': go_dir(wl('.claude'), 'work')})),
+   fs={**LINKED, wl('.claude-work', '.claude.json'): gconf(LG2)}, env=env(dir=wl('.claude')))
+mk('a4-config-dir-default-missing', 'also when the directory is not there yet', 'A4 Result', op('resolve'),
+   ok(rr(wl, 'default', 'config-dir', **{**INNER_DEFAULT, 'exists': False, 'launchEnv': go_dir(wl('.claude'), 'default')})), fs={}, env=env(dir=wl('.claude')))
+
+# ----- credential locations of an account that only plain claude has used
+
+
+def creds(id, desc, fs, service, dir, plat='darwin'):
+    w = W(plat)
+    locs = ([{'keychain': {'service': service, 'account': 'user'}}] if service else []) + [{'file': w.j(dir, '.credentials.json')}]
+    mk('b1-cred-' + id, desc, 'B1', op('credential_locations', name='work'), ok({'locations': locs}), fs=fs, plat=plat, env={'USER': 'user'})
+
+
+DLINKED = {wd('.claude'): L(wd('.claude-work')), wd('.claude-work'): D(), wd('.claude.json'): gconf(LG1)}
+creds('darwin-linked', 'it has the keychain item of plain claude', DLINKED, 'Claude Code-credentials', wd('.claude'))
+creds('darwin-linked-own-config', 'with a global config of its own, that of its path', {**DLINKED, wd('.claude-work', '.claude.json'): gconf(LG2)},
+      'Claude Code-credentials-' + hashlib.sha256(wd('.claude-work').encode()).hexdigest()[:8], wd('.claude-work'))
+creds('linux-linked', 'and the file by the path plain claude uses', LINKED, None, wl('.claude'), 'linux')
+
+# ----- a link to a managed home without a name
+detect('config-dir-link-to-unnamed-home', 'another path to it: its id is its name', {**DEF, **home(ID1, login=LG2), '/srv/l': L(hdir(ID1))}, [E, entry(ID1, LG2, id=ID1)],
+       entry(ID1, LG2, id=ID1, configDir='/srv/l', globalConfig='/srv/l/.claude.json', launchEnv=go_dir('/srv/l')), env={'CLAUDE_CONFIG_DIR': '/srv/l'})
+
+detect('foreign-order', '~/.claude-default is sorted among the other foreign directories',
+       {**DEF, wl('.claude-projX', '.claude.json'): F('{}'), wl('.claude-default', '.claude.json'): F('{}'), wl('.claude-clientA', '.claude.json'): F('{}')},
+       [E, entry(dir=wl('.claude-clientA')), entry(dir=wl('.claude-default')), entry(dir=wl('.claude-projX'))])
+
+# ----- default is no new name, whatever the list of reserved names holds
+NOT_RESERVED = {'reserved': []}
+mk('a2-create-default-not-reserved', 'default cannot be created', 'A2 Names', op('create', name='default'), err('RESERVED_NAME', None), expectFs={wl('.claude'): None}, **NOT_RESERVED)
+al('a2-alias-add-default-not-reserved', 'nor be added as a name', op('add_alias', ref='work', alias='default'), err('RESERVED_NAME', None), W1, **NOT_RESERVED)
+al('a2-alias-rename-default-not-reserved', 'nor be renamed to', op('rename_alias', alias='work', to='default'), err('RESERVED_NAME', None), W1, **NOT_RESERVED)
+mk('b7-adopt-default-not-reserved', 'nor be adopted as', 'B7', op('adopt', name='default'), err('INVALID_NAME', None), fs=DEF, **NOT_RESERVED)
+
+# ----- a home that a lookup by account has seen to be closed stays closed by its id
+mk('a4-home-marker-list-closed-home', 'a later entry that cannot be looked into, after one by account', 'A4 Marker parsing', op('resolve'),
+   ok(rr(wl, 'work', 'marker-file', MARK, home=None, candidates=[F1, ID2], warnings=['CANDIDATE_UNAVAILABLE'])),
+   fs={**plain('work', LG1), hdir(ID2): D(unreadable=True), **marker(F1 + ', ' + ID2)}, cwd=CW)

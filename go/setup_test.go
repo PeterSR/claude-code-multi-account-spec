@@ -381,17 +381,13 @@ func TestManyOtherEntries(t *testing.T) {
 	}
 }
 
-// A file that is read as JSON is read up to 64 MiB. A longer one is not valid JSON.
+// A file that is read as JSON is read up to 64 MiB. A longer one is not valid JSON. The tests of the rule itself
+// use a lower limit, since reading that much takes seconds with the race detector.
 func TestLongJSONFile(t *testing.T) {
-	in := machine(t, ".claude-work/.claude.json", "{}")
-	gc := filepath.Join(in.Home, ".claude-work", ".claude.json")
-	login := `{"oauthAccount":{"accountUuid":"a","organizationUuid":"o"}}`
-	for _, size := range []int{maxJSONBytes, maxJSONBytes + 1} {
-		write(t, gc, login+strings.Repeat(" ", size-len(login)))
-		if l, err := LoginOf(in, "work"); err != nil || (l != nil) != (size == maxJSONBytes) {
-			t.Errorf("LoginOf with %d bytes = %v, %v", size, l, err)
-		}
+	if maxJSONBytes != 64<<20 {
+		t.Fatalf("maxJSONBytes = %d", maxJSONBytes)
 	}
+	in := machine(t, ".claude-work/.claude.json", "{}")
 	// sparse, and far more than could be read
 	spec := filepath.Join(in.Home, ".claude-work", SpecFileName)
 	write(t, spec, `{"version":1}`)
@@ -401,6 +397,21 @@ func TestLongJSONFile(t *testing.T) {
 	var e *Error
 	if _, err := SpecFile(in, "work"); !errors.As(err, &e) || e.Code != CodeSpecFileInvalid {
 		t.Errorf("SpecFile of a long file: %v", err)
+	}
+
+	defer func(n int) { maxJSONBytes = n }(maxJSONBytes)
+	maxJSONBytes = 4096
+	gc := filepath.Join(in.Home, ".claude-work", ".claude.json")
+	login := `{"oauthAccount":{"accountUuid":"a","organizationUuid":"o"}}`
+	for _, size := range []int{maxJSONBytes, maxJSONBytes + 1} {
+		write(t, gc, login+strings.Repeat(" ", size-len(login)))
+		if l, err := LoginOf(in, "work"); err != nil || (l != nil) != (size == maxJSONBytes) {
+			t.Errorf("LoginOf with %d bytes = %v, %v", size, l, err)
+		}
+	}
+	write(t, spec, `{"version":1}`)
+	if _, err := UpdateSpecFile(in, "work", map[string]any{"label": strings.Repeat("x", maxJSONBytes)}); !errors.As(err, &e) || e.Code != CodeInvalidEntry {
+		t.Errorf("UpdateSpecFile to a long file: %v", err)
 	}
 }
 
@@ -425,5 +436,29 @@ func TestWarningsSortedByPath(t *testing.T) {
 	sortWarnings(ws)
 	if want := []Warning{{Code: "Z"}, {Code: "A"}, {Code: "B", Path: "/a"}, {Code: "A", Path: "/b"}, {Code: "B", Path: "/b"}}; !reflect.DeepEqual(ws, want) {
 		t.Errorf("sortWarnings = %v", ws)
+	}
+}
+
+// So are those of List, at the top and at each account.
+func TestListWarningsSortedByPath(t *testing.T) {
+	in := machine(t, ".claude.json", "{}",
+		".claude-b.b/.claude.json", "{}", ".claude-note", "x", ".claude-a.a/.claude.json", "{}",
+		".claude-profiles/.claude.json", "{}", ".claude-profiles/settings.json", `{"env":{"CLAUDE_CONFIG_DIR":"/x"}}`)
+	l, err := List(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	codes := func(ws []Warning) (out []string) {
+		for _, w := range ws {
+			out = append(out, strings.TrimSpace(w.Code+" "+filepath.Base(w.Path+"-")))
+		}
+		return out
+	}
+	if got, want := codes(l.Warnings), []string{"NAME_NOT_USABLE .claude-a.a-", "NAME_NOT_USABLE .claude-b.b-", "NOT_A_DIRECTORY .claude-note-"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("warnings = %v, want %v", got, want)
+	}
+	got := codes(l.Accounts[len(l.Accounts)-1].Warnings)
+	if want := []string{"RESERVED_NAME -", "CONFIG_DIR_REDIRECTED settings.json-"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("warnings of the account = %v, want %v", got, want)
 	}
 }
