@@ -397,7 +397,7 @@ func Homes(in Inputs) (res []Home, err error) {
 	add := func(a *acct) {
 		h := Home{ID: optStr(a.home), Kind: a.kind(), Name: a.name, ConfigDir: a.dir, Aliases: a.aliases(), State: a.state}
 		if a.state == StateOK {
-			h.Login, h.ExpectedLogin = w.loginAt(w.globalConfigPath(a.name)), w.expectedLogin(a)
+			h.Login, h.ExpectedLogin = w.loginAt(w.globalConfigPath(a.name)), specLogin(w.spec(a).data)
 		}
 		out = append(out, h)
 	}
@@ -823,6 +823,7 @@ const (
 	loginFine = iota
 	loginUnclear
 	loginOther
+	loginSpecInvalid
 )
 
 func specLogin(doc map[string]any) *Login {
@@ -830,17 +831,15 @@ func specLogin(doc map[string]any) *Login {
 	return loginOf(strField(m, "accountUuid"), strField(m, "organizationUuid"))
 }
 
-func (w *world) expectedLogin(a *acct) *Login {
-	if sp := w.spec(a); sp.present && !sp.invalid {
-		return specLogin(sp.data)
-	}
-	return nil
-}
-
 // checkLogin compares the login a home is meant for with the one in the global config gc. Nothing recorded,
-// signed out and replaced by settings are all fine: no other account is billed.
+// signed out and replaced by settings are all fine: no other account is billed. An invalid spec file is not: which
+// login it recorded is not known.
 func (w *world) checkLogin(a *acct, gc string) int {
-	want := w.expectedLogin(a)
+	sp := w.spec(a)
+	if sp.invalid {
+		return loginSpecInvalid
+	}
+	want := specLogin(sp.data)
 	if want == nil || w.settingsReplaceLogin(a.dir) {
 		return loginFine
 	}
@@ -857,8 +856,10 @@ func (w *world) checkLogin(a *acct, gc string) int {
 	return loginFine
 }
 
-func (w *world) isOtherLogin(a *acct) bool {
-	return w.checkLogin(a, w.globalConfigPath(a.name)) == loginOther
+// refused says that a marker or a claim would not start a: another login than it is meant for, or an invalid spec file.
+func (w *world) refused(a *acct) bool {
+	c := w.checkLogin(a, w.globalConfigPath(a.name))
+	return c == loginOther || c == loginSpecInvalid
 }
 
 // ConfirmLoginResult is the result of ConfirmLogin.

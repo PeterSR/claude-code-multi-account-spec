@@ -1,0 +1,47 @@
+{
+  "id": "a4-login-spec-invalid-marker-default",
+  "description": "the marker names default",
+  "spec": [
+    "A4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p/proj",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\"}}"
+    },
+    "/home/p/.claude/.claude-code-multi-account.json": {
+      "type": "file",
+      "content": "{\"version\": 2, \"login\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/proj": {
+      "type": "dir"
+    },
+    "/home/p/proj/.claude-code-multi-account": {
+      "type": "file",
+      "content": "default\n"
+    }
+  },
+  "op": {
+    "name": "resolve",
+    "args": {}
+  },
+  "expect": {
+    "error": {
+      "code": "SPEC_FILE_INVALID",
+      "path": "/home/p/.claude/.claude-code-multi-account.json"
+    }
+  }
+}

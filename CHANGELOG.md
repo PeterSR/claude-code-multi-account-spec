@@ -33,6 +33,13 @@ Ids such as A2 and B1 are sections of the [reference](docs/REFERENCE.md). In ent
   config there, no longer its config dir.
 - A2: `default` is refused as a new name also when the list of reserved names does not hold it.
 - A4: the order of `warnings`.
+- A4: breaking: `settings.json` is read as Claude Code reads it, which `overriddenBy`, the check of the login, references by login and
+  limits depend on. Numbers, `true`, `null` and others in its `env` count. A value there goes before that of the environment, also when it
+  switches something off. With an `env` or `apiKeyHelper` of a wrong type the file counts as not there. A byte order mark, UTF-16LE and
+  bytes that are not UTF-8 no longer hide it. `CONFIG_DIR_REDIRECTED` has no `target` for a value that is no string.
+- A3, A4, B6: breaking: an invalid spec file of the account that a marker names is `SPEC_FILE_INVALID`, as for a claim. Before, it counted
+  as none, and the login was not checked. For the variables and for default it is the warning `LOGIN_UNKNOWN`. `pickFrom` and `nextFrom`
+  skip such an account.
 - A2: breaking: a name that follows `~/.claude`, such as a link `~/.claude-current` to it, is only one more name when `~/.claude` is itself a
   link. It no longer represents an account, so claims, pools, results and new records have the real name, and `renameAlias` and
   `removeAlias` refuse it. `activate` with such a name no longer makes a loop. On macOS somebody who signed in through such a link has a

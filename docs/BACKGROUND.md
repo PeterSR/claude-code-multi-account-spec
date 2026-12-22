@@ -119,6 +119,16 @@ Verified on 2.1.355 (Linux x86-64, 2026-12-22):
   below a link. A name in decomposed Unicode is taken as stored.
 - A project folder can hold no transcript, only `memory`.
 
+### 2.1.356
+
+Verified on 2.1.356 (Linux x86-64, 2026-12-22), with `claude auth status` in an empty home directory:
+
+- What [A4](REFERENCE.md#reading-settingsjson) says about reading `settings.json`, and that a value in its `env` goes before that of
+  the environment.
+- With `CLAUDE_CONFIG_DIR` in that `env`, the credentials are read from that directory, while the account that is shown comes from the
+  global config that stayed where it was. A number, `true`, `null` or an object gives a directory with that name in the working
+  directory.
+
 ### Known caveats, not relied on
 
 - A Claude Console sign-in without an API key is stored outside the config directory (documented), so separate

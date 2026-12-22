@@ -235,7 +235,10 @@ directory, and its global config where it was.
 
 - This spec does not follow it.
 - It is reported with the warning `CONFIG_DIR_REDIRECTED` (path: the settings file, `target`: the value as it is there), when the
-  value is a non-empty string and does not lead to the account's own config dir.
+  value is not empty and does not lead to the account's own config dir.
+- A value that is no string counts as [Reading `settings.json`](#reading-settingsjson) says, and then there is no `target`.
+- The credentials are read from that other directory too (seen on Linux, 2.1.356), so the login of such an account can be another
+  than the one that is billed.
 
 #### What replaces the login
 
@@ -539,7 +542,7 @@ bytewise by name.
 - `name` is a reference to it.
 - `aliases` are all its names, sorted bytewise, with `default` among them when `~/.claude` leads to it.
 - `login` is as in B2.
-- `expectedLogin` is the recorded one (A3).
+- `expectedLogin` is the recorded one (A3), also `null` when the spec file is invalid.
 - The order is that of `list()`, then managed homes without a name by id, also when their state is `unreadable` or `dangling`.
 - Such a home is `dangling` when its entry in the homes directory is a link that leads nowhere, and `unreadable` when it cannot be
   looked at or into.
@@ -1026,8 +1029,8 @@ Details:
   - An invalid spec file is never silently skipped, because skipping it can silently change which account a directory resolves to.
 - Spec files are read lazily: A4 step 2 loads every account's spec file the first time the walk needs claims. It goes in order
   `default` then names, over `ok` accounts, and the first invalid file fails.
-  - Env, config-dir and marker bindings read only that of the account they bind, for its `login`, and an invalid one counts as
-    none there.
+  - Env, config-dir and marker bindings read only that of the account they bind, for its `login`. An invalid one is
+    `SPEC_FILE_INVALID` for a marker, as for a claim, and else the warning `LOGIN_UNKNOWN` ([A4](#the-login-it-is-meant-for)).
   - B6 reads all of them.
 - Writes follow the file safety rules ([below](#file-safety-rules)).
 
@@ -1400,10 +1403,15 @@ When a marker or a claim bound a home whose spec file records a `login` (A3), it
 | Current login | Result |
 |---|---|
 | Nothing recorded, equal, signed out, or replaced by the home's settings | Fine |
-| The global config is there but cannot be read | Warning `LOGIN_UNKNOWN` |
+| The global config is there but cannot be read | Warning `LOGIN_UNKNOWN` (path: the global config) |
 | Different | Error `LOGIN_MISMATCH` (path: the spec file) |
 
-A later entry of a marker list gets a warning instead, and `pick`, `next`, `pickFrom` and `nextFrom` (B6) skip such a home.
+When the spec file is invalid (A3), what it recorded is not known, and the check cannot be made. That is the error
+`SPEC_FILE_INVALID` (path: the spec file), whoever is signed in and whatever the settings say.
+
+Where a later entry of a marker list would give one of the two errors it gets a warning instead: `LOGIN_MISMATCH`, or
+`LOGIN_UNKNOWN` for an invalid spec file, with the same path. `pickFrom` and `nextFrom` (B6) skip such a home, and `pick` and
+`next` one with another login.
 
 - For env, config-dir and default it is a warning too: the user chose that home, and starting it is how one signs in again.
 - A tool SHOULD ask before it launches one, or refuse when it cannot ask.
@@ -1477,16 +1485,41 @@ B7) it carries `aliasOf: <that account>`.
 - `overriddenBy` lists, in this fixed order, those that apply: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`,
   `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `ANTHROPIC_PROFILE`,
   `CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CLAUDE_CODE_CUSTOM_OAUTH_URL`, `apiKeyHelper`.
-  - A variable applies when it is set to a non-empty value in `env`, or in the `env` object of `<config home>/settings.json`
-    (string values), each listed once.
+  - A variable applies when it is set to a non-empty value in `env`, or in the `env` object of `<config home>/settings.json`, each
+    listed once.
+  - The value in the settings goes first, also when it is empty: Claude Code puts it in place of the other.
   - The three `CLAUDE_CODE_USE_*` variables count only when truthy (trimmed, case-insensitive `1`, `true`, `yes`, `on`).
   - `CLAUDE_SECURESTORAGE_CONFIG_DIR` counts when defined, even empty, and `CLAUDE_CODE_CUSTOM_OAUTH_URL` when non-empty, in `env`
     only.
   - `apiKeyHelper` applies when `settings.json` sets a non-empty string.
-  - An unparseable `settings.json` is ignored.
+  - How the file is read is [below](#reading-settingsjson).
   - For a foreign directory the settings file is inside the given value; for a pool nothing is read.
 - `warnings` holds codes; for a resolved named account whose name is reserved it includes `RESERVED_NAME`, and
   `CONFIG_DIR_REDIRECTED` when the settings in `configDir` say so (A1).
+
+#### Reading `settings.json`
+
+What replaces a login is read as Claude Code reads it (seen with 2.1.356), here and wherever this spec asks whether the settings
+replace the login (A2 references, B2, B5).
+
+A value in `env` that is no string counts as the text that JavaScript makes of it:
+
+| Value | Text | A key or token applies | A switch (`CLAUDE_CODE_USE_*`) is on |
+|---|---|---|---|
+| `1`, `1.0` | `1` | yes | yes |
+| Any other number, `0` too | not empty | yes | no |
+| `true` | `true` | yes | yes |
+| `false`, `null` | `false`, `null` | yes | no |
+| An object | not empty | yes | no |
+| `[]` | empty | no | no |
+| Another list | the texts of its entries with `,` between them, `null` as empty | when that is not empty | when that is a word for yes, as for `[1]` |
+
+- The whole file counts as not there when it is not a JSON object, when `env` is there and is not an object, or when
+  `apiKeyHelper` is there and is not a string. `null` is neither.
+- Some other settings with a wrong type have the same effect in Claude Code, `permissions` and `model` for example. This spec
+  does not follow those.
+- One byte order mark at the start is dropped. With that of UTF-16LE (`FF FE`) the file is UTF-16LE, else it is UTF-8. A byte
+  that is not valid is replaced and is no error. This is only for this file.
 
 ### Error and warning codes
 
@@ -1512,7 +1545,7 @@ Errors carry `code`, a human `message` and, where relevant, `path`.
 | `LAST_ALIAS` | error | none | `removeAlias` (A2) |
 | `ALIAS_IN_USE` | error | the other alias's link | `renameAlias`, `removeAlias` (A2) |
 | `LOGIN_MISMATCH` | error for a marker or claim, else warning | the spec file of the home | Step 2 |
-| `LOGIN_UNKNOWN` | error from `confirmLogin`, else warning | the global config that was read | A3, step 2 |
+| `LOGIN_UNKNOWN` | error from `confirmLogin`, else warning | the global config that was read, or the spec file when that is invalid | A3, step 2 |
 | `ENV_CONFLICT` | error | none | Step 1.3 and 1.5 |
 | `MARKER_INVALID` | error | the marker | Marker parsing |
 | `CLAIM_CONFLICT` | error | the walked directory; for `claim`, the directory to be claimed | Step 2.2 |
@@ -1725,8 +1758,9 @@ and the others `ACCOUNT_NOT_FOUND`.
 
 ### Accounts to look in
 
-`selectAccounts(names, {logins})` is for tools that read what accounts hold (transcripts, sessions, settings) and should look in
-all of them, or in the ones a user chose.
+`selectAccounts(names, {logins})` gives the accounts that have a name, or the ones a user chose: without `names` a managed
+directory without a name is not in it, and [`detect`](#detect) is the one for everything on the machine. It is for tools that read
+what accounts hold (transcripts, sessions, settings).
 
 - It returns a list of account objects with every directory once.
 - They are those of `detect` (A2): named or not, the same directory in the same environment is described in the same way.
@@ -2447,7 +2481,8 @@ Candidates are references, given back as they were given.
 
 - Each is validated first, so an invalid one is `INVALID_NAME` even after an available one.
 - A reference that cannot be followed is `IO_ERROR` (A2).
-- A candidate that is undiscovered, dangling or unreadable is not an error but is never available: it is skipped.
+- A candidate that is undiscovered, dangling or unreadable, or that has an invalid spec file or another login than recorded (A4),
+  is not an error but is never available: it is skipped.
 - An empty list gives `null`.
 - Pools are kept as they are.
 

@@ -120,3 +120,15 @@ The interface and the rules of 0.5 are fixed. These were seen and left.
 - `overriddenBy` does not say whether a variable or the account's `settings.json` replaced the login. A limit is recorded only in the second case
   (B5), so a caller has to look in the environment of the session itself.
 - The Go tests of `unclaim` and `updateSpecFile` during a switch run only with `MULTIACCOUNT_LONG=1`, and no CI job sets it. Run it once before a release.
+- `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_CODE_USE_MANTLE` and `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD` replace the login too (2.1.356, in the
+  environment and in the settings), and are not in the list of `overriddenBy` or `clearAuthOverrides`. A limit met there is booked on the login.
+- An account whose settings set `CLAUDE_CONFIG_DIR` runs on the credentials in that other directory, while the check of the login and the limits use
+  the global config of the account. `CONFIG_DIR_REDIRECTED` is all that says so.
+- A `settings.json` with a wrong type in `permissions` or `model` is ignored by Claude Code as a whole, and still counts here.
+- `CLAUDE_CODE_OAUTH_TOKEN` with only spaces counts here and not in Claude Code.
+- A global config with a byte order mark is read by Claude Code. Here it is one that cannot be read, so a marker gives `LOGIN_UNKNOWN` as a warning.
+- A name that is a relative link to a managed directory counts as `plain`, while the slot follows a relative link.
+- Loading the Go package costs about 2 ms, for the tables of NFC and large regular expressions, also in a program that hardly uses it.
+- `FromProcess` on Windows makes and removes a probe link in the home directory on every call, to see whether links can be made.
+- There is no cheap way to ask only for the config directory of this process.
+- There is no path to show to people for a managed account: its `configDir` has only the id in it.

@@ -769,11 +769,16 @@ func TestLoginWarningPaths(t *testing.T) {
 	for _, c := range []struct{ config, code, path string }{
 		{`{"oauthAccount":` + login("22222222-2222-4222-8222-222222222222") + `}`, WarnLoginMismatch, work + "/" + SpecFileName},
 		{`not json`, WarnLoginUnknown, gc},
+		{`{}`, WarnLoginUnknown, work + "/" + SpecFileName},
 	} {
 		m := NewMemFS(PlatformLinux, false, time.Unix(0, 0))
+		spec := `{"version":1,"login":` + login("11111111-1111-4111-8111-111111111111") + `}`
+		if c.config == `{}` {
+			spec = `{"version":1,"directories":5}`
+		}
 		err := m.Load(map[string]MemEntry{
 			gc:                         {Type: "file", Content: c.config},
-			work + "/" + SpecFileName:  {Type: "file", Content: `{"version":1,"login":` + login("11111111-1111-4111-8111-111111111111") + `}`},
+			work + "/" + SpecFileName:  {Type: "file", Content: spec},
 			h + "/a/" + MarkerFileName: {Type: "file", Content: "default, work"},
 		})
 		if err != nil {

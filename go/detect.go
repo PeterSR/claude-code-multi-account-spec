@@ -544,12 +544,18 @@ func (w *world) otherEntries() (usable []*acct, unusable []Warning) {
 // redirectWarnings says that the settings of an account set CLAUDE_CONFIG_DIR, so that its sessions are elsewhere.
 func (w *world) redirectWarnings(configDir string) []Warning {
 	env, _ := w.settingsEnv(configDir)
-	to := env[EnvConfigDir]
-	if to == "" || w.p.isAbs(to) && w.key(to) == w.key(configDir) {
+	v, set := env[EnvConfigDir]
+	to := settingsText(v)
+	if !set || to == "" || w.p.isAbs(to) && w.key(to) == w.key(configDir) {
 		return nil
 	}
-	return []Warning{{Code: WarnConfigDirRedirected, Path: w.p.join(configDir, "settings.json"),
-		Message: "the settings of this account set CLAUDE_CONFIG_DIR, so its sessions are in " + to, Target: to}}
+	warning := Warning{Code: WarnConfigDirRedirected, Path: w.p.join(configDir, "settings.json"),
+		Message: "the settings of this account set CLAUDE_CONFIG_DIR, so its sessions are somewhere else"}
+	if target, ok := v.(string); ok {
+		warning.Target = target
+		warning.Message = "the settings of this account set CLAUDE_CONFIG_DIR, so its sessions are in " + target
+	}
+	return []Warning{warning}
 }
 
 // AccountPlace says where an account is: an account from [Detect], [SelectAccounts] or [AccountAt], or a [*Resolution].

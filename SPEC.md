@@ -88,7 +88,9 @@ equal. An unknown login equals nothing. The **login key** is `<accountUuid>.<org
 - `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` or `CLAUDE_CODE_USE_FOUNDRY` with the value `1`, `true`, `yes` or `on`, in
   upper or lower case;
 - one of these in the object `env` of `settings.json` in the config directory, or a setting `apiKeyHelper` there that is a text
-  and not empty. A `settings.json` that cannot be read replaces nothing.
+  and not empty. The number `1` and `true` count like the texts `"1"` and `"true"`, and a value there goes before that of the
+  environment. A file that Claude Code ignores replaces nothing: see [A4 in the
+  reference](docs/REFERENCE.md#reading-settingsjson).
 
 When that `env` sets `CLAUDE_CONFIG_DIR`, Claude Code keeps the sessions of this account in that other directory. Do not follow
 it, but warn.
@@ -346,9 +348,9 @@ all below it, also in a git working tree.
 - A launcher that cannot list the home directory, or `aliases` on macOS, cannot know the claims. That is an error.
 
 **The login has to be the expected one.** When the spec file of the account that a marker or claim gives has a `login`, compare it
-with who is signed in. Somebody else is an error. Nobody is fine, and so is a login that `settings.json` replaces. Warn when the
-global config cannot be read. When the environment or step 3 gave the account, somebody else is only a warning, but a launcher
-SHOULD ask first, or refuse when it cannot ask.
+with who is signed in. Somebody else is an error, and so is a spec file that is not valid, since it could say who that has to be.
+Nobody is fine, and so is a login that `settings.json` replaces. Warn when the global config cannot be read. When the environment
+or step 3 gave the account, both errors are only warnings, but a launcher SHOULD ask first, or refuse when it cannot ask.
 
 **The working directory is gone, or cannot be looked into.** That is an error when more than one usable account is listed, or the
 home directory cannot be listed. Else it is a warning, and the levels above still count. For a level further up it is a warning at
@@ -400,7 +402,7 @@ What to do with a file that is not valid:
 
 | File | When reading | When writing |
 |---|---|---|
-| Spec file | An error that names the file. Never pass over it, since that could change which account applies | Refuse |
+| Spec file | An error that names the file when claims or pools are looked at, and for the account that a marker gives. For an account that is given in another way, a warning (section 4). Never pass over it without a word | Refuse |
 | Limits | As if it were empty | Refuse. Never overwrite it |
 | Usage report, hop record | As if it were not there | A usage report is replaced |
 

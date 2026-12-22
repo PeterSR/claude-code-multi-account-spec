@@ -298,8 +298,8 @@ def check_case(path, problems):
                         code = w.get('code') if isinstance(w, dict) else w
                         if code not in WARNING_CODES:
                             bad('unknown warning code %r' % (code,))
-                        if (code == 'CONFIG_DIR_REDIRECTED') != (isinstance(w, dict) and set(w) == {'code', 'target'}):
-                            bad('CONFIG_DIR_REDIRECTED is written {code, target}, the others as a code: %r' % (w,))
+                        if isinstance(w, dict) and (code != 'CONFIG_DIR_REDIRECTED' or set(w) != {'code', 'target'}):
+                            bad('only CONFIG_DIR_REDIRECTED is written {code, target}, and only with a target: %r' % (w,))
                 for v in x:
                     walk(v)
         walk(ex['result'])
