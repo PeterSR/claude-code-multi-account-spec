@@ -140,6 +140,18 @@ From the first status line that uses the Go library:
   `.claude.json` and is not listed, although Claude Code has used it. To decide: whether other files in it count as use.
 - `FromProcess` on Windows makes and removes a link in the home directory at every call. It could wait until the slot is asked for.
 
+From three command line tools on the Go library:
+
+- **To fix first, wrong login:** the README recipe for recording a limit asks `overriddenBy` of `detect().current`. That describes a start with
+  `launchEnv`, which unsets `CLAUDE_SECURESTORAGE_CONFIG_DIR`. A session that runs with that variable set by hand uses the login of
+  another directory, and the recipe marks the wrong one as limited. The recipe has to look at the variable too, or `current` has to
+  report it.
+- `planMove` and `moveSession` do not take a session of an account without a name, although `locateSession` gives one.
+- A relative `CLAUDE_CONFIG_DIR` that exists: `detect` says `CONFIG_DIR_MISSING`, while SPEC.md, 4 calls such a path a custom directory.
+- `selectAccounts` does not take the `label` or the path of an account without a name, so a tool with `--account` has its own rule.
+- `planMove` answers with an error where a tool only wants to know whether another organization may read the session.
+- Transcripts of subagents and sizes in `allSessions`, and a change of the environment as a line for a shell.
+
 **The rest:**
 
 - The message of `CONFIG_DIR_REDIRECTED` differs: Go names the directory and the other libraries do not. The `target` is the same.
