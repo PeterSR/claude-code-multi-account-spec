@@ -2,7 +2,8 @@ import { removeAll } from "./atomic.js";
 import { byteCompare } from "./bytes.js";
 import { Ctx } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
-import { isAbsent } from "./fs.js";
+import { identityKey, isAbsent } from "./fs.js";
+import type { FsHandle, FsStat } from "./fs.js";
 import { notInUse } from "./sessions.js";
 import type { HandoverResult, Inputs } from "./types.js";
 
@@ -57,6 +58,11 @@ export interface HandoverSurvey {
   dst: HomeSurvey;
 }
 
+const KIND_DIRS = ["file-history", "session-env", "tasks"];
+
+const ioError = (what: string, path: string, e: unknown): MultiAccountError =>
+  new MultiAccountError("IO_ERROR", `cannot ${what} ${path}: ${e instanceof Error ? e.message : String(e)}`, path);
+
 const transcriptRel = (slug: string, id: string): string => `projects/${slug}/${id}.jsonl`;
 
 function at(ctx: Ctx, root: string, rel: string): string {
@@ -74,57 +80,112 @@ const transcripts = (s: HomeSurvey, id: string): string[] => s.slugs.filter((slu
 /** Whether there is a location in that project folder. */
 const under = (s: HomeSurvey, slug: string): boolean => s.locs.some((l) => l.rel.startsWith(`projects/${slug}/`));
 
-/**
- * Finds the locations of a session in one config home, by `lstat`, under its own project folders and the `others`.
- * Nothing behind a parent that is a link or not a directory is one. What cannot be looked at is IO_ERROR, except
- * for a project folder, which then is in `closed`.
- */
-async function surveyOf(ctx: Ctx, root: string, id: string, others: readonly string[]): Promise<HomeSurvey> {
-  const s: HomeSurvey = { root, blocked: new Map(), slugs: [], locs: [], closed: [] };
-  const plain = async (rel: string): Promise<boolean> => {
+/** The parents of the session locations of one config home. */
+interface Layout {
+  root: string;
+  blocked: Map<string, boolean>;
+  slugs: string[];
+  /** What is in `projects`, by name. */
+  entries: Map<string, FsStat>;
+}
+
+async function layoutOf(ctx: Ctx, root: string): Promise<Layout> {
+  const l: Layout = { root, blocked: new Map(), slugs: [], entries: new Map() };
+  const plain = async (rel: string): Promise<FsStat | null> => {
     const st = await ctx.lookAt(at(ctx, root, rel));
-    if (st === null) return false;
-    s.blocked.set(rel, st.type !== "dir");
-    return st.type === "dir";
+    if (st !== null) l.blocked.set(rel, st.type !== "dir");
+    return st;
   };
-  if (await plain("projects")) {
+  if ((await plain("projects"))?.type === "dir") {
     const dir = at(ctx, root, "projects");
     let names: string[] = [];
     try {
       names = await ctx.fs.readdir(dir);
     } catch (e) {
-      if (!isAbsent(e)) throw new MultiAccountError("IO_ERROR", `cannot list ${dir}: ${e instanceof Error ? e.message : String(e)}`, dir);
+      if (!isAbsent(e)) throw ioError("list", dir, e);
     }
-    for (const n of [...names].sort(byteCompare)) if (await plain(`projects/${n}`)) s.slugs.push(n);
+    for (const n of [...names].sort(byteCompare)) {
+      const st = await plain(`projects/${n}`);
+      if (st !== null) l.entries.set(n, st);
+      if (st?.type === "dir") l.slugs.push(n);
+    }
   }
-  for (const d of ["file-history", "session-env", "tasks"]) await plain(d);
+  for (const d of KIND_DIRS) await plain(d);
+  return l;
+}
+
+/**
+ * Finds the locations of a session in one config home, by `lstat`. Nothing behind a parent that is a link or not a
+ * directory is one. What cannot be looked at is IO_ERROR, except for a project folder, which then is in `closed`.
+ */
+async function surveyOf(ctx: Ctx, l: Layout, id: string): Promise<HomeSurvey> {
+  const s: HomeSurvey = { root: l.root, blocked: l.blocked, slugs: [...l.slugs].sort(byteCompare), locs: [], closed: [] };
   const look = async (rel: string): Promise<{ rel: string; type: string } | null> => {
-    const st = await ctx.lookAt(at(ctx, root, rel));
+    const st = await ctx.lookAt(at(ctx, l.root, rel));
     return st === null ? null : { rel, type: st.type };
   };
-  if (s.blocked.get("projects") !== true) {
-    for (const slug of [...new Set([...s.slugs, ...others])].sort(byteCompare)) {
-      let found: ({ rel: string; type: string } | null)[];
-      try {
-        // one of the others may be there under another spelling, on a file system that ignores case
-        if (!s.slugs.includes(slug)) await plain(`projects/${slug}`);
-        if (s.blocked.get(`projects/${slug}`) === true) continue;
-        found = [await look(transcriptRel(slug, id)), await look(`projects/${slug}/${id}`)];
-      } catch (e) {
-        if (!(e instanceof MultiAccountError) || e.code !== "IO_ERROR") throw e;
-        s.closed.push(slug);
-        continue;
-      }
-      for (const l of found) if (l !== null) s.locs.push(l);
+  for (const slug of s.slugs) {
+    let found: ({ rel: string; type: string } | null)[];
+    try {
+      found = [await look(transcriptRel(slug, id)), await look(`projects/${slug}/${id}`)];
+    } catch (e) {
+      if (!(e instanceof MultiAccountError) || e.code !== "IO_ERROR") throw e;
+      s.closed.push(slug);
+      continue;
     }
+    for (const x of found) if (x !== null) s.locs.push(x);
   }
-  for (const d of ["file-history", "session-env", "tasks"]) {
+  for (const d of KIND_DIRS) {
     if (s.blocked.get(d) === true) continue;
-    const l = await look(`${d}/${id}`);
-    if (l !== null) s.locs.push(l);
+    const x = await look(`${d}/${id}`);
+    if (x !== null) s.locs.push(x);
   }
   return s;
 }
+
+/**
+ * Gives the project folders of a destination the names that the source has for them: where the file system ignores
+ * case `-Dev` and `-dev` are one folder, and what is replaced under one name must not be taken away under the other.
+ * Only the folders of the source that matter are looked for, those with a location and then the closed ones.
+ * Returns, for each of them that is there, the name it goes by in `l`.
+ */
+async function spellAs(ctx: Ctx, l: Layout, src: HomeSurvey): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  if (l.blocked.get("projects") !== false) return names; // not there, or not a directory
+  const taken = new Map<string, string>(); // the listed names that have got another one
+  for (const slug of [...src.slugs.filter((x) => under(src, x)), ...src.closed]) {
+    if (l.entries.has(slug)) {
+      names.set(slug, taken.get(slug) ?? slug);
+      continue;
+    }
+    const st = await ctx.lookAt(at(ctx, l.root, `projects/${slug}`));
+    if (st === null) continue;
+    let name = slug;
+    const ident = identityKey(st);
+    for (const [n, e] of l.entries) {
+      if (identityKey(e) !== ident) continue;
+      const other = taken.get(n);
+      if (other !== undefined) name = other;
+      else if (names.get(n) === n) name = n; // an earlier one has this very name
+      else {
+        taken.set(n, slug);
+        l.slugs = l.slugs.filter((x) => x !== n);
+        continue;
+      }
+      break;
+    }
+    names.set(slug, name);
+    if (name === slug) {
+      l.blocked.set(`projects/${slug}`, st.type !== "dir");
+      if (st.type === "dir") l.slugs.push(slug);
+    }
+  }
+  return names;
+}
+
+/** Two project folders of the source are one in the destination, which cannot hold both. */
+const oneFolder = (path: string, other: string): MultiAccountError =>
+  new MultiAccountError("DESTINATION_BLOCKED", `${path} is the same folder as "${other}" there, and the source has the session in both`, path);
 
 /**
  * Looks at the source and then at the destination (B4). What cannot be looked at is IO_ERROR when a handover could
@@ -136,12 +197,21 @@ export async function surveyHandover(ctx: Ctx, id: string, from: string, to: str
     return new MultiAccountError("IO_ERROR", `whether the session is in this folder cannot be looked at: ${p}`, p);
   };
   const [fromHome, toHome] = [await ctx.configHome(from), await ctx.configHome(to)];
-  const src = await surveyOf(ctx, fromHome, id, []);
+  const src = await surveyOf(ctx, await layoutOf(ctx, fromHome), id);
   const first = src.closed[0];
   if (first !== undefined && transcripts(src, id).length === 0) throw unknown(src, first); // it may be there
-  const dst = await surveyOf(ctx, toHome, id, src.slugs);
-  for (const slug of src.closed) if (under(dst, slug)) throw unknown(src, slug); // it would be taken away uncompared
+  const layout = await layoutOf(ctx, toHome);
+  const names = await spellAs(ctx, layout, src);
+  const dst = await surveyOf(ctx, layout, id);
+  for (const slug of src.closed) {
+    const n = names.get(slug);
+    if (n !== undefined && under(dst, n)) throw unknown(src, slug); // it would be taken away uncompared
+  }
   for (const slug of dst.closed) if (under(src, slug)) throw unknown(dst, slug); // it would be written there
+  for (const slug of src.slugs) {
+    const n = names.get(slug);
+    if (n !== undefined && n !== slug && under(src, slug)) throw oneFolder(at(ctx, toHome, `projects/${slug}`), n);
+  }
   return { src, dst };
 }
 
@@ -177,6 +247,118 @@ export async function fastForwardState(ctx: Ctx, id: string, sv: HandoverSurvey)
     if (db.length > sb.length || Buffer.compare(sb.subarray(0, db.length), db) !== 0) return { holds: "diverged", path: dp };
   }
   return { holds: pairs > 0 ? "prefix" : "other", path: null };
+}
+
+const isTranscript = (rel: string): boolean => rel.startsWith("projects/") && rel.endsWith(".jsonl");
+
+/**
+ * The swap (B4): the old locations step aside as `<location>.old.<suffix>`, the copies are renamed in and the old
+ * ones are removed. A failure leaves the destination as it was. Transcripts step aside last and come in first, so
+ * that whenever this process stops, the destination has a transcript that a fast-forward can go on from, or nothing
+ * of the session. Nothing is renamed over, neither on the way in nor on the way back. With `compare`, the old
+ * transcripts that have stepped aside must still be prefixes of their copies.
+ */
+async function swap(
+  ctx: Ctx,
+  dst: string,
+  old: readonly string[],
+  built: readonly { rel: string; tmp: string; final: string }[],
+  cleanup: () => Promise<void>,
+  compare: boolean,
+): Promise<void> {
+  const { fs } = ctx;
+  const steps: { from: string; to: string; aside: boolean }[] = [];
+  const undo = async (cause: MultiAccountError): Promise<MultiAccountError> => {
+    const kept: string[] = [];
+    for (const s of [...steps].reverse()) {
+      try {
+        // never over something: what is there by now was made by somebody else
+        if ((await ctx.lookAt(s.from)) !== null) throw new Error("something is there");
+        await fs.rename(s.to, s.from);
+      } catch {
+        if (s.aside) kept.push(s.to);
+      }
+    }
+    await cleanup();
+    const [first] = kept;
+    if (first === undefined) return cause;
+    return new MultiAccountError("IO_ERROR", `the old copy could not be put back and is in ${kept.join(", ")}: ${cause.message}`, first);
+  };
+  const last = (a: boolean, b: boolean): number => Number(a) - Number(b);
+  for (const rel of [...old].sort((a, b) => last(isTranscript(a), isTranscript(b)))) {
+    const p = at(ctx, dst, rel);
+    const aside = `${p}.old.${ctx.tempId()}`;
+    try {
+      await fs.rename(p, aside); // a link itself, never what it leads to
+    } catch (e) {
+      throw await undo(ioError("rename", p, e));
+    }
+    steps.push({ from: p, to: aside, aside: true });
+  }
+  // what was added to an old transcript since it was compared is not to be lost
+  for (const s of compare ? steps : []) {
+    const b = built.find((x) => x.final === s.from);
+    if (b === undefined || !isTranscript(b.rel)) continue;
+    let prefix: boolean;
+    try {
+      prefix = await isPrefixFile(ctx, s.to, b.tmp);
+    } catch (e) {
+      throw await undo(e instanceof MultiAccountError ? e : ioError("read", s.to, e));
+    }
+    if (!prefix) {
+      throw await undo(new MultiAccountError("SESSION_DIVERGED", `${s.from} is not a prefix of the source transcript`, s.from));
+    }
+  }
+  for (const b of [...built].sort((a, b) => last(!isTranscript(a.rel), !isTranscript(b.rel)))) {
+    try {
+      if ((await ctx.lookAt(b.final)) !== null) {
+        throw new MultiAccountError("SESSION_EXISTS", `${b.final} was made while the session was copied`);
+      }
+      await fs.rename(b.tmp, b.final);
+    } catch (e) {
+      throw await undo(e instanceof MultiAccountError ? e : ioError("rename", b.final, e));
+    }
+    steps.push({ from: b.tmp, to: b.final, aside: false });
+  }
+  // they are out of the way, so what cannot be removed does no harm
+  for (const s of steps) if (s.aside) await removeAll(ctx, s.to).catch(() => undefined);
+}
+
+/** Whether the content of one file begins the content of another, read in pieces. */
+async function isPrefixFile(ctx: Ctx, short: string, long: string): Promise<boolean> {
+  const open = async (p: string): Promise<FsHandle> => {
+    try {
+      return await ctx.fs.open(p, ["RDONLY", "NONBLOCK", "NOFOLLOW"]);
+    } catch (e) {
+      throw ioError("open", p, e);
+    }
+  };
+  const read = async (h: FsHandle, p: string, max: number): Promise<Uint8Array> => {
+    try {
+      return await h.read(max);
+    } catch (e) {
+      throw ioError("read", p, e);
+    }
+  };
+  const a = await open(short);
+  try {
+    const b = await open(long);
+    try {
+      for (;;) {
+        let left = await read(a, short, 65536);
+        if (left.length === 0) return true;
+        while (left.length > 0) {
+          const piece = await read(b, long, left.length);
+          if (piece.length === 0 || Buffer.compare(piece, left.subarray(0, piece.length)) !== 0) return false;
+          left = left.subarray(piece.length);
+        }
+      }
+    } finally {
+      await b.close();
+    }
+  } finally {
+    await a.close();
+  }
 }
 
 async function handover(inputs: Inputs, id: string, source: string, target: string, opts: HandoverOptions): Promise<HandoverResult> {
@@ -244,34 +426,28 @@ async function handover(inputs: Inputs, id: string, source: string, target: stri
     ...[...sv.src.blocked].filter(([, is]) => is).map(([rel]) => rel),
     ...sv.src.closed.map((slug) => `projects/${slug}`),
   ];
-  const failed = (p: string, e: unknown): MultiAccountError =>
-    new MultiAccountError("IO_ERROR", `cannot copy ${p}: ${e instanceof Error ? e.message : String(e)}`, p);
-
-  // Copies one source entry (lstat decides) to `to`, recording the relative path `rel`. Returns whether anything
-  // was created at `to`.
-  const copyEntry = async (rel: string, sp: string, to: string): Promise<boolean> => {
-    let st;
-    try {
-      st = await fs.lstat(sp);
-    } catch (e) {
-      throw failed(sp, e);
-    }
-    if (st.type === "dir") {
+  // Copies one source entry (lstat decides) to `to`, recording the relative path `rel`.
+  const copyEntry = async (rel: string, sp: string, to: string): Promise<void> => {
+    const on = async <T>(what: string, path: string, run: () => Promise<T>): Promise<T> => {
       try {
-        await fs.mkdir(to, 0o700);
-        for (const c of await fs.readdir(sp)) await copyEntry(`${rel}/${c}`, P.join(sp, c), P.join(to, c));
+        return await run();
       } catch (e) {
         if (e instanceof MultiAccountError) throw e;
-        throw failed(sp, e);
+        throw ioError(what, path, e);
       }
-      return true;
+    };
+    const st = await on("look at", sp, () => fs.lstat(sp));
+    if (st.type === "dir") {
+      await on("make", to, () => fs.mkdir(to, 0o700));
+      for (const c of await on("list", sp, () => fs.readdir(sp))) await copyEntry(`${rel}/${c}`, P.join(sp, c), P.join(to, c));
+      return;
     }
     if (st.type !== "file") {
       skipped.push(rel);
-      return false;
+      return;
     }
-    try {
-      const data = await ctx.readBytes(sp, ["NOFOLLOW"]);
+    const data = await on("read", sp, () => ctx.readBytes(sp, ["NOFOLLOW"]));
+    await on("write", to, async () => {
       const h = await fs.open(to, ["CREAT_EXCL_WRONLY"], st.mode);
       try {
         await h.write(data);
@@ -279,19 +455,17 @@ async function handover(inputs: Inputs, id: string, source: string, target: stri
       } finally {
         await h.close();
       }
-    } catch (e) {
-      throw failed(sp, e);
-    }
+    });
     copied.push(rel);
-    return true;
   };
 
   // Build every location under a temporary sibling name first.
   const built: { rel: string; tmp: string; final: string }[] = [];
   const cleanup = async (): Promise<void> => {
     for (const b of built) await removeAll(ctx, b.tmp).catch(() => undefined);
-    for (const d of madeDirs.reverse()) await fs.rmdir(d).catch(() => undefined);
+    for (const d of [...madeDirs].reverse()) await fs.rmdir(d).catch(() => undefined);
   };
+  const folders = new Map<string, string>(); // the identity of each project folder that is written to
   try {
     for (const { rel, type } of srcLocs) {
       if (type !== "file" && type !== "dir") {
@@ -299,28 +473,31 @@ async function handover(inputs: Inputs, id: string, source: string, target: stri
         continue;
       }
       const final = at(ctx, dst, rel);
-      const parent = P.parent(final);
-      if (parent !== null) await mkdirs(parent);
       const tmp = `${final}.tmp.${ctx.tempId()}`;
-      const item = { rel, tmp, final };
-      built.push(item);
-      if (!(await copyEntry(rel, at(ctx, src, rel), tmp))) built.pop();
+      const parent = P.parent(final);
+      if (parent !== null) {
+        try {
+          await mkdirs(parent);
+          // two that were not there before can turn out to be one, now that the first is made
+          const [top, slug] = rel.split("/") as [string, string];
+          if (top === "projects") {
+            const ident = identityKey(await fs.lstat(parent));
+            for (const [other, o] of folders) if (other !== slug && o === ident) throw oneFolder(parent, other);
+            folders.set(slug, ident);
+          }
+        } catch (e) {
+          if (e instanceof MultiAccountError) throw e;
+          throw ioError("make", parent, e);
+        }
+      }
+      built.push({ rel, tmp, final });
+      await copyEntry(rel, at(ctx, src, rel), tmp);
     }
   } catch (e) {
     await cleanup();
     throw e;
   }
 
-  // Swap in: the old destination is removed only now that every replacement is complete.
-  try {
-    for (const d of dstLocs) await removeAll(ctx, at(ctx, dst, d.rel));
-    for (const b of built) {
-      await ctx.lookAt(b.final); // what cannot be looked at is not written over
-      await fs.rename(b.tmp, b.final);
-    }
-  } catch (e) {
-    await cleanup();
-    throw e;
-  }
+  await swap(ctx, dst, dstLocs.map((l) => l.rel), built, cleanup, opts.fastForward === true && opts.overwrite !== true);
   return { copied: copied.sort(byteCompare), skipped: [...new Set(skipped)].sort(byteCompare) };
 }

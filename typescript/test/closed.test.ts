@@ -15,6 +15,7 @@ import {
   handoverSession,
   launchEnv,
   list,
+  locateSession,
   moveSession,
   MultiAccountError,
   NodeFs,
@@ -147,6 +148,7 @@ describe("a session that cannot be read about", { skip: !closable }, () => {
       const dir = shut === ".claude/sessions";
       const [code, at] = dir ? ["IO_ERROR", join(inp.home, shut)] : ["SESSION_LIVE", null];
       await fails(adopt(inp, "work"), code as string, at as string | null);
+      await assert.rejects(adopt(inp, "work"), (e: Error) => e.message.includes(join(inp.home, shut)));
       assert.ok((await lstat(join(inp.home, ".claude"))).isDirectory());
       await fails(moveSession(inp, "default:s-1", "b"), code as string, at as string | null);
       if (dir) await fails(moveSession(inp, "default:s-1", "b", { force: true }), "IO_ERROR", at as string);
@@ -167,6 +169,101 @@ describe("an operation that writes does not take closed for missing", { skip: !c
     await assert.rejects(removeAlias(inp, "w"), (e: unknown) => e instanceof MultiAccountError);
     await chmod(inp.home, 0o755);
   });
+});
+
+describe("a directory of the old copy that cannot be written to", { skip: !closable }, () => {
+  const files = {
+    ".claude-a/projects/P/s-1.jsonl": "1\n2\n",
+    ".claude-a/tasks/s-1/a": "new",
+    ".claude-b/projects/P/s-1.jsonl": "1\n",
+    ".claude-b/tasks/s-1/a": "old",
+    ".claude-b/tasks/s-1/m/f": "old",
+  };
+  const lock = async (path: string): Promise<void> => {
+    await chmod(path, 0o555);
+    closed.push(path);
+  };
+
+  test("stays beside the location", async () => {
+    const inp = await machine(files);
+    await lock(join(inp.home, ".claude-b/tasks/s-1/m"));
+    await moveSession(inp, "a:s-1", "b");
+    const left = (await readdir(join(inp.home, ".claude-b/tasks"))).filter((n) => n.startsWith("s-1.old."));
+    assert.equal(left.length, 1);
+    closed.push(join(inp.home, ".claude-b/tasks", left[0] as string, "m"));
+    assert.equal(await readFile(join(inp.home, ".claude-b/tasks/s-1/a"), "utf8"), "new");
+    assert.equal(await readFile(join(inp.home, ".claude-b/projects/P/s-1.jsonl"), "utf8"), "1\n2\n");
+    assert.equal((await locateSession(inp, "s-1", ["b"])).length, 1);
+  });
+
+  test("changes nothing when the old copy cannot step aside", async () => {
+    const inp = await machine(files);
+    const b = join(inp.home, ".claude-b");
+    const was = await everything(b);
+    await rm(join(inp.home, ".claude-a/tasks"), { recursive: true });
+    await lock(join(b, "tasks"));
+    await fails(moveSession(inp, "a:s-1", "b"), "IO_ERROR", join(b, "tasks/s-1"));
+    await chmod(join(b, "tasks"), 0o755);
+    assert.deepEqual(await everything(b), was);
+  });
+});
+
+// Taking a name away with something that cannot be looked at: it fails and changes nothing, or it is done.
+test("aliases with what cannot be looked at", async () => {
+  const id = "h.aaaaaaaaaaaa";
+  const homes = "/home/p/.local/share/claude-code-multi-account/homes/";
+  const [job, zed, slot] = ["/home/p/.claude-job", "/home/p/.claude-zed", "/home/p/.claude"];
+  const link = (target: string): FakeEntry => ({ type: "symlink", target });
+  const refused = new Set<string>();
+  const places = [["readlink", zed], ["lstat", zed], ["readlink", slot], ["lstat", slot], ["lstat", job], ["stat", "/home/p/.local/share/claude-code-multi-account"]] as const;
+  for (const [op, path] of places) {
+    for (const [rename, through] of [[false, true], [true, true], [false, false]] as const) {
+      for (let after = 0; after < 12; after++) {
+        const mem = new FakeFs({
+          platform: "linux",
+          now: new Date(0),
+          entries: {
+            [`${homes}${id}/.claude.json`]: { type: "file" },
+            [job]: link(homes + id),
+            "/home/p/.claude-work": link(homes + id),
+            [zed]: link(job),
+            [slot]: link("/home/p/.claude-work"),
+          },
+        });
+        if (!through) await mem.unlink(zed);
+        let left = after;
+        const fs = new Proxy(mem, {
+          get(of, key): unknown {
+            const v = Reflect.get(of, key) as unknown;
+            if (typeof v !== "function") return v;
+            if (key !== op) return v.bind(of);
+            return async (p: string): Promise<unknown> => {
+              if (p === path && --left < 0) throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+              return (v as (p: string) => unknown).call(of, p);
+            };
+          },
+        }) as Fs;
+        const inp: Inputs = { env: {}, cwd: "/home/p", home: "/home/p", platform: "linux", fs, clock: { now: () => new Date(0) } };
+        const context = `${op} ${path} after ${after}, rename ${rename}, through ${through}`;
+        const error = await (rename ? renameAlias(inp, "job", "new") : removeAlias(inp, "job")).then(
+          () => null,
+          (e: unknown) => e as MultiAccountError,
+        );
+        const there = await mem.lstat(job).then(() => true, () => false);
+        if (error === null && !through) {
+          assert.ok(!there, `${context}: done, and the name is still there`);
+          continue;
+        }
+        // ~/.claude-zed goes through it, so it is never done
+        assert.ok(error instanceof MultiAccountError, `${context}: ${String(error)}`);
+        if (error.code === "IO_ERROR" && error.path === path) refused.add(`${op}${path}`);
+        assert.ok(there, `${context}: the name is gone`);
+      }
+    }
+  }
+  for (const want of [`readlink${zed}`, `lstat${zed}`, `readlink${slot}`, `lstat${slot}`, "stat/home/p/.local/share/claude-code-multi-account"]) {
+    assert.ok(refused.has(want), `never refused for ${want}: ${[...refused].join(" ")}`);
+  }
 });
 
 describe("the walk", { skip: !closable }, () => {

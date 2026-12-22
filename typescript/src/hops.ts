@@ -6,7 +6,7 @@ import { guarded, MultiAccountError } from "./errors.js";
 import { fsCode } from "./fs.js";
 import { fastForwardState, handoverSession, surveyHandover } from "./handover.js";
 import type { TargetHolds } from "./handover.js";
-import { readSessions } from "./sessions.js";
+import { statusFor } from "./sessions.js";
 import { identity } from "./identity.js";
 import { loginOf, sameLogin } from "./login.js";
 import { locateIn } from "./locate.js";
@@ -138,8 +138,8 @@ async function checkMove(ctx: Ctx, inputs: Inputs, ref: string, to: string): Pro
   if (first === undefined) throw new MultiAccountError("SESSION_NOT_FOUND", `session ${sessionId} not found in ${account}`);
   const source = first.loc;
   const { holds } = await fastForwardState(ctx, sessionId, sv);
-  const toStates = new Set((await readSessions(ctx, to)).filter((x) => x.sessionId === sessionId).map((x) => x.status));
-  const targetStatus = (["live", "unknown", "dead"] as const).find((x) => toStates.has(x)) ?? "none";
+  const sourceStatus = await statusFor(ctx, await ctx.configHome(account), sessionId);
+  const targetStatus = await statusFor(ctx, await ctx.configHome(to), sessionId);
   const ident = await identity(inputs, to);
   const [fromLogin, toLogin] = [loginOf(source.owner), loginOf(ident)];
   const loginsDiffer: boolean | "unknown" = fromLogin && toLogin ? !sameLogin(fromLogin, toLogin) : "unknown";
@@ -150,7 +150,7 @@ async function checkMove(ctx: Ctx, inputs: Inputs, ref: string, to: string): Pro
   const args = ["--resume", sessionId];
   if (loginsDiffer !== false) args.push("--allow-account-switch");
   return {
-    plan: { sourceStatus: source.status, targetStatus, targetHolds: holds, loginsDiffer, crossesOrg, resume: { cwd: source.cwd, args } },
+    plan: { sourceStatus, targetStatus, targetHolds: holds, loginsDiffer, crossesOrg, resume: { cwd: source.cwd, args } },
     account,
     sessionId,
     source,

@@ -285,7 +285,6 @@ async function main(): Promise<void> {
       return info;
     },
   };
-  let n = 0;
   const inputs: Inputs = {
     env: c.env,
     cwd: c.cwd,
@@ -298,7 +297,7 @@ async function main(): Promise<void> {
     canCreateSymlinks: c.options?.canCreateSymlinks ?? true,
     reserved: reservedFor(c),
     homeId: () => "h.0123456789ab",
-    tempId: () => `1234.${(n++).toString(16).padStart(12, "0")}`,
+    tempId: () => "1234.abcdef012345",
   };
   if (c.options?.userName !== undefined) inputs.userName = c.options.userName;
 

@@ -628,7 +628,8 @@ export class Ctx {
       try {
         linkish = isLink((await fs.lstat(path)).type);
       } catch {
-        entries.push(this.newEntry(name, this.canonical(name), "unreadable"));
+        // the marker file of the home directory is no account, whatever keeps it from being looked at
+        if (n !== ".claude-code-multi-account") entries.push(this.newEntry(name, this.canonical(name), "unreadable"));
         continue;
       }
       // a link straight to a managed home is an alias of it (A2)
@@ -640,8 +641,8 @@ export class Ctx {
         if (id !== null) [home, dir] = [id, P.normalize(target)];
       }
       const { state, isDir } = await this.entryState(path);
-      // the marker file of the home directory, on a drive that is not there
-      if (n === ".claude-code-multi-account" && state === "dangling") continue;
+      // the marker file of the home directory, and not known to be a directory
+      if (n === ".claude-code-multi-account" && !isDir && state !== "ok") continue;
       if (!isDir) {
         // the marker file of the home directory is not an entry someone meant as an account
         if (state === "ok" && n !== ".claude-code-multi-account") notADirectory.push(path);

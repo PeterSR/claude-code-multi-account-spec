@@ -35,8 +35,8 @@ export async function readSessionsIn(ctx: Ctx, configDir: string): Promise<LiveS
   }
 }
 
-/** The session records of a config home, and the pids of those that are there and cannot be read. */
-async function scanSessions(ctx: Ctx, configDir: string): Promise<{ sessions: LiveSession[]; unread: number[] }> {
+/** The session records of a config home, and those that are there and cannot be read. */
+async function scanSessions(ctx: Ctx, configDir: string): Promise<{ sessions: LiveSession[]; unread: { pid: number; path: string }[] }> {
   const dir = ctx.P.join(configDir, "sessions");
   let names: string[];
   try {
@@ -46,7 +46,7 @@ async function scanSessions(ctx: Ctx, configDir: string): Promise<{ sessions: Li
     throw new MultiAccountError("IO_ERROR", `cannot list ${dir}: ${e instanceof Error ? e.message : String(e)}`, dir);
   }
   const out: LiveSession[] = [];
-  const unread: number[] = [];
+  const unread: { pid: number; path: string }[] = [];
   for (const n of names) {
     const m = /^([1-9][0-9]{0,9})\.json$/.exec(n);
     if (!m) continue;
@@ -54,7 +54,7 @@ async function scanSessions(ctx: Ctx, configDir: string): Promise<{ sessions: Li
     const d = await ctx.readJson(path);
     const pid = Number(m[1]);
     if (!isObject(d)) {
-      if (d === undefined && (await unreadable(ctx, path))) unread.push(pid);
+      if (d === undefined && (await unreadable(ctx, path))) unread.push({ pid, path });
       continue;
     }
     const domain = d["pidDomain"];
@@ -94,8 +94,31 @@ async function unreadable(ctx: Ctx, path: string): Promise<boolean> {
  */
 export async function notInUse(ctx: Ctx, configDir: string, force: boolean, exempt: readonly number[], id?: string): Promise<void> {
   const { sessions, unread } = await scanSessions(ctx, configDir);
-  for (const pid of unread) sessions.push({ pid, sessionId: id ?? null, status: "unknown" });
   refuseIfBlocked(sessions.filter((s) => !exempt.includes(s.pid)), force, id);
+  const record = force ? undefined : unread.find((r) => !exempt.includes(r.pid));
+  if (record !== undefined) {
+    throw new MultiAccountError(
+      "SESSION_LIVE",
+      `${record.path} cannot be read, so whether this session runs is unknown; remove the file if it is left over, or pass force`,
+    );
+  }
+}
+
+/**
+ * The status of a session for somebody who wants to change its files: at least unknown when a record or the list
+ * of them cannot be read.
+ */
+export async function statusFor(ctx: Ctx, configDir: string, id: string): Promise<"live" | "unknown" | "dead" | "none"> {
+  let found: Awaited<ReturnType<typeof scanSessions>> | null = null;
+  try {
+    found = await scanSessions(ctx, configDir);
+  } catch {
+    /* cannot be listed */
+  }
+  const states = new Set((found?.sessions ?? []).filter((s) => s.sessionId === id).map((s) => s.status));
+  if (states.has("live")) return "live";
+  if (found === null || found.unread.length > 0 || states.has("unknown")) return "unknown";
+  return states.has("dead") ? "dead" : "none";
 }
 
 /**

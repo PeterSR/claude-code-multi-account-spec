@@ -187,13 +187,29 @@ async function aliasLock<T>(ctx: Ctx, home: string, fn: () => Promise<T>): Promi
 const notManaged = (name: string): MultiAccountError =>
   new MultiAccountError("HOME_NOT_MANAGED", `${name} is not a managed home: its name is its directory`);
 
+/**
+ * Whether `path` is a link to the entry of a name. Not knowing is IO_ERROR, since that link would lead nowhere
+ * afterwards.
+ */
+async function goesThrough(ctx: Ctx, path: string, name: string): Promise<boolean> {
+  const st = await ctx.lookAt(path);
+  if (st === null || !isLink(st.type)) return false;
+  let target: string;
+  try {
+    target = await ctx.fs.readlink(path);
+  } catch (e) {
+    if (fsCode(e) === "ENOENT") return false;
+    throw new MultiAccountError("IO_ERROR", `cannot read the link ${path}: ${e instanceof Error ? e.message : String(e)}`, path);
+  }
+  return ctx.linkTarget(target) === ctx.entryPath(name);
+}
+
 /** Refuses to take a name away that `~/.claude` goes through. */
 async function throughAlias(ctx: Ctx, name: string): Promise<void> {
   for (const e of (await ctx.accounts()).entries) {
     if (e.name === name || e.name === "default") continue;
     const link = ctx.entryPath(e.name);
-    const target = await ctx.fs.readlink(link).catch(() => null);
-    if (target !== null && ctx.linkTarget(target) === ctx.entryPath(name)) {
+    if (await goesThrough(ctx, link, name)) {
       throw new MultiAccountError("ALIAS_IN_USE", `${JSON.stringify(e.name)} links to ${JSON.stringify(name)}: remove or rename it first`, link);
     }
   }
@@ -201,8 +217,7 @@ async function throughAlias(ctx: Ctx, name: string): Promise<void> {
 
 async function throughSlot(ctx: Ctx, name: string): Promise<void> {
   const link = ctx.P.join(ctx.home, ".claude");
-  const target = await ctx.fs.readlink(link).catch(() => null);
-  if (target !== null && ctx.linkTarget(target) === ctx.entryPath(name)) {
+  if (await goesThrough(ctx, link, name)) {
     throw new MultiAccountError("SLOT_STATE", `~/.claude goes through ${JSON.stringify(name)}: activate it again first`, link);
   }
 }

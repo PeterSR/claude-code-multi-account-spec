@@ -23,6 +23,8 @@ export interface FakeEntry {
   unsearchable?: boolean;
   /** Every look at this entry fails; not for a directory. What is beside it can be reached. */
   denied?: boolean;
+  /** Entries directly in this directory cannot be added, renamed or removed. */
+  unwritable?: boolean;
   /** RFC 3339 UTC. Defaults to the fake clock's now. */
   mtime?: string;
 }
@@ -61,6 +63,7 @@ interface Node {
   unlistable: boolean;
   unsearchable: boolean;
   denied: boolean;
+  unwritable: boolean;
 }
 
 interface Frame {
@@ -116,6 +119,7 @@ export class FakeFs implements Fs {
       unlistable: false,
       unsearchable: false,
       denied: false,
+      unwritable: false,
       ...init,
     };
   }
@@ -172,7 +176,7 @@ export class FakeFs implements Fs {
         return;
       }
     }
-    const init: Partial<Node> = { dev, unreadable: e.unreadable === true, unlistable: e.unlistable === true, unsearchable: e.unsearchable === true, denied: e.denied === true };
+    const init: Partial<Node> = { dev, unreadable: e.unreadable === true, unlistable: e.unlistable === true, unsearchable: e.unsearchable === true, denied: e.denied === true, unwritable: e.unwritable === true };
     if (e.mode !== undefined) init.mode = parseInt(e.mode, 8);
     if (e.mtime !== undefined) init.mtimeMs = Date.parse(e.mtime);
     if (e.inode !== undefined) init.ino = e.inode;
@@ -240,6 +244,7 @@ export class FakeFs implements Fs {
     if (par === null) throw new FsError("EINVAL", path);
     const dir = this.last(par, true);
     if (dir.type !== "dir") throw new FsError("ENOTDIR", path);
+    if (dir.unwritable) throw new FsError("EACCES", path);
     return { dir, name: this.P.split(p).parts.at(-1) as string };
   }
 
