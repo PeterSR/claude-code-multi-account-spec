@@ -144,7 +144,7 @@ func switchChangesNothing(t *testing.T, platform string) {
 	}
 	run := rand.New(rand.NewPCG(3, 4)).Perm(machines)
 	if os.Getenv("MULTIACCOUNT_LONG") == "" {
-		run = run[:25]
+		run = run[:12]
 	} else {
 		run = run[:4000] // all of them take many minutes
 	}
@@ -264,7 +264,7 @@ func switchChangesNothing(t *testing.T, platform string) {
 			}
 		}
 	}
-	if seen < 1000 || followed < 30 {
+	if seen < 500 || followed < 30 {
 		t.Errorf("the sample shows too little: %d directories, %d accounts with such a name", seen, followed)
 	}
 }

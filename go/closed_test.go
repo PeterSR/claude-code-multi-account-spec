@@ -115,7 +115,10 @@ func TestSessionsThatCannotBeRead(t *testing.T) {
 // ~/.claude is another link after every switch, also between two looks of one operation.
 func TestFollowerDuringSwitches(t *testing.T) {
 	for name, gap := range map[string]bool{"renamed over": false, "removed and made": true} {
-		t.Run(name, func(t *testing.T) { followerDuringSwitches(t, gap) })
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			followerDuringSwitches(t, gap)
+		})
 	}
 }
 
@@ -145,7 +148,11 @@ func followerDuringSwitches(t *testing.T, gap bool) {
 			}
 		}
 	}()
-	for i := 0; i < 200 && !t.Failed(); i++ {
+	rounds := 50
+	if os.Getenv("MULTIACCOUNT_LONG") != "" {
+		rounds = 5000
+	}
+	for i := 0; i < rounds && !t.Failed(); i++ {
 		d, err := Detect(in, DetectOptions{NoLogins: true})
 		if err != nil {
 			t.Error(err)

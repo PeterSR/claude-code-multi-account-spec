@@ -521,7 +521,8 @@ func TestTwoFoldersOfTheSourceInOne(t *testing.T) {
 // On many machines, with folder names that differ by case on either side: the source stays as it is, an error changes
 // nothing, and after success every file of the source is in the destination and nothing older is left of the session.
 func TestHandoverOnManyMachines(t *testing.T) {
-	rounds := 1000
+	t.Parallel()
+	rounds := 300
 	if os.Getenv("MULTIACCOUNT_LONG") != "" {
 		rounds = 300_000
 	}

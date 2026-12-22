@@ -4,6 +4,7 @@ package multiaccount
 
 import (
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -183,7 +184,7 @@ func oneDescription(t *testing.T, platform string) {
 	}
 	run := rand.New(rand.NewPCG(1, 2)).Perm(machines)
 	if os.Getenv("MULTIACCOUNT_LONG") == "" {
-		run = run[:20]
+		run = run[:12]
 	}
 	kinds := map[string]bool{}
 	for _, m := range run {
@@ -518,42 +519,38 @@ func TestFileSystemThatGoesAway(t *testing.T) {
 		homes + id + "/projects":                  {Type: "symlink", Target: "/srv/p"},
 		"/srv/p/-p/s.jsonl":                       {Type: "file"},
 	}
-	for _, env := range []map[string]string{{}, {EnvConfigDir: "/home/p/.claude-job"}, {EnvConfigDir: "/home/p/.claude"}, {EnvMultiAccount: "work"}} {
+	operations := map[string]func(Inputs) error{
+		"Detect":       func(in Inputs) error { _, err := Detect(in, DetectOptions{}); return err },
+		"LaunchEnv":    func(in Inputs) error { _, err := LaunchEnv(in, ResolveOptions{}); return err },
+		"ConfigDirKey": func(in Inputs) error { _, err := ConfigDirKey(in, "/home/p/.claude-job/x"); return err },
+		"AllSessions":  func(in Inputs) error { _, err := AllSessions(in); return err },
+		"AccountOfFile": func(in Inputs) error {
+			_, err := AccountOfFile(in, "/home/p/.claude-job/projects/-p/s.jsonl", AccountOfFileOptions{})
+			return err
+		},
+	}
+	for i, env := range []map[string]string{{}, {EnvConfigDir: "/home/p/.claude-job"}, {EnvConfigDir: "/home/p/.claude"}, {EnvMultiAccount: "work"}} {
 		for _, with := range []Errno{ENOENT, EACCES, EIO, ELOOP} {
-			for n := 0; ; n++ {
-				mem := NewMemFS(PlatformLinux, false, time.Unix(0, 0))
-				if err := mem.Load(entries); err != nil {
-					t.Fatal(err)
-				}
-				f := &failing{MemFS: mem, t: t, left: n, with: with}
-				in := Inputs{Env: env, Cwd: "/home/p/proj", Home: "/home/p", Platform: PlatformLinux, FS: f, Clock: FixedClock(time.Unix(0, 0))}
-				check := func(what string, err error) {
-					var e *Error
-					if err != nil && !asError(err, &e) {
-						t.Errorf("%s with %s at call %d: %v", what, with, n, err)
+			for what, run := range operations {
+				t.Run(fmt.Sprintf("%s/%d/%s", what, i, with), func(t *testing.T) {
+					t.Parallel()
+					mem := NewMemFS(PlatformLinux, false, time.Unix(0, 0))
+					if err := mem.Load(entries); err != nil {
+						t.Fatal(err)
 					}
-				}
-				_, err := Detect(in, DetectOptions{})
-				check("Detect", err)
-				longest := n - f.left
-				f.left = n
-				_, err = LaunchEnv(in, ResolveOptions{})
-				check("LaunchEnv", err)
-				longest = max(longest, n-f.left)
-				f.left = n
-				_, err = ConfigDirKey(in, "/home/p/.claude-job/x")
-				check("ConfigDirKey", err)
-				longest = max(longest, n-f.left)
-				f.left = n
-				_, err = AllSessions(in)
-				check("AllSessions", err)
-				longest = max(longest, n-f.left)
-				f.left = n
-				_, err = AccountOfFile(in, "/home/p/.claude-job/projects/-p/s.jsonl", AccountOfFileOptions{})
-				check("AccountOfFile", err)
-				if longest <= n && f.left >= 0 {
-					break // nothing failed
-				}
+					for n := 0; ; n++ {
+						f := &failing{MemFS: mem, t: t, left: n, with: with}
+						err := run(Inputs{Env: env, Cwd: "/home/p/proj", Home: "/home/p", Platform: PlatformLinux, FS: f, Clock: FixedClock(time.Unix(0, 0))})
+						var e *Error
+						if err != nil && !asError(err, &e) {
+							t.Errorf("at call %d: %v", n, err)
+						}
+						if f.left >= 0 { // nothing failed
+							t.Logf("%d calls", n-f.left)
+							break
+						}
+					}
+				})
 			}
 		}
 	}

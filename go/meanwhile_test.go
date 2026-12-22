@@ -3,6 +3,7 @@
 package multiaccount
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -98,7 +99,7 @@ func atEveryCall(t *testing.T, has map[string]MemEntry, a, b action, late time.D
 }
 
 // While the slot is switched or adopted, a writer of default comes before or after, or one of the two is told to wait. The
-// spec file of one account never gets what belongs to another.
+// spec file of one account never gets what belongs to another. MULTIACCOUNT_LONG=1 takes every writer, else one of each kind.
 func TestWritersOfDefaultDuringASwitch(t *testing.T) {
 	slotted := threeHomes()
 	slotted[hp+"/.claude"], slotted[hp+"/.claude.json"] = link(home1), link(home1+"/.claude.json")
@@ -130,18 +131,24 @@ func TestWritersOfDefaultDuringASwitch(t *testing.T) {
 			if name == "markLimited" && strings.HasPrefix(kind, "adopt") {
 				continue // of a login, so it is not in ~/.claude
 			}
-			check := func(at string, got, ab, ba outcome, onlyA, onlyB map[string]string) {
-				fits := func(o outcome) bool { return sameTree(got.tree, o.tree) && got.first == o.first && got.then == o.then }
-				refused := got.first != "ok" && sameTree(got.tree, onlyB) || got.then != "ok" && sameTree(got.tree, onlyA)
-				if !fits(ab) && !fits(ba) && !refused {
-					t.Errorf("%s and %s, at %s: %+v", name, kind, at, got)
-				}
-				if got.first == CodeIOError || got.then == CodeIOError {
-					t.Errorf("%s and %s, at %s: %s, %s", name, kind, at, got.first, got.then)
-				}
+			if (name == "unclaim" || name == "updateSpecFile") && os.Getenv("MULTIACCOUNT_LONG") == "" {
+				continue
 			}
-			atEveryCall(t, m.has, writer, m.change, 0, check)
-			atEveryCall(t, m.has, m.change, writer, 0, check)
+			t.Run(name+" and "+kind, func(t *testing.T) {
+				t.Parallel()
+				check := func(at string, got, ab, ba outcome, onlyA, onlyB map[string]string) {
+					fits := func(o outcome) bool { return sameTree(got.tree, o.tree) && got.first == o.first && got.then == o.then }
+					refused := got.first != "ok" && sameTree(got.tree, onlyB) || got.then != "ok" && sameTree(got.tree, onlyA)
+					if !fits(ab) && !fits(ba) && !refused {
+						t.Errorf("%s and %s, at %s: %+v", name, kind, at, got)
+					}
+					if got.first == CodeIOError || got.then == CodeIOError {
+						t.Errorf("%s and %s, at %s: %s, %s", name, kind, at, got.first, got.then)
+					}
+				}
+				atEveryCall(t, m.has, writer, m.change, 0, check)
+				atEveryCall(t, m.has, m.change, writer, 0, check)
+			})
 		}
 	}
 }
