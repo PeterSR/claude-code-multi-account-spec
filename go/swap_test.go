@@ -287,6 +287,67 @@ func TestSessionMadeDuringTheCopy(t *testing.T) {
 	}
 }
 
+// A link that takes the place of a folder of the destination after it was looked at is not written through.
+func TestParentThatBecomesALink(t *testing.T) {
+	for _, parent := range []string{"projects", "projects/P", "tasks"} {
+		in, d := disks(t, false, false, map[string]MemEntry{"projects/P/s-1.jsonl": text("1\n"), "tasks/s-1/a": text("new")}, map[string]MemEntry{"elsewhere": {Type: TypeDir}})
+		at := diskB + "/" + parent
+		d.before = func(op, path string) {
+			if op == "mkdir" && path == at {
+				d.before = nil
+				if err := d.b.Load(map[string]MemEntry{at: {Type: TypeSymlink, Target: diskB + "/elsewhere"}}); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+		_, err := HandoverSession(in, "s-1", "a", "b", HandoverOptions{})
+		wantCode(t, err, CodeDestinationBlocked, at)
+		for p := range held(d.b, diskB) {
+			if strings.HasPrefix(p, "elsewhere/") || strings.Contains(p, ".tmp.") {
+				t.Errorf("%s: written: %s", parent, p)
+			}
+		}
+	}
+}
+
+// A line that is added to the old transcript up to the moment it would be removed keeps it from being removed.
+func TestLineAddedToTheOldCopy(t *testing.T) {
+	const rel = "projects/P/s-1.jsonl"
+	for _, closed := range []bool{false, true} {
+		in, d := disks(t, false, false, map[string]MemEntry{rel: text("1\n2\n"), "projects/Q/s-1.jsonl": text("q\n"), "tasks/s-1/a": text("new")},
+			map[string]MemEntry{rel: text("1\n"), "projects/Q/s-1.jsonl": text("q\n"), "tasks/s-1/a": text("old")})
+		opened, aside := 0, ""
+		d.before = func(op, path string) {
+			if op != "open" || !strings.HasPrefix(path, diskB+"/"+rel+".old.") {
+				return
+			}
+			aside = strings.TrimPrefix(path, diskB+"/")
+			if opened++; opened == 2 {
+				e := text("1\ntheirs\n")
+				e.Unreadable = closed
+				if err := d.b.Load(map[string]MemEntry{path: e}); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+		if _, err := HandoverSession(in, "s-1", "a", "b", HandoverOptions{FastForward: true}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.b.Lstat(diskB + "/" + aside); opened != 2 || err != nil {
+			t.Errorf("closed %v: the old copy with the line is gone: %v, compared %d times", closed, err, opened)
+		}
+		left := 0
+		for p := range held(d.b, diskB) {
+			if strings.Contains(p, ".old.") {
+				left++
+			}
+		}
+		if after := held(d.b, diskB); left != 1 || after[rel] != "=1\n2\n" || after["tasks/s-1/a"] != "=new" {
+			t.Errorf("closed %v: %v", closed, after)
+		}
+	}
+}
+
 // Before an old copy goes back, a place that cannot be looked at counts as taken.
 func TestOldCopyGoesNowhereUnseen(t *testing.T) {
 	in, d := disks(t, false, false, map[string]MemEntry{"projects/P/s-1.jsonl": text("1\n2\n")}, map[string]MemEntry{"projects/P/s-1.jsonl": text("1\n"), "tasks/s-1/a": text("old")})
@@ -324,7 +385,12 @@ func TestLineAddedDuringTheSwap(t *testing.T) {
 			in, d := disks(t, false, false, map[string]MemEntry{rel: text("1\n2\n"), "projects/Q/s-1.jsonl": text("q\n"), "tasks/s-1/a": text("new")},
 				map[string]MemEntry{rel: text("1\n"), "tasks/s-1/a": text("old")})
 			seen, added := 0, false
+			compared := false
 			d.before = func(op, path string) {
+				if byOpen && compared {
+					return
+				}
+				compared = compared || op == "open" && strings.Contains(path, ".old.")
 				if byOpen && op != "rename" && !(op == "open" && strings.Contains(path, ".old.")) {
 					return
 				}

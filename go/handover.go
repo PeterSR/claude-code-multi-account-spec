@@ -102,6 +102,18 @@ func parentOf(rel string) string {
 	return rel[:i]
 }
 
+// parentsOf are the directories in the config home that a location is in, outermost first.
+func parentsOf(rel string) []string {
+	if strings.HasPrefix(rel, "projects/") {
+		return []string{"projects", parentOf(rel)}
+	}
+	return []string{parentOf(rel)}
+}
+
+func blockedParent(path string) error {
+	return newError(CodeDestinationBlocked, path, "destination %s is not a plain directory", path)
+}
+
 func transcriptRel(slug, id string) string { return "projects/" + slug + "/" + id + ".jsonl" }
 
 // surveyOf finds the locations of a session in one config home, by lstat. Nothing behind a parent that is a link is
@@ -537,7 +549,8 @@ func (w *world) fastForwardState(id string, sv handoverSurvey) (holds, divergedP
 // copied; everything else is listed in Skipped. Each destination location is built under a
 // temporary name. Then the old ones step aside, as <location>.old.<suffix>, the new ones are renamed in and the old
 // ones are removed. A failure (IO_ERROR) leaves the destination as it was. An old one that cannot be removed stays
-// under that name, and the handover has succeeded.
+// under that name, and the handover has succeeded. So does, with FastForward, an old transcript that somebody has
+// added to meanwhile.
 func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res *HandoverResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
@@ -585,13 +598,9 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 	}
 	// a destination parent that is a link (or file) and would receive a location is an error
 	for _, l := range srcLocs {
-		parents := []string{parentOf(l.rel)}
-		if strings.HasPrefix(l.rel, "projects/") {
-			parents = []string{"projects", parentOf(l.rel)}
-		}
-		for _, par := range parents {
+		for _, par := range parentsOf(l.rel) {
 			if sv.dst.blocked[par] {
-				return nil, newError(CodeDestinationBlocked, w.relPath(dst, par), "destination %s is not a plain directory", par)
+				return nil, blockedParent(w.relPath(dst, par))
 			}
 		}
 	}
@@ -642,18 +651,23 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 		}
 		final := w.relPath(dst, l.rel)
 		tmp := final + ".tmp." + w.tempSuffix()
-		if par, ok := w.p.parent(final); ok {
-			if err := w.mkdirAll(par, &createdDirs); err != nil {
+		for _, rel := range parentsOf(l.rel) {
+			par := w.relPath(dst, rel)
+			err := w.mkdirAll(par, &createdDirs)
+			var fi FileInfo
+			if err == nil { // it can be another one than was looked at before
+				fi, err = w.fs.Lstat(par)
+			}
+			if err != nil {
 				cleanup()
 				return nil, ioPath(err, par)
 			}
+			if fi.Type != TypeDir {
+				cleanup()
+				return nil, blockedParent(par)
+			}
 			// two that were not there before can turn out to be one, now that the first is made
-			if slug, ok := strings.CutPrefix(parentOf(l.rel), "projects/"); ok {
-				fi, err := w.fs.Lstat(par)
-				if err != nil {
-					cleanup()
-					return nil, ioPath(err, par)
-				}
+			if slug, ok := strings.CutPrefix(rel, "projects/"); ok {
 				for other, o := range folders {
 					if other != slug && o.Same(fi) {
 						cleanup()
@@ -676,12 +690,7 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 	undo := func(cause error) error {
 		var kept []string
 		for _, s := range slices.Backward(steps) {
-			// never over what somebody has made there in the meantime
-			fi, err := w.lookAt(s.from)
-			if err == nil && fi == nil {
-				err = w.fs.Rename(s.to, s.from)
-			}
-			if (err != nil || fi != nil) && strings.HasPrefix(s.to, s.from+".old.") {
+			if err := w.renameBack(s.to, s.from); err != nil && strings.HasPrefix(s.to, s.from+".old.") {
 				kept = append(kept, s.to)
 			}
 		}
@@ -703,24 +712,22 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 		}
 		steps = append(steps, step{p, aside})
 	}
-	asideCount := len(steps)
-	if !opts.Overwrite { // a transcript can have got more lines since it was compared
-		for i, l := range old {
-			if !isTranscript(l.rel) {
-				continue
-			}
-			p, aside := steps[i].from, steps[i].to
-			copyOf := slices.IndexFunc(stagedAll, func(s staged) bool { return s.rel == l.rel })
-			if l.typ != TypeFile || copyOf < 0 {
-				continue
-			}
-			ok, err := w.isPrefixFile(aside, stagedAll[copyOf].tmp)
-			if err != nil {
-				return nil, undo(ioPath(err, p))
-			}
-			if !ok {
-				return nil, undo(newError(CodeSessionDiverged, p, "%s has changed while the session was copied", p))
-			}
+	asides := slices.Clone(steps)
+	// A transcript can have got more lines since it was compared, so a fast-forward compares each pair again.
+	paired := map[string]bool{} // where the old transcripts are that have a copy
+	for i, l := range old {
+		copyOf := slices.IndexFunc(stagedAll, func(s staged) bool { return s.rel == l.rel })
+		if opts.Overwrite || !isTranscript(l.rel) || l.typ != TypeFile || copyOf < 0 {
+			continue
+		}
+		p, aside := asides[i].from, asides[i].to
+		paired[aside] = true
+		ok, err := w.isPrefixFile(aside, stagedAll[copyOf].tmp)
+		if err != nil {
+			return nil, undo(ioPath(err, p))
+		}
+		if !ok {
+			return nil, undo(newError(CodeSessionDiverged, p, "%s has changed while the session was copied", p))
 		}
 	}
 	for _, s := range stagedAll {
@@ -734,7 +741,12 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 		}
 		steps = append(steps, step{s.tmp, s.final})
 	}
-	for _, s := range steps[:asideCount] {
+	for _, s := range asides {
+		if paired[s.to] { // somebody who has it open can still have added to it
+			if ok, err := w.isPrefixFile(s.to, s.from); err != nil || !ok {
+				continue
+			}
+		}
 		_ = w.removeAll(s.to) // it is out of the way, so what cannot be removed does no harm
 	}
 	sort.Strings(copied)
