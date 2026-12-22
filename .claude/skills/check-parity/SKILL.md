@@ -1,11 +1,12 @@
 ---
 name: check-parity
-description: Verify the Go, TypeScript and Python libraries pass the shared conformance cases and match each other and PARITY.md. Use after changing SPEC.md, a case file, or any library, and before merging such a change.
+description: Verify the Go, TypeScript and Python libraries pass the shared conformance cases and match each other and PARITY.md. Use after changing SPEC.md, docs/REFERENCE.md, a case file, or any library, and before merging such a change.
 ---
 
 # check-parity
 
-Confirm the three libraries agree with [`SPEC.md`](../../../SPEC.md), with the cases in
+Confirm the three libraries agree with [`SPEC.md`](../../../SPEC.md) and
+[`docs/REFERENCE.md`](../../../docs/REFERENCE.md), with the cases in
 [`conformance/cases`](../../../conformance/cases), and with each other. Format and comparison rules
 are in [`conformance/FORMAT.md`](../../../conformance/FORMAT.md); the capability list is
 [`PARITY.md`](../../../PARITY.md).
@@ -34,8 +35,8 @@ Run these and report a concise PASS/FAIL table:
 
 4. **API-surface audit** - open [`PARITY.md`](../../../PARITY.md) and confirm every row exists in
    `go`, `typescript` and `python` under the listed name. A capability in one
-   library but missing in another is a parity break. If the spec gained an op, it must appear in the
-   spec, `conformance/FORMAT.md`, `conformance/gen/`, the cases, `validate_cases.py`, all three
+   library but missing in another is a parity break. If the spec gained an op, it must appear in
+   `docs/REFERENCE.md`, in `SPEC.md` when other tools depend on it, in `conformance/FORMAT.md`, `conformance/gen/`, the cases, `validate_cases.py`, all three
    libraries and the parity matrix.
 
 5. **Spec gaps** - if the change relied on a reading listed in

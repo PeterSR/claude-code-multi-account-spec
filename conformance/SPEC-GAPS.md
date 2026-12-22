@@ -1,7 +1,7 @@
 # Open spec gaps
 
-Gaps from earlier suites are resolved and folded into [SPEC.md](../SPEC.md) (draft v0.5.0), which
-is sufficient on its own. What is left:
+Gaps from earlier suites are resolved and folded into [SPEC.md](../SPEC.md) and [docs/REFERENCE.md](../docs/REFERENCE.md) (draft v0.5.0).
+Section ids are those of the reference. What is left:
 
 ## Owner calls
 
@@ -36,8 +36,9 @@ is sufficient on its own. What is left:
 9. Not run on other platforms: the project folder rule and the cache and session fields were read from the
    Linux 2.1.292 bundle and live Linux files. `CLAUDE_CODE_PROJECT_DIR_NAME` overrides the project
    folder; `projectSlug` ignores it.
-10. `usage` reads the cache only. Claude Code's status line payload carries live `rate_limits`, which this
-    spec does not read (the library sees no status line payload).
+10. `usage` has three sources: the program's own, a published report and Claude Code's cache (B2). Claude Code's status line payload
+    carries live `rate_limits`, which is none of them. A program that sees a payload can publish it as a report, or give it to
+    `limitFromStatusLine` (B5).
 11. `claim` compares a missing directory by normalised path only; two different spellings that become the
     same directory later are not seen as a conflict until both exist.
 
@@ -51,7 +52,7 @@ is sufficient on its own. What is left:
 
 ## Added with B8 (hops between accounts)
 
-14. SPEC B8 says "the first `derived-from` line" without naming the key. The suite matches lines whose `type` is the
+14. B8 says "the first `derived-from` line" without naming the key. The suite matches lines whose `type` is the
     string `derived-from`, as the other record kinds (`session-owner`, `credential_org`) are matched. The first such line
     counts even when it names no other session; later ones are ignored.
 15. A `derived-from` entry is a parent only when it is an object with a string `id` that fits the session id grammar and
@@ -64,8 +65,7 @@ is sufficient on its own. What is left:
     inside `home` are created with mode 0700. A missing parent outside `home` (an `XDG_STATE_HOME` that does not exist) is not
     created and the hop fails with `IO_ERROR`, after the session was copied. Nothing is rolled back.
 18. A ref may name any member of an alias group. `planMove` and `moveSession` look the session up in the group's representative and
-    write representatives into the record. `hopsOf` and `ancestors` compare accounts as given (no alias mapping), so a ref that
-    names a non-representative alias finds no records and `ancestors` reports it as not found.
+    write representatives into the record. `hopsOf` and `ancestors` match every alias of a managed home. The names of a plain account are compared as given, so a ref with another name than the representative finds no records and `ancestors` reports it as not found.
 19. `found` of an `ancestors` entry is false only for the oldest entry when its transcript is missing. The ref itself without a
     transcript but with a hop parent is therefore reported with `found: true`.
 20. A hop file that vanishes between listing and reading is skipped; any other read failure, and any failure listing the hops
@@ -112,11 +112,28 @@ is sufficient on its own. What is left:
 
 The interface and the rules of 0.5 are fixed. These were seen and left.
 
+**First**, since they are about how easy the libraries are to use. They came up while the examples of the READMEs were written:
+
+- `accountDirs(inputs)`: where a tool puts files of its own. Now a caller catches `CLAUDE_NOT_FOUND`, asks for the canonical path and leaves out `custom`.
+- `selectAccount(inputs, name)`: one account. Now it is the first entry of the list of `selectAccounts`.
+- `recordStatusLine(inputs, payload, updatedBy)`: record the limits of a status line in one call. Now it takes four.
+- `nextFrom` that takes account objects, or nothing for every account. Now a caller makes a list of names.
+- `label` in the entries of sessions. Now a caller shows `account`, or `configDir` when that is `null`.
+- Go: a function that gives an `*exec.Cmd` with the environment and the terminal set, and one name for `launch.EnvDelta` and `account.LaunchEnv`.
+- Python: `code` and `path` in `str(error)`. Now it is only the message.
+- TypeScript: exports such as `next`, `limits`, `list` and `env` have the names that a caller would give to a variable.
+
+**The rest:**
+
+- `credentialLocations` gives the account's own places also when its settings move the credentials with `CLAUDE_SECURESTORAGE_CONFIG_DIR`.
+- On macOS, the account's own directory in another spelling in `CLAUDE_SECURESTORAGE_CONFIG_DIR` may be another login. Here it counts as the same.
 - `confirmLogin` of `default` in the middle of an `adopt` can say `LOGIN_UNKNOWN`. Nothing is changed, and the next call is right.
 - A takeover of a stale lock that was itself killed, or stood still for more than 10 seconds, leaves the race that it is there to prevent.
 - `detect` makes about twice as many file system calls as there are different ones, since each part looks for itself.
 - A plan can succeed where the move fails with `IO_ERROR`: when a directory inside `<id>/` of the source cannot be listed. The move changes nothing
   then. Looking into the locations of the source would find it.
+- `overriddenBy` does not say whether a variable or the account's `settings.json` replaced the login. A limit is recorded only in the second case
+  (B5), so a caller has to look in the environment of the session itself.
 - The Go tests of `unclaim` and `updateSpecFile` during a switch run only with `MULTIACCOUNT_LONG=1`, and no CI job sets it. Run it once before a release.
 - An account whose settings set `CLAUDE_CONFIG_DIR` runs on the credentials in that other directory, while the check of the login and the limits use
   the global config of the account. `CONFIG_DIR_REDIRECTED` is all that says so.
@@ -127,3 +144,11 @@ The interface and the rules of 0.5 are fixed. These were seen and left.
 - JSON nested 12,000 deep is read by Claude Code and not by the Go library. 9,000 is read by both.
 - A value with a NUL character in the `env` of `settings.json` counts here and not in Claude Code.
 - A global config with a byte order mark is read by Claude Code. Here it is one that cannot be read, so a marker gives `LOGIN_UNKNOWN` as a warning.
+- A name that is a relative link to a managed directory counts as `plain`, while the slot follows a relative link.
+- Loading the Go package costs about 2 ms, for the tables of NFC and large regular expressions, also in a program that hardly uses it.
+- `FromProcess` on Windows makes and removes a probe link in the home directory on every call, to see whether links can be made.
+- There is no cheap way to ask only for the config directory of this process.
+- There is no path to show to people for a managed account: its `configDir` has only the id in it.
+- From [design/v0.5-stability.md](../design/v0.5-stability.md), what needs code: `FILE_NEWER`, so that a file of a newer version is read for what is
+  known and never written, `DEPRECATED` and the time that an old name keeps working, the label in the documentation of each operation, a check
+  that reads change nothing, ids for the facts about Claude Code with a script that checks them, and a suite on real file systems.

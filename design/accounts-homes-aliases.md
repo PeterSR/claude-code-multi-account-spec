@@ -2,6 +2,8 @@
 
 Status: implemented for v0.4.0. SPEC.md is the authority; this file says why it is as it is.
 
+SPEC.md was split after this was written. The sections A1 to B9 that are named here are now in [docs/REFERENCE.md](../docs/REFERENCE.md).
+
 ## Why
 
 SPEC.md uses one word, account, for a directory named `~/.claude-<name>`. The name is the path, so it cannot be

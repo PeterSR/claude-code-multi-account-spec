@@ -1,6 +1,7 @@
 # Library parity matrix
 
-Every library covers the full behaviour of [SPEC.md](SPEC.md). Method names are idiomatic per
+Every library covers the full behaviour of [SPEC.md](SPEC.md) and [docs/REFERENCE.md](docs/REFERENCE.md). Section ids such as A2 and B3
+are those of the reference. Method names are idiomatic per
 language; **behaviour** must be identical and is enforced by the conformance suite
 ([`conformance/`](conformance), format in [`conformance/FORMAT.md`](conformance/FORMAT.md)). Any new
 op or behaviour lands in the spec, the case files, and **all three libraries** in the same change.
@@ -21,9 +22,11 @@ Names below record the current library APIs; the libraries must match this table
 | filesystem seam (FORMAT.md 3.3) | `FS` interface | `Fs` interface | `Fs` protocol |
 | process table seam (B3) | `ProcessTable` interface | `ProcessTable` interface | `ProcessTable` protocol |
 | clock seam | `Clock` interface | `Clock` interface | `Clock` protocol |
-| real-process convenience wrapper (never used by the core). Must fill `callerPidDomain` and the process table with Claude Code's `pidDomain` and `procStart`/`procStartFt` formulas (SPEC B3), `canCreateSymlinks` by probing, and `userName` from the OS user database | `FromProcess()` | `fromProcess()` | `from_process()` |
+| real-process convenience wrapper (never used by the core). Must fill `callerPidDomain` and the process table with Claude Code's `pidDomain` and `procStart`/`procStartFt` formulas (B3), `canCreateSymlinks` by probing, and `userName` from the OS user database | `FromProcess()` | `fromProcess()` | `from_process()` |
 | id of a new managed home (tests set it; else random) | `Inputs.HomeID` | `Inputs.homeId` | `Inputs.home_id` |
 | the forms of a reference (pure) | `ValidReference(s)` | `validReference(s)` | `valid_reference(s)` |
+| the form of a home id (pure) | `ValidHomeID(s)` | `validHomeId(s)` | `valid_home_id(s)` |
+| the form of a name (pure) | `ValidName(s)` | `isValidName(s)` | not exported |
 | reserved names (reads `spec/reserved.json`, embedded at build) | `ReservedNames()` | `reservedNames()` | `reserved_names()` |
 | conformance runner | `cmd/conformance-runner` | `src/conformance-runner.ts` (built to `dist/`) | `conformance_runner.py` |
 
@@ -65,13 +68,13 @@ Names below record the current library APIs; the libraries must match this table
 | mark limited | `mark_limited` | B5 | `MarkLimited(in, name, entry)` | `markLimited(in, name, entry)` | `mark_limited(in, name, entry)` |
 | mark limited, for a resolution | `mark_limited` | B5 | `MarkLimitedFor(in, res, entry)` | `markLimitedFor(in, res, entry)` | `mark_limited_for(in, res, entry)` |
 | clear limited | `clear_limited` | B5 | `ClearLimited(in, name, window, model)` | `clearLimited(in, name, window, model)` | `clear_limited(in, name, window, model)` |
-| available | `available` | B5 | `Available(in, name, now, model)` | `available(in, name, now, {model})` | `available(in, name, now, model=None)` |
-| pick from pool | `pick` | B6 | `Pick(in, pool, now, model)` | `pick(in, pool, now, {model})` | `pick(in, pool, now, model=None)` |
-| next in pool | `next` | B6 | `Next(in, pool, current, now, model)` | `next(in, pool, current, now, {model})` | `next_in_pool(in, pool, current, now, model=None)` |
-| first available of an ordered list | `pick_from` | B6 | `PickFrom(in, candidates, now, model)` | `pickFrom(in, candidates, now, {model})` | `pick_from(in, candidates, now, model=None)` |
-| next available of an ordered list, wrapping | `next_from` | B6 | `NextFrom(in, candidates, current, now, model)` | `nextFrom(in, candidates, current, now, {model})` | `next_from(in, candidates, current, now, model=None)` |
+| available | `available` | B5 | `Available(in, name, now, model)` | `available(in, name, now, {model})` | `available(in, name, model=None)` |
+| pick from pool | `pick` | B6 | `Pick(in, pool, now, model)` | `pick(in, pool, now, {model})` | `pick(in, pool, model=None)` |
+| next in pool | `next` | B6 | `Next(in, pool, current, now, model)` | `next(in, pool, current, now, {model})` | `next_in_pool(in, pool, current, model=None)` |
+| first available of an ordered list | `pick_from` | B6 | `PickFrom(in, candidates, now, model)` | `pickFrom(in, candidates, now, {model})` | `pick_from(in, candidates, model=None)` |
+| next available of an ordered list, wrapping | `next_from` | B6 | `NextFrom(in, candidates, current, now, model)` | `nextFrom(in, candidates, current, now, {model})` | `next_from(in, candidates, current, model=None)` |
 | limits of an account | `limits` | B5 | `Limits(in, name)` | `limits(in, name)` | `limits(in, name)` |
-| when an account is next available | `available_at` | B5 | `AvailableAt(in, name, now, model)` | `availableAt(in, name, now, {model})` | `available_at(in, name, now, model=None)` |
+| when an account is next available | `available_at` | B5 | `AvailableAt(in, name, now, model)` | `availableAt(in, name, now, {model})` | `available_at(in, name, model=None)` |
 | pool members in pick order | `pool_members` | B6 | `PoolMembers(in, pool)` | `poolMembers(in, pool)` | `pool_members(in, pool)` |
 | session id of a pid | `session_of_pid` | B3 | `SessionOfPid(in, name, pid)`, `SessionOfPidFor(in, account, pid)` | `sessionOfPid(in, account, pid)` | `session_of_pid(in, account, pid)` |
 | OS config and state dirs (pure; result `{config, state, data}`) | `os_dirs` | B1 | `OSDirs(in)` returns `OSDirsResult{Config, State, Data}` | `osDirs({env, home, platform})` returns `OsDirs` | `os_dirs(inp)` returns `OsDirs(config, state, data)` |
@@ -102,17 +105,15 @@ Go note: `MarkLimited` takes a typed `LimitEntry` (`Window string`, `Model *stri
 RFC 3339 UTC. Where PARITY names `...For(in, res)`, TypeScript and Python may also keep accepting a resolution in
 `identity`/`usage`.
 
-**An account in place of a name** (case args `detect` and `at`, SPEC B1). The argument is an account from `detect`, `selectAccounts` or
+**An account in place of a name** (case args `detect` and `at`, B1). The argument is an account from `detect`, `selectAccounts` or
 `accountAt`, or a resolution. In Go it is an
 `AccountPlace`, which `DetectedAccount`, `*DetectedAccount` and `*Resolution` are, and each operation has a function of its own: `LoginFor`,
 `IdentityFor`, `UsageFor`, `CredentialsFor`, `LimitsFor`, `AvailableFor`, `AvailableAtFor`, `MarkLimitedFor`, `ClearLimitedFor`,
 `LiveSessionsFor`, `SessionOfPidFor`, `CredentialLocationsFor` and `SessionsForAccount`. In TypeScript and Python the operation itself takes it where it takes a name. `locateSession` takes them in its list: `LocateOptions.Accounts` in Go, mixed with references in `accounts` in
 TypeScript and Python.
 
-**Status of 0.5.** `detect`, `account_at`, the new fields and the `logins` of `select_accounts`, `launch_env`, `apply_env`,
-`config_dir_key`, accounts as arguments, the `accounts` and `scan` of `locate_session`, `records`, the `default` of `detect` and `state` of
-`account_at`, names that follow `~/.claude`, the search in the accounts of `detect`, the names of variables on Windows, a `cwd` that is gone and the evidence rule are built in Go
-only. The TypeScript and Python names above are what those libraries will use.
+**The time.** `available`, `available_at`, `pick`, `pick_from`, `next_in_pool` and `next_from` take no `now` in Python. They use
+`Inputs.clock`. Go and TypeScript take it as an argument.
 
 Errors are one type per language carrying `code`, `message`, `path` (`Error`, `MultiAccountError`,
 `MultiAccountError`). `code` strings are the spec's, identical in all three, and every unexpected
@@ -145,12 +146,12 @@ the working directory is gone.
 ## Rules
 
 - **Behaviour parity is the contract; naming is idiomatic.** A capability missing in one library is a parity break.
-- **Two rules the cases do not cover**, so each library needs its own test of them: the order of `warnings` (SPEC A4), which the runner does not
-  compare, and the 64 MiB limit on files read as JSON (SPEC A3).
+- **Two rules the cases do not cover**, so each library needs its own test of them: the order of `warnings` (A4), which the runner does not
+  compare, and the 64 MiB limit on files read as JSON (A3).
 - **Everything is an explicit input.** The core never reads process globals, the real clock, the real filesystem or the real process table; only the `from_process` wrapper does.
 - **Constants and data come from the spec**, never re-derived per library: error and warning codes, `spec/reserved.json`, the name grammar (full match), the env variable names.
 - **Empty lists are `[]`**, never null or nil, at every result surface (`warnings`, `overriddenBy`, `ignoredMarkers`, `unset`, `accounts`, `limits`, `copied`, `skipped`, `candidates`, `sessions`, `hops`, `entries`).
 - **No network I/O, no credential rewriting, no token refresh** in any library.
 - **Lock retry is the library's choice but must be bounded**; giving up is `LOCK_BUSY` (the suite pins the immediate form).
-- **NFC is Unicode 16.0** in every library, with bundled tables (SPEC A2); a runtime warning does not suffice.
+- **NFC is Unicode 16.0** in every library, with bundled tables (A2); a runtime warning does not suffice.
 - Run [`/check-parity`](.claude/skills/check-parity/SKILL.md) (or `conformance/run.sh`) before merging any change that touches a library, the spec or the cases.
