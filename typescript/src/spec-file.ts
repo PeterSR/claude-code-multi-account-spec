@@ -3,6 +3,7 @@ import { Ctx, isObject, MAX_JSON_BYTES } from "./ctx.js";
 import type { Entry } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { identityKey } from "./fs.js";
+import { asJson, hasNonFinite } from "./json-values.js";
 import type { Inputs } from "./types.js";
 
 type Spec = Record<string, unknown>;
@@ -32,6 +33,8 @@ export function specFile(inputs: Inputs, name: string): Promise<Record<string, u
 async function writeSpec(ctx: Ctx, e: Entry, next: Spec): Promise<void> {
   const path = specPath(ctx, e);
   if (ctx.validateSpec(next, path).status !== "ok") throw new MultiAccountError("INVALID_ENTRY", "the result is not a valid spec file");
+  // the values of the caller have been checked, so it came from the file, and writing null would lose it
+  if (hasNonFinite(next)) throw invalid(path);
   const text = JSON.stringify(next);
   if (Buffer.byteLength(text) > MAX_JSON_BYTES) throw new MultiAccountError("INVALID_ENTRY", "the spec file would be too long");
   await writeFileAtomic(ctx, path, text);
@@ -44,7 +47,8 @@ export async function mergeSpec(ctx: Ctx, e: Entry, patch: Record<string, unknow
   const next: Spec = { ...((await readSpec(ctx, e)) ?? { version: 1 }) };
   for (const [k, v] of Object.entries(patch)) {
     if (v === null) delete next[k];
-    else next[k] = v;
+    // defined, not assigned: `__proto__` is a key like any other
+    else Object.defineProperty(next, k, { value: v, enumerable: true, writable: true, configurable: true });
   }
   await writeSpec(ctx, e, next);
   return next;
@@ -59,7 +63,8 @@ export function updateSpecFile(inputs: Inputs, name: string, patch: Record<strin
     locked(inputs, async (ctx) => {
       const e = await ctx.gate(name);
       if (!isObject(patch)) throw new MultiAccountError("INVALID_ENTRY", "patch must be an object");
-      return { lock: specLock(ctx, e), run: () => mergeSpec(ctx, e, patch) };
+      const values = asJson(patch);
+      return { lock: specLock(ctx, e), run: () => mergeSpec(ctx, e, values) };
     }),
   );
 }

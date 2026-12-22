@@ -112,7 +112,9 @@ async function readAsClaudeCode(ctx: Ctx, path: string): Promise<unknown> {
     if ((await ctx.fs.stat(path)).type !== "file") return undefined;
     const bytes = await ctx.readJsonBytes(path);
     const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe;
-    return JSON.parse(new TextDecoder(utf16 ? "utf-16le" : "utf-8").decode(bytes));
+    // an odd last byte of UTF-16 is dropped, where the decoder would put a replacement
+    const whole = utf16 ? bytes.subarray(0, bytes.length - (bytes.length % 2)) : bytes;
+    return JSON.parse(new TextDecoder(utf16 ? "utf-16le" : "utf-8").decode(whole));
   } catch {
     return undefined;
   }
