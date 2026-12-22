@@ -704,13 +704,20 @@ export class Ctx {
       const [dir, last] = this.splitLast(t);
       if (last === "..") return false; // a directory above, which is not the entry
       try {
-        path = this.P.join(await this.fs.realpath(dir), last);
+        const real = await this.fs.realpath(dir);
+        path = this.P.join(real, last);
         if (identityKey(await this.fs.lstat(path)) === def) return true;
+        // or by its name: a switch since `def` was read puts another link there
+        if ((this.fs.caseInsensitive ? fold(last) : last) === ".claude" && (await this.isHomeDir(real))) return true;
       } catch {
         return false;
       }
     }
     return false;
+  }
+
+  private async isHomeDir(dir: string): Promise<boolean> {
+    return identityKey(await this.fs.stat(dir)) === identityKey(await this.fs.stat(this.home));
   }
 
   /** Splits a path that is not normalised before its last component. Separators and `.` at the end say nothing. */
