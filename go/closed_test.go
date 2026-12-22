@@ -316,6 +316,7 @@ func (f *failsAt) Readlink(p string) (string, error) {
 
 // Taking a name away with something that cannot be looked at: it fails and changes nothing, or it is done.
 func TestAliasWithWhatCannotBeLookedAt(t *testing.T) {
+	t.Parallel()
 	const homes, id = "/home/p/.local/share/claude-code-multi-account/homes/", "h.aaaaaaaaaaaa"
 	const job, zed, slot = "/home/p/.claude-job", "/home/p/.claude-zed", "/home/p/.claude"
 	link := func(to string) MemEntry { return MemEntry{Type: TypeSymlink, Target: to} }

@@ -613,6 +613,7 @@ func (c *counting) Open(p string, flags OpenFlag, mode uint32) (File, error) {
 // The work for a home directory with many custom directories grows with their number and not with its square: every
 // one more costs the same. Time is not measured, since it says more about the machine that runs this.
 func TestManyOtherEntries(t *testing.T) {
+	t.Parallel()
 	calls := func(n int, op func(in Inputs) (int, error)) int {
 		mem := NewMemFS(PlatformLinux, false, time.Unix(0, 0))
 		entries := map[string]MemEntry{"/home/p/.claude.json": {Type: TypeFile, Content: "{}"}}
