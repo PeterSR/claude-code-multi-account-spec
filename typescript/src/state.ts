@@ -2,6 +2,7 @@ import { locked, mkdirState, writeFileAtomic } from "./atomic.js";
 import type { Planned } from "./atomic.js";
 import { decodeUtf8 } from "./bytes.js";
 import { Ctx, isObject, jsonDepth, MAX_DEPTH, parseRfc3339 } from "./ctx.js";
+import { asJson, hasNonFinite } from "./json-values.js";
 import type { Entry } from "./ctx.js";
 import { settingsReplaceLogin } from "./env.js";
 import { guarded, MultiAccountError } from "./errors.js";
@@ -181,7 +182,8 @@ export function markLimitedFor(inputs: Inputs, res: AccountPlace | null, entry: 
   return markLimited(inputs, res, entry);
 }
 
-async function mark(ctx: Ctx, file: LimitsFile, entry: LimitInput): Promise<Planned<LimitsResult>> {
+async function mark(ctx: Ctx, file: LimitsFile, given: LimitInput): Promise<Planned<LimitsResult>> {
+  const entry = asJson(given);
   if (!validEntry(entry)) throw new MultiAccountError("INVALID_ENTRY", "invalid limit entry");
   checkClear(file);
   const now = ctx.requireClock().now();
@@ -214,6 +216,10 @@ async function stateWrite(ctx: Ctx, file: LimitsFile, change: (limits: unknown[]
   const st = await readStateForWrite(ctx, file);
   st.limits = change(st.limits);
   st["version"] = 1;
+  // the entry of the caller has been checked, so it came from the file, and writing null would lose it
+  if (hasNonFinite(st)) {
+    throw new MultiAccountError("STATE_FILE_INVALID", `state file has a number that cannot be written: ${file.path}`, file.path);
+  }
   await writeFileAtomic(ctx, file.path, JSON.stringify(st));
   return { limits: st.limits };
 }
