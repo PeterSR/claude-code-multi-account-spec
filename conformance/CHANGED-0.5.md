@@ -25,7 +25,7 @@ pass for the wrong reason.
 
 The new tables are in `conformance/gen/gen_v5.py`. A `*` stands for the rest of several names.
 
-| Capability (SPEC.md A1) | `managed` | `plain` | `default` | `custom` |
+| Capability (REFERENCE.md A1) | `managed` | `plain` | `default` | `custom` |
 |---|---|---|---|---|
 | Find | `a2-detect-documented-and-managed` | `a2-detect-documented` | `a2-detect-one` | `a2-account-at-custom`, `a2-detect-own-place` |
 | Read sessions | `a2-kind-sessions-managed` | `a2-kind-sessions-plain` | `a2-kind-sessions-default` | `b1-account-at-sessions-for`, `b1-account-at-live-sessions` |
@@ -43,7 +43,7 @@ The new tables are in `conformance/gen/gen_v5.py`. A `*` stands for the rest of 
 | Rename | `a2-alias-rename` | `a2-alias-rename-plain` | `a2-alias-rename-only-default` | `a2-kind-custom-rename` |
 | An id | `a2-ref-id`, `a2-key-alias` | `a2-key-directory`, `a2-homes` | `a2-homes` | `a2-account-at-custom` |
 
-| Row of `launchEnv` (SPEC.md B1) | Cases `b1-launch-*` |
+| Row of `launchEnv` (REFERENCE.md B1) | Cases `b1-launch-*` |
 |---|---|
 | An error of `resolve` | `error-*`, `cwd-gone-two` |
 | `CLAUDE_CONFIG_DIR` | `config-dir*`, `home-closed-config-dir` |

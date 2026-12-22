@@ -1,6 +1,7 @@
 # Library parity matrix
 
-Every library covers the full behaviour of [SPEC.md](SPEC.md). Method names are idiomatic per
+Every library covers the full behaviour of [SPEC.md](SPEC.md) and [docs/REFERENCE.md](docs/REFERENCE.md). Section ids such as A2 and B3
+are those of the reference. Method names are idiomatic per
 language; **behaviour** must be identical and is enforced by the conformance suite
 ([`conformance/`](conformance), format in [`conformance/FORMAT.md`](conformance/FORMAT.md)). Any new
 op or behaviour lands in the spec, the case files, and **all three libraries** in the same change.
@@ -21,7 +22,7 @@ Names below record the current library APIs; the libraries must match this table
 | filesystem seam (FORMAT.md 3.3) | `FS` interface | `Fs` interface | `Fs` protocol |
 | process table seam (B3) | `ProcessTable` interface | `ProcessTable` interface | `ProcessTable` protocol |
 | clock seam | `Clock` interface | `Clock` interface | `Clock` protocol |
-| real-process convenience wrapper (never used by the core). Must fill `callerPidDomain` and the process table with Claude Code's `pidDomain` and `procStart`/`procStartFt` formulas (SPEC B3), `canCreateSymlinks` by probing, and `userName` from the OS user database | `FromProcess()` | `fromProcess()` | `from_process()` |
+| real-process convenience wrapper (never used by the core). Must fill `callerPidDomain` and the process table with Claude Code's `pidDomain` and `procStart`/`procStartFt` formulas (B3), `canCreateSymlinks` by probing, and `userName` from the OS user database | `FromProcess()` | `fromProcess()` | `from_process()` |
 | id of a new managed home (tests set it; else random) | `Inputs.HomeID` | `Inputs.homeId` | `Inputs.home_id` |
 | the forms of a reference (pure) | `ValidReference(s)` | `validReference(s)` | `valid_reference(s)` |
 | reserved names (reads `spec/reserved.json`, embedded at build) | `ReservedNames()` | `reservedNames()` | `reserved_names()` |
@@ -102,7 +103,7 @@ Go note: `MarkLimited` takes a typed `LimitEntry` (`Window string`, `Model *stri
 RFC 3339 UTC. Where PARITY names `...For(in, res)`, TypeScript and Python may also keep accepting a resolution in
 `identity`/`usage`.
 
-**An account in place of a name** (case args `detect` and `at`, SPEC B1). The argument is an account from `detect`, `selectAccounts` or
+**An account in place of a name** (case args `detect` and `at`, B1). The argument is an account from `detect`, `selectAccounts` or
 `accountAt`, or a resolution. In Go it is an
 `AccountPlace`, which `DetectedAccount`, `*DetectedAccount` and `*Resolution` are, and each operation has a function of its own: `LoginFor`,
 `IdentityFor`, `UsageFor`, `CredentialsFor`, `LimitsFor`, `AvailableFor`, `AvailableAtFor`, `MarkLimitedFor`, `ClearLimitedFor`,
@@ -145,12 +146,12 @@ the working directory is gone.
 ## Rules
 
 - **Behaviour parity is the contract; naming is idiomatic.** A capability missing in one library is a parity break.
-- **Two rules the cases do not cover**, so each library needs its own test of them: the order of `warnings` (SPEC A4), which the runner does not
-  compare, and the 64 MiB limit on files read as JSON (SPEC A3).
+- **Two rules the cases do not cover**, so each library needs its own test of them: the order of `warnings` (A4), which the runner does not
+  compare, and the 64 MiB limit on files read as JSON (A3).
 - **Everything is an explicit input.** The core never reads process globals, the real clock, the real filesystem or the real process table; only the `from_process` wrapper does.
 - **Constants and data come from the spec**, never re-derived per library: error and warning codes, `spec/reserved.json`, the name grammar (full match), the env variable names.
 - **Empty lists are `[]`**, never null or nil, at every result surface (`warnings`, `overriddenBy`, `ignoredMarkers`, `unset`, `accounts`, `limits`, `copied`, `skipped`, `candidates`, `sessions`, `hops`, `entries`).
 - **No network I/O, no credential rewriting, no token refresh** in any library.
 - **Lock retry is the library's choice but must be bounded**; giving up is `LOCK_BUSY` (the suite pins the immediate form).
-- **NFC is Unicode 16.0** in every library, with bundled tables (SPEC A2); a runtime warning does not suffice.
+- **NFC is Unicode 16.0** in every library, with bundled tables (A2); a runtime warning does not suffice.
 - Run [`/check-parity`](.claude/skills/check-parity/SKILL.md) (or `conformance/run.sh`) before merging any change that touches a library, the spec or the cases.

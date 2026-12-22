@@ -1,0 +1,164 @@
+# Background
+
+Why the spec is as it is, which behaviour of Claude Code it relies on, and what others do. Nothing here is a rule. The rules are in
+[SPEC.md](../SPEC.md). Ids such as A1 and B7 are sections of the [reference](REFERENCE.md).
+
+- [What this is](#what-this-is)
+- [Why this and not the alternatives](#why-this-and-not-the-alternatives)
+- [Claude Code behaviour the spec relies on](#claude-code-behaviour-the-spec-relies-on)
+- [Prior art](#prior-art)
+
+## What this is
+
+It is a standard plus libraries, not a tool. A switcher built on it lives in its own repository, `claude-code-multi-account`.
+
+Everything about one account lives in that account's own directory or in the directory being worked in, so it reads as part of Claude Code
+and not as something installed next to it. The few records that span accounts live in the OS's per-user config and state directories (B1).
+
+Everything is namespaced under `claude-code-multi-account`, so the names cannot be mistaken for those of other multi account tools. The
+environment variables sit inside Claude Code's own `CLAUDE_CODE_` prefix by choice. A collision is unlikely and accepted.
+
+## Why this and not the alternatives
+
+- **A config file listing arbitrary folder paths**, such as custom directories (A1). Every tool must find and parse the file before
+  it can do anything, a name means nothing without it, and the file needs a home. The natural home,
+  `~/.claude`, is the very directory being abstracted over, so any other location makes the scheme
+  feel like a tool rather than part of Claude Code. Symlinks give the same flexibility with no file. Managed homes (A2) use
+  them that way: the links are the registry. Only macOS needs small files instead.
+- **The managed homes as the only place to look.** Whoever followed Anthropic's documentation, `CLAUDE_CONFIG_DIR=~/.claude-work`, would
+  lose their second account. So the entries in the home directory decide, and a managed home adds to them.
+- **Every `~/.claude-<name>` as an account**, as before v0.5.0. Other tools keep their data under such names, and a machine with one
+  account then looks like it has several.
+- **A setting that says how a machine is set up.** Nobody would set it on a standard machine. The accounts that are found say enough.
+- **The directory named by the login's ids.** They are unknown before sign-in, change when someone else signs in, and two homes can
+  have the same ones.
+- **A base-directory setting** that moves all accounts at once. Every tool must see the same
+  setting, and it cannot place one account differently from the rest.
+- **Swapping credentials in place in one `~/.claude`** (what cswap and CCSwitcher do). Only one
+  account can be live at a time, per-directory accounts need the tool as a wrapper, history,
+  settings and projects are shared whether wanted or not, and the tool must defend against refresh
+  token rotation on every switch (cswap holds Claude Code's own lockfiles and classifies every live
+  credential before backing it up). Making plain `claude` follow a switch without rewriting
+  credentials is possible only where the login lives in a file; B7 offers exactly that and no
+  more.
+- **No folder of its own at all**, as before v0.3.0. Records about one account still live in it,
+  but a hop (B8) involves two accounts and belongs in neither, so Part B uses the OS's per-user
+  config and state directories (B1). In Part A only creating and listing homes, and a reference by home id or account, read the
+  data directory, so resolving a name never depends on `XDG_*` variables, and the B7 slot lock stays next to `~/.claude`, which it protects.
+- **Env vars outside the `CLAUDE_CODE_` prefix**, as before v0.3.0 (`CLAUDE_MULTI_ACCOUNT`). Other
+  tools also say "multi account", so the full product name is the clearer namespace. Claude Code
+  could in principle adopt the same variable; the suffix makes that unlikely.
+
+## Claude Code behaviour the spec relies on
+
+### 2.1.282 and 2.1.292
+
+Verified on 2.1.282 (macOS arm64, 2026-09-25) and 2.1.292 (Linux x86-64, 2026-10-06 and 2026-10-07).
+
+- Config home formula and verbatim handling of `CLAUDE_CONFIG_DIR` (A1). `claude` reads only
+  `CLAUDE_CONFIG_DIR`; it sets `CLAUDECODE=1` for its child processes.
+- macOS keychain service `Claude Code${OAUTH_FILE_SUFFIX}-credentials`, plus
+  `-<sha256(config home)[:8]>` only when `CLAUDE_CONFIG_DIR` is set; account `$USER` with the
+  fallback above.
+- Linux credential storage is the plaintext file only; the store selector is fixed to `"file"`.
+  `CLAUDE_SECURESTORAGE_CONFIG_DIR` defined-but-empty selects `~/.claude`.
+- `.credentials.json` is opened with `O_NOFOLLOW`; `.claude.json` is written through a symlink,
+  one hop, atomically at the target.
+- `$HOME/.claude.json` vs `<config home>/.claude.json` asymmetry (including
+  `CLAUDE_CONFIG_DIR=$HOME/.claude` using `~/.claude/.claude.json`), the `-custom-oauth` suffix, and
+  legacy `.config.json` precedence.
+- Hard-coded `homedir()/.claude` paths listed in A1.
+- Session registry `sessions/<pid>.json` with `pid`, `sessionId` (which changes when the
+  conversation changes), `procStart` or `procStartFt`, `pidDomain` and `kind`; Claude Code's own
+  liveness test is `kill(pid, 0)` plus the start marker. The `pidDomain` and `procStart` formulas
+  in B3 are read from the Linux build (2.1.292) and checked against live files there; the macOS and
+  Windows variants are read from the same code and not run. Not every process is registered (B3).
+- Transcripts record `credential_org`. The login can also be replaced by `ANTHROPIC_AUTH_TOKEN`,
+  the `CLAUDE_CODE_USE_*` variables and `ANTHROPIC_PROFILE` (A1).
+- The cached usage shape and its rules (written at most every 60 s, ignored when older than one hour or
+  for another account), the `sessionId` field of `sessions/<pid>.json`, and the project folder rule
+  of B4 (`replace(/[^a-zA-Z0-9]/g, "-")`, 200 character limit, hash suffix) are read from the 2.1.292
+  bundle; the session fields are also seen in live files.
+- Cleanup tolerates a symlinked config root but refuses symlinked subdirectories, which supports
+  relocation by link. Linking `projects/` and the other session folders between accounts is
+  therefore never safe (B9).
+
+### 2.1.353
+
+Verified on 2.1.353 (Linux x86-64, 2026-12-20 and 2026-12-21), from the bundle and by live tests:
+
+- Transcripts carry `session-owner` records (`accountUuid`, `organizationUuid`, `via`,
+  `sessionId`) and `derived-from` records (`v: 1`, `sessions: [{type: "claude_code_session", id,
+  via}]`, with `via` seen as `clear`, `compact`, `resume`, `fork`, `branch` and `subprocess`).
+- Resuming a session whose owner is another account fails unless `--allow-account-switch` (same
+  id; the owner records keep the original account and a `credential_org` record for the new
+  organization is appended) or `--fork-session` (a new id owned by the new account) is given. The
+  message warns that the other organization's admins may be able to read the history. Both keep
+  the full context; the source files are not touched.
+- A linked `CLAUDE.md`, `skills/<name>`, `agents/` and `commands/` load when the link target is
+  inside the home directory (checked at project level); a target in the system temp directory
+  does not.
+- The status line payload's `rate_limits.five_hour` and `rate_limits.seven_day` carry
+  `used_percentage` (0 to 100) and `resets_at` (Unix epoch seconds); the `StopFailure` hook
+  reports `error: "rate_limit"` without a reset time (documented). Claude Code resumes a running
+  session by itself when its usage limit resets.
+- The global config's `knownAccounts` maps `accountUuid` to `{emailAddress, organizations: {organizationUuid:
+  name}}`: Claude Code too treats one account as having several organizations. A tool can use it to describe a
+  login that is not the current one. The usage cache names only the `accountUuid`.
+
+### 2.1.355
+
+Verified on 2.1.355 (Linux x86-64, 2026-12-22):
+
+- An empty `CLAUDE_CONFIG_DIR` is treated as unset.
+- With `CLAUDE_CONFIG_DIR` in the `env` of an account's own `settings.json`, sessions go to that directory and the global config stays
+  where it was.
+- A `projects` that is a link, and a project folder that is one, are followed: `claude -p` writes the transcript through it, and
+  `--continue` and `--resume <id>` find it there. Not tried for `file-history`, `session-env` and `tasks`.
+- The project folder is named after the real path of the directory that Claude Code is started in, also with `PWD` set to a link to it and
+  below a link. A name in decomposed Unicode is taken as stored.
+- A project folder can hold no transcript, only `memory`.
+
+### Known caveats, not relied on
+
+- A Claude Console sign-in without an API key is stored outside the config directory (documented), so separate
+  directories do not keep two of those apart.
+- Some SDK and resume paths trim `CLAUDE_CONFIG_DIR`, so "never trimmed" is not universal.
+  Canonical paths have nothing to trim.
+- Some background-daemon behaviour is disabled when `CLAUDE_CONFIG_DIR` is set, so named accounts
+  can behave slightly differently from `default`.
+- `claude --cloud` refuses to sync a project inside or linked from the config dir; do not relocate
+  an account into a project tree.
+- `ANTHROPIC_CONFIG_DIR` is not a switch for Claude Code's own state. If it or `ANTHROPIC_PROFILE`
+  ever becomes a config-dir switch, this spec should follow it.
+
+## Prior art
+
+Informative. All of it was read on 2026-12-22.
+
+**Anthropic's documentation.** ["Log in with multiple accounts"](https://code.claude.com/docs/en/authentication) says to "give each account
+its own configuration directory", and shows
+
+```sh
+alias claude-work='CLAUDE_CONFIG_DIR=~/.claude-work claude'
+```
+
+The entry for `CLAUDE_CONFIG_DIR` in the [environment variables](https://code.claude.com/docs/en/env-vars) has the same example. The name is
+an example and not a rule, and Claude Code does not look for such directories. It is still the closest thing to an official layout, so this
+spec builds on it.
+
+| Where the accounts are | Who |
+|---|---|
+| `~/.claude-<name>` | [ccaccounts](https://github.com/cafercangundogdu/ccaccounts), [claude-multiprofile](https://github.com/jmdarre-v/claude-multiprofile), [ccam](https://github.com/dody87/ccam), whose `~/.claude` is a link to the active one |
+| `~/.claude-switch/profiles/` | [claude-switch](https://github.com/hoangvu12/claude-switch) |
+| `~/.claude-profiles/` | [claude-profile-manager](https://github.com/JakubKontra/claude-profile-manager) |
+| `~/.clauth/` | [clauth](https://github.com/umuplus/clauth) |
+| `~/.ccm/profiles/` | [claude-multi-account](https://github.com/CarlosTheory/claude-multi-account) |
+
+- Programs that look for `~/.claude-<name>` have a rule each. [claude-usage-tracker](https://github.com/jackherizsmith/claude-usage-tracker)
+  wants a signed-in token, [claude-monitor](https://github.com/ssccio/claude-monitor) a `projects` directory, and ccam nothing at all.
+- The same pattern is used for something else by [claude-mem](https://github.com/thedotmack/claude-mem) (`~/.claude-mem`) and
+  [claude-squad](https://github.com/smtg-ai/claude-squad) (`~/.claude-squad`). Hence the evidence rule (A2).
+
+A managed home is an addition to this layout. Its links keep the documented shell alias and the programs above working. Accounts kept
+elsewhere are not looked for. A program that is started on one still finds it, as the `current` of `detect`.

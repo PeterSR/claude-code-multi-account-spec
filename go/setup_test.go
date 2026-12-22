@@ -758,7 +758,7 @@ func TestListWarningsSortedByPath(t *testing.T) {
 	}
 }
 
-// The cases compare warnings by code, so their paths are checked here (SPEC.md, the table of codes).
+// The cases compare warnings by code, so their paths are checked here (docs/REFERENCE.md A4, the table of codes).
 func TestLoginWarningPaths(t *testing.T) {
 	const h = "/home/p"
 	const work = h + "/.claude-work"

@@ -1,7 +1,7 @@
 # Open spec gaps
 
-Gaps from earlier suites are resolved and folded into [SPEC.md](../SPEC.md) (draft v0.5.0), which
-is sufficient on its own. What is left:
+Gaps from earlier suites are resolved and folded into [SPEC.md](../SPEC.md) and [docs/REFERENCE.md](../docs/REFERENCE.md) (draft v0.5.0).
+Section ids are those of the reference. What is left:
 
 ## Owner calls
 
@@ -51,7 +51,7 @@ is sufficient on its own. What is left:
 
 ## Added with B8 (hops between accounts)
 
-14. SPEC B8 says "the first `derived-from` line" without naming the key. The suite matches lines whose `type` is the
+14. B8 says "the first `derived-from` line" without naming the key. The suite matches lines whose `type` is the
     string `derived-from`, as the other record kinds (`session-owner`, `credential_org`) are matched. The first such line
     counts even when it names no other session; later ones are ignored.
 15. A `derived-from` entry is a parent only when it is an object with a string `id` that fits the session id grammar and

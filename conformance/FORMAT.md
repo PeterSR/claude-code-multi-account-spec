@@ -1,7 +1,8 @@
 # Conformance format
 
-[SPEC.md](../SPEC.md) (draft v0.5.0) is the authority. This file fixes the harness details SPEC.md
-leaves to the suite (case syntax, fake filesystem, runner protocol, exact result shapes) so that
+[SPEC.md](../SPEC.md) and [docs/REFERENCE.md](../docs/REFERENCE.md) (draft v0.5.0) are the authority. SPEC.md is the contract between tools,
+and where the two disagree it is right. Section ids such as A2 and B1 are those of the reference. This file fixes the harness details they
+leave to the suite (case syntax, fake filesystem, runner protocol, exact result shapes) so that
 three libraries (Go, TypeScript, Python) can be held to byte-identical behaviour. Anything still
 ambiguous is listed in [SPEC-GAPS.md](SPEC-GAPS.md). If a case and this file disagree, the case is
 a bug; fix the case.
@@ -44,7 +45,7 @@ MUST NOT change the fs and need not dump it.
 The runner MUST NOT touch the real filesystem, the real clock, the real process table or the real
 environment. Everything comes from the case. The library under test is called through its normal
 public API with the fake FS, fake process table and fixed clock injected through the same
-interfaces SPEC.md requires.
+interfaces that REFERENCE.md requires.
 
 ### Comparison rules (implemented in run.sh)
 
@@ -266,11 +267,11 @@ given value, key order irrelevant). Paths not listed are not checked, except for
 
 ## 4. Fixed behaviours shared by every op
 
-- **References** (SPEC.md A2): `name`, `from`, `to`, `current`, `candidates`, `names` and `ref` take every form. Below, `name` is what
+- **References** (REFERENCE.md A2): `name`, `from`, `to`, `current`, `candidates`, `names` and `ref` take every form. Below, `name` is what
   the reference leads to. `login`, `identity`, `usage`, `credentials`, `limits`, `available`, `available_at`, `mark_limited`,
   `clear_limited`, `live_sessions`, `session_of_pid`, `sessions_for` and `credential_locations` also take `detect` or `at` in place of `name`. `detect` is `"current"`, or a
   `key`: the runner calls `detect` and gives the library its `current`, or the entry of `accounts` with that key, as the account
-  (SPEC.md B1, Accounts as arguments). `at` is a directory: the runner gives the result of `accountAt` for it. There is no gate then.
+  (REFERENCE.md B1, Accounts as arguments). `at` is a directory: the runner gives the result of `accountAt` for it. There is no gate then.
   No such account is the library's "no account". The id of a home made by `create` or `adopt` is always `h.0123456789ab`.
 - **Account gate** (ops that take an account and read or write inside it): validate the form
   (`INVALID_NAME`), then for a name `default` is always present; otherwise the account must be discovered
@@ -285,7 +286,7 @@ given value, key order irrelevant). Paths not listed are not checked, except for
   file) it is that. Otherwise `.claude<suffix>.json` where suffix is `-custom-oauth` when
   `env.CLAUDE_CODE_CUSTOM_OAUTH_URL` is set and non-empty, else empty; for `default` it sits in
   `home`, for others in the config home. For an account that `~/.claude` leads to, that has none of `.claude.json`,
-  `.claude-custom-oauth.json` and `.config.json`, and that is not in a `managed` slot, it is the file of `default` (SPEC.md A2), and `env`
+  `.claude-custom-oauth.json` and `.config.json`, and that is not in a `managed` slot, it is the file of `default` (REFERENCE.md A2), and `env`
   and the `launchEnv` of `resolve` give the change of `default`, and `credential_locations` those of `default`. For a `CLAUDE_CONFIG_DIR` value `V` (resolve, source
   `config-dir`), the same rule with `V` as the config home (`join(V, ...)`, not NFC normalised); a
   relative `V` has none.
@@ -370,7 +371,7 @@ the entry, then `stat` it.
 - A listed account whose name is reserved gets account-level warning `{"code":"RESERVED_NAME"}`.
   `default` never gets it.
 
-Then the evidence rule of SPEC.md A2 leaves out accounts. It looks with `lstat` and `stat` and opens nothing.
+Then the evidence rule of REFERENCE.md A2 leaves out accounts. It looks with `lstat` and `stat` and opens nothing.
 
 Top-level `warnings` holds `NOT_A_DIRECTORY` entries, also for `~/.claude`, and `NAME_NOT_USABLE` entries: a directory whose name does not match
 the grammar exactly (for example `.claude-Work`, `.claude-a.b`), or is `default`, that has evidence, and that is not the directory of an `ok` account
@@ -460,7 +461,7 @@ Result fields by source:
   `source` `marker-file`, `matchedPath` the marker.
 - Foreign config dir: `account: null`, `launchEnv: null`, `aliasOf: null`.
 - `launchEnv` for an account is `env(name)` (below) with `set`/`unset` only. With source `config-dir` it is that only when it leads to the
-  same global config file as the value, else the change that keeps the value (SPEC.md A4 Result). `overriddenBy` as
+  same global config file as the value, else the change that keeps the value (REFERENCE.md A4 Result). `overriddenBy` as
   `env` below, from the case env and the settings file at `<configDir>/settings.json` (for
   config-dir: `<V>/settings.json`; for a pool: none).
 - `aliasOf`: as `discover`, for the resolved account (so `default` in a group with a named account
@@ -517,7 +518,7 @@ counts; on a case-insensitive fs a differently-cased entry counts), path = that 
 JSON `{"version": 1, "createdAt": "<now>"}`. Result `{"name": name, "configDir": "<canonical path>"}`.
 Error `path` for `INVALID_NAME` and `RESERVED_NAME` is null.
 
-**`detect`** args `{logins?}` (default true). SPEC.md A2. Result:
+**`detect`** args `{logins?}` (default true). REFERENCE.md A2. Result:
 
 ```
 {"accounts": [Account...], "current": Account|null, "default": Account|null, "unavailable": [Unavailable...],
@@ -541,10 +542,10 @@ found the error is `CLAUDE_NOT_FOUND` (path = `join(home, ".claude")`). With one
 of them, in the order above). Then `~/.claude` in `unavailable` and a directory of `CLAUDE_CONFIG_DIR` in `unavailable` count as found
 only when `lstat` of the path succeeds.
 
-**`account_at`** args `{dir, logins?}` (default true). SPEC.md A2. The result is an `Account` as above with one more field, `"state": "ok"|"unreadable"|"missing"`, that of `configDir`.
+**`account_at`** args `{dir, logins?}` (default true). REFERENCE.md A2. The result is an `Account` as above with one more field, `"state": "ok"|"unreadable"|"missing"`, that of `configDir`.
 `INVALID_ENTRY` (path null) when `dir` is not absolute.
 
-**`account_of_file`** args `{path, logins?, detected?}` (`logins` default true, `detected` default false). SPEC.md A2. Result `{"account": Account|null}`, with
+**`account_of_file`** args `{path, logins?, detected?}` (`logins` default true, `detected` default false). REFERENCE.md A2. Result `{"account": Account|null}`, with
 `Account` as in `account_at`. `INVALID_ENTRY` (path null) when `path` is not absolute. With `detected` true the runner calls `detect` first, without logins, and gives
 its result to the library, which must give the same answer.
 
@@ -609,12 +610,12 @@ folded, a trailing newline fails. Result `{"account": str, "sessionId": str}`.
 ### Part B
 
 **`select_accounts`** args `{names?, logins?}` (`logins` default true). Result `{"accounts": [Account...]}`, with `Account` as in
-`detect` (SPEC.md B1). Without `names`: the account set of `locate_session`, `default` first, then by name, and `IO_ERROR` (path = the
+`detect` (REFERENCE.md B1). Without `names`: the account set of `locate_session`, `default` first, then by name, and `IO_ERROR` (path = the
 directory) when `home`, or on macOS the directory with the alias files, cannot be listed as in `detect`. With `names`: the account gate
 for each in order (and `ACCOUNT_UNAVAILABLE` for a `default` that is not `ok`, path = `join(home, ".claude")`), then its group's
 representative, duplicates dropped.
 
-**`launch_env`** args `{}`. Uses the case's `options`. SPEC.md B1. Result
+**`launch_env`** args `{}`. Uses the case's `options`. REFERENCE.md B1. Result
 `{"set": {..}, "unset": [..], "account": str|null, "source": str, "candidates": [str...], "warnings": [codes], "overriddenBy": [..]}`. The errors of `resolve`, `IO_ERROR` for a home directory, or
 on macOS a directory with the alias files, that cannot be listed (path = it), and `ACCOUNT_NOT_FOUND` (path = the marker) for a pool
 without a usable member.
@@ -673,10 +674,10 @@ is `<accountUuid>.<organizationUuid>`.
 
 **`resolve_reference`** args `{ref}`, **`homes`** args `{}` (result `{"homes": [...]}`), **`add_alias`** args `{ref, alias, link?}`,
 **`rename_alias`** args `{alias, to}`, **`remove_alias`** args `{alias, link?}` and **`confirm_login`** args `{ref}` are the operations of
-SPEC.md A2 and A3 with their results as written there.
+REFERENCE.md A2 and A3 with their results as written there.
 
 **`usage`** args `{name, source?}` or `{"resolve": true, source?}` (as `identity`). The sources and their order are
-SPEC.md B2. `source`, when given, makes the runner set the program's own usage source: a map from the login key
+REFERENCE.md B2. `source`, when given, makes the runner set the program's own usage source: a map from the login key
 (`""` without a login) to a report; a missing key is `null`. The published report is a file in the case's `fs`.
 `null` when no source answers. For a report the result is `{"source", "fetchedAt", "data": null, "windows", "limits", "stale"}`.
 
@@ -694,7 +695,7 @@ as undefined).
 
 **`publish_usage`** args `{login, report}`. Write op. Result `{"path": <the file>}`. The file holds
 `version` (2), `accountUuid`, `organizationUuid`, `source`, `fetchedAt` (UTC, three fractional digits), `windows` and `limits` (`[]` when not given), mode `0600`. Errors
-`INVALID_ENTRY` (SPEC.md B2).
+`INVALID_ENTRY` (REFERENCE.md B2).
 
 **`credentials`** args `{name}`. Account gate. Reads `<config home>/.credentials.json` (never a keychain).
 If `lstat` of the file shows a link: `null`. Otherwise read it as JSON; `null` when absent, unparseable
@@ -723,7 +724,7 @@ the absent-pid test, before any marker comparison). A missing `sessions` dir giv
 1. `id` must fully match `[A-Za-z0-9][A-Za-z0-9_-]{0,127}`: else `INVALID_SESSION_ID`.
 2. Gate `from`, then `to`.
 3. `from` equals `to`, or both are `ok` members of one alias group: `SAME_ACCOUNT`.
-3a. What cannot be looked at (SPEC.md B4). For `from`, in this order: `lstat` of `projects`; when that is a plain dir `readdir` of it and
+3a. What cannot be looked at (REFERENCE.md B4). For `from`, in this order: `lstat` of `projects`; when that is a plain dir `readdir` of it and
    `lstat` of each `projects/<slug>`; `lstat` of `file-history`, `session-env` and `tasks`; then the locations of the id under plain-dir
    parents. A failure other than ENOENT and ENOTDIR (so also ELOOP) is `IO_ERROR` (path = what was looked at), except for
    `projects/<slug>/<id>.jsonl` and `projects/<slug>/<id>`: then the slug is closed and has no locations. When a slug of `from` is closed
@@ -731,7 +732,7 @@ the absent-pid test, before any marker comparison). A missing `sessions` dir giv
    same looks at `to`: its layout, then 3b, then its locations under its own slugs. Then `IO_ERROR` with that path for the first closed slug of `from` under which `to` has a location,
    and then for the first closed one of `to` under which `from` has a location. Any other closed slug of `from` goes into `skipped` as
    `projects/<slug>`. "Has a location under a slug" goes by the names of 3b.
-3b. One folder under two names (SPEC.md B4). When `projects` of `to` is a plain dir: take the slugs of `from` that have a location of the
+3b. One folder under two names (REFERENCE.md B4). When `projects` of `to` is a plain dir: take the slugs of `from` that have a location of the
    id (bytewise), then the closed ones (bytewise). For one that is not in the listing of `to` byte for byte, `lstat` it in `to`; a failure
    is as in 3a. When it is there, the listed entries with the same `dev` and `ino` go by this slug from here on, in the slugs, in the
    parents that are links or files, and in every path that is reported. When such an entry has got the name of an earlier slug, this
@@ -891,7 +892,7 @@ booleans, null, missing keys, a window below 100) gives no entry for that window
 
 **`limit_from_usage`** args `{usage}`. Pure; `now` is the case's `now`. `usage` is a result of `usage` or
 `null`. Result `{"entries": [...]}` in the order `five_hour`, `seven_day`, `seven_day_opus`,
-`seven_day_sonnet`, then the rows of `limits` (which may be absent) in their order (SPEC.md B5). `null` or `stale: true` gives `[]`.
+`seven_day_sonnet`, then the rows of `limits` (which may be absent) in their order (REFERENCE.md B5). `null` or `stale: true` gives `[]`.
 
 **`pool_members`** args `{pool}`. Result `{"members": [names]}`: the members of `pick`, in `pick`
 order, without availability. Same errors as `pick` (`INVALID_NAME`, `SPEC_FILE_INVALID`).
@@ -961,7 +962,7 @@ Entries are sorted by `mtime` descending, then `account` bytewise with null last
 folder with the `dev` and `ino` of one that is listed already is not listed again. The accounts are taken in the order of `accounts` of
 `detect`, but the one with the `key` of `current` first.
 
-**`all_sessions`** args `{}`. Read only. SPEC.md B4. Result `{"sessions": [...], "unread": [str...]}`, the entries and their order as in
+**`all_sessions`** args `{}`. Read only. REFERENCE.md B4. Result `{"sessions": [...], "unread": [str...]}`, the entries and their order as in
 `sessions_for_all`. No error for what cannot be read, and none for a machine where Claude Code has not been used. For each account in the
 order just given, `stat` of `projects`: ENOENT or ENOTDIR with nothing there by `lstat` is passed over, another failure goes into `unread`, and
 so does a failure of `readdir` other than ENOENT and ENOTDIR. A non-dir, and a dir with the `dev` and `ino` of a `projects` already read, are
@@ -1099,7 +1100,7 @@ str|null}` (`name` only for `managed`). Let `L = join(home,".claude")`, `J = joi
 is absent and `L/.claude.json` exists and is not a regular file (path that file), or
 `L/.credentials.json` is a link (path that file). Lock: `mkdir join(home, ".claude-slot.lock")` with
 the stale rule of section 4 (`LOCK_BUSY`). Under it: `live_sessions("default")` blocks per section 4
-(`SESSION_LIVE`, lock released). When a later step fails, the earlier ones are undone, as SPEC.md B7 says.
+(`SESSION_LIVE`, lock released). When a later step fails, the earlier ones are undone, as REFERENCE.md B7 says.
 Then, with `A = join(home, ".claude-"+name)`: if `L` exists `rename(L,
 A)`, else `mkdir(A, 0700)`; if `J` exists `rename(J, A/.claude.json)`; `symlink(A, L, dir)`;
 `symlink(A/.claude.json, J, file)` (absolute targets). Then `rmdir` the lock. Result: the recomputed
@@ -1113,13 +1114,13 @@ that file). Lock as `adopt`. Under it: the current slot account's (`slot().name`
 block per section 4 (`SESSION_LIVE`, lock released). Then `symlink(A/.claude.json, J.tmp.<pid>.<hex>,
 file)` and `rename` over `J`; then on linux and darwin `symlink(A, L.tmp.<pid>.<hex>, dir)` and `rename`
 over `L` (temp names in `home`), on win32 `rmdir(L)` (removes the junction) and `symlink(A, L, dir)`.
-When the second link cannot be replaced, the first is put back (SPEC.md B7).
+When the second link cannot be replaced, the first is put back (REFERENCE.md B7).
 Then `rmdir` the lock. Result: the recomputed `slot()`. Activating the name already in the slot is a
 normal success.
 
 ## 6. Error codes
 
-Spec codes (SPEC.md A4 table): `INVALID_NAME`, `RESERVED_NAME`, `ACCOUNT_NOT_FOUND`, `ACCOUNT_UNAVAILABLE`, `CLAUDE_NOT_FOUND`,
+Spec codes (REFERENCE.md A4 table): `INVALID_NAME`, `RESERVED_NAME`, `ACCOUNT_NOT_FOUND`, `ACCOUNT_UNAVAILABLE`, `CLAUDE_NOT_FOUND`,
 `CWD_UNAVAILABLE`, `ACCOUNT_EXISTS`, `ENV_CONFLICT`, `MARKER_INVALID`, `CLAIM_CONFLICT`, `SPEC_FILE_INVALID`, `INVALID_SESSION_ID`,
 `SAME_ACCOUNT`, `SESSION_NOT_FOUND`, `SESSION_LIVE`, `SESSION_EXISTS`, `STATE_FILE_INVALID`, `INVALID_ENTRY`, `SLOT_UNSUPPORTED`,
 `SLOT_STATE`, `SLOT_CONFLICT`, `SLOT_TARGET_INVALID`, `DESTINATION_BLOCKED`, `SESSION_DIVERGED`, `INVALID_SESSION_REF`,

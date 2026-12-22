@@ -111,8 +111,8 @@ The basics are small enough to follow by hand:
    setting it to `~/.claude` makes Claude Code look for a different global config file.
 3. Never copy credentials between accounts.
 
-[SPEC.md](SPEC.md) has the exact rules. Part A, storage and addressing, is what conforming to the
-spec means. Part B holds the optional building blocks.
+[SPEC.md](SPEC.md) has the exact rules that every tool follows. [docs/REFERENCE.md](docs/REFERENCE.md) has the exact behaviour of the
+libraries.
 
 ## Just want to use several accounts?
 
@@ -124,12 +124,14 @@ switcher and launcher built on the Go library.
 Version 0.4.0, a draft: names and behavior can still change between minor versions. The three
 libraries are held to the same behavior by a shared suite of more than 1,700 cases. Their tests
 also run on macOS and Windows machines, but nobody has signed in to Claude there with them yet. Some features read
-Claude Code files that are not a documented interface; [SPEC.md](SPEC.md) lists what it relies on
+Claude Code files that are not a documented interface; [docs/BACKGROUND.md](docs/BACKGROUND.md#claude-code-behaviour-the-spec-relies-on) lists what it relies on
 and the versions it was checked against.
 
 ## Reference
 
-- [SPEC.md](SPEC.md): the spec. [spec/reserved.json](spec/reserved.json): reserved account names.
+- [SPEC.md](SPEC.md): the contract between tools. [spec/reserved.json](spec/reserved.json): reserved account names.
+- [docs/REFERENCE.md](docs/REFERENCE.md): the behaviour of the libraries. [docs/BACKGROUND.md](docs/BACKGROUND.md): the reasons.
+  [CHANGELOG.md](CHANGELOG.md): what changed.
 - Libraries: [Go](go/README.md), [TypeScript](typescript/README.md), [Python](python/README.md).
 - [PARITY.md](PARITY.md): every operation and its name in each language.
 - [conformance/FORMAT.md](conformance/FORMAT.md): the case format, if you want to write another
