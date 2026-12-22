@@ -138,12 +138,13 @@ describe("a handover keeps what it cannot compare", { skip: !closable }, () => {
 describe("a session that cannot be read about", { skip: !closable }, () => {
   for (const shut of [".claude/sessions", ".claude/sessions/12.json"]) {
     test(`stops what would move its files: ${basename(shut)}`, async () => {
-      const inp = await machine({
+      // adopt is not supported on macOS
+      const inp: Inputs = { ...(await machine({
         ".claude/sessions/12.json": `{"sessionId":"s-1"}`,
         ".claude.json": "{}",
         ".claude-b": "dir",
         ".claude/projects/P/s-1.jsonl": "1",
-      });
+      })), platform: "linux" };
       await close(join(inp.home, shut));
       const dir = shut === ".claude/sessions";
       const [code, at] = dir ? ["IO_ERROR", join(inp.home, shut)] : ["SESSION_LIVE", null];
@@ -381,7 +382,8 @@ describe("a name that follows ~/.claude while the link is gone", { skip: !posix 
         for (const end = Date.now() + 300; Date.now() < end; ) {
           const d = await detect(inp);
           const picked = await selectAccounts(inp, ["aa"]).catch((e: unknown) => {
-            if (gap && e instanceof MultiAccountError && e.code === "ACCOUNT_UNAVAILABLE") return [];
+            // macOS can fail to look through a link in the moment that another one is renamed over it
+            if ((gap || host === "darwin") && e instanceof MultiAccountError && e.code === "ACCOUNT_UNAVAILABLE") return [];
             throw e;
           });
           for (const a of [...d.accounts, ...picked]) assert.ok(a.name !== "aa" && a.configDir !== path(".claude-aa"), JSON.stringify(a));

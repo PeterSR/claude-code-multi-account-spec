@@ -97,6 +97,19 @@ def parse_instant(text: object) -> Instant | None:
     return secs, nanos
 
 
+_YEAR_10000 = 253402300800  # in seconds since the epoch
+_FOUR_CENTURIES = 146097 * 86400
+
+
+def format_seconds(secs: int) -> str:
+    """Seconds since the epoch as `YYYY-MM-DDTHH:MM:SS` in UTC. An offset can put the last day of 9999 into the year
+    10000, which datetime does not hold, but the calendar repeats every 400 years. Added to the epoch, since
+    `datetime.fromtimestamp` fails on Windows for a time that is far away."""
+    more = 1 if secs >= _YEAR_10000 else 0
+    at = _EPOCH + timedelta(seconds=secs - more * _FOUR_CENTURIES)
+    return f"{at.year + more * 400:04d}-" + at.strftime("%m-%dT%H:%M:%S")
+
+
 def instant_of(dt: datetime) -> Instant:
     """The `Instant` of an aware datetime."""
     return int(calendar.timegm(dt.astimezone(timezone.utc).timetuple())), dt.microsecond * 1000

@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import math
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, TypeGuard
 
 from .models import LimitEntry, Usage
-from .timeutil import instant_of, parse_instant
+from .timeutil import format_seconds, instant_of, parse_instant
 
 _LAST_SECOND_OF_9999 = 253402300799
 
@@ -43,7 +43,7 @@ def limit_from_status_line(payload: Any, now: datetime) -> list[LimitEntry]:
         whole = math.floor(resets)
         if whole > _LAST_SECOND_OF_9999:
             continue
-        until = datetime.fromtimestamp(whole, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        until = format_seconds(whole) + "Z"
         out.append(LimitEntry(window, None, until, "rate_limit"))
     return out
 
@@ -83,7 +83,7 @@ def limit_from_usage(usage: Usage | None, now: datetime) -> list[LimitEntry]:
         until = parse_instant(resets)
         if not _is_number(pct) or not pct >= 100 or until is None or not until > instant_of(now):
             continue
-        text = datetime.fromtimestamp(until[0], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        text = format_seconds(until[0]) + "Z"
         old = out.get((window, model))
         # both are UTC with whole seconds, so they compare as text
         if old is None or text > old.until:

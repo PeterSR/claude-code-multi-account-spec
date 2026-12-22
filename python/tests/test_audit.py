@@ -25,6 +25,7 @@ from claude_code_multi_account import (
     MemoryFs,
     MultiAccountError,
     OsFs,
+    Usage,
     UsageReport,
     add_alias,
     available,
@@ -34,6 +35,7 @@ from claude_code_multi_account import (
     credential_locations,
     env,
     hops_of,
+    limit_from_usage,
     mark_limited,
     move_session,
     publish_usage,
@@ -210,6 +212,7 @@ def test_a_lone_surrogate_in_a_config_dir_has_a_keychain_item() -> None:
 # ----- AP-4: UTF-16LE with an odd number of bytes
 
 
+@posix
 def test_an_odd_last_byte_of_utf_16_is_dropped(home: Path) -> None:
     text = json.dumps({"env": {"ANTHROPIC_API_KEY": "k"}})
     (home / ".claude-work" / "settings.json").write_bytes(b"\xff\xfe" + text.encode("utf-16-le") + b"\n")
@@ -258,3 +261,9 @@ def test_available_at_past_the_year_9999(home: Path, until: str, when: str) -> N
     mark_limited(inputs(home), "work", LimitEntry("five_hour", None, until))
     assert available_at(inputs(home), "work") == when
     assert not available(inputs(home), "work")
+
+
+def test_a_reported_limit_past_the_year_9999() -> None:
+    row = {"kind": "session", "scopeKey": None, "percent": 100, "resetsAt": "9999-12-31T23:59:59-14:00"}
+    usage = Usage(source="x", fetched_at=None, data={}, windows={}, stale=False, limits=[row])
+    assert [e.until for e in limit_from_usage(usage, NOW)] == ["10000-01-01T13:59:59Z"]

@@ -304,7 +304,7 @@ test("a reference that leads to another home at every look ends as a lock that c
   noLeftovers(mem);
 });
 
-test("two that adopt at the same time: one does it, the other is told, and nothing is lost", async () => {
+test("two that adopt at the same time: one does it, the other is told, and nothing is lost", { skip: process.platform === "win32" && "the paths are of Linux" }, async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "multi-account-adopt-")));
   try {
     for (let i = 0; i < 20; i++) {

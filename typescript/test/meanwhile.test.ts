@@ -318,7 +318,7 @@ describe("a name that somebody takes after it was looked for is in use", () => {
   }
 });
 
-test("nobody who switches at the same time as somebody else hears that the slot is broken", async () => {
+test("nobody who switches at the same time as somebody else hears that the slot is broken", { skip: process.platform === "win32" && "the paths are of Linux" }, async () => {
   const home = await realpath(await mkdtemp(join(tmpdir(), "ccma-many-")));
   try {
     for (const name of ["one", "two"]) {

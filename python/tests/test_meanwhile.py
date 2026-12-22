@@ -318,6 +318,7 @@ def test_name_taken_meanwhile(name: str) -> None:
     at_every_call(has, ops[name], lambda i: create(i, "x"), 0, check)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the paths are of Linux")
 def test_activate_many_at_once(tmp_path: Path) -> None:
     """Nobody who switches at the same time as somebody else hears that the slot is broken."""
     home = tmp_path.resolve()

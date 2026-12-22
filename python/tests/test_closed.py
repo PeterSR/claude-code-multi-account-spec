@@ -170,7 +170,7 @@ def test_an_unrelated_closed_folder_is_passed_over_and_named(tmp_path: Path) -> 
 
 def test_a_loop_is_not_missing(tmp_path: Path) -> None:
     inp = machine(tmp_path, {".claude-a/projects/P1" + X: "1", ".claude": "->.claude-x", ".claude-x": "->.claude", ".claude.json": "{}"})
-    projects = str(Path(inp.home, ".claude/projects"))
+    projects = f"{inp.home}/.claude/projects"
     assert error_of(lambda: handover_session(inp, "s-1", "a", "default")) == ("IO_ERROR", projects)
     assert error_of(lambda: handover_session(inp, "s-1", "default", "a")) == ("IO_ERROR", projects)
 

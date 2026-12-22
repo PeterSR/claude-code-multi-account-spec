@@ -48,13 +48,14 @@ const two = "22222222-2222-2222-2222-222222222222";
 
 describe("a name that follows ~/.claude", { skip: !posix }, () => {
   test("is only one more name, whatever the slot holds, also through a second spelling of the home", async () => {
-    const inp = await machine("switched", {
+    // the slot is not supported on macOS
+    const inp: Inputs = { ...(await machine("switched", {
       ".claude-work/.claude.json": signedIn(one),
       ".claude-job/.claude.json": signedIn(two),
       ".claude": "->.claude-work",
       ".claude.json": "->.claude-work/.claude.json",
       ".claude-current": "->.claude",
-    });
+    })), platform: "linux" };
     const path = (p: string): string => join(inp.home, p);
     const spelled: Inputs = { ...inp, home: join(root, "spelled") };
     await symlink(inp.home, spelled.home);

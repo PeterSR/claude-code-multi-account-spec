@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from typing import Any
 
 from . import errors as E
@@ -22,7 +21,7 @@ from .models import LimitEntry, Limits, Login
 from .osdirs import os_dirs
 from .place import AccountArg, AccountPlace, require_place
 from .statedir import mkdir_state
-from .timeutil import Instant, format_time, instant_of, parse_instant
+from .timeutil import Instant, format_seconds, format_time, instant_of, parse_instant
 
 STATE_FILE = ".claude-code-multi-account-state.json"
 
@@ -302,10 +301,6 @@ def limits(inp: Inputs, name: AccountArg) -> Limits:
     return Limits(out)
 
 
-_YEAR_10000 = 253402300800  # in seconds since the epoch
-_FOUR_CENTURIES = 146097 * 86400
-
-
 @io_errors
 def available_at(inp: Inputs, name: AccountArg, model: str | None = None) -> str | None:
     """When `name` is next available for `model`: None if now, else the latest applying `until` in UTC."""
@@ -316,10 +311,6 @@ def available_at(inp: Inputs, name: AccountArg, model: str | None = None) -> str
     if not later:
         return None
     secs, nanos = max(later)
-    # An offset can put the last day of 9999 into the year 10000 in UTC, which datetime does not hold. The calendar
-    # repeats every 400 years.
-    later_years = 400 if secs >= _YEAR_10000 else 0
-    at = datetime.fromtimestamp(secs - later_years // 400 * _FOUR_CENTURIES, timezone.utc)
-    text = f"{at.year + later_years:04d}-" + at.strftime("%m-%dT%H:%M:%S")
+    text = format_seconds(secs)
     ms = nanos // 1_000_000
     return f"{text}.{ms:03d}Z" if ms else text + "Z"
