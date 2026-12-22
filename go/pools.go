@@ -61,7 +61,7 @@ func (w *world) members(pool string) ([]string, error) {
 
 func (w *world) firstAvailable(cands []string, now time.Time, model string) *PickResult {
 	for _, n := range cands {
-		if !w.isOtherLogin(w.account(n)) && w.isAvailable(w.limitsFile(n), now, model) {
+		if !w.refused(w.account(n)) && w.isAvailable(w.limitsFile(n), now, model) {
 			return &PickResult{Account: strp(n)}
 		}
 	}
@@ -159,7 +159,8 @@ func (w *world) firstUsableAvailable(cands []string, now time.Time, model string
 
 // PickFrom returns the first available candidate of an ordered list, normally the Candidates of a
 // resolution (B6). Names are validated (INVALID_NAME); candidates that are not usable accounts are
-// skipped, and so is a home where another account is signed in than the one it is meant for. An empty list gives nil.
+// skipped, and so is a home where another account is signed in than the one it is meant for, or whose spec file is
+// invalid. An empty list gives nil.
 // A candidate that cannot be followed because something cannot be listed is IO_ERROR (A2).
 func PickFrom(in Inputs, candidates []string, now time.Time, model string) (res *PickResult, err error) {
 	defer func() { err = ioErr(err) }()

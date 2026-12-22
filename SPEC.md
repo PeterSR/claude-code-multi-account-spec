@@ -430,7 +430,7 @@ bytewise by name. A caller MUST NOT take `accounts[0]` for `default`. Each accou
 
 `homes()` returns every home once, as `{id, kind, name, configDir, aliases, login, expectedLogin, state}`: `kind` is `managed`, `plain`
 or `default`; `name` a reference to it; `aliases` all its names, sorted bytewise, with `default` among them when `~/.claude` leads to
-it; `login` as in B2; `expectedLogin` the recorded one (A3). The order is that of `list()`, then managed homes without a name by id,
+it; `login` as in B2; `expectedLogin` the recorded one (A3), also `null` when the spec file is invalid. The order is that of `list()`, then managed homes without a name by id,
 also when their state is `unreadable` or `dangling`. Such a home is `dangling` when its entry in the homes directory is a link that
 leads nowhere, and `unreadable` when it cannot be looked at or into. A file in the homes directory, or a link to one, is no home and
 is ignored. An alias whose home is gone is listed by itself. The result is a plain list and cannot say that
@@ -817,8 +817,8 @@ An account MAY contain `.claude-code-multi-account.json`, which Claude Code igno
   can silently change which account a directory resolves to.
 - Spec files are read lazily: A4 step 2 loads every account's spec file the first time the walk
   needs claims, in order `default` then names, over `ok` accounts, and the first invalid file
-  fails. Env, config-dir and marker bindings read only that of the account they bind, for its `login`, and an invalid one
-  counts as none there. B6 reads all of them.
+  fails. Env, config-dir and marker bindings read only that of the account they bind, for its `login`. An invalid one is
+  `SPEC_FILE_INVALID` for a marker, as for a claim, and else the warning `LOGIN_UNKNOWN` (A4). B6 reads all of them.
 - Writes follow the file safety rules (below).
 
 ### Reading and editing the spec file
@@ -1127,12 +1127,15 @@ the current one:
 | Current login | Result |
 |---|---|
 | Nothing recorded, equal, signed out, or replaced by the home's settings | Fine |
-| The global config is there but cannot be read | Warning `LOGIN_UNKNOWN` |
+| The global config is there but cannot be read | Warning `LOGIN_UNKNOWN` (path: the global config) |
 | Different | Error `LOGIN_MISMATCH` (path: the spec file) |
 
-A later entry of a marker list gets a warning instead, and `pick`, `next`, `pickFrom` and `nextFrom` (B6) skip
-such a home. For env, config-dir and default it is a warning too: the user chose that home, and starting it is how one
-signs in again. A tool SHOULD ask before it launches one, or refuse when it cannot ask.
+When the spec file is invalid (A3), what it recorded is not known, and the check cannot be made. That is the error `SPEC_FILE_INVALID`
+(path: the spec file), whoever is signed in and whatever the settings say.
+
+Where a later entry of a marker list would give one of the two errors it gets a warning instead: `LOGIN_MISMATCH`, or `LOGIN_UNKNOWN` for an
+invalid spec file, with the same path. `pickFrom` and `nextFrom` (B6) skip such a home, and `pick` and `next` one with another login.
+For env, config-dir and default it is a warning too: the user chose that home, and starting it is how one signs in again. A tool SHOULD ask before it launches one, or refuse when it cannot ask.
 
 ### Step 3: default
 
@@ -1231,7 +1234,7 @@ without a path come first, in the order they are found, and those that name a pa
 | `LAST_ALIAS` | error | none | `removeAlias` (A2) |
 | `ALIAS_IN_USE` | error | the other alias's link | `renameAlias`, `removeAlias` (A2) |
 | `LOGIN_MISMATCH` | error for a marker or claim, else warning | the spec file of the home | Step 2 |
-| `LOGIN_UNKNOWN` | error from `confirmLogin`, else warning | the global config that was read | A3, step 2 |
+| `LOGIN_UNKNOWN` | error from `confirmLogin`, else warning | the global config that was read, or the spec file when that is invalid | A3, step 2 |
 | `ENV_CONFLICT` | error | none | Step 1.3 and 1.5 |
 | `MARKER_INVALID` | error | the marker | Marker parsing |
 | `CLAIM_CONFLICT` | error | the walked directory; for `claim`, the directory to be claimed | Step 2.2 |
@@ -2018,8 +2021,8 @@ resolution:
   until last, and a `current` that matches no candidate starts from the top.
 
 Candidates are references, given back as they were given. Each is validated first, so an invalid one is `INVALID_NAME` even after an available
-one. A reference that cannot be followed is `IO_ERROR` (A2). A candidate that is undiscovered, dangling or unreadable is not an error but is never
-available: it is skipped. An empty list gives `null`. Pools are kept as they are.
+one. A reference that cannot be followed is `IO_ERROR` (A2). A candidate that is undiscovered, dangling or unreadable, or that has an invalid
+spec file or another login than recorded (A4), is not an error but is never available: it is skipped. An empty list gives `null`. Pools are kept as they are.
 
 ## B7. Active slot (platform-gated)
 
@@ -2371,6 +2374,8 @@ elsewhere are not looked for. A program that is started on one still finds it, a
   config there, no longer its config dir.
 - A2: `default` is refused as a new name also when the list of reserved names does not hold it.
 - A4: the order of `warnings`.
+- A3, A4, B6: breaking: an invalid spec file of the account that a marker names is `SPEC_FILE_INVALID`, as for a claim. Before, it counted as
+  none, and the login was not checked. For the variables and for default it is the warning `LOGIN_UNKNOWN`. `pickFrom` and `nextFrom` skip such an account.
 - A2: breaking: a name that follows `~/.claude`, such as a link `~/.claude-current` to it, is only one more name when `~/.claude` is itself a
   link. It no longer represents an account, so claims, pools, results and new records have the real name, and `renameAlias` and
   `removeAlias` refuse it. `activate` with such a name no longer makes a loop. On macOS somebody who signed in through such a link has a

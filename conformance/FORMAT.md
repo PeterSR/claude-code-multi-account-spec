@@ -606,6 +606,11 @@ folded, a trailing newline fails. Result `{"account": str, "sessionId": str}`.
    each later entry that is not a discovered `ok` account (undiscovered, dangling, unreadable) adds one
    `CANDIDATE_UNAVAILABLE` warning and no error.
 7. No binding at any level: step 3.
+8. The login of the account, for every source ("The login it is meant for", SPEC.md A4). Its spec file invalid: for `marker-file` and
+   `claim` `SPEC_FILE_INVALID` (path = the spec file), before anything about the login or the settings is looked at; for `env`,
+   `config-dir` and `default` the warning `LOGIN_UNKNOWN`. Else, when the spec file has a `login` and the settings do not replace the login:
+   another login in the global config is `LOGIN_MISMATCH` (path = the spec file), an error for the first two sources and a warning for the others; a global
+   config that is there but is no readable JSON object is the warning `LOGIN_UNKNOWN`. A later entry of a list only ever gives the warning.
 
 ### Part B
 
@@ -859,7 +864,7 @@ move behind the others, keeping the order; this also holds for `next_from`.
 
 **`pick_from`** args `{candidates: [names], model?}`. Result `{"account": str|null}`. Every candidate
 name is validated first (`INVALID_NAME`); a candidate that is not `default` or an `ok` account
-(undiscovered, dangling, unreadable) is never available and is skipped, no error. Result is the first available candidate (B5 with `now` and `model`), else
+(undiscovered, dangling, unreadable), or that has an invalid spec file or another login than recorded (step 8 of the walk), is never available and is skipped, no error. Result is the first available candidate (B5 with `now` and `model`), else
 null; an empty list gives null. Duplicates are not an error.
 
 **`next_from`** args `{candidates, current, model?}`. Result `{"account": str|null}`. Gate as

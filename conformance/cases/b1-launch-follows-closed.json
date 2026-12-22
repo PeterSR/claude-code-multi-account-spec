@@ -1,6 +1,6 @@
 {
   "id": "b1-launch-follows-closed",
-  "description": "one warning for ~/.claude and one for the account",
+  "description": "one warning for ~/.claude and one for the account, and its spec file cannot be read",
   "spec": [
     "B1 launchEnv"
   ],
@@ -49,7 +49,8 @@
       ],
       "warnings": [
         "ACCOUNT_UNAVAILABLE",
-        "ACCOUNT_UNAVAILABLE"
+        "ACCOUNT_UNAVAILABLE",
+        "LOGIN_UNKNOWN"
       ],
       "overriddenBy": []
     }
