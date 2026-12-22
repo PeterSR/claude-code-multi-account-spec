@@ -1,0 +1,59 @@
+{
+  "id": "b4-sessions-for-after-interrupted",
+  "description": "nor one of the project",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b/projects/-p/sess-1.old.9.abc": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b/tasks/sess-1.old.9.abc": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b/projects/-p/sess-1.jsonl.old.9.abc": {
+      "type": "file",
+      "content": "old"
+    },
+    "/home/p/.claude-b/projects/-p/sess-1.old.9.abc/tool": {
+      "type": "file",
+      "content": "t"
+    },
+    "/home/p/.claude-b/tasks/sess-1.old.9.abc/a": {
+      "type": "file",
+      "content": "old"
+    },
+    "/home/p/.claude-b/projects/-p/sess-1.jsonl.tmp.9.abc": {
+      "type": "file",
+      "content": "part"
+    }
+  },
+  "op": {
+    "name": "sessions_for",
+    "args": {
+      "name": "b",
+      "cwd": "/p"
+    }
+  },
+  "expect": {
+    "result": {
+      "sessions": []
+    }
+  }
+}

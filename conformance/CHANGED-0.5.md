@@ -1,6 +1,6 @@
 # Cases changed for 0.5
 
-2487 cases, 706 of them new. 206 of the 1781 earlier ones changed: 201 of `discover`, `homes`, `locate_session`, `select_accounts` and
+2537 cases, 756 of them new. 206 of the 1781 earlier ones changed: 201 of `discover`, `homes`, `locate_session`, `select_accounts` and
 `sessions_for_all`, and five of `resolve` (below). None
 was removed. The cases of the other operations still use empty directories as accounts, which shows that an account that is named is not
 checked.
@@ -113,6 +113,12 @@ The new tables are in `conformance/gen/gen_v5.py`. A `*` stands for the rest of 
 | A loop of links (A3) | `b4-handover-*-loop`, `b8-*-source-loop` |
 | Other operations that write (A3) | `*-entry-unknown`, `b5-clear-limits-closed` |
 | A level of the walk (A4) | `a4-cwd-closed-*`, `a4-level-closed-*`, `a4-marker-link-*`, `b1-launch-cwd-closed-*`, `b1-launch-level-closed` |
+| One project folder under two spellings (`conformance/gen/gen_v8.py`) | `*-folder-case*`, `b4-handover-two-folders-one-there`, and with one side that ignores case `go/swap_test.go` |
+| The swap | `b4-*-swap-*`, `b4-handover-old-*`, `b4-*-after-interrupted`, and with a failure at every rename `go/swap_test.go` |
+| Never behind a link of the destination | `b4-handover-behind-linked-*` |
+| `planMove` with sessions that cannot be read | `b8-plan-source-record-*`, `b8-plan-*-sessions-closed`, `b8-plan-target-record-closed` |
+| An alias goes while another name cannot be looked at | `a2-alias-remove-*-unknown`, `a2-alias-rename-*-unknown`, and `go/closed_test.go` |
+| The marker file in the home directory that cannot be looked at | `a2-discover-follows-marker-*`, `a2-detect-marker-closed` |
 | A name that follows `~/.claude` when that is not there | `*follows-missing*`, and a switch during `detect` in `go/closed_test.go` |
 
 ## Cases new in 0.5 that section 9 changed

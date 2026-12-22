@@ -112,7 +112,9 @@ func (w *world) listAccounts() []*acct {
 		path := w.p.join(w.in.Home, n)
 		l, err := w.fs.Lstat(path)
 		if err != nil {
-			w.accts = append(w.accts, &acct{name: nm, dir: w.canon(nm), state: StateUnreadable})
+			if n != MarkerFileName {
+				w.accts = append(w.accts, &acct{name: nm, dir: w.canon(nm), state: StateUnreadable})
+			}
 			continue
 		}
 		home, dir := "", w.canon(nm)
@@ -124,7 +126,7 @@ func (w *world) listAccounts() []*acct {
 			}
 		}
 		st, isDir := w.entryState(path)
-		if n == MarkerFileName && st == StateDangling { // the marker file, on a drive that is not there
+		if n == MarkerFileName && !isDir && st != StateOK { // the marker file, and not known to be a directory
 			continue
 		}
 		if !isDir {

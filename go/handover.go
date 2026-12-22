@@ -44,7 +44,8 @@ type sessionLocation struct {
 // locations and are reported in skipped.
 type layout struct {
 	slugs   []string
-	blocked map[string]bool // relative paths: "projects", "projects/<slug>", "tasks", ... false for a plain directory
+	blocked map[string]bool     // relative paths: "projects", "projects/<slug>", "tasks", ... false for a plain directory
+	entries map[string]FileInfo // what is in projects
 }
 
 var sessionKindDirs = []string{"file-history", "session-env", "tasks"}
@@ -59,13 +60,16 @@ func (w *world) lookAt(path string) (*FileInfo, error) {
 }
 
 func (w *world) layoutOf(root string) (layout, error) {
-	l := layout{blocked: map[string]bool{}}
+	l := layout{blocked: map[string]bool{}, entries: map[string]FileInfo{}}
 	plain := func(rel string) (bool, error) {
 		fi, err := w.lookAt(w.relPath(root, rel))
 		if err != nil || fi == nil {
 			return false, err
 		}
 		l.blocked[rel] = fi.Type != TypeDir
+		if name, ok := strings.CutPrefix(rel, "projects/"); ok {
+			l.entries[name] = *fi
+		}
 		return fi.Type == TypeDir, nil
 	}
 	if ok, err := plain("projects"); err != nil {
@@ -100,13 +104,10 @@ func parentOf(rel string) string {
 
 func transcriptRel(slug, id string) string { return "projects/" + slug + "/" + id + ".jsonl" }
 
-// surveyOf finds the locations of a session in one config home, by lstat, under the slugs given besides its own.
-// Nothing behind a parent that is a link is one. A project folder that cannot be looked into is in closed.
-func (w *world) surveyOf(root, id string, slugs []string) (s homeSurvey, err error) {
-	s.root = root
-	if s.layout, err = w.layoutOf(root); err != nil {
-		return s, err
-	}
+// surveyOf finds the locations of a session in one config home, by lstat. Nothing behind a parent that is a link is
+// one. A project folder that cannot be looked into is in closed.
+func (w *world) surveyOf(root, id string, l layout) (s homeSurvey, err error) {
+	s.root, s.layout = root, l
 	look := func(rel string) (*sessionLocation, error) {
 		p := w.relPath(root, rel)
 		if !strings.HasPrefix(p, root+w.p.sep()) { // never outside the config home
@@ -118,24 +119,19 @@ func (w *world) surveyOf(root, id string, slugs []string) (s homeSurvey, err err
 		}
 		return &sessionLocation{rel, fi.Type}, nil
 	}
-	if !s.blocked["projects"] {
-		for _, slug := range union(s.slugs, slugs) {
-			if s.blocked["projects/"+slug] {
-				continue
-			}
-			t, err := look(transcriptRel(slug, id))
-			var d *sessionLocation
-			if err == nil {
-				d, err = look("projects/" + slug + "/" + id)
-			}
-			if err != nil {
-				s.closed = append(s.closed, slug)
-				continue
-			}
-			for _, l := range []*sessionLocation{t, d} {
-				if l != nil {
-					s.locs = append(s.locs, *l)
-				}
+	for _, slug := range sorted(s.slugs) {
+		t, err := look(transcriptRel(slug, id))
+		var d *sessionLocation
+		if err == nil {
+			d, err = look("projects/" + slug + "/" + id)
+		}
+		if err != nil {
+			s.closed = append(s.closed, slug)
+			continue
+		}
+		for _, l := range []*sessionLocation{t, d} {
+			if l != nil {
+				s.locs = append(s.locs, *l)
 			}
 		}
 	}
@@ -154,10 +150,68 @@ func (w *world) surveyOf(root, id string, slugs []string) (s homeSurvey, err err
 	return s, nil
 }
 
-func union(a, b []string) []string {
-	out := slices.Concat(a, b)
+func sorted(a []string) []string {
+	out := slices.Clone(a)
 	slices.Sort(out)
-	return slices.Compact(out)
+	return out
+}
+
+// spellAs gives the project folders of a destination the names that the source has for them. Where the file system
+// ignores case -Dev and -dev are one folder, and what is replaced under one name must not be taken away under the
+// other. Only the folders of the source that matter are looked for: those with a location, then the closed ones.
+// The result is the name in l of each of them that is there.
+func (w *world) spellAs(l *layout, root string, src homeSurvey) (map[string]string, error) {
+	names := map[string]string{}
+	if blocked, ok := l.blocked["projects"]; !ok || blocked { // not there, or not a directory
+		return names, nil
+	}
+	listed := l.entries
+	taken := map[string]string{} // the listed name that has got another one
+	var matter []string
+	for _, slug := range sorted(src.slugs) {
+		if src.under(slug) {
+			matter = append(matter, slug)
+		}
+	}
+	for _, slug := range append(matter, src.closed...) {
+		if _, ok := listed[slug]; ok {
+			names[slug] = slug
+			if n, ok := taken[slug]; ok {
+				names[slug] = n
+			}
+			continue
+		}
+		fi, err := w.lookAt(w.relPath(root, "projects/"+slug))
+		if err != nil {
+			return nil, err
+		}
+		if fi == nil {
+			continue
+		}
+		names[slug] = slug
+		for n, e := range listed {
+			if !e.Same(*fi) {
+				continue
+			}
+			if other, ok := taken[n]; ok {
+				names[slug] = other
+				break
+			}
+			if names[n] == n { // an earlier one has this very name
+				names[slug] = n
+				break
+			}
+			taken[n] = slug
+			l.slugs = slices.DeleteFunc(l.slugs, func(s string) bool { return s == n })
+		}
+		if names[slug] == slug {
+			l.blocked["projects/"+slug] = fi.Type != TypeDir
+			if fi.Type == TypeDir {
+				l.slugs = append(l.slugs, slug)
+			}
+		}
+	}
+	return names, nil
 }
 
 func (w *world) relPath(root, rel string) string {
@@ -187,7 +241,18 @@ func (w *world) removeAll(path string) error {
 	return w.fs.Unlink(path)
 }
 
-// canList fails when a directory in path, or path itself, cannot be listed, so that removeAll would stop halfway.
+// first sorts what is true before what is not.
+func first(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return -1
+	}
+	return 1
+}
+
+// canList fails when a directory in path, or path itself, cannot be listed, so that it could not be removed.
 func (w *world) canList(path string) error {
 	fi, err := w.lookAt(path)
 	if err != nil || fi == nil || fi.Type != TypeDir {
@@ -317,7 +382,7 @@ type homeSurvey struct {
 // transcripts are the slugs with a transcript, in order.
 func (s homeSurvey) transcripts(id string) []string {
 	var out []string
-	for _, slug := range union(s.slugs, nil) {
+	for _, slug := range sorted(s.slugs) {
 		if slices.Contains(s.locs, sessionLocation{transcriptRel(slug, id), TypeFile}) {
 			out = append(out, slug)
 		}
@@ -339,17 +404,28 @@ func (w *world) surveyHandover(id, src, dst string) (sv handoverSurvey, err erro
 		p := w.relPath(s.root, transcriptRel(slug, id))
 		return &Error{Code: CodeIOError, Path: p, Message: "whether the session is in this folder cannot be looked at"}
 	}
-	if sv.src, err = w.surveyOf(src, id, nil); err != nil {
+	l, err := w.layoutOf(src)
+	if err != nil {
+		return sv, err
+	}
+	if sv.src, err = w.surveyOf(src, id, l); err != nil {
 		return sv, err
 	}
 	if len(sv.src.closed) > 0 && len(sv.src.transcripts(id)) == 0 {
 		return sv, unknown(sv.src, sv.src.closed[0]) // it may be there
 	}
-	if sv.dst, err = w.surveyOf(dst, id, sv.src.slugs); err != nil {
+	if l, err = w.layoutOf(dst); err != nil {
+		return sv, err
+	}
+	names, err := w.spellAs(&l, dst, sv.src)
+	if err != nil {
+		return sv, err
+	}
+	if sv.dst, err = w.surveyOf(dst, id, l); err != nil {
 		return sv, err
 	}
 	for _, slug := range sv.src.closed {
-		if sv.dst.under(slug) { // it would be taken away without being compared
+		if n, ok := names[slug]; ok && sv.dst.under(n) { // it would be taken away without being compared
 			return sv, unknown(sv.src, slug)
 		}
 	}
@@ -358,7 +434,17 @@ func (w *world) surveyHandover(id, src, dst string) (sv handoverSurvey, err erro
 			return sv, unknown(sv.dst, slug)
 		}
 	}
+	for _, slug := range sorted(sv.src.slugs) {
+		if n, ok := names[slug]; ok && n != slug && sv.src.under(slug) {
+			return sv, oneFolder(w.relPath(dst, "projects/"+slug), n)
+		}
+	}
 	return sv, nil
+}
+
+// oneFolder says that two project folders of the source are one in the destination, which cannot hold both.
+func oneFolder(path, other string) error {
+	return newError(CodeDestinationBlocked, path, "%s is the same folder as %q there, and the source has the session in both", path, other)
 }
 
 // fastForwardState says what a fast-forward would do (B4, B8): none when the destination holds no
@@ -403,8 +489,9 @@ func (w *world) fastForwardState(id string, sv handoverSurvey) (holds, divergedP
 // SESSION_LIVE (a live session with this id in from, or an unknown
 // one unless Force) and SESSION_EXISTS (unless Overwrite). Only regular files and directories are
 // copied; everything else is listed in Skipped. Each destination location is built under a
-// temporary name and swapped in, and with Overwrite the old one is removed only after its
-// replacement is complete, so a failed copy (IO_ERROR) leaves the destination as it was.
+// temporary name. Then the old ones step aside, as <location>.old.<suffix>, the new ones are renamed in and the old
+// ones are removed. A failure (IO_ERROR) leaves the destination as it was. An old one that cannot be removed stays
+// under that name, and the handover has succeeded.
 func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res *HandoverResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
@@ -501,6 +588,7 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 			_ = w.fs.Rmdir(createdDirs[i]) // only the parents this call made, and only if empty
 		}
 	}
+	folders := map[string]FileInfo{} // the project folders that are written to
 	for _, l := range srcLocs {
 		if l.typ != TypeFile && l.typ != TypeDir {
 			skipped = append(skipped, l.rel)
@@ -513,6 +601,21 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 				cleanup()
 				return nil, ioPath(err, par)
 			}
+			// two that were not there before can turn out to be one, now that the first is made
+			if slug, ok := strings.CutPrefix(parentOf(l.rel), "projects/"); ok {
+				fi, err := w.fs.Lstat(par)
+				if err != nil {
+					cleanup()
+					return nil, ioPath(err, par)
+				}
+				for other, o := range folders {
+					if other != slug && o.Same(fi) {
+						cleanup()
+						return nil, oneFolder(par, other)
+					}
+				}
+				folders[slug] = fi
+			}
 		}
 		stagedAll = append(stagedAll, staged{tmp, final, l.rel})
 		if err := w.stage(src, tmp, l.rel, &copied, &skipped); err != nil {
@@ -520,31 +623,49 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 			return nil, err
 		}
 	}
+	// The swap. Transcripts step aside last and come in first, so that whenever this process stops, the destination
+	// has a transcript that a fast-forward can go on from, or nothing of the session.
+	type step struct{ from, to string }
+	var steps []step
+	undo := func(cause error) error {
+		var kept []string
+		for _, s := range slices.Backward(steps) {
+			if err := w.fs.Rename(s.to, s.from); err != nil && strings.HasPrefix(s.to, s.from+".old.") {
+				kept = append(kept, s.to)
+			}
+		}
+		cleanup()
+		if kept != nil {
+			return &Error{Code: CodeIOError, Path: kept[0], Message: "the old copy could not be put back and is in " + strings.Join(kept, ", ") + ": " + cause.Error(), cause: cause}
+		}
+		return cause
+	}
+	isTranscript := func(rel string) bool { return strings.HasPrefix(rel, "projects/") && strings.HasSuffix(rel, ".jsonl") }
+	old := slices.Clone(dstLocs)
+	slices.SortStableFunc(old, func(a, b sessionLocation) int { return first(!isTranscript(a.rel), !isTranscript(b.rel)) })
+	slices.SortStableFunc(stagedAll, func(a, b staged) int { return first(isTranscript(a.rel), isTranscript(b.rel)) })
+	for _, l := range old {
+		p := w.relPath(dst, l.rel)
+		aside := p + ".old." + w.tempSuffix()
+		if err := w.fs.Rename(p, aside); err != nil { // a link itself, never what it leads to
+			return nil, undo(ioPath(err, p))
+		}
+		steps = append(steps, step{p, aside})
+	}
+	asideCount := len(steps)
 	for _, s := range stagedAll {
 		if fi, err := w.lookAt(s.final); err != nil {
-			cleanup()
-			return nil, err
+			return nil, undo(err)
 		} else if fi != nil {
-			if err := w.removeAll(s.final); err != nil {
-				cleanup()
-				return nil, ioPath(err, s.final)
-			}
+			return nil, undo(newError(CodeSessionExists, "", "%s was made while the session was copied", s.final))
 		}
 		if err := w.fs.Rename(s.tmp, s.final); err != nil {
-			cleanup()
-			return nil, ioPath(err, s.final)
+			return nil, undo(ioPath(err, s.final))
 		}
+		steps = append(steps, step{s.tmp, s.final})
 	}
-	// with overwrite every existing destination location goes, also those that got no replacement
-	// (the source had a link there, or nothing)
-	if overwrite {
-		for _, l := range dstLocs {
-			if !slices.ContainsFunc(stagedAll, func(s staged) bool { return s.rel == l.rel }) {
-				if err := w.removeAll(w.relPath(dst, l.rel)); err != nil {
-					return nil, ioPath(err, w.relPath(dst, l.rel))
-				}
-			}
-		}
+	for _, s := range steps[:asideCount] {
+		_ = w.removeAll(s.to) // it is out of the way, so what cannot be removed does no harm
 	}
 	sort.Strings(copied)
 	sort.Strings(skipped)

@@ -1,0 +1,55 @@
+{
+  "id": "b4-handover-folder-case-destination-closed",
+  "description": "and so is one of the destination",
+  "spec": [
+    "B4"
+  ],
+  "platform": "darwin",
+  "caseInsensitive": true,
+  "home": "/Users/p",
+  "cwd": "/Users/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/Users/p": {
+      "type": "dir"
+    },
+    "/Users/p/.claude-a/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/Users/p/.claude-b/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/Users/p/.claude-a/projects/-Dev/sess-1.jsonl": {
+      "type": "file",
+      "content": "1\n2\n"
+    },
+    "/Users/p/.claude-b/projects/-dev": {
+      "type": "dir",
+      "unreadable": true
+    }
+  },
+  "op": {
+    "name": "handover_session",
+    "args": {
+      "id": "sess-1",
+      "from": "a",
+      "to": "b",
+      "overwrite": true
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "IO_ERROR",
+      "path": "/Users/p/.claude-b/projects/-Dev/sess-1.jsonl"
+    }
+  },
+  "expectFs": {
+    "/Users/p/.claude-a/projects/-Dev/sess-1.jsonl": {
+      "content": "1\n2\n"
+    }
+  }
+}

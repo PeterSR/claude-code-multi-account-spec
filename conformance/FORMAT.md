@@ -62,7 +62,8 @@ interfaces SPEC.md requires.
 6. For error cases the actual output must not contain `result`; for result cases not `error`.
 7. After any write op, the dumped fs must contain no path whose last component contains `.tmp.` and
    no path ending in `.lock`, except paths the case's `expectFs` lists. A leftover temp file or lock
-   is a failure.
+   is a failure. So is a path whose last component contains `.old.`, unless the case has it in `fs` or `expectFs`, or has an
+   `unwritable` directory, which can keep an old copy from being removed.
 
 ## 2. Case file
 
@@ -153,6 +154,7 @@ duplicate or trailing separators) to an entry object. Entry fields:
 | `unlistable` | dir | true makes only `readdir` fail with EACCES, see 3.5 |
 | `unsearchable` | dir | true lets `readdir` work and every lookup inside fail with EACCES, see 3.5 |
 | `denied` | all but dir | true makes every look at the entry itself fail with EACCES, see 3.4 |
+| `unwritable` | dir | true makes adding, renaming and removing its entries fail with EACCES, see 3.4 |
 | `mtime` | any | RFC 3339 UTC with up to three fractional digits, default `now`. Used by lock staleness and `sessions_for` |
 
 Every ancestor of a key that is not itself a key exists implicitly as a plain `dir` (mode `0755`).
@@ -233,6 +235,10 @@ with EACCES. On a link: `lstat` succeeds, `stat` fails with EACCES.
 included. A link with it is not followed either. `readdir` of the directory names it, and everything beside it can be reached. A case
 uses it on the marker path of a level that cannot be looked at while the one below can, and it says nothing about whether a real file
 would be there. No case writes, renames or removes such an entry.
+
+`unwritable: true` on a dir (mode `0555`): `mkdir`, `symlink`, `open` with `CREAT_EXCL_WRONLY`, `rename` (from or to), `unlink` and
+`rmdir` of an entry directly in it fail with EACCES. An entry that exists still gives EEXIST where these would. Reading works, and so does
+everything below its subdirectories. The dir itself can be renamed, and keeps the flag.
 
 Two names that differ only by case in one dir are an invalid case when `caseInsensitive`.
 
@@ -704,10 +710,17 @@ the absent-pid test, before any marker comparison). A missing `sessions` dir giv
    `lstat` of each `projects/<slug>`; `lstat` of `file-history`, `session-env` and `tasks`; then the locations of the id under plain-dir
    parents. A failure other than ENOENT and ENOTDIR (so also ELOOP) is `IO_ERROR` (path = what was looked at), except for
    `projects/<slug>/<id>.jsonl` and `projects/<slug>/<id>`: then the slug is closed and has no locations. When a slug of `from` is closed
-   and no other has `<id>.jsonl` as a regular file: `IO_ERROR`, path = `<id>.jsonl` in the first closed one, bytewise. Then the same looks
-   at `to`, with the slugs of both. Then `IO_ERROR` with that path for the first closed slug of `from` under which `to` has a location,
+   and no other has `<id>.jsonl` as a regular file: `IO_ERROR`, path = `<id>.jsonl` in the first closed one, bytewise. Then the
+   same looks at `to`: its layout, then 3b, then its locations under its own slugs. Then `IO_ERROR` with that path for the first closed slug of `from` under which `to` has a location,
    and then for the first closed one of `to` under which `from` has a location. Any other closed slug of `from` goes into `skipped` as
-   `projects/<slug>`.
+   `projects/<slug>`. "Has a location under a slug" goes by the names of 3b.
+3b. One folder under two names (SPEC.md B4). When `projects` of `to` is a plain dir: take the slugs of `from` that have a location of the
+   id (bytewise), then the closed ones (bytewise). For one that is not in the listing of `to` byte for byte, `lstat` it in `to`; a failure
+   is as in 3a. When it is there, the listed entries with the same `dev` and `ino` go by this slug from here on, in the slugs, in the
+   parents that are links or files, and in every path that is reported. When such an entry has got the name of an earlier slug, this
+   slug stands for that name. After the checks of 3a: the first slug of `from` with a location that stands for the name of another one is
+   `DESTINATION_BLOCKED`, path = `projects/<that slug>` in `to`. In step 8, after the directory `projects/<slug>` for a location is there,
+   `lstat` it: the same `dev` and `ino` as that of another slug written to is the same error, and what was made is removed.
 4. Parents: `projects`, each `projects/<slug>`, `file-history`, `session-env`, `tasks`. A parent that exists
    (`lstat`) and is not a plain `dir` (a link, a file) is never a location: nothing under it is read in
    `from` or written in `to`, and its relative path (`projects/<slug>`, `tasks`, ...) goes into `skipped`
@@ -756,9 +769,13 @@ the absent-pid test, before any marker comparison). A missing `sessions` dir giv
    else (symlink, junction, fifo, device) is recorded in `skipped` and not copied. A read error
    anywhere is `IO_ERROR` (path = the path that failed) and nothing at the destination has been
    changed.
-9. With `overwrite`, remove every existing destination location (a link is unlinked, its target
-   untouched). Create the planned directories with mode `0700` and the files with their mode. Never
-   touch `from`.
+9. Build each copy as `<location>.tmp.<suffix>`: directories with mode `0700`, files with their mode. Then the swap. With `overwrite`,
+   `rename` every existing destination location to `<location>.old.<suffix>` (a link itself, its target untouched), transcripts
+   (`projects/<slug>/<id>.jsonl`) last. `rename` every copy to its location, transcripts first; when `lstat` shows something there it is
+   `SESSION_EXISTS` (path null). Remove the `.old.` ones and ignore what fails. When a `rename` fails: `IO_ERROR` (path = the
+   location), after renaming everything back in reverse order and removing the copies and the directories that were made. When an
+   `.old.` one cannot be renamed back, path = the first such `.old.` path in the order in which they are renamed back. Never touch
+   `from`.
 
 Result `{"copied": [relative file paths, `/` separated, relative to the config home, sorted
 bytewise], "skipped": [relative paths of skipped entries, sorted bytewise]}` (`copied` is files
@@ -915,14 +932,15 @@ Entries are sorted by `mtime` descending, then `account` bytewise with null last
 
 **`plan_move`** args `{ref, to}`. Read only (no `fs` dump). `ref` is a string `<account>:<session-id>`. Checks in order:
 `INVALID_SESSION_REF` (as `parse_session_ref`); the account gate for the ref's account, then for `to`; `SAME_ACCOUNT`
-(as `handover_session`, step 3); `SESSION_NOT_FOUND` when `locate_session` has no entry for the id whose `account` is the
+(as `handover_session`, step 3); `IO_ERROR` and `DESTINATION_BLOCKED` of its steps 3a and 3b; `SESSION_NOT_FOUND` when `locate_session` has no entry for the id whose `account` is the
 representative of the ref's account (the ref may name any member of an alias group). It never fails on liveness. The source
 is the first (newest) such entry. Result `{"sourceStatus", "targetStatus", "targetHolds", "loginsDiffer", "crossesOrg", "resume"}`:
 
-- `sourceStatus`: the source entry's `status`.
+- `sourceStatus`: the source entry's `status`, but `unknown` instead of `dead` or `none` when `readdir` of `sessions` fails other than
+  with ENOENT or ENOTDIR or a record cannot be read (`handover_session`, step 5).
 - `targetStatus`: B3 status of the session id in `to`: among the `live_sessions(to)` records (no account gate beyond the
   one already done) with `sessionId == id`, `live` if any is live, else `unknown` if any is, else `dead` if any is, else
-  `none` (the aggregation `locate_session` uses for `status`). Never fails.
+  `none` (the aggregation `locate_session` uses for `status`), with the same exception as `sourceStatus`. Never fails.
 - `targetHolds`: from the `handover_session` survey of the ref's account (source) and `to` (destination), with its
   locations and slug rules: `none` when the destination holds no location of the id; else compare, for each
   source slug in bytewise order whose `projects/<slug>/<id>.jsonl` is a regular file in both (by `lstat`), the destination

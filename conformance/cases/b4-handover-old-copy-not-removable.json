@@ -1,0 +1,76 @@
+{
+  "id": "b4-handover-old-copy-not-removable",
+  "description": "what cannot be removed is out of the way",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-p/sess-1.jsonl": {
+      "type": "file",
+      "content": "1\n2\n"
+    },
+    "/home/p/.claude-b/projects/-p/sess-1.jsonl": {
+      "type": "file",
+      "content": "1\n"
+    },
+    "/home/p/.claude-a/tasks/sess-1/a": {
+      "type": "file",
+      "content": "new"
+    },
+    "/home/p/.claude-b/tasks/sess-1/a": {
+      "type": "file",
+      "content": "old"
+    },
+    "/home/p/.claude-b/tasks/sess-1/m": {
+      "type": "dir",
+      "unwritable": true
+    },
+    "/home/p/.claude-b/tasks/sess-1/m/x": {
+      "type": "file",
+      "content": "x"
+    }
+  },
+  "op": {
+    "name": "handover_session",
+    "args": {
+      "id": "sess-1",
+      "from": "a",
+      "to": "b",
+      "fastForward": true
+    }
+  },
+  "expect": {
+    "result": {
+      "copied": [
+        "projects/-p/sess-1.jsonl",
+        "tasks/sess-1/a"
+      ],
+      "skipped": []
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-b/projects/-p/sess-1.jsonl": {
+      "content": "1\n2\n"
+    },
+    "/home/p/.claude-b/tasks/sess-1/a": {
+      "content": "new"
+    },
+    "/home/p/.claude-b/tasks/sess-1/m": null
+  }
+}

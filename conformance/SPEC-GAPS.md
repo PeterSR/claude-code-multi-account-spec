@@ -94,3 +94,6 @@ is sufficient on its own. What is left:
 - Claude Code does not say which model ids a scope key such as `fable` covers, so nothing here maps one to the other.
 - Whether Claude Code refuses a resume on the same account in another organization is not observed. `loginsDiffer` counts it
   as another login, which only adds a flag that is harmless when it is not needed.
+- One project folder under two spellings is only run on the in-memory file system, not on a real macOS or Windows one.
+- That Claude Code passes over `.old.` and `.tmp.` entries beside a session (B4) is not checked for `file-history`, `session-env` and
+  `tasks`. Transcripts are files that end in `.jsonl`, and these do not.
