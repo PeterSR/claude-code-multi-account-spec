@@ -62,7 +62,10 @@
               "CLAUDE_CONFIG_DIR",
               "CLAUDE_SECURESTORAGE_CONFIG_DIR"
             ]
-          }
+          },
+          "label": "default",
+          "projectsDir": "/home/p/.claude/projects",
+          "overriddenBy": []
         },
         {
           "name": "work",
@@ -84,7 +87,10 @@
               "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
               "CLAUDE_SECURESTORAGE_CONFIG_DIR"
             ]
-          }
+          },
+          "label": "work",
+          "projectsDir": "/home/p/.claude-work/projects",
+          "overriddenBy": []
         }
       ],
       "current": {
@@ -110,7 +116,10 @@
             "CLAUDE_CONFIG_DIR",
             "CLAUDE_SECURESTORAGE_CONFIG_DIR"
           ]
-        }
+        },
+        "label": "default",
+        "projectsDir": "/home/p/.claude/projects",
+        "overriddenBy": []
       },
       "unavailable": [],
       "complete": true,
@@ -138,7 +147,10 @@
             "CLAUDE_CONFIG_DIR",
             "CLAUDE_SECURESTORAGE_CONFIG_DIR"
           ]
-        }
+        },
+        "label": "default",
+        "projectsDir": "/home/p/.claude/projects",
+        "overriddenBy": []
       }
     }
   }

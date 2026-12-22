@@ -64,7 +64,10 @@
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },
-      "state": "unreadable"
+      "state": "unreadable",
+      "label": "default",
+      "projectsDir": "/srv/dot/projects",
+      "overriddenBy": []
     }
   }
 }

@@ -1,6 +1,6 @@
 {
   "id": "b4-sessions-for-linked-projects-dir-empty",
-  "description": "a linked projects directory is never a location",
+  "description": "and so is a linked projects directory",
   "spec": [
     "B4"
   ],
@@ -33,7 +33,12 @@
   },
   "expect": {
     "result": {
-      "sessions": []
+      "sessions": [
+        {
+          "id": "x-1",
+          "mtime": "2026-10-06T12:00:00.000Z"
+        }
+      ]
     }
   }
 }

@@ -68,47 +68,46 @@ func UpdateSpecFile(in Inputs, name string, patch map[string]any) (doc map[strin
 // patch that is not an object is INVALID_ENTRY (after the account gate).
 func UpdateSpecFileValue(in Inputs, name string, patch any) (doc map[string]any, err error) {
 	defer func() { err = ioErr(err) }()
-	w := newWorld(in)
-	a, err := w.gate(name)
+	err = locked(in, func(w *world) (planned, error) {
+		a, err := w.gate(name)
+		if err != nil {
+			return planned{}, err
+		}
+		p, ok := patch.(map[string]any)
+		if !ok {
+			return planned{}, newError(CodeInvalidEntry, "", "patch must be an object")
+		}
+		return planned{w.specLock(a), func() error {
+			doc, err = w.mergeSpec(a, p)
+			return err
+		}}, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	p, ok := patch.(map[string]any)
-	if !ok {
-		return nil, newError(CodeInvalidEntry, "", "patch must be an object")
-	}
-	path := w.p.join(a.dir, SpecFileName)
-	return w.lockedSpec(path, func() (map[string]any, error) {
-		cur, _, path, err := w.readSpecForWrite(a)
-		if err != nil {
-			return nil, err
-		}
-		next := make(map[string]any, len(cur)+len(p))
-		for k, v := range cur {
-			next[k] = v
-		}
-		for k, v := range p {
-			if v == nil {
-				delete(next, k)
-			} else {
-				next[k] = v
-			}
-		}
-		return w.writeSpecDoc(path, next)
-	})
+	return doc, nil
 }
 
-func (w *world) lockedSpec(path string, fn func() (map[string]any, error)) (doc map[string]any, err error) {
-	err = w.inAccountDir(w.p.dirname(path), func() error {
-		lock := path + ".lock"
-		if err := w.lock(lock); err != nil {
-			return err
+func (w *world) specLock(a *acct) string { return w.p.join(a.dir, SpecFileName) + ".lock" }
+
+// mergeSpec merges keys into the spec file of a, whose lock is held.
+func (w *world) mergeSpec(a *acct, patch map[string]any) (map[string]any, error) {
+	cur, _, path, err := w.readSpecForWrite(a)
+	if err != nil {
+		return nil, err
+	}
+	next := make(map[string]any, len(cur)+len(patch))
+	for k, v := range cur {
+		next[k] = v
+	}
+	for k, v := range patch {
+		if v == nil {
+			delete(next, k)
+		} else {
+			next[k] = v
 		}
-		defer w.unlock(lock)
-		doc, err = fn()
-		return err
-	})
-	return doc, err
+	}
+	return w.writeSpecDoc(path, next)
 }
 
 // ClaimResult is the result of Claim and Unclaim: the directories claims afterwards.
@@ -189,17 +188,47 @@ func dirsOf(doc map[string]any) []string {
 // form is ~/<rest> below home. It returns the claims afterwards.
 func Claim(in Inputs, name, dir string) (res *ClaimResult, err error) {
 	defer func() { err = ioErr(err) }()
-	w := newWorld(in)
-	a, err := w.gate(name)
+	var dirs []string
+	err = locked(in, func(w *world) (planned, error) {
+		a, err := w.gate(name)
+		if err != nil {
+			return planned{}, err
+		}
+		e, stored, ok := w.expandDir(dir)
+		if !ok {
+			return planned{}, newError(CodeInvalidEntry, "", "directory must be absolute or start with ~/")
+		}
+		if err := w.unclaimedByOthers(a, e); err != nil {
+			return planned{}, err
+		}
+		return planned{w.specLock(a), func() error {
+			cur, present, _, err := w.readSpecForWrite(a)
+			if err != nil {
+				return err
+			}
+			if present {
+				for _, c := range w.claimsOfDoc(cur) {
+					if w.sameDir(c, e) {
+						dirs = dirsOf(cur)
+						return nil
+					}
+				}
+			}
+			out, err := w.mergeSpec(a, map[string]any{"directories": append(toAnyList(dirsOf(cur)), stored)})
+			dirs = dirsOf(out)
+			return err
+		}}, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	e, stored, ok := w.expandDir(dir)
-	if !ok {
-		return nil, newError(CodeInvalidEntry, "", "directory must be absolute or start with ~/")
-	}
-	if err := w.unlisted(w.nameDirs()...); err != nil { // another account may claim it
-		return nil, err
+	return &ClaimResult{Directories: nonNil(dirs)}, nil
+}
+
+// unclaimedByOthers fails when an account other than a claims the directory e, or when that cannot be found out.
+func (w *world) unclaimedByOthers(a *acct, e string) error {
+	if err := w.unlisted(w.nameDirs()...); err != nil {
+		return err
 	}
 	for _, p := range w.primaries() {
 		if p == a || p == a.rep {
@@ -207,48 +236,18 @@ func Claim(in Inputs, name, dir string) (res *ClaimResult, err error) {
 		}
 		sp := w.spec(p)
 		if sp.invalid {
-			return nil, newError(CodeSpecFileInvalid, sp.path, "invalid spec file")
+			return newError(CodeSpecFileInvalid, sp.path, "invalid spec file")
 		}
 		if !sp.present {
 			continue
 		}
 		for _, c := range w.claims(sp) {
 			if w.sameDir(c, e) {
-				return nil, newError(CodeClaimConflict, e, "%s is already claimed by %q", e, p.name)
+				return newError(CodeClaimConflict, e, "%s is already claimed by %q", e, p.name)
 			}
 		}
 	}
-	path := w.p.join(a.dir, SpecFileName)
-	var dirs []string
-	_, err = w.lockedSpec(path, func() (map[string]any, error) {
-		cur, present, path, err := w.readSpecForWrite(a)
-		if err != nil {
-			return nil, err
-		}
-		if present {
-			for _, c := range w.claimsOfDoc(cur) {
-				if w.sameDir(c, e) {
-					dirs = dirsOf(cur)
-					return cur, nil
-				}
-			}
-		}
-		next := make(map[string]any, len(cur)+1)
-		for k, v := range cur {
-			next[k] = v
-		}
-		next["directories"] = append(toAnyList(dirsOf(cur)), stored)
-		out, err := w.writeSpecDoc(path, next)
-		if err != nil {
-			return nil, err
-		}
-		dirs = dirsOf(out)
-		return out, nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &ClaimResult{Directories: nonNil(dirs)}, nil
+	return nil
 }
 
 func toAnyList(s []string) []any {
@@ -267,49 +266,35 @@ func (w *world) claimsOfDoc(doc map[string]any) []string {
 // spec file's lock; it writes only when something was removed. It returns the claims afterwards.
 func Unclaim(in Inputs, name, dir string) (res *ClaimResult, err error) {
 	defer func() { err = ioErr(err) }()
-	w := newWorld(in)
-	a, err := w.gate(name)
-	if err != nil {
-		return nil, err
-	}
-	e, _, ok := w.expandDir(dir)
-	if !ok {
-		return nil, newError(CodeInvalidEntry, "", "directory must be absolute or start with ~/")
-	}
-	path := w.p.join(a.dir, SpecFileName)
-	dirs := []string{}
-	_, err = w.lockedSpec(path, func() (map[string]any, error) {
-		cur, present, path, err := w.readSpecForWrite(a)
+	var dirs []string
+	err = locked(in, func(w *world) (planned, error) {
+		a, err := w.gate(name)
 		if err != nil {
-			return nil, err
+			return planned{}, err
 		}
-		if !present {
-			return cur, nil
+		e, _, ok := w.expandDir(dir)
+		if !ok {
+			return planned{}, newError(CodeInvalidEntry, "", "directory must be absolute or start with ~/")
 		}
-		kept := []any{}
-		removed := false
-		for _, s := range dirsOf(cur) {
-			if x, ok := w.expandClaim(s); ok && w.sameDir(x, e) {
-				removed = true
-			} else {
-				kept = append(kept, s)
+		return planned{w.specLock(a), func() error {
+			cur, _, _, err := w.readSpecForWrite(a)
+			if err != nil {
+				return err
 			}
-		}
-		dirs = dirsOf(cur)
-		if !removed {
-			return cur, nil
-		}
-		next := make(map[string]any, len(cur))
-		for k, v := range cur {
-			next[k] = v
-		}
-		next["directories"] = kept
-		out, err := w.writeSpecDoc(path, next)
-		if err != nil {
-			return nil, err
-		}
-		dirs = dirsOf(out)
-		return out, nil
+			dirs = dirsOf(cur)
+			kept := []any{}
+			for _, s := range dirs {
+				if x, ok := w.expandClaim(s); !ok || !w.sameDir(x, e) {
+					kept = append(kept, s)
+				}
+			}
+			if len(kept) == len(dirs) {
+				return nil
+			}
+			out, err := w.mergeSpec(a, map[string]any{"directories": kept})
+			dirs = dirsOf(out)
+			return err
+		}}, nil
 	})
 	if err != nil {
 		return nil, err

@@ -303,7 +303,9 @@ given value, key order irrelevant). Paths not listed are not checked, except for
   `clear_limited` and the slot ops. `lock(file)`: `mkdir <file>.lock` (mode 0700). If it exists and
   its `mtime` is more than 10 seconds before `now`, `rmdir` it and `mkdir` once more; any other
   `EEXIST`, including a lost race on that second `mkdir`, fails with error code `LOCK_BUSY` (path =
-  the lock). The fake clock never advances, so there is no waiting: the suite pins immediate
+  the lock). With the lock held, the operation makes all its checks again on a fresh look (A3), and what this file calls "under the
+  lock" follows. A case cannot show the difference, since nothing changes meanwhile.
+  The fake clock never advances, so there is no waiting: the suite pins immediate
   `LOCK_BUSY`, while real implementations MAY retry a bounded number of times first. The lock is
   named after the path as the spec names it (`<file>.lock`), not after a link target. Under the
   lock, if `<file>` is a symlink, `readlink` once and write to that target (relative targets resolve
@@ -514,11 +516,16 @@ Error `path` for `INVALID_NAME` and `RESERVED_NAME` is null.
 ```
 {"accounts": [Account...], "current": Account|null, "default": Account|null, "unavailable": [Unavailable...],
  "complete": bool, "warnings": [Warning...]}
-Account: {"name": str|null, "home": str|null, "kind": "managed"|"plain"|"default"|"custom", "aliases": [str...],
-          "configDir": str, "globalConfig": str, "login": null|{"accountUuid", "organizationUuid"},
-          "launchEnv": {"set": {..}, "unset": [..]}, "key": str}
-Unavailable: {"name", "home", "kind", "configDir", "state": "dangling"|"unreadable"|"conflict", "key"}
+Account: {"name": str|null, "label": str, "home": str|null, "kind": "managed"|"plain"|"default"|"custom", "aliases": [str...],
+          "configDir": str, "projectsDir": str, "globalConfig": str, "login": null|{"accountUuid", "organizationUuid"},
+          "launchEnv": {"set": {..}, "unset": [..]}, "overriddenBy": [str...]|null, "key": str}
+Unavailable: {"name", "label", "home", "kind", "configDir", "state": "dangling"|"unreadable"|"conflict", "key"}
 ```
+
+`label` is `name`, or without one `normalize(configDir)` with `home` at its start written as `~` (compared with `fold` when
+`caseInsensitive`, and only up to a separator or the end). In `current` and `default` it is that of their entry in `accounts` or
+`unavailable`. `projectsDir` is `config_dir_key(join(configDir, "projects"))`. `overriddenBy` is that of `env` below for this `configDir`,
+without `CLAUDE_SECURESTORAGE_CONFIG_DIR`, and null exactly when `logins` is false.
 
 `default` is what `current` would be without `CLAUDE_CONFIG_DIR`, and `current` itself when that means `~/.claude` outside a managed slot.
 `unset` is sorted bytewise. `configDir` and the `CLAUDE_CONFIG_DIR` of `launchEnv` in `current` are the variable's value as given. It
@@ -530,6 +537,10 @@ only when `lstat` of the path succeeds.
 
 **`account_at`** args `{dir, logins?}` (default true). SPEC.md A2. The result is an `Account` as above with one more field, `"state": "ok"|"unreadable"|"missing"`, that of `configDir`.
 `INVALID_ENTRY` (path null) when `dir` is not absolute.
+
+**`account_of_file`** args `{path, logins?, detected?}` (`logins` default true, `detected` default false). SPEC.md A2. Result `{"account": Account|null}`, with
+`Account` as in `account_at`. `INVALID_ENTRY` (path null) when `path` is not absolute. With `detected` true the runner calls `detect` first, without logins, and gives
+its result to the library, which must give the same answer.
 
 A managed home without a name is left out when `stat` of it gives the device and inode of a listed account (state `ok` or `unreadable`) or of
 a home with a bytewise smaller id. That holds for `homes`, `detect` and the references by login.
@@ -727,7 +738,10 @@ the absent-pid test, before any marker comparison). A missing `sessions` dir giv
    (for `from` only; a destination parent that is a link is handled in step 6). Source slugs: the
    plain-dir slugs of `from`. Source locations in `from`, by `lstat` (any type): `projects/<slug>/<id>.jsonl`
    and `projects/<slug>/<id>` for each source slug, `file-history/<id>`, `session-env/<id>`, `tasks/<id>`
-   under plain-dir parents. If none is a regular file or a dir: `SESSION_NOT_FOUND`.
+   under plain-dir parents. When no `projects/<slug>/<id>.jsonl` among them is a regular file, look behind links: when `projects` is a link,
+   each entry of it, else each entry that is a link, bytewise. The first for which `stat` of `projects/<slug>` is a dir and `lstat` of
+   `<id>.jsonl` in it is a regular file gives `SOURCE_BLOCKED`, path = `projects` or `projects/<slug>` in `from`. What cannot be looked at
+   there is passed over. Else, if no source location is a regular file or a dir: `SESSION_NOT_FOUND`.
 5. `SESSION_LIVE` if `live_sessions(from)` has a session with `sessionId == id` that blocks (section
    4). Here, in 5a, `adopt` and `activate`: when `readdir` of `sessions` fails other than with ENOENT or ENOTDIR it is `IO_ERROR` (path =
    the directory), with `force` too. A file with a canonical name that `stat` shows as a regular file and that cannot be opened or read,
@@ -774,7 +788,8 @@ the absent-pid test, before any marker comparison). A missing `sessions` dir giv
    (`projects/<slug>/<id>.jsonl`) last. With `fastForward` (and not `overwrite`) read each pair again, the `.old.` file and the `.tmp.`
    copy: no longer a prefix is `SESSION_DIVERGED` (path = the location), a read error `IO_ERROR` (path = the location), both after the
    undoing below. `rename` every copy to its location, transcripts first; when `lstat` shows something there it is
-   `SESSION_EXISTS` (path null). Remove the `.old.` ones and ignore what fails. When a `rename` fails: `IO_ERROR` (path = the
+   `SESSION_EXISTS` (path null). Remove the `.old.` ones and ignore what fails. With `fastForward`, compare each pair again before that, the
+   `.old.` file and the one now at the location: one that is no longer a prefix, or cannot be read, stays. When a `rename` fails: `IO_ERROR` (path = the
    location), after renaming everything back in reverse order and removing the copies and the directories that were made. `lstat` each
    place first and do not rename when something is there or `lstat` fails other than with ENOENT or ENOTDIR. When an
    `.old.` one is not renamed back, the error is `IO_ERROR`, path = the first such `.old.` path in the order in which they are renamed
@@ -782,7 +797,8 @@ the absent-pid test, before any marker comparison). A missing `sessions` dir giv
 
 Result `{"copied": [relative file paths, `/` separated, relative to the config home, sorted
 bytewise], "skipped": [relative paths of skipped entries, sorted bytewise]}` (`copied` is files
-only).
+only). `"kept"`, the full paths of the `.old.` transcripts that stayed by the last comparison, is there only when it is not empty. No
+case can make that happen.
 
 **`mark_limited`** args `{name, entry}` or `{"resolve": true, entry}` (as `identity`; no `configDir` or `globalConfig` is
 `ACCOUNT_NOT_FOUND`) with `entry = {"window", "model", "until", "reason",
@@ -891,9 +907,9 @@ the first 200 characters, `-`, and the base 36 (lower-case digits) text of `abs(
 at 0 and for each UTF-16 code unit `c` of the ORIGINAL `cwd` becomes `(h * 31 + c)` wrapped to a signed
 32-bit integer.
 
-**`sessions_for`** args `{name, cwd}`. Account gate. `d = <config home>/projects/<project_slug(cwd)>`.
-`projects` and `d` must be plain dirs by `lstat`, else the list is empty (so is a missing or unreadable
-one). Entries of `readdir(d)` named `<id>.jsonl` with `<id>` fitting the session id grammar and
+**`sessions_for`** args `{name, cwd}`. `INVALID_ENTRY` when `cwd` is not absolute, with path = `cwd`, and null for an empty one. Then the
+account gate. `d = <config home>/projects/<project_slug(config_dir_key(cwd))>`. `d` must be a dir by `stat`, else the list is empty (so is a
+missing or unreadable one). Entries of `readdir(d)` named `<id>.jsonl` with `<id>` fitting the session id grammar and
 `lstat` giving a regular file (not a link) are listed. Result `{"sessions": [{"id", "mtime"}]}`,
 `mtime` the file's mtime as UTC with exactly three fractional digits, sorted by mtime descending then
 id ascending bytewise.
@@ -904,8 +920,8 @@ A directory that `detect` lists and that cannot be listed is `IO_ERROR`. Spec fi
 reference, or `{"detect": ...}` or `{"at": ...}`, for which the runner gives an account object as in section 4. The set is then what
 `select_accounts` gives for the references as `names`, with its errors, and then the objects, each directory once. An object that is no
 account is `ACCOUNT_NOT_FOUND` (path null). In each
-account `projects` must be a plain dir by `lstat` (else the account has no entry; so if `readdir` fails) and
-each `projects/<slug>` must be a plain dir by `lstat`; a slug whose `<id>.jsonl` is a regular file by `lstat`
+account `projects` must be a dir by `stat` (else the account has no entry; so if `readdir` fails) and
+each `projects/<slug>` must be a dir by `stat`; a slug whose `<id>.jsonl` is a regular file by `lstat`
 (not a link, not a dir) gives one entry. Result `{"entries": [...]}`, each
 `{"account", "home", "configDir", "slug", "transcriptPath", "mtime", "cwd", "status", "owner", "orgsSeen"}`:
 
@@ -929,14 +945,25 @@ each `projects/<slug>` must be a plain dir by `lstat`; a slug whose `<id>.jsonl`
 
 Entries are sorted by `mtime` descending, then `account` bytewise with null last, then `configDir` bytewise, then `slug` bytewise.
 
-**`sessions_for_all`** args `{cwd}`. No account gate. For the same account set as `locate_session` without `accounts`, the
-`sessions_for(account, cwd)` listing. Result `{"sessions": [{"account", "home", "configDir", "id", "mtime"}]}` sorted by
-`mtime` descending, then `account` bytewise with null last, then `configDir` bytewise, then `id` bytewise.
+**`sessions_for_all`** args `{cwd}`. `INVALID_ENTRY` for `cwd` as in `sessions_for`, first. No account gate. For the same account set as
+`locate_session` without `accounts`, the `sessions_for(account, cwd)` listing. Result
+`{"sessions": [{"account", "home", "configDir", "slug", "id", "transcriptPath", "mtime"}]}`, `slug` and `transcriptPath` as in
+`locate_session`, sorted by `mtime` descending, then `account` bytewise with null last, then `configDir`, `slug` and `id`, bytewise. A
+folder with the `dev` and `ino` of one that is listed already is not listed again. The accounts are taken in the order of `accounts` of
+`detect`, but the one with the `key` of `current` first.
+
+**`all_sessions`** args `{}`. Read only. SPEC.md B4. Result `{"sessions": [...], "unread": [str...]}`, the entries and their order as in
+`sessions_for_all`. No error for what cannot be read, and none for a machine where Claude Code has not been used. For each account in the
+order just given, `stat` of `projects`: ENOENT or ENOTDIR with nothing there by `lstat` is passed over, another failure goes into `unread`, and
+so does a failure of `readdir` other than ENOENT and ENOTDIR. A non-dir, and a dir with the `dev` and `ino` of a `projects` already read, are
+passed over. Then its entries, those that are dirs by `lstat` first, then the others, each bytewise, by the same rules. In each of these
+dirs, `lstat` of every `<id>.jsonl` with a valid id: a regular file is an entry, a failure other than ENOENT goes into `unread`.
 
 **`plan_move`** args `{ref, to}`. Read only (no `fs` dump). `ref` is a string `<account>:<session-id>`. Checks in order:
 `INVALID_SESSION_REF` (as `parse_session_ref`); the account gate for the ref's account, then for `to`; `SAME_ACCOUNT`
 (as `handover_session`, step 3); `IO_ERROR` and `DESTINATION_BLOCKED` of its steps 3a and 3b; `SESSION_NOT_FOUND` when `locate_session` has no entry for the id whose `account` is the
-representative of the ref's account (the ref may name any member of an alias group). It never fails on liveness. The source
+representative of the ref's account (the ref may name any member of an alias group), entries behind a link not counted, or
+`SOURCE_BLOCKED` when there is one behind a link (`handover_session`, step 4). It never fails on liveness. The source
 is the first (newest) such entry. Result `{"sourceStatus", "targetStatus", "targetHolds", "loginsDiffer", "crossesOrg", "resume"}`:
 
 - `sourceStatus`: the source entry's `status`, but `unknown` instead of `dead` or `none` when `readdir` of `sessions` fails other than
@@ -974,7 +1001,7 @@ spaces; Python `separators=(",", ":")`, `ensure_ascii=False`) followed by one `\
 `from.organizationUuid` the source `owner`'s (null when no owner or not a string); `to.account` is the representative of
 `to`'s group, `to.accountUuid` and `to.organizationUuid` are `identity(to).accountUuid` and `.organizationUuid` (null when unknown);
 both `sessionId` are the ref's id. Result `{"hop": <the record as written>, "copied", "skipped", "resume"}`: `copied` and
-`skipped` are the `handover_session` result, `resume` is the plan's. Cases check the hop file through `expectFs`
+`skipped`, and `kept` when there is one, are the `handover_session` result, `resume` is the plan's. Cases check the hop file through `expectFs`
 (`content` for the exact bytes, `contentJson` for the value) and the directories' `mode`.
 
 **`hops_of`** args `{ref}`. Read only. `INVALID_SESSION_REF` for a bad ref; no account gate. Lists the entries of
@@ -992,7 +1019,7 @@ read as `hops_of` does. For each pair `(account, sessionId)` the hops into it ar
 file name order. A walk state is the pair plus a `bound`: the file name of the hop through which the walk reached the
 pair, or none (the ref itself, and any pair reached through `derived-from`). The hop parent of a state is the `from` pair
 of the last hop (by file name) into the pair whose file name sorts strictly before the `bound` (any hop when there is no
-bound); the new state's bound is that hop's file name. A pair is looked up with `locate_session` entries whose `account` equals the pair's account (an alias name
+bound); the new state's bound is that hop's file name. A pair is looked up with `locate_session` entries, without those behind a link, whose `account` equals the pair's account (an alias name
 that is not a representative finds nothing); an id that fails the session id grammar finds nothing. Starting at the ref,
 repeat at most 1000 times: the parent of the current state is the hop parent with link `via` `"switch"`; if there is none,
 the first element of `sessions`, in the first line of type `derived-from` (line rules of `locate_session`; the line
@@ -1061,7 +1088,8 @@ str|null}` (`name` only for `managed`). Let `L = join(home,".claude")`, `J = joi
 is absent and `L/.claude.json` exists and is not a regular file (path that file), or
 `L/.credentials.json` is a link (path that file). Lock: `mkdir join(home, ".claude-slot.lock")` with
 the stale rule of section 4 (`LOCK_BUSY`). Under it: `live_sessions("default")` blocks per section 4
-(`SESSION_LIVE`, lock released). Then, with `A = join(home, ".claude-"+name)`: if `L` exists `rename(L,
+(`SESSION_LIVE`, lock released). When a later step fails, the earlier ones are undone, as SPEC.md B7 says.
+Then, with `A = join(home, ".claude-"+name)`: if `L` exists `rename(L,
 A)`, else `mkdir(A, 0700)`; if `J` exists `rename(J, A/.claude.json)`; `symlink(A, L, dir)`;
 `symlink(A/.claude.json, J, file)` (absolute targets). Then `rmdir` the lock. Result: the recomputed
 `slot()`.
@@ -1074,6 +1102,7 @@ that file). Lock as `adopt`. Under it: the current slot account's (`slot().name`
 block per section 4 (`SESSION_LIVE`, lock released). Then `symlink(A/.claude.json, J.tmp.<pid>.<hex>,
 file)` and `rename` over `J`; then on linux and darwin `symlink(A, L.tmp.<pid>.<hex>, dir)` and `rename`
 over `L` (temp names in `home`), on win32 `rmdir(L)` (removes the junction) and `symlink(A, L, dir)`.
+When the second link cannot be replaced, the first is put back (SPEC.md B7).
 Then `rmdir` the lock. Result: the recomputed `slot()`. Activating the name already in the slot is a
 normal success.
 

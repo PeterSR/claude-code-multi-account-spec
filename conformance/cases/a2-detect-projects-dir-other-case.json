@@ -1,0 +1,123 @@
+{
+  "id": "a2-detect-projects-dir-other-case",
+  "description": "spelled as stored",
+  "spec": [
+    "A2 detect"
+  ],
+  "platform": "darwin",
+  "caseInsensitive": true,
+  "home": "/Users/p",
+  "cwd": "/Users/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/Users/p": {
+      "type": "dir"
+    },
+    "/Users/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/Users/p/.claude/Projects": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "detect",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "accounts": [
+        {
+          "name": "default",
+          "home": null,
+          "kind": "default",
+          "aliases": [
+            "default"
+          ],
+          "configDir": "/Users/p/.claude",
+          "globalConfig": "/Users/p/.claude.json",
+          "login": {
+            "accountUuid": "11111111-1111-4111-8111-111111111111",
+            "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+          },
+          "key": "/Users/p/.claude",
+          "launchEnv": {
+            "set": {
+              "CLAUDE_CODE_MULTI_ACCOUNT": "default"
+            },
+            "unset": [
+              "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+              "CLAUDE_CONFIG_DIR",
+              "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+            ]
+          },
+          "label": "default",
+          "projectsDir": "/Users/p/.claude/Projects",
+          "overriddenBy": []
+        }
+      ],
+      "current": {
+        "name": "default",
+        "home": null,
+        "kind": "default",
+        "aliases": [
+          "default"
+        ],
+        "configDir": "/Users/p/.claude",
+        "globalConfig": "/Users/p/.claude.json",
+        "login": {
+          "accountUuid": "11111111-1111-4111-8111-111111111111",
+          "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        },
+        "key": "/Users/p/.claude",
+        "launchEnv": {
+          "set": {
+            "CLAUDE_CODE_MULTI_ACCOUNT": "default"
+          },
+          "unset": [
+            "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+            "CLAUDE_CONFIG_DIR",
+            "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+          ]
+        },
+        "label": "default",
+        "projectsDir": "/Users/p/.claude/Projects",
+        "overriddenBy": []
+      },
+      "unavailable": [],
+      "complete": true,
+      "warnings": [],
+      "default": {
+        "name": "default",
+        "home": null,
+        "kind": "default",
+        "aliases": [
+          "default"
+        ],
+        "configDir": "/Users/p/.claude",
+        "globalConfig": "/Users/p/.claude.json",
+        "login": {
+          "accountUuid": "11111111-1111-4111-8111-111111111111",
+          "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        },
+        "key": "/Users/p/.claude",
+        "launchEnv": {
+          "set": {
+            "CLAUDE_CODE_MULTI_ACCOUNT": "default"
+          },
+          "unset": [
+            "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+            "CLAUDE_CONFIG_DIR",
+            "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+          ]
+        },
+        "label": "default",
+        "projectsDir": "/Users/p/.claude/Projects",
+        "overriddenBy": []
+      }
+    }
+  }
+}

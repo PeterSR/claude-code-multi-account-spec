@@ -48,14 +48,18 @@
           "id": "same",
           "mtime": "2026-10-02T10:00:00.000Z",
           "home": null,
-          "configDir": "/home/p/.claude-b"
+          "configDir": "/home/p/.claude-b",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-b/projects/-home-p-proj/same.jsonl"
         },
         {
           "account": "a",
           "id": "same",
           "mtime": "2026-10-01T10:00:00.000Z",
           "home": null,
-          "configDir": "/home/p/.claude-a"
+          "configDir": "/home/p/.claude-a",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-a/projects/-home-p-proj/same.jsonl"
         }
       ]
     }

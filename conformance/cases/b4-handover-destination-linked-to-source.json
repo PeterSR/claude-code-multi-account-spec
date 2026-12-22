@@ -1,0 +1,53 @@
+{
+  "id": "b4-handover-destination-linked-to-source",
+  "description": "only the destination has the link",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-p/sess-1.jsonl": {
+      "type": "file",
+      "content": "1\n"
+    },
+    "/home/p/.claude-b/projects": {
+      "type": "symlink",
+      "target": "/home/p/.claude-a/projects"
+    }
+  },
+  "op": {
+    "name": "handover_session",
+    "args": {
+      "id": "sess-1",
+      "from": "a",
+      "to": "b",
+      "overwrite": true
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "DESTINATION_BLOCKED",
+      "path": "/home/p/.claude-b/projects"
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-a/projects/-p/sess-1.jsonl": {
+      "content": "1\n"
+    }
+  }
+}

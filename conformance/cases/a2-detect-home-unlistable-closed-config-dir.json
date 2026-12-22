@@ -48,7 +48,10 @@
             "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
             "CLAUDE_SECURESTORAGE_CONFIG_DIR"
           ]
-        }
+        },
+        "label": "/srv/cc",
+        "projectsDir": "/srv/cc/projects",
+        "overriddenBy": []
       },
       "unavailable": [
         {
@@ -57,7 +60,8 @@
           "kind": "custom",
           "configDir": "/srv/cc",
           "key": "/srv/cc",
-          "state": "unreadable"
+          "state": "unreadable",
+          "label": "/srv/cc"
         }
       ],
       "complete": false,

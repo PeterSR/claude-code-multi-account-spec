@@ -1,0 +1,35 @@
+{
+  "id": "b4-sessions-for-cwd-win32-relative",
+  "description": "a path without a drive is not absolute",
+  "spec": [
+    "B4"
+  ],
+  "platform": "win32",
+  "caseInsensitive": true,
+  "home": "C:\\Users\\p",
+  "cwd": "C:\\Users\\p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "C:\\Users\\p": {
+      "type": "dir"
+    },
+    "C:\\Users\\p\\.claude-work": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "sessions_for",
+    "args": {
+      "name": "work",
+      "cwd": "\\src"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "INVALID_ENTRY",
+      "path": "\\src"
+    }
+  }
+}

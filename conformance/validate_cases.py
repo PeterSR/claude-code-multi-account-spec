@@ -49,6 +49,7 @@ OPS = {
     'adopt': {'name', 'force', 'exemptPids'},
     'activate': {'name', 'force', 'exemptPids'},
     'detect': {'logins'}, 'launch_env': set(), 'apply_env': {'env', 'change'}, 'config_dir_key': {'dir'}, 'account_at': {'dir', 'logins'},
+    'account_of_file': {'path', 'logins', 'detected'}, 'all_sessions': set(),
 }
 # these also take an account in place of a name: detect ('current' or a key) or at (a directory for accountAt)
 TAKES_ACCOUNT = {'login', 'identity', 'usage', 'credentials', 'limits', 'available', 'available_at', 'mark_limited', 'clear_limited', 'live_sessions', 'sessions_for', 'session_of_pid', 'credential_locations'}
@@ -65,14 +66,14 @@ OP_REQUIRED = {
     'limit_from_status_line': {'payload'},
     'limit_from_usage': {'usage'}, 'select_accounts': set(), 'publish_usage': {'login', 'report'}, 'resolve_reference': {'ref'},
     'add_alias': {'ref', 'alias'}, 'rename_alias': {'alias', 'to'}, 'remove_alias': {'alias'}, 'confirm_login': {'ref'},
-    'apply_env': {'env', 'change'}, 'config_dir_key': {'dir'}, 'account_at': {'dir'},
+    'apply_env': {'env', 'change'}, 'config_dir_key': {'dir'}, 'account_at': {'dir'}, 'account_of_file': {'path'}, 'all_sessions': set(),
 }
 WRITE_OPS = {'add_alias', 'rename_alias', 'remove_alias', 'confirm_login', 'create', 'publish_usage', 'move_session', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim'}
 OPTIONS_KEYS = {'trustRepoMarkers', 'ignoreHookEnv', 'ceilingDirs', 'canCreateSymlinks', 'userName'}
 ERROR_CODES = {'CLAUDE_NOT_FOUND', 'CWD_UNAVAILABLE', 'ALIAS_CONFLICT', 'LAST_ALIAS', 'ALIAS_IN_USE', 'REFERENCE_AMBIGUOUS', 'HOME_NOT_MANAGED', 'LOGIN_MISMATCH', 'LOGIN_UNKNOWN', 'DESTINATION_BLOCKED', 'INVALID_SESSION_ID', 'SAME_ACCOUNT', 'SLOT_CONFLICT', 'SLOT_TARGET_INVALID', 'STATE_FILE_INVALID', 'INVALID_ENTRY', 'IO_ERROR',
     'INVALID_NAME', 'RESERVED_NAME', 'ACCOUNT_NOT_FOUND', 'ACCOUNT_UNAVAILABLE', 'ACCOUNT_EXISTS', 'ENV_CONFLICT',
     'MARKER_INVALID', 'CLAIM_CONFLICT', 'SPEC_FILE_INVALID', 'SESSION_LIVE', 'SESSION_EXISTS', 'SLOT_UNSUPPORTED',
-    'SESSION_NOT_FOUND', 'SLOT_STATE', 'LOCK_BUSY', 'SESSION_DIVERGED', 'INVALID_SESSION_REF',
+    'SESSION_NOT_FOUND', 'SOURCE_BLOCKED', 'SLOT_STATE', 'LOCK_BUSY', 'SESSION_DIVERGED', 'INVALID_SESSION_REF',
 }
 WARNING_CODES = {'LISTING_FAILED', 'CONFIG_DIR_MISSING', 'NAME_NOT_USABLE', 'CONFIG_DIR_REDIRECTED', 'ACCOUNT_UNAVAILABLE', 'DEFAULT_UNUSED', 'CWD_UNAVAILABLE', 'MARKER_UNKNOWN', 'LOGIN_MISMATCH', 'LOGIN_UNKNOWN', 'CANDIDATE_UNAVAILABLE', 'ENV_NOT_APPLIED', 'EMPTY_ENV', 'NON_CANONICAL_CONFIG_DIR', 'NOT_A_DIRECTORY', 'MARKER_IGNORED_IN_REPO', 'RESERVED_NAME'}
 ENTRY_TYPES = {'dir', 'file', 'symlink', 'junction', 'fifo', 'device'}

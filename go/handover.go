@@ -27,9 +27,13 @@ type HandoverOptions struct {
 
 // HandoverResult is the result of HandoverSession. Copied lists the files copied and Skipped the
 // links, FIFOs and devices that were not, relative to the config home with "/" separators, sorted.
+// Kept is nil except when somebody added to the old copy of the transcript in the destination while it was replaced, which
+// only happens with FastForward: the full paths of the old transcripts, which stay beside the new ones. Tell the user where
+// they are: lines in them may be missing from the session, and they can be deleted once the user has seen to that.
 type HandoverResult struct {
 	Copied  []string `json:"copied"`
 	Skipped []string `json:"skipped"`
+	Kept    []string `json:"kept,omitempty"`
 }
 
 var sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
@@ -100,6 +104,69 @@ func (w *world) layoutOf(root string) (layout, error) {
 func parentOf(rel string) string {
 	i := strings.LastIndexByte(rel, '/')
 	return rel[:i]
+}
+
+// parentsOf are the directories in the config home that a location is in, outermost first.
+func parentsOf(rel string) []string {
+	if strings.HasPrefix(rel, "projects/") {
+		return []string{"projects", parentOf(rel)}
+	}
+	return []string{parentOf(rel)}
+}
+
+func blockedParent(path string) error {
+	return newError(CodeDestinationBlocked, path, "destination %s is not a plain directory", path)
+}
+
+// behindLink finds a transcript that is only reachable through a link in one config home: the first such link and the
+// path of the transcript, both relative. It only looks, and is for saying why a session is not moved.
+func (w *world) behindLink(root, id string) (link, rel string) {
+	projects := w.relPath(root, "projects")
+	fi, err := w.fs.Lstat(projects)
+	if err != nil {
+		return "", ""
+	}
+	names, _ := w.fs.ReadDir(projects)
+	for _, n := range sorted(names) {
+		folder := "projects/" + n
+		link = "projects"
+		if !fi.Type.IsLink() {
+			link = folder
+			if f, err := w.fs.Lstat(w.relPath(root, folder)); err != nil || !f.Type.IsLink() {
+				continue
+			}
+		}
+		t := transcriptRel(n, id)
+		if f, err := w.fs.Lstat(w.relPath(root, t)); err == nil && f.Type == TypeFile {
+			return link, t
+		}
+	}
+	return "", ""
+}
+
+// sameFile says whether the config homes have one and the same file at rel, whichever links lead to it.
+func (w *world) sameFile(a, b, rel string) bool {
+	x, ea := w.fs.Stat(w.relPath(a, rel))
+	y, eb := w.fs.Stat(w.relPath(b, rel))
+	return ea == nil && eb == nil && x.Same(y)
+}
+
+func isSourceBlocked(err error) bool {
+	e, ok := err.(*Error)
+	return ok && e.Code == CodeSourceBlocked
+}
+
+// notMoved is the error for a session without a transcript to copy in the config home src. dst can be empty.
+func (w *world) notMoved(id, from, src, to, dst string) error {
+	link, rel := w.behindLink(src, id)
+	if link == "" {
+		return newError(CodeSessionNotFound, "", "session %q not found in %q", id, from)
+	}
+	path := w.relPath(src, link)
+	if dst != "" && w.sameFile(src, dst, rel) {
+		return newError(CodeSourceBlocked, path, "%s is a link, and %q already has session %q: both accounts use the same folder, so there is nothing to move", path, to, id)
+	}
+	return newError(CodeSourceBlocked, path, "session %q of %q is behind the link %s, and this library does not move sessions through links", id, from, path)
 }
 
 func transcriptRel(slug, id string) string { return "projects/" + slug + "/" + id + ".jsonl" }
@@ -531,13 +598,15 @@ func (w *world) fastForwardState(id string, sv handoverSurvey) (holds, divergedP
 // the destination (B4). It copies, never moves, and never touches the source.
 //
 // Checks run in this order: the id grammar (INVALID_SESSION_ID), the account gate for from then to,
-// SAME_ACCOUNT, IO_ERROR when it cannot be seen what there is to copy or to replace, SESSION_NOT_FOUND,
+// SAME_ACCOUNT, IO_ERROR when it cannot be seen what there is to copy or to replace, SOURCE_BLOCKED for a session that
+// is only reachable through a link (Path), SESSION_NOT_FOUND,
 // SESSION_LIVE (a live session with this id in from, or an unknown
 // one unless Force) and SESSION_EXISTS (unless Overwrite). Only regular files and directories are
 // copied; everything else is listed in Skipped. Each destination location is built under a
 // temporary name. Then the old ones step aside, as <location>.old.<suffix>, the new ones are renamed in and the old
 // ones are removed. A failure (IO_ERROR) leaves the destination as it was. An old one that cannot be removed stays
-// under that name, and the handover has succeeded.
+// under that name, and the handover has succeeded. So does, with FastForward, an old transcript that somebody has
+// added to meanwhile, and Kept says where it is.
 func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res *HandoverResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
@@ -565,8 +634,10 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 	for _, l := range srcLocs {
 		found = found || l.typ == TypeFile || l.typ == TypeDir
 	}
-	if !found {
-		return nil, newError(CodeSessionNotFound, "", "session %q not found in %q", id, from)
+	if len(sv.src.transcripts(id)) == 0 {
+		if err := w.notMoved(id, from, src, to, dst); !found || isSourceBlocked(err) {
+			return nil, err
+		}
 	}
 	if err := w.notInUse(src, opts.Force, nil, &id); err != nil {
 		return nil, err
@@ -585,13 +656,13 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 	}
 	// a destination parent that is a link (or file) and would receive a location is an error
 	for _, l := range srcLocs {
-		parents := []string{parentOf(l.rel)}
-		if strings.HasPrefix(l.rel, "projects/") {
-			parents = []string{"projects", parentOf(l.rel)}
-		}
-		for _, par := range parents {
+		for _, par := range parentsOf(l.rel) {
 			if sv.dst.blocked[par] {
-				return nil, newError(CodeDestinationBlocked, w.relPath(dst, par), "destination %s is not a plain directory", par)
+				path := w.relPath(dst, par)
+				if slices.ContainsFunc(sv.src.transcripts(id), func(slug string) bool { return w.sameFile(src, dst, transcriptRel(slug, id)) }) {
+					return nil, newError(CodeDestinationBlocked, path, "%s is a link, and %q already has session %q: both accounts use the same folder, so there is nothing to move", path, to, id)
+				}
+				return nil, blockedParent(path)
 			}
 		}
 	}
@@ -642,18 +713,23 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 		}
 		final := w.relPath(dst, l.rel)
 		tmp := final + ".tmp." + w.tempSuffix()
-		if par, ok := w.p.parent(final); ok {
-			if err := w.mkdirAll(par, &createdDirs); err != nil {
+		for _, rel := range parentsOf(l.rel) {
+			par := w.relPath(dst, rel)
+			err := w.mkdirAll(par, &createdDirs)
+			var fi FileInfo
+			if err == nil { // it can be another one than was looked at before
+				fi, err = w.fs.Lstat(par)
+			}
+			if err != nil {
 				cleanup()
 				return nil, ioPath(err, par)
 			}
+			if fi.Type != TypeDir {
+				cleanup()
+				return nil, blockedParent(par)
+			}
 			// two that were not there before can turn out to be one, now that the first is made
-			if slug, ok := strings.CutPrefix(parentOf(l.rel), "projects/"); ok {
-				fi, err := w.fs.Lstat(par)
-				if err != nil {
-					cleanup()
-					return nil, ioPath(err, par)
-				}
+			if slug, ok := strings.CutPrefix(rel, "projects/"); ok {
 				for other, o := range folders {
 					if other != slug && o.Same(fi) {
 						cleanup()
@@ -676,12 +752,7 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 	undo := func(cause error) error {
 		var kept []string
 		for _, s := range slices.Backward(steps) {
-			// never over what somebody has made there in the meantime
-			fi, err := w.lookAt(s.from)
-			if err == nil && fi == nil {
-				err = w.fs.Rename(s.to, s.from)
-			}
-			if (err != nil || fi != nil) && strings.HasPrefix(s.to, s.from+".old.") {
+			if err := w.renameBack(s.to, s.from); err != nil && strings.HasPrefix(s.to, s.from+".old.") {
 				kept = append(kept, s.to)
 			}
 		}
@@ -703,24 +774,22 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 		}
 		steps = append(steps, step{p, aside})
 	}
-	asideCount := len(steps)
-	if !opts.Overwrite { // a transcript can have got more lines since it was compared
-		for i, l := range old {
-			if !isTranscript(l.rel) {
-				continue
-			}
-			p, aside := steps[i].from, steps[i].to
-			copyOf := slices.IndexFunc(stagedAll, func(s staged) bool { return s.rel == l.rel })
-			if l.typ != TypeFile || copyOf < 0 {
-				continue
-			}
-			ok, err := w.isPrefixFile(aside, stagedAll[copyOf].tmp)
-			if err != nil {
-				return nil, undo(ioPath(err, p))
-			}
-			if !ok {
-				return nil, undo(newError(CodeSessionDiverged, p, "%s has changed while the session was copied", p))
-			}
+	asides := slices.Clone(steps)
+	// A transcript can have got more lines since it was compared, so a fast-forward compares each pair again.
+	paired := map[string]bool{} // where the old transcripts are that have a copy
+	for i, l := range old {
+		copyOf := slices.IndexFunc(stagedAll, func(s staged) bool { return s.rel == l.rel })
+		if opts.Overwrite || !isTranscript(l.rel) || l.typ != TypeFile || copyOf < 0 {
+			continue
+		}
+		p, aside := asides[i].from, asides[i].to
+		paired[aside] = true
+		ok, err := w.isPrefixFile(aside, stagedAll[copyOf].tmp)
+		if err != nil {
+			return nil, undo(ioPath(err, p))
+		}
+		if !ok {
+			return nil, undo(newError(CodeSessionDiverged, p, "%s has changed while the session was copied", p))
 		}
 	}
 	for _, s := range stagedAll {
@@ -734,10 +803,18 @@ func HandoverSession(in Inputs, id, from, to string, opts HandoverOptions) (res 
 		}
 		steps = append(steps, step{s.tmp, s.final})
 	}
-	for _, s := range steps[:asideCount] {
+	var kept []string
+	for _, s := range asides {
+		if paired[s.to] { // somebody who has it open can still have added to it
+			if ok, err := w.isPrefixFile(s.to, s.from); err != nil || !ok {
+				kept = append(kept, s.to)
+				continue
+			}
+		}
 		_ = w.removeAll(s.to) // it is out of the way, so what cannot be removed does no harm
 	}
 	sort.Strings(copied)
 	sort.Strings(skipped)
-	return &HandoverResult{Copied: copied, Skipped: skipped}, nil
+	sort.Strings(kept)
+	return &HandoverResult{Copied: copied, Skipped: skipped, Kept: kept}, nil
 }

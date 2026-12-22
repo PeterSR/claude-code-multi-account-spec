@@ -1,0 +1,53 @@
+{
+  "id": "b8-move-source-linked",
+  "description": "and nothing is moved or recorded",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/far/projects/-p/sess-1.jsonl": {
+      "type": "file",
+      "content": "{\"cwd\": \"/p\"}\n"
+    },
+    "/home/p/.claude-a/projects": {
+      "type": "symlink",
+      "target": "/far/projects"
+    }
+  },
+  "op": {
+    "name": "move_session",
+    "args": {
+      "ref": "a:sess-1",
+      "to": "b"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "SOURCE_BLOCKED",
+      "path": "/home/p/.claude-a/projects"
+    }
+  },
+  "expectFs": {
+    "/far/projects/-p/sess-1.jsonl": {
+      "content": "{\"cwd\": \"/p\"}\n"
+    },
+    "/home/p/.claude-b/projects": null,
+    "/home/p/.local": null
+  }
+}

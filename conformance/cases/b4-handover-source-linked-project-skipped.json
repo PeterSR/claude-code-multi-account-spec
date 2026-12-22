@@ -1,6 +1,6 @@
 {
   "id": "b4-handover-source-linked-project-skipped",
-  "description": "a linked source project folder is not read and is reported in skipped",
+  "description": "the rest of a session is not copied when its transcript is behind a link",
   "spec": [
     "B4"
   ],
@@ -43,19 +43,13 @@
     }
   },
   "expect": {
-    "result": {
-      "copied": [
-        "tasks/sess-1/t.json"
-      ],
-      "skipped": [
-        "projects/-x"
-      ]
+    "error": {
+      "code": "SOURCE_BLOCKED",
+      "path": "/home/p/.claude-a/projects/-x"
     }
   },
   "expectFs": {
     "/home/p/.claude-b/projects": null,
-    "/home/p/.claude-b/tasks/sess-1/t.json": {
-      "type": "file"
-    }
+    "/home/p/.claude-b/tasks": null
   }
 }

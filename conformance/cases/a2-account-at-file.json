@@ -46,7 +46,10 @@
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },
-      "state": "missing"
+      "state": "missing",
+      "label": "/srv/f",
+      "projectsDir": "/srv/f/projects",
+      "overriddenBy": []
     }
   }
 }

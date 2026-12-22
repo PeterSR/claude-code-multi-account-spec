@@ -53,21 +53,27 @@
           "id": "two",
           "mtime": "2026-10-03T10:00:00.250Z",
           "home": null,
-          "configDir": "/home/p/.claude-b"
+          "configDir": "/home/p/.claude-b",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-b/projects/-home-p-proj/two.jsonl"
         },
         {
           "account": "default",
           "id": "three",
           "mtime": "2026-10-02T10:00:00.000Z",
           "home": null,
-          "configDir": "/home/p/.claude"
+          "configDir": "/home/p/.claude",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude/projects/-home-p-proj/three.jsonl"
         },
         {
           "account": "a",
           "id": "one",
           "mtime": "2026-10-01T10:00:00.000Z",
           "home": null,
-          "configDir": "/home/p/.claude-a"
+          "configDir": "/home/p/.claude-a",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-a/projects/-home-p-proj/one.jsonl"
         }
       ]
     }

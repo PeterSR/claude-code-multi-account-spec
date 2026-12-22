@@ -62,28 +62,36 @@
           "id": "y1",
           "mtime": "2026-10-01T10:00:00.000Z",
           "home": null,
-          "configDir": "/home/p/.claude-a"
+          "configDir": "/home/p/.claude-a",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-a/projects/-home-p-proj/y1.jsonl"
         },
         {
           "account": "a",
           "id": "z9",
           "mtime": "2026-10-01T10:00:00.000Z",
           "home": null,
-          "configDir": "/home/p/.claude-a"
+          "configDir": "/home/p/.claude-a",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-a/projects/-home-p-proj/z9.jsonl"
         },
         {
           "account": "b",
           "id": "x1",
           "mtime": "2026-10-01T10:00:00.000Z",
           "home": null,
-          "configDir": "/home/p/.claude-b"
+          "configDir": "/home/p/.claude-b",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-b/projects/-home-p-proj/x1.jsonl"
         },
         {
           "account": "z",
           "id": "k",
           "mtime": "2026-10-01T10:00:00.000Z",
           "home": null,
-          "configDir": "/home/p/.claude-z"
+          "configDir": "/home/p/.claude-z",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-z/projects/-home-p-proj/k.jsonl"
         }
       ]
     }

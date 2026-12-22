@@ -91,9 +91,27 @@ func (w *world) configAfter(d EnvDelta) string {
 	return w.ownGlobalConfigPath(DefaultName)
 }
 
+// settings is what a settings.json says about the login.
+type settings struct {
+	env    map[string]string
+	helper bool
+}
+
 // settingsEnv reads the string values of the env object and the apiKeyHelper of a settings.json
-// in the config home cfg. An unparseable file gives nothing.
+// in the config home cfg, once in a call. An unparseable file gives nothing.
 func (w *world) settingsEnv(cfg string) (env map[string]string, helper bool) {
+	s, ok := w.settings[cfg]
+	if !ok {
+		s.env, s.helper = w.readSettings(cfg)
+		if w.settings == nil {
+			w.settings = map[string]settings{}
+		}
+		w.settings[cfg] = s
+	}
+	return s.env, s.helper
+}
+
+func (w *world) readSettings(cfg string) (env map[string]string, helper bool) {
 	env = map[string]string{}
 	if cfg == "" || !w.p.isAbs(cfg) {
 		return env, false
@@ -158,8 +176,9 @@ func (w *world) overriddenBy(cfg string, clear bool) []string {
 	return out
 }
 
-// Env returns the launch delta for an account (B1). It reads where the account is and
-// its settings.json, for what still overrides the login, and does not gate on a named account existing. A name that
+// Env returns the launch delta for an account (B1). It does not check that the account exists: with a mistyped name,
+// Claude Code starts signed out in a new directory. To start an account that exists, use [SelectAccounts] and the
+// LaunchEnv of what it returns. Env reads where the account is and its settings.json, for what still overrides the login. A name that
 // is not found while the home directory cannot be listed is IO_ERROR, since it may be there.
 func Env(in Inputs, name string, opts EnvOptions) (res *EnvResult, err error) {
 	defer func() { err = ioErr(err) }()

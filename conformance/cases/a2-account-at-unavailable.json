@@ -55,7 +55,10 @@
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },
-      "state": "missing"
+      "state": "missing",
+      "label": "work",
+      "projectsDir": "/mnt/work/projects",
+      "overriddenBy": []
     }
   }
 }

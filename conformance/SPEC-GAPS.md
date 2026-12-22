@@ -77,12 +77,18 @@ is sufficient on its own. What is left:
 
 - Not run on Windows or macOS yet: `configDirKey` through a junction (`go/osfs_windows_test.go`), and the stored spelling of a path on
   macOS, which is only tested as a function on Linux.
+- `sessionsFor` and `sessionsForAll` name the project folder after the real path of `cwd` (B4). That was run with Claude Code on Linux only. On
+  macOS the same holds by the same rule for `/tmp`, a link to `/private/tmp`. Case does not matter there or on Windows for finding the
+  folder, except for a path of more than 200 characters, where the hash depends on it: the stored spelling is used. On Windows junctions
+  are followed. Whether Claude Code resolves a drive made with `subst`, or a mapped network drive, is not known.
+- `accountOfFile` and `label` have not run on Windows or macOS, only in cases with those platforms.
+- That Claude Code follows a linked `projects` was run on Linux with 2.1.355, not with a junction on Windows.
+- `kept` (B4) needs a file that changes during the handover, which a case cannot express. Each library has its own test.
 - A file system that fails in the middle of a read, and that no read blocks on a FIFO or writes, is not expressible in a case. The Go
   library has tests for both (`go/setup_test.go`).
 - A custom directory whose path is in decomposed Unicode on Linux is used as given, and so is a `CLAUDE_CONFIG_DIR` in that form
   where both spellings of an account's directory are there: the library reads the raw one. Claude Code normalises
   `CLAUDE_CONFIG_DIR` to NFC, so it works in another directory than the one that is read.
-- A runner that has not been brought up to 0.5 fails the new cases. That holds for TypeScript and Python until they are.
 
 ## Added in v0.4.0
 
@@ -97,6 +103,5 @@ is sufficient on its own. What is left:
 - One project folder under two spellings is only run on the in-memory file system, not on a real macOS or Windows one.
 - That Claude Code passes over `.old.` and `.tmp.` entries beside a session (B4) is not checked for `file-history`, `session-env` and
   `tasks`. Transcripts are files that end in `.jsonl`, and these do not.
-- Somebody else who writes to a session in the destination during a swap (B4) is only covered up to what `lstat` and `rename` allow: a
-  file that is made between the `lstat` of a location and the `rename` to it is replaced, and a line that is written through an open file
-  after the second comparison goes with the old copy. `fastForward` refuses a session that is live there at the start; `overwrite` does not look.
+- Two processes at once, and a file system that changes between two looks, cannot be expressed in a case: the second look under a lock (A3),
+  the moments that remain in the swap (B4), and undoing `adopt` and `activate` (B7). Each library has its own tests for them.

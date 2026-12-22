@@ -48,7 +48,9 @@
           "mtime": "2026-10-06T12:00:00.000Z",
           "account": "default",
           "home": null,
-          "configDir": "/home/p/.claude"
+          "configDir": "/home/p/.claude",
+          "slug": "-home-p",
+          "transcriptPath": "/home/p/.claude/projects/-home-p/0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b.jsonl"
         }
       ]
     }

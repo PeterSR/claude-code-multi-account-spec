@@ -1,0 +1,56 @@
+{
+  "id": "b4-handover-source-linked-first-folder",
+  "description": "of two folders the first is named",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/far/projects/-p/sess-1.jsonl": {
+      "type": "file",
+      "content": "{\"cwd\": \"/p\"}\n"
+    },
+    "/home/p/.claude-a/projects/-b": {
+      "type": "symlink",
+      "target": "/far/projects/-p"
+    },
+    "/home/p/.claude-a/projects/-a": {
+      "type": "symlink",
+      "target": "/far/projects/-p"
+    }
+  },
+  "op": {
+    "name": "handover_session",
+    "args": {
+      "id": "sess-1",
+      "from": "a",
+      "to": "b"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "SOURCE_BLOCKED",
+      "path": "/home/p/.claude-a/projects/-a"
+    }
+  },
+  "expectFs": {
+    "/far/projects/-p/sess-1.jsonl": {
+      "content": "{\"cwd\": \"/p\"}\n"
+    }
+  }
+}

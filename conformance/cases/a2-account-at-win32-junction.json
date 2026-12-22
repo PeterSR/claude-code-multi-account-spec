@@ -55,7 +55,10 @@
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },
-      "state": "ok"
+      "state": "ok",
+      "label": "work",
+      "projectsDir": "D:\\cc\\projects",
+      "overriddenBy": []
     }
   }
 }

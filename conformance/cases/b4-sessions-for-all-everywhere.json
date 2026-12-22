@@ -69,28 +69,36 @@
           "mtime": "2026-10-06T12:00:00.000Z",
           "account": "default",
           "home": null,
-          "configDir": "/home/p/.claude"
+          "configDir": "/home/p/.claude",
+          "slug": "-home-p",
+          "transcriptPath": "/home/p/.claude/projects/-home-p/0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b.jsonl"
         },
         {
           "id": "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b",
           "mtime": "2026-10-06T12:00:00.000Z",
           "account": "h.aaaaaaaaaaaa",
           "home": "h.aaaaaaaaaaaa",
-          "configDir": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+          "configDir": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa",
+          "slug": "-home-p",
+          "transcriptPath": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/projects/-home-p/0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b.jsonl"
         },
         {
           "id": "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b",
           "mtime": "2026-10-06T12:00:00.000Z",
           "account": null,
           "home": null,
-          "configDir": "/home/p/.claude-clientA"
+          "configDir": "/home/p/.claude-clientA",
+          "slug": "-home-p",
+          "transcriptPath": "/home/p/.claude-clientA/projects/-home-p/0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b.jsonl"
         },
         {
           "id": "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b",
           "mtime": "2026-10-06T12:00:00.000Z",
           "account": null,
           "home": null,
-          "configDir": "/srv/cc"
+          "configDir": "/srv/cc",
+          "slug": "-home-p",
+          "transcriptPath": "/srv/cc/projects/-home-p/0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b.jsonl"
         }
       ]
     }
