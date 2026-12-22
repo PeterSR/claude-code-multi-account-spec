@@ -122,8 +122,11 @@ The interface and the rules of 0.5 are fixed. These were seen and left.
 - The Go tests of `unclaim` and `updateSpecFile` during a switch run only with `MULTIACCOUNT_LONG=1`, and no CI job sets it. Run it once before a release.
 - An account whose settings set `CLAUDE_CONFIG_DIR` runs on the credentials in that other directory, while the check of the login and the limits use
   the global config of the account. `CONFIG_DIR_REDIRECTED` is all that says so.
-- A `settings.json` with a wrong type in `permissions` or `model` is ignored by Claude Code as a whole, and still counts here.
-- `CLAUDE_CODE_OAUTH_TOKEN` with only spaces counts here and not in Claude Code.
+- A `settings.json` with a wrong type in `permissions` or `model` is ignored by Claude Code as a whole, and still counts here. With a key or an
+  `apiKeyHelper` in it, that also switches the check of the login off without a word.
+- Claude Code ignores a `settings.json` of more than 2,097,152 bytes. Here it counts up to 64 MiB, with the same effect.
+- `ANTHROPIC_PROFILE` with the name of a profile that does not exist counts here. `claude auth status` shows the login then.
+- JSON nested 12,000 deep is read by Claude Code and not by the Go library. 9,000 is read by both.
 - A value with a NUL character in the `env` of `settings.json` counts here and not in Claude Code.
 - A global config with a byte order mark is read by Claude Code. Here it is one that cannot be read, so a marker gives `LOGIN_UNKNOWN` as a warning.
 - A name that is a relative link to a managed directory counts as `plain`, while the slot follows a relative link.

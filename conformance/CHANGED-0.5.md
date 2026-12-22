@@ -1,6 +1,6 @@
 # Cases changed for 0.5
 
-2943 cases, 1162 of them new. 215 of the 1781 earlier ones changed: 201 of `discover`, `homes`, `locate_session`, `select_accounts` and
+2985 cases, 1204 of them new. 215 of the 1781 earlier ones changed: 201 of `discover`, `homes`, `locate_session`, `select_accounts` and
 `sessions_for_all`, five of `resolve`, four of `env`, and five of `sessions_for` and `handover_session` (all below). None was removed, and seven have a new name. The cases of the other operations still use empty directories as accounts, which shows that an account that is named is not
 checked.
 
@@ -150,6 +150,8 @@ The new tables are in `conformance/gen/gen_v5.py`. A `*` stands for the rest of 
 | A `settings.json` that Claude Code ignores, and one that it reads all the same | `b1-env-settings-helper-*`, `b1-env-settings-env-*`, `b1-env-settings-byte-order-mark*`, `b1-env-settings-utf-16`, `b1-env-settings-invalid-utf-8` |
 | What depends on it | `a4-login-replaced-by-number`, `a4-login-settings-*ignored`, `a2-ref-account-*-by-number`, `a2-ref-account-settings-ignored`, `b5-login-replaced-number`, `b5-login-replaced-ignored`, `a2-detect-settings-number` |
 | The other providers | `b1-env-settings-provider*`, `b1-env-settings-gateway`, `a4-login-replaced-by-provider`, `b1-launch-provider`, `b5-login-replaced-provider`. The four changed cases of `env`, `b1-env-clear-auth-overrides*` and `b1-env-settings-env-key-survives-clear`, have the three new names in `unset` |
+| Blanks | `b1-env-settings-trim-*`, `b1-env-settings-value-*space`, `a4-login-blank-token`, `b5-login-replaced-blank` |
+| `CLAUDE_SECURESTORAGE_CONFIG_DIR` in the settings | `b1-env-settings-credentials-*`, `b1-launch-credentials*`, `*replaced-by-credentials`, `a4-login-credentials-own`, `a2-detect-settings-credentials`, `b5-login-replaced-credentials` |
 | `CONFIG_DIR_REDIRECTED` for a value that is no string | `a2-detect-redirected-*`. It is then written as a code, without a `target` |
 
 ## Account objects and links to projects

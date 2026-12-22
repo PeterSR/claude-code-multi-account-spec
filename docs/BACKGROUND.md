@@ -125,6 +125,9 @@ Verified on 2.1.356 (Linux x86-64, 2026-12-22), with `claude auth status` in an 
 
 - What [A4](REFERENCE.md#reading-settingsjson) says about reading `settings.json`, and that a value in its `env` goes before that of
   the environment.
+- A key or token of only blanks (A4, Trimming) leaves the login in use, one of the characters that are not blanks replaces it. The same
+  for a switch with them around it. A helper of only blanks replaces the login.
+- `CLAUDE_SECURESTORAGE_CONFIG_DIR` in the settings: which credentials are read, with three directories signed in.
 - The six `CLAUDE_CODE_USE_*` of A1, each from the environment and from the settings, on and off, and with a login there. The program was
   searched for others: `CLAUDE_CODE_USE_GATEWAY` and `CLAUDE_CODE_USE_GATEWAY_AUTH` alone, or with `ANTHROPIC_BASE_URL`, leave the login
   in use.

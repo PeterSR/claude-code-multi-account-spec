@@ -405,11 +405,13 @@ func (w *world) label(name, dir string) string {
 func (w *world) projectsDir(configDir string) string { return w.key(w.p.join(configDir, "projects")) }
 
 // stillOverriddenBy is what replaces the login of an account that is started with its launchEnv, nil without logins.
+// That unsets CLAUDE_SECURESTORAGE_CONFIG_DIR, but not where the settings have it.
 func (w *world) stillOverriddenBy(configDir string) []string {
 	if w.noLogins {
 		return nil
 	}
-	return slices.DeleteFunc(w.overriddenBy(configDir, false), func(k string) bool { return k == EnvSecureStorageConfigDir })
+	moved, _ := w.settingsMoveCredentials(configDir)
+	return slices.DeleteFunc(w.overriddenBy(configDir, false), func(k string) bool { return k == EnvSecureStorageConfigDir && !moved })
 }
 
 func (w *world) loginUnlessLeftOut(gc string) *Login {

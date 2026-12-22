@@ -84,14 +84,15 @@ equal. An unknown login equals nothing. The **login key** is `<accountUuid>.<org
 
 **Something can replace the login**, and then somebody else pays:
 
-- a variable that is not empty: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_PROFILE`;
+- a variable that holds more than [blanks](docs/REFERENCE.md#reading-settingsjson): `CLAUDE_CODE_OAUTH_TOKEN`,
+  `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_PROFILE`;
 - `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_USE_ANTHROPIC_AWS`,
   `CLAUDE_CODE_USE_MANTLE` or `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD` with the value `1`, `true`, `yes` or `on`, in upper or
   lower case;
-- one of these in the object `env` of `settings.json` in the config directory, or a setting `apiKeyHelper` there that is a text
-  and not empty. Values in that `env` are read as the text that JavaScript makes of them, so `true` and the number `1` count too.
-  They go before the variables of the process. A file that Claude Code ignores replaces nothing: see [A4 in the
-  reference](docs/REFERENCE.md#reading-settingsjson).
+- one of these in the object `env` of `settings.json` in the config directory, a setting `apiKeyHelper` there that is a text and
+  not empty, or a `CLAUDE_SECURESTORAGE_CONFIG_DIR` in that `env` that leads to another directory. Values in that `env` are read
+  as the text that JavaScript makes of them, so `true` and the number `1` count too. They go before the variables of the process.
+  A file that Claude Code ignores replaces nothing: see [A4 in the reference](docs/REFERENCE.md#reading-settingsjson).
 
 When that `env` sets `CLAUDE_CONFIG_DIR`, Claude Code keeps the sessions of this account in that other directory. Do not follow
 it, but warn.

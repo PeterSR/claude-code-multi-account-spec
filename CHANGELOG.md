@@ -33,6 +33,8 @@ Ids such as A2 and B1 are sections of the [reference](docs/REFERENCE.md). In ent
   config there, no longer its config dir.
 - A2: `default` is refused as a new name also when the list of reserved names does not hold it.
 - A4: the order of `warnings`.
+- A1, A4: a key or token of only blanks replaces no login. Which characters are blanks is fixed. `CLAUDE_SECURESTORAGE_CONFIG_DIR` in
+  the settings of an account replaces its login when it leads to another directory, and is then in every `overriddenBy`.
 - A1, A4, B1: `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_CODE_USE_MANTLE` and `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD` replace the login too.
   `overriddenBy` lists them and `clearAuthOverrides` unsets them.
 - A4: breaking: `settings.json` is read as Claude Code reads it, which `overriddenBy`, the check of the login, references by login and

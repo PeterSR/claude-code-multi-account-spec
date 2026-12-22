@@ -298,6 +298,8 @@ given value, key order irrelevant). Paths not listed are not checked, except for
   replaced by U+FFFD. The file is ignored as a whole when it is no JSON object, has an `env` that is no object or an `apiKeyHelper` that is no string (`null` is
   neither). The **text** of a value `v` in `env`: a string as it is; `true`, `false` and `null` as those words; a number `1` when it equals 1, else any
   text that is not empty and no word for yes; a list the texts of its entries joined by `,`, where an entry `null` is empty; an object not empty.
+- **Blanks** are U+0009 to U+000D, U+0020, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF. **Trimmed** in `overriddenBy` means
+  without them at both ends.
 - **Time**: instants are compared as instants. `now` is only whole seconds. When this suite writes
   a time it uses `YYYY-MM-DDTHH:MM:SSZ`, except `usage.fetchedAt` and `credentials.expiresAt`, which are
   `YYYY-MM-DDTHH:MM:SS.mmmZ`. An **RFC 3339 instant** (B5 `until`) matches
@@ -546,7 +548,7 @@ Unavailable: {"name", "label", "home", "kind", "configDir", "state": "dangling"|
 `label` is `name`, or without one `normalize(configDir)` with `home` at its start written as `~` (compared with `fold` when
 `caseInsensitive`, and only up to a separator or the end). In `current` and `default` it is that of their entry in `accounts` or
 `unavailable`. `projectsDir` is `config_dir_key(join(configDir, "projects"))`. `overriddenBy` is that of `env` below for this `configDir`,
-without `CLAUDE_SECURESTORAGE_CONFIG_DIR`, and null exactly when `logins` is false.
+without `CLAUDE_SECURESTORAGE_CONFIG_DIR` unless that comes from the settings (the same in `launch_env`), and null exactly when `logins` is false.
 
 `default` is what `current` would be without `CLAUDE_CONFIG_DIR`, and `current` itself when that means `~/.claude` outside a managed slot.
 `unset` is sorted bytewise. `configDir` and the `CLAUDE_CONFIG_DIR` of `launchEnv` in `current` are the variable's value as given. It
@@ -654,10 +656,11 @@ and `ANTHROPIC_PROFILE`. `unset` is sorted bytewise ascending, no
 duplicates. `INVALID_NAME` for a bad name. `overriddenBy`: the following, in this fixed order, those that
 apply: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
 `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_CODE_USE_MANTLE`, `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD`, `ANTHROPIC_PROFILE`
-(each if its value in `env` is non-empty, for the six `USE_*` truthy, i.e. trimmed lower-case
+(each if its value in `env` is non-empty when trimmed (section 4), for the six `USE_*` truthy, i.e. trimmed lower-case
 `1`, `true`, `yes` or `on`, and the variable is not cleared. When `env` in `<config home>/settings.json` has the variable, only the text (section 4) of
 the value there counts, whatever `env` has, and clearing does not remove it), then
-`CLAUDE_SECURESTORAGE_CONFIG_DIR` (if present in `env`, even empty), `CLAUDE_CODE_CUSTOM_OAUTH_URL`
+`CLAUDE_SECURESTORAGE_CONFIG_DIR` (if present in `env`, even empty. When `env` in `settings.json` has it, only its text `t` there counts: empty stands for
+`join(home, ".claude")`, only blanks is as if it is not there, and else it is listed when `t` is relative or its key is not that of the config home), `CLAUDE_CODE_CUSTOM_OAUTH_URL`
 (if non-empty in `env`), `apiKeyHelper` (if `<config home>/settings.json` is not ignored and is a JSON object
 whose `apiKeyHelper` is a non-empty string). Each name at most once.
 
