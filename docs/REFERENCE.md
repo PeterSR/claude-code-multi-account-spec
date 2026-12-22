@@ -2551,8 +2551,8 @@ The slot is for users who want plain `claude` (and anything else that assumes `~
 | `broken` | Anything else: `~/.claude` a file or a link to somewhere else, a missing or dangling account dir, a missing `~/.claude.json` link or one pointing elsewhere, a `.claude.json` in the account that is itself a link or not a file (a chain), or `.credentials.json` in the account being a link |
 | `unsupported` | The login would not follow the link: `platform` is `darwin` (keychain), or Windows with Credential Manager in use (A1), or Windows where the process cannot create file symlinks |
 
-The Windows path of this block (junctions, remove-then-create, the symlink probe) is specified but has not been run on a real
-Windows host.
+The Windows path of this block (junctions, remove-then-create) is run on a real Windows machine by the tests of the libraries, but
+not yet with Claude Code signed in.
 
 - The slot operations work on `~/.claude` as the home path spells it, so a home path in decomposed Unicode on Linux is not
   supported for them (A1).

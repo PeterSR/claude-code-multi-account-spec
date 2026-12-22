@@ -119,8 +119,8 @@ If you only want to use several accounts yourself, take
 Version 0.5.0 is a draft. Names and behaviour can still change between minor versions. [SPEC.md, section
 12](SPEC.md#12-versioning) says how.
 
-It has been run for real only on Linux. macOS and Windows are simulated in the tests, and nobody has signed in to Claude Code
-there with these libraries. The three libraries pass the same 2,985 test cases. Some functions read files of Claude Code
+It is used for real on Linux. The tests also run on macOS and Windows machines, but nobody has signed in to Claude Code there with
+these libraries. The three libraries pass the same 2,985 test cases. Some functions read files of Claude Code
 that are not documented, so a new version of it can break them.
 [BACKGROUND.md](docs/BACKGROUND.md#claude-code-behaviour-the-spec-relies-on) lists which, and the versions that were checked.
 

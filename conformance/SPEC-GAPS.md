@@ -135,6 +135,8 @@ The interface and the rules of 0.5 are fixed. These were seen and left.
 - A lone surrogate in the `target` of `CONFIG_DIR_REDIRECTED` is U+FFFD in Go and stays one in the others.
 - An argument of a type that the signatures do not allow can give a plain error of the language, not one of the library.
 
+- On macOS, a name that follows `~/.claude` was `unreadable` once, at the moment another link was renamed over `~/.claude`. Which error
+  the system gave is not known. Only a lookup was affected.
 - `credentialLocations` gives the account's own places also when its settings move the credentials with `CLAUDE_SECURESTORAGE_CONFIG_DIR`.
 - On macOS, the account's own directory in another spelling in `CLAUDE_SECURESTORAGE_CONFIG_DIR` may be another login. Here it counts as the same.
 - A writer on `default` in the middle of an `adopt` can get a passing error: `confirmLogin` says `LOGIN_UNKNOWN`, `markLimited`
