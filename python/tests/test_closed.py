@@ -168,6 +168,7 @@ def test_an_unrelated_closed_folder_is_passed_over_and_named(tmp_path: Path) -> 
     assert result.copied == ["projects/P1/s-1.jsonl"] and result.skipped == ["projects/P2"]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX links")
 def test_a_loop_is_not_missing(tmp_path: Path) -> None:
     inp = machine(tmp_path, {".claude-a/projects/P1" + X: "1", ".claude": "->.claude-x", ".claude-x": "->.claude", ".claude.json": "{}"})
     projects = f"{inp.home}/.claude/projects"

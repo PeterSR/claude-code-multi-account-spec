@@ -109,10 +109,11 @@ def _temp(path: str) -> str:
 
 def _probe_links(ctx: Context) -> None:
     """Prove that both link kinds can be created in `home` before anything is moved."""
-    for kind in ("file", "dir"):
+    # Python makes a junction only to a directory that exists
+    for kind, target in (("file", ctx.P.join(ctx.home, ".claude-slot-probe-target")), ("dir", ctx.home)):
         probe = _temp(ctx.P.join(ctx.home, ".claude-slot-probe"))
         try:
-            ctx.fs.symlink(ctx.P.join(ctx.home, ".claude-slot-probe-target"), probe, kind)
+            ctx.fs.symlink(target, probe, kind)
         except FsError as e:
             code = E.SLOT_UNSUPPORTED if ctx.inp.platform == "win32" else E.IO_ERROR
             path = None if code == E.SLOT_UNSUPPORTED else e.path
