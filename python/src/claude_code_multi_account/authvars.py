@@ -57,7 +57,8 @@ def _decoded(data: bytes) -> bytes:
     """A `settings.json` as Claude Code decodes it: UTF-16LE or UTF-8 by its byte order mark, and with a replacement
     for what is not valid. Gives UTF-8."""
     if data.startswith(b"\xff\xfe"):
-        return data[2:].decode("utf-16-le", "replace").encode("utf-8")
+        units = data[2 : len(data) // 2 * 2]  # Claude Code drops an odd last byte
+        return units.decode("utf-16-le", "replace").encode("utf-8")
     return data.removeprefix(b"\xef\xbb\xbf").decode("utf-8", "replace").encode("utf-8")
 
 

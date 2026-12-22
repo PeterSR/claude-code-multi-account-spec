@@ -74,7 +74,11 @@ def slot_in(ctx: Context) -> SlotState:
         except FsError as e:
             if e.code not in _MISSING:
                 return SlotState("broken")
-        if ctx.lstat_type(P.join(target, ".credentials.json")) in (SYMLINK, JUNCTION):
+        try:
+            credentials = ctx.lstat_type(P.join(target, ".credentials.json"))
+        except FsError:  # one that cannot be looked at is not known to be a link
+            credentials = None
+        if credentials in (SYMLINK, JUNCTION):
             return SlotState("broken")
     except FsError:
         return SlotState("broken")

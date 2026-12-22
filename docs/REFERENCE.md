@@ -1063,8 +1063,8 @@ same whichever name is used.
   - It runs under the file safety rules, starts from `{"version": 1}` when there is no file, preserves unknown keys, and returns
     the new object.
   - It refuses with `SPEC_FILE_INVALID` if the existing file is invalid, and with `INVALID_ENTRY` if the merged object would be
-    invalid by the rules above (a bad `version`, `priority` or `directories` entry, too deep, a non-object patch); in both cases
-    nothing is written.
+    invalid by the rules above (a bad `version`, `priority` or `directories` entry, too deep, a non-object patch) or the patch
+    holds what JSON cannot (NaN, infinity, a value that holds itself); in all these cases nothing is written.
   - It never writes something `specFile` would then reject.
 - `claim(name, dir)` adds a directory to the account's `directories`.
   - `dir` is an absolute path or starts with `~/` (anything else is `INVALID_ENTRY`); it is lexically normalised.
@@ -1174,6 +1174,9 @@ A file that the spec reads as JSON, its own or Claude Code's, is read up to 64 M
 - A longer one counts as a file that is not valid JSON, by every rule that exists for such a file.
 - No operation writes a longer spec file: `updateSpecFile` and `claim` refuse with `INVALID_ENTRY` where they would.
 - Transcripts are not affected.
+
+No operation writes NaN or infinity. A number of an existing file that a double does not hold, such as `1e999`, is written back
+as it was, or the write is refused with the code of an invalid file.
 
 #### File system errors
 
@@ -1542,7 +1545,7 @@ A value in `env` that is no string counts as the text that JavaScript makes of i
 - Some other settings with a wrong type have the same effect in Claude Code, `permissions` and `model` for example. This spec
   does not follow those.
 - One byte order mark at the start is dropped. With that of UTF-16LE (`FF FE`) the file is UTF-16LE, else it is UTF-8. A byte
-  that is not valid is replaced and is no error. This is only for this file.
+  that is not valid is replaced and is no error. In UTF-16LE an odd last byte is dropped. This is only for this file.
 
 ### Error and warning codes
 

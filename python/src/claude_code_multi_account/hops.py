@@ -146,7 +146,7 @@ def _write_hop(ctx: Context, inp: Inputs, hop: dict[str, Any], at: str) -> None:
     state = os_dirs(inp).state
     hops = ctx.P.join(state, "hops")
     mkdir_state(ctx, hops, state, hops)
-    data = (json.dumps(hop, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
+    data = (json.dumps(hop, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8", "backslashreplace")
     stamp = at.replace("-", "").replace(":", "")
     n = 1
     while True:

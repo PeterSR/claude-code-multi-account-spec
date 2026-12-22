@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json
+import copy
 from collections.abc import Callable
 from typing import Any
 
@@ -49,12 +49,12 @@ def merge_spec(
         raise _invalid(path)
     existed = sf.kind == "ok"
     data: dict[str, Any] = dict(sf.data) if sf.data is not None else {"version": 1}
-    new = change(json.loads(json.dumps(data)), existed)
+    new = change(copy.deepcopy(data), existed)
     if new is None:
         return data
     if not ctx.valid_spec_data(new):
         raise MultiAccountError(E.INVALID_ENTRY, "result is not a valid spec file")
-    encoded = json.dumps(new, indent=2).encode("utf-8")
+    encoded = jsonio.dumps(new, indent=2).encode("utf-8")
     if len(encoded) > jsonio.MAX_JSON_BYTES:  # it would not be read again
         raise MultiAccountError(E.INVALID_ENTRY, "the result is not a valid spec file")
     write_file_atomic(ctx.fs, ctx.P, path, encoded)
@@ -69,9 +69,13 @@ def update_spec_file(inp: Inputs, name: str, patch: dict[str, Any]) -> dict[str,
         entry = ctx.gate(name)
         if not isinstance(patch, dict):
             raise MultiAccountError(E.INVALID_ENTRY, "patch must be an object")
+        try:  # a copy that holds only what JSON holds
+            values = jsonio.parse_json(jsonio.dumps(patch).encode("utf-8"))
+        except ValueError as e:
+            raise MultiAccountError(E.INVALID_ENTRY, "the patch holds what is not JSON") from e
 
         def change(data: dict[str, Any], existed: bool) -> dict[str, Any] | None:
-            for k, v in patch.items():
+            for k, v in values.items():
                 if v is None:
                     data.pop(k, None)
                 else:

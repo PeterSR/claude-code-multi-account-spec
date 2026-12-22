@@ -125,9 +125,22 @@ The interface and the rules of 0.5 are fixed. These were seen and left.
 
 **The rest:**
 
+- The message of `CONFIG_DIR_REDIRECTED` differs: Go names the directory and the other libraries do not. The `target` is the same.
+- A number such as `1e999` in a limits file: Go and Python write it back, TypeScript may refuse the write.
+- `availableAt` for an `until` that is past the year 9999 in UTC: Go and Python give a year of five digits; not compared with
+  TypeScript.
+- TypeScript: `markLimited` with `reason: undefined` compiles and is `INVALID_ENTRY`.
+- Under fault injection the libraries can differ: `lstat` failing on the file that `create` or `markLimited` writes or on the
+  directory a move goes to, and a name that is gone just before `removeAlias` or `renameAlias` unlinks it.
+- `settings.json` nested very deep: at 20,000 levels the Go library ignores it while Claude Code and the others use it.
+- A lone surrogate in the `target` of `CONFIG_DIR_REDIRECTED` is U+FFFD in Go and stays one in the others.
+- An argument of a type that the signatures do not allow can give a plain error of the language, not one of the library.
+
 - `credentialLocations` gives the account's own places also when its settings move the credentials with `CLAUDE_SECURESTORAGE_CONFIG_DIR`.
 - On macOS, the account's own directory in another spelling in `CLAUDE_SECURESTORAGE_CONFIG_DIR` may be another login. Here it counts as the same.
-- `confirmLogin` of `default` in the middle of an `adopt` can say `LOGIN_UNKNOWN`. Nothing is changed, and the next call is right.
+- A writer on `default` in the middle of an `adopt` can get a passing error: `confirmLogin` says `LOGIN_UNKNOWN`, `markLimited`
+  says `STATE_FILE_INVALID`. Nothing is changed, and the next call is right.
+- Claims of one directory by several accounts at the same instant can all succeed, since each takes the lock of its own file.
 - A takeover of a stale lock that was itself killed, or stood still for more than 10 seconds, leaves the race that it is there to prevent.
 - `detect` makes about twice as many file system calls as there are different ones, since each part looks for itself.
 - A plan can succeed where the move fails with `IO_ERROR`: when a directory inside `<id>/` of the source cannot be listed. The move changes nothing

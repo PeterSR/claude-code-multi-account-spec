@@ -101,7 +101,7 @@ class _OsFile:
             raise
 
     def close(self) -> None:
-        os.close(self.fd)
+        _call(self.path, lambda: os.close(self.fd), "close")
 
 
 class OsFs:
@@ -194,10 +194,10 @@ class OsFs:
                 n = _call(path, lambda: os.write(fd, view))
                 view = view[n:]
             if hasattr(os, "fchmod"):
-                os.fchmod(fd, mode)
-            os.fsync(fd)
+                _call(path, lambda: os.fchmod(fd, mode), "chmod")
+            _call(path, lambda: os.fsync(fd), "fsync")
         finally:
-            os.close(fd)
+            _call(path, lambda: os.close(fd), "close")
 
     def rename(self, src: str, dst: str) -> None:
         _call(src, lambda: os.replace(src, dst), "rename")  # replace semantics on every OS (os.rename fails on Windows)
