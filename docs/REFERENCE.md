@@ -23,6 +23,8 @@ does not repeat all of it. Where the two disagree, SPEC.md is right.
   reference, then `ACCOUNT_NOT_FOUND`, `ACCOUNT_UNAVAILABLE`, `ALIAS_CONFLICT` or `REFERENCE_AMBIGUOUS` when the reference does
   not lead to an account with the state `ok`. `default` is always present.
 - **Errors** are given as codes. [One table](#error-and-warning-codes) has them all.
+- **The label under a heading**, such as *Stable*, says how much a section can still change:
+  [SPEC.md, 12](../SPEC.md#12-versioning). A5 has no rules and no label.
 - The libraries do no network I/O.
 - MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
@@ -98,6 +100,8 @@ does not repeat all of it. Where the two disagree, SPEC.md is right.
 | OS config and state directories (B1) | `<OS dir>/claude-code-multi-account` |
 
 ## A1. Model
+
+*Stable*
 
 The terms, the kinds of account and the rule for the global config are in [SPEC.md, 1](../SPEC.md#1-terms). This section adds what
 the libraries need beyond that.
@@ -255,6 +259,8 @@ directory, and its global config where it was.
   scope for `overriddenBy`.
 
 ## A2. Storage
+
+*Stable. Provisional: `detect` and its account objects, and alias files on macOS*
 
 Where accounts are, which ones are listed, managed accounts and references are in [SPEC.md, 2](../SPEC.md#2-where-accounts-are).
 How an account is started is in [SPEC.md, 3](../SPEC.md#3-starting-claude-code-as-an-account).
@@ -1005,6 +1011,8 @@ Details:
 
 ## A3. The account's spec file
 
+*Stable*
+
 [SPEC.md, 7](../SPEC.md#7-the-formats) has the file, its keys, and what makes it invalid. [SPEC.md,
 6](../SPEC.md#6-reading-shared-files) has the rules for every JSON file. This section adds the errors and the operations.
 `default` MAY have a spec file too, at `~/.claude/.claude-code-multi-account.json`.
@@ -1185,6 +1193,8 @@ goes.
 - An entry that is missing or is no link is passed over.
 
 ## A4. Addressing
+
+*Stable*
 
 The steps, the markers and the claims are in [SPEC.md, 4](../SPEC.md#4-which-account-applies). This section adds the inputs, the
 result and the codes.
@@ -1597,6 +1607,8 @@ This section is in [BACKGROUND.md](BACKGROUND.md#why-this-and-not-the-alternativ
 
 ## A6. Session references
 
+*Stable*
+
 [SPEC.md, 2](../SPEC.md#2-where-accounts-are) has the form `<account>:<session id>` and the grammar of the id, which is that of
 B4. An example is `personal:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10`. `<account>` is a reference of A2.
 
@@ -1618,6 +1630,8 @@ None is `SOURCE_BLOCKED` when one has it behind a link, else `SESSION_NOT_FOUND`
 - A reference is never used as a file name, because `:` is not allowed in Windows file names.
 
 ## B1. Env and paths
+
+*Stable. Provisional: `launchEnv()`*
 
 What to change in the environment is in [SPEC.md, 3](../SPEC.md#3-starting-claude-code-as-an-account).
 
@@ -1829,6 +1843,8 @@ NFC.
 
 ## B2. Logins, identity and usage
 
+*Stable. Provisional: usage and what a status line gives*
+
 What a login is, when it is known and when two are the same is in [SPEC.md, 1](../SPEC.md#1-terms). When to store it is in
 [SPEC.md, 5](../SPEC.md#5-what-to-store-about-an-account).
 
@@ -1958,6 +1974,8 @@ accessToken, expiresAt, expired, scopes, subscriptionType, rateLimitTier}` from 
 
 ## B3. Live sessions
 
+*Provisional*
+
 `liveSessions(name)` reads `<config home>/sessions/<pid>.json`.
 
 - Only canonical file names count: `^[1-9][0-9]{0,9}\.json$` with ASCII digits (so `String(pid)` equals the stem; `0123.json` and
@@ -2032,6 +2050,8 @@ a gated storage backend may keep records outside `sessions/`.
 So B3 is best effort: it can prove that a session is live, not that none is.
 
 ## B4. Session handover
+
+*Provisional*
 
 `handoverSession(id, from, to, {overwrite, force, fastForward})` copies a conversation so `claude --resume <id>` works under
 another account.
@@ -2347,6 +2367,8 @@ thinking blocks from another org cannot be reused; whether it does depends on th
 
 ## B5. Availability state
 
+*Provisional*
+
 Whose limit it is, the file and the merge are in [SPEC.md, 7](../SPEC.md#7-the-formats). This section adds the operations.
 
 ### The limits file
@@ -2453,6 +2475,8 @@ Every function here takes an account name and finds the file through it, so a ca
 
 ## B6. Pools and ordered candidates
 
+*Provisional*
+
 What a pool is, who is in it and in which order is in [SPEC.md, 7](../SPEC.md#7-the-formats).
 
 An account joins a pool with `"pool": "<pool>"` and optional `"priority": <int>` (default 0) in its
@@ -2499,6 +2523,8 @@ Candidates are references, given back as they were given.
 - Pools are kept as they are.
 
 ## B7. Active slot (platform-gated)
+
+*Stable on Linux. Provisional on Windows. Unsupported on macOS*
 
 What the slot is and what every tool does with one is in [SPEC.md, 9](../SPEC.md#9-the-active-slot).
 
@@ -2616,6 +2642,8 @@ It is repaired by hand, before `claude` is started again. Leftover `.claude.tmp.
 
 ## B8. Hops between accounts
 
+*Provisional*
+
 A hop moves a conversation from one account to another so that it continues there with its full context: B4 copies it, and `claude
 --resume <id> --allow-account-switch` runs it on the new login with the same id.
 
@@ -2727,6 +2755,8 @@ Hops that start a new session instead (`--fork-session`, or a fresh session told
 yet; their new id is not known until Claude Code runs.
 
 ## B9. Sharing between accounts
+
+*Stable*
 
 What a tool MUST NOT share is in [SPEC.md, 10](../SPEC.md#10-what-a-tool-must-never-do).
 

@@ -11,7 +11,8 @@ It is for anybody who builds such a tool, in any language, with or without our l
 the exact behaviour of our Go, TypeScript and Python libraries. When the two disagree, this document is right. The
 [background](docs/BACKGROUND.md) says why it is like this, and which behaviour of Claude Code it relies on.
 
-The words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
+The words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. The label under a heading says how much the section can still
+change (section 12).
 
 **One account.** This is the usual machine. Nothing has to be set up.
 
@@ -39,6 +40,8 @@ The words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 | moves a session to another account | 7, 10, and B4 and B8 in the reference |
 
 ## 1. Terms
+
+*Stable*
 
 | Term | Meaning |
 |---|---|
@@ -98,6 +101,8 @@ When that `env` sets `CLAUDE_CONFIG_DIR`, Claude Code keeps the sessions of this
 it, but warn.
 
 ## 2. Where accounts are
+
+*Stable. Provisional: names on macOS*
 
 **Look at the entries of the home directory.** `~/.claude` is the account `default`. A directory `~/.claude-<name>`, or a link to
 a directory, is the account `<name>`. There is no registry.
@@ -231,6 +236,8 @@ look, and not that the account does not exist. A reference by login is an error,
 
 ## 3. Starting Claude Code as an account
 
+*Stable*
+
 Change the environment of the new process like this. For an account that `~/.claude` leads to, see the
 [table in section 2](#what-is-at-claude) first.
 
@@ -266,6 +273,8 @@ Never replace the path of a plain account by its real path. When it has several 
 variables. For NFC an implementation MUST bring its own tables of Unicode 16.0, since those of the language can be older. 
 
 ## 4. Which account applies
+
+*Stable*
 
 A tool that starts Claude Code in a directory, or shows the account there, goes through these steps. The first one that has an
 answer decides. **An error is an answer too.** Never go on to the next step or to `default` after one.
@@ -365,6 +374,8 @@ see section 9. When some account is not usable, warn: its claims could not be re
 
 ## 5. What to store about an account
 
+*Stable*
+
 | Store | For |
 |---|---|
 | The id of a managed account, or the name of a plain one | Something that belongs to the directory, such as sessions. Keep the name beside an id, to show it |
@@ -380,6 +391,8 @@ see section 9. When some account is not usable, warn: its claims could not be re
 - The two ids identify a person. A tool SHOULD NOT send them where the user would not expect it.
 
 ## 6. Reading shared files
+
+*Stable*
 
 | File | Where | Section |
 |---|---|---|
@@ -411,6 +424,8 @@ What to do with a file that is not valid:
 A file that is missing is empty and no error.
 
 ## 7. The formats
+
+*Stable: the spec file. Provisional: pools, limits, usage reports, hop records*
 
 ### The spec file
 
@@ -525,6 +540,8 @@ A hop is a session that was copied from one account to another to go on there. T
 
 ## 8. Writing shared files
 
+*Stable*
+
 Two tools can write at the same time. So write the spec file and the limits in this way:
 
 1. **Take the lock.** Make the directory `<file>.lock`. When it is there already, somebody else has the lock. A tool MAY try
@@ -568,6 +585,8 @@ its name is taken, use the next number.
 
 ## 9. The active slot
 
+*Stable on Linux. Provisional on Windows. Unsupported on macOS*
+
 Some tools let plain `claude` follow a switch. `~/.claude` is then not a directory but a link, and `~/.claude.json` is one too:
 
 ```
@@ -609,6 +628,8 @@ Turning a real `~/.claude` into a managed slot moves the user's data. Follow B7 
 
 ## 10. What a tool must never do
 
+*Stable*
+
 - It MUST NOT copy or rewrite credentials to switch accounts.
 - It MUST NOT refresh a token. That signs Claude Code out. Run `claude` under the account to get a new one.
 - It MUST NOT start Claude Code after an error of section 4. It would run on the wrong login without a word.
@@ -622,9 +643,33 @@ Turning a real `~/.claude` into a managed slot moves the user's data. Follow B7 
 
 ## 11. Conforming
 
+*Stable*
+
 A tool conforms when everything it does with accounts follows this document. There are no levels. It need not do everything here:
 one that never writes needs no locks. When it meets something that it does not support, such as a pool, it says so and does not
 guess.
 
 The shared [cases](conformance/FORMAT.md) hold the same rules as data. They also check results and error codes of the libraries,
 which the reference defines.
+
+## 12. Versioning
+
+| Label | Meaning |
+|---|---|
+| Stable | From 1.0, only a new major version changes it in a breaking way |
+| Provisional | A minor version can still break it |
+| Unsupported | It does not work on that system |
+
+**Breaking** is:
+
+- removing or renaming a name, a file, an environment variable, or an operation, result field or error code of the libraries;
+- another result for the same input;
+- reading a file of an earlier version in another way.
+
+**Not breaking** is a new operation, a new optional key in a file or field in a result, and a new error or warning code. So a
+caller ignores result fields and warnings that it does not know, and treats an error code that it does not know as an error.
+
+A tool does not read a file with a `version` that it does not know (section 6). So the version of a file is raised only when an older
+reader would get the file wrong. A new optional key does not raise it.
+
+Every entry in the [changelog](CHANGELOG.md) says Breaking, New or Fix, and names its section.
