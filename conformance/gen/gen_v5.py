@@ -743,6 +743,8 @@ detect('home-unlistable-homes', 'managed homes by their ids, since their names a
 detect('home-unlistable-nothing', 'nothing found, and that does not mean that there is nothing', {**plain('work', LG2), **UNLISTED}, err('IO_ERROR', wl()))
 detect('home-unlistable-closed-default', 'default is there and cannot be looked into', {**UNLISTED, wl('.claude'): D(unreadable=True)}, [], entry('default'), [gone('default', 'unreadable')],
        warnings=['LISTING_FAILED'], complete=False)
+detect('home-unlistable-closed-config-dir', 'this runs on a directory that is there and cannot be looked into', {**UNLISTED, '/srv/cc': D(unreadable=True)}, [], entry(dir='/srv/cc'),
+       [gone(None, 'unreadable', dir='/srv/cc')], warnings=['LISTING_FAILED'], env={'CLAUDE_CONFIG_DIR': '/srv/cc'})
 detect('home-closed-config-dir', 'a home directory that cannot even be entered', {wl(): D(unreadable=True), '/srv/cc/.claude.json': gconf(LG2)}, [entry(None, LG2, dir='/srv/cc')],
        unavailable=[gone('default', 'unreadable')], warnings=['LISTING_FAILED', 'LISTING_FAILED'], env={'CLAUDE_CONFIG_DIR': '/srv/cc'})
 detect('home-closed-config-dir-inside', 'a CLAUDE_CONFIG_DIR inside it says as little', {wl(): D(unreadable=True)}, err('IO_ERROR', wl()), env={'CLAUDE_CONFIG_DIR': wl('.claude-work')})

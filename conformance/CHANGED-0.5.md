@@ -1,6 +1,6 @@
 # Cases changed for 0.5
 
-2195 cases, 414 of them new. 199 of the 1781 earlier ones changed: 196 of `discover`, `homes`, `locate_session`, `select_accounts` and
+2196 cases, 415 of them new. 199 of the 1781 earlier ones changed: 196 of `discover`, `homes`, `locate_session`, `select_accounts` and
 `sessions_for_all`, and three of `resolve` (below). None
 was removed. The cases of the other operations still use empty directories as accounts, which shows that an account that is named is not
 checked.
