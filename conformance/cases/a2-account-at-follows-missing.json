@@ -1,0 +1,61 @@
+{
+  "id": "a2-account-at-follows-missing",
+  "description": "and by its path it is default",
+  "spec": [
+    "A2 accountAt"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude-current": {
+      "type": "symlink",
+      "target": "/home/p/.claude"
+    }
+  },
+  "op": {
+    "name": "account_at",
+    "args": {
+      "dir": "/home/p/.claude-current"
+    }
+  },
+  "expect": {
+    "result": {
+      "name": "default",
+      "home": null,
+      "kind": "default",
+      "aliases": [
+        "default"
+      ],
+      "configDir": "/home/p/.claude",
+      "globalConfig": "/home/p/.claude.json",
+      "login": null,
+      "key": "/home/p/.claude",
+      "launchEnv": {
+        "set": {
+          "CLAUDE_CODE_MULTI_ACCOUNT": "default"
+        },
+        "unset": [
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_CONFIG_DIR",
+          "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+        ]
+      },
+      "state": "missing"
+    }
+  }
+}

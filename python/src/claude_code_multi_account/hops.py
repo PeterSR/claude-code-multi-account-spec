@@ -77,13 +77,13 @@ def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[MovePlan, Sessi
     to = ctx.gate(to).name
     if ctx.same_account(r.account, to):
         raise MultiAccountError(E.SAME_ACCOUNT, f"{r.account!r} and {to!r} are the same account")
+    sv = survey(ctx, r.session_id, ctx.config_home(r.account), ctx.config_home(to))
     entries = locate_in(ctx, r.session_id, only=_representative(ctx, r.account))
     if not entries:
         raise MultiAccountError(E.SESSION_NOT_FOUND, f"no session {r.session_id!r} in {r.account!r}")
     source = entries[0][0]
-    src, dst = ctx.config_home(r.account), ctx.config_home(to)
-    sv = survey(ctx, r.session_id, src, dst)
-    holds, _ = fast_forward_state(ctx, r.session_id, src, dst, sv.src_slugs, sv.existing)
+    dst = ctx.config_home(to)
+    holds, _ = fast_forward_state(ctx, r.session_id, sv)
     ident = identity(inp, to)
     from_login = login_of(source.owner.account_uuid, source.owner.organization_uuid) if source.owner is not None else None
     to_login = login_of(ident.account_uuid, ident.organization_uuid) if ident is not None else None

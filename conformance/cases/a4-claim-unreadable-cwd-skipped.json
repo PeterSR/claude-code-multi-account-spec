@@ -51,7 +51,9 @@
       },
       "overriddenBy": [],
       "ignoredMarkers": [],
-      "warnings": [],
+      "warnings": [
+        "CWD_UNAVAILABLE"
+      ],
       "applied": true,
       "candidates": [
         "work"

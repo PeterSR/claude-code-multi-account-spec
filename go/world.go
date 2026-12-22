@@ -45,6 +45,7 @@ type world struct {
 	extras []*acct // managed homes without a name
 	// followers are the names that follow ~/.claude (A2). They are not in accts, since nothing is decided by them.
 	followers []*acct
+	noDefault bool // ~/.claude was not there when they were looked for, so they lead nowhere
 	warns     []Warning
 	lists     map[string]listing
 	specs     map[string]*specResult

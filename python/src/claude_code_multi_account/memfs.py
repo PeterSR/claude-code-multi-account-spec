@@ -15,7 +15,7 @@ _MAX_HOPS = 40
 
 
 class _Node:
-    __slots__ = ("type", "children", "content", "target", "dev", "ino", "mode", "mtime", "unreadable", "unlistable", "unsearchable")
+    __slots__ = ("type", "children", "content", "target", "dev", "ino", "mode", "mtime", "unreadable", "unlistable", "unsearchable", "denied")
 
     def __init__(self, type_: str, dev: int, ino: int, mode: int, mtime: float) -> None:
         self.type = type_
@@ -29,6 +29,7 @@ class _Node:
         self.unreadable = False
         self.unlistable = False
         self.unsearchable = False
+        self.denied = False  # every look at the entry itself fails, while what is beside it can be reached
 
 
 class _Root:
@@ -127,6 +128,7 @@ class MemoryFs:
         node.unreadable = bool(e.get("unreadable", False))
         node.unlistable = bool(e.get("unlistable", False))
         node.unsearchable = bool(e.get("unsearchable", False))
+        node.denied = bool(e.get("denied", False))
         if "inode" in e:
             self._by_inode[(dev, ino)] = node
         if type_ == FILE:
@@ -170,6 +172,8 @@ class MemoryFs:
             if hit is None:
                 raise FsError("ENOENT", path)
             name, child = hit
+            if child.denied:
+                raise FsError("EACCES", path)
             if child.type in LINK_TYPES and (queue or follow_last):
                 hops += 1
                 if hops > _MAX_HOPS:

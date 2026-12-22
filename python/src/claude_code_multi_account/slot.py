@@ -19,7 +19,7 @@ from .ioerr import io_errors
 from .models import SlotState
 from .paths import is_valid_name
 from .references import valid_reference
-from .sessions import blocks, live_sessions_in
+from .sessions import not_in_use
 
 _MISSING = ("ENOENT", "ENOTDIR")
 
@@ -161,8 +161,7 @@ def adopt(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[int
         raise MultiAccountError(E.SLOT_TARGET_INVALID, f"{creds} is a link", creds)
     assert inp.clock is not None
     with lock_dir(fs, P.join(ctx.home, ".claude-slot.lock"), inp.clock, inp.lock_wait):
-        if any(blocks(s.status, force) for s in live_sessions_in(ctx, ctx.config_home("default"), gate=True) if s.pid not in exempt):
-            raise MultiAccountError(E.SESSION_LIVE, "default has a live or unknown session")
+        not_in_use(ctx, ctx.config_home("default"), force, exempt=exempt)
         _probe_links(ctx)
         home_id, account = new_home_dir(ctx)
         undo: list[Callable[[], None]] = []
@@ -218,8 +217,7 @@ def activate(inp: Inputs, name: str, force: bool = False, exempt_pids: Iterable[
     json_link = P.join(ctx.home, ".claude.json")
     assert inp.clock is not None
     with lock_dir(fs, P.join(ctx.home, ".claude-slot.lock"), inp.clock, inp.lock_wait):
-        if any(blocks(s.status, force) for s in live_sessions_in(ctx, ctx.config_home(state.name), gate=True) if s.pid not in exempt):
-            raise MultiAccountError(E.SESSION_LIVE, f"{state.name!r} has a live or unknown session")
+        not_in_use(ctx, ctx.config_home(state.name), force, exempt=exempt)
         tmp = _temp(json_link)
         fs.symlink(target_json, tmp, "file")
         _rename_or_clean(ctx, tmp, json_link)

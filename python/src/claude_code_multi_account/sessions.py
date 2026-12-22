@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import re
 
+from . import errors as E
 from .context import Context
-from .fs import FsError
+from .errors import MultiAccountError
+from .fs import FILE, FsError
 from .inputs import Inputs
 from .ioerr import io_errors
 from .models import Session
@@ -19,32 +21,68 @@ def blocks(status: str, force: bool) -> bool:
     return status == "live" or (status == "unknown" and not force)
 
 
-def live_sessions_in(ctx: Context, config_dir: str, gate: bool = False, records: bool = False) -> list[Session]:
-    """Sessions registered under `<config dir>/sessions`, sorted by pid (no account gate). With `gate`, for a check
-    before something is changed, records that cannot be looked at are an `FsError` and not no session."""
+def _read_sessions(ctx: Context, config_dir: str, records: bool = False) -> tuple[list[Session], list[int]]:
+    """The session records under `<config dir>/sessions`, sorted by pid, and the pids of the records that are there
+    and cannot be read. A directory that is there and cannot be listed is an `FsError`."""
     inp = ctx.inp
     sessions_dir = ctx.P.join(config_dir, "sessions")
     try:
         names = ctx.fs.readdir(sessions_dir)
     except FsError as e:
-        if gate and e.code not in ("ENOENT", "ENOTDIR"):
-            raise
-        return []
+        if e.code in ("ENOENT", "ENOTDIR"):
+            return [], []
+        raise
     out: list[Session] = []
+    unread: list[int] = []
     for fname in names:
         m = _SESSION_FILE.fullmatch(fname)
         if not m:
             continue
+        pid = int(m.group(1))
         path = ctx.P.join(sessions_dir, fname)
-        if gate:
-            ctx.lstat_type(path)
         data = ctx.read_json(path)
         if not isinstance(data, dict):
+            if data is None and _unreadable(ctx, path):
+                unread.append(pid)
             continue
-        pid = int(m.group(1))
         sid = data.get("sessionId")
-        out.append(Session(pid, sid if isinstance(sid, str) else None, _status(ctx, inp, pid, data), data if records else None))
-    return sorted(out, key=lambda s: s.pid)
+        sid = sid if isinstance(sid, str) else None
+        out.append(Session(pid, sid, _status(ctx, inp, pid, data), data if records else None))
+    return sorted(out, key=lambda s: s.pid), unread
+
+
+def _unreadable(ctx: Context, path: str) -> bool:
+    """Whether a file is there and cannot be opened or read."""
+    try:
+        if ctx.fs.stat(path).type == FILE:
+            ctx.read_capped(path)
+    except FsError as e:
+        return e.code not in ("ENOENT", "ENOTDIR")
+    return False
+
+
+def live_sessions_in(ctx: Context, config_dir: str, records: bool = False) -> list[Session]:
+    """Sessions registered under `<config dir>/sessions`, sorted by pid (no account gate). What cannot be read is no
+    session."""
+    try:
+        return _read_sessions(ctx, config_dir, records)[0]
+    except FsError:
+        return []
+
+
+def not_in_use(
+    ctx: Context, config_dir: str, force: bool, session_id: str | None = None, exempt: frozenset[int] = frozenset()
+) -> None:
+    """Refuses to change the files of a config home that a session uses (B3): the one with that id, or any without
+    one. A record that cannot be read counts as `unknown` and as that session. A directory with the records that
+    cannot be listed is an `FsError`."""
+    found, unread = _read_sessions(ctx, config_dir)
+    found += [Session(pid, session_id, "unknown") for pid in unread]
+    for s in found:
+        if s.pid in exempt or (session_id is not None and s.session_id != session_id):
+            continue
+        if blocks(s.status, force):
+            raise MultiAccountError(E.SESSION_LIVE, f"the session with pid {s.pid} is {s.status}")
 
 
 def _status(ctx: Context, inp: Inputs, pid: int, data: dict[str, object]) -> str:

@@ -1,0 +1,57 @@
+{
+  "id": "b4-ff-target-sessions-closed",
+  "description": "in the destination too, when its copy is replaced",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-home-p-x/sess-1.jsonl": {
+      "type": "file",
+      "content": "line1\nline2\n"
+    },
+    "/home/p/.claude-b/projects/-home-p-x/sess-1.jsonl": {
+      "type": "file",
+      "content": "line1\n"
+    },
+    "/home/p/.claude-b/sessions": {
+      "type": "dir",
+      "unreadable": true
+    }
+  },
+  "op": {
+    "name": "handover_session",
+    "args": {
+      "id": "sess-1",
+      "from": "a",
+      "to": "b",
+      "fastForward": true
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "IO_ERROR",
+      "path": "/home/p/.claude-b/sessions"
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-b/projects/-home-p-x/sess-1.jsonl": {
+      "content": "line1\n"
+    }
+  }
+}

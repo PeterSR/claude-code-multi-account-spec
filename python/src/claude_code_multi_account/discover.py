@@ -36,7 +36,8 @@ def list_accounts(inp: Inputs) -> AccountList:
         own: list[SpecWarning] = []
         if e.state == "ok":
             has_spec = ctx.is_regular(ctx.P.join(e.dir, SPEC_FILE))
-            has_global = ctx.is_regular(ctx.global_config_path(e.name))
+            # a name that follows ~/.claude has the file of what it stands for
+            has_global = ctx.is_regular(ctx.global_config_path(e.rep.name if ctx.is_follower(e.name) else e.name))
             sf = ctx.spec_file(e)
             if sf.kind == "invalid":
                 spec_error = SpecError(E.SPEC_FILE_INVALID, sf.path)

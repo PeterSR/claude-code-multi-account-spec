@@ -55,27 +55,71 @@ func canonicalPidFile(name string) (int, bool) {
 	return pid, err == nil
 }
 
-// sessions reads the session records of a config home.
+// sessions reads the session records of a config home. What cannot be read is no record.
 func (w *world) sessions(configDir string) []Session {
+	out, _, _ := w.readSessions(configDir)
+	return out
+}
+
+// readSessions is sessions with what could not be read: the pids of the records, and an error for the list.
+func (w *world) readSessions(configDir string) (out []Session, unread []int, err error) {
 	dir := w.p.join(configDir, "sessions")
-	out := []Session{}
+	out = []Session{}
 	names, err := w.fs.ReadDir(dir)
+	if isErrno(err, ENOENT, ENOTDIR) {
+		return out, nil, nil
+	}
 	if err != nil {
-		return out
+		return out, nil, ioPath(err, dir)
 	}
 	for _, n := range names {
 		pid, ok := canonicalPidFile(n)
 		if !ok {
 			continue
 		}
-		d, ok := w.readJSONObject(w.p.join(dir, n))
+		path := w.p.join(dir, n)
+		d, ok := w.readJSONObject(path)
 		if !ok {
+			if w.unreadable(path) {
+				unread = append(unread, pid)
+			}
 			continue
 		}
 		out = append(out, Session{PID: pid, SessionID: strField(d, "sessionId"), Status: w.sessionStatus(pid, d), Record: d})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].PID < out[j].PID })
-	return out
+	return out, unread, nil
+}
+
+// unreadable says whether a file is there and cannot be opened or read.
+func (w *world) unreadable(path string) bool {
+	fi, err := w.fs.Stat(path)
+	if err != nil {
+		return !isErrno(err, ENOENT, ENOTDIR)
+	}
+	if fi.Type != TypeFile {
+		return false
+	}
+	f, err := w.fs.Open(path, OpenRead|OpenNonBlock, 0)
+	if err != nil {
+		return !isErrno(err, ENOENT, ENOTDIR)
+	}
+	defer f.Close()
+	_, _, err = readCapped(f)
+	return err != nil
+}
+
+// notInUse refuses to change the files of a config home that a session uses (B3): the one with that id, or any when
+// it is nil. A record that cannot be read counts as unknown and as that session. exempt are pids that do not count.
+func (w *world) notInUse(configDir string, force bool, exempt []int, id *string) error {
+	sessions, unread, err := w.readSessions(configDir)
+	if err != nil {
+		return err
+	}
+	for _, pid := range unread {
+		sessions = append(sessions, Session{PID: pid, SessionID: id, Status: SessionUnknown})
+	}
+	return blockedBy(withoutPids(sessions, exempt), force, id)
 }
 
 // sessionStatus decides a record's status (B3): a differing pidDomain is unknown; else a missing
@@ -117,8 +161,6 @@ func liveIf(b bool) string {
 	return SessionDead
 }
 
-// blockedBy returns an error when a session of sessions blocks: it is live, or unknown and force
-// is unset. When id is non-nil only that session id counts.
 // statusOf aggregates the status of the sessions with this id: live, else unknown, else dead, else none.
 func (w *world) statusOf(sessions []Session, id string) string {
 	seen := map[string]bool{}
@@ -135,6 +177,8 @@ func (w *world) statusOf(sessions []Session, id string) string {
 	return SessionNone
 }
 
+// blockedBy returns an error when a session of sessions blocks: it is live, or unknown and force
+// is unset. When id is non-nil only that session id counts.
 func blockedBy(sessions []Session, force bool, id *string) error {
 	for _, s := range sessions {
 		if id != nil && (s.SessionID == nil || *s.SessionID != *id) {
@@ -144,7 +188,7 @@ func blockedBy(sessions []Session, force bool, id *string) error {
 		case s.Status == SessionLive:
 			return newError(CodeSessionLive, "", "session with pid %d is live", s.PID)
 		case s.Status == SessionUnknown && !force:
-			return newError(CodeSessionLive, "", "session with pid %d is unknown (another pid domain or no start marker); pass force to override", s.PID)
+			return newError(CodeSessionLive, "", "session with pid %d is unknown (another pid domain, no start marker or a record that cannot be read); pass force to override", s.PID)
 		}
 	}
 	return nil

@@ -100,6 +100,7 @@ class Context:
         self._entries: list[Entry] | None = None
         self._by_name: dict[str, Entry] = {}
         self._followers: dict[str, Entry] = {}  # the names that follow ~/.claude (A2), which decide nothing
+        self._no_default = False  # ~/.claude was not there when they were looked for, so they lead nowhere
         self.extras: list[Entry] = []  # managed homes without a name
         self._top_warnings: list[SpecWarning] = []
         self._specs: dict[str, SpecFile] = {}
@@ -532,21 +533,25 @@ class Context:
 
     def _take_followers(self, out: list[Entry]) -> list[Entry]:
         """Moves the names that follow `~/.claude` out of the accounts (A2)."""
+        identity = None
         try:
             default = self.fs.lstat(self.config_home("default"))
-        except FsError:
-            return []
-        if default.type not in LINK_TYPES:
-            return []
-        identity = (default.dev, default.ino)
+        except FsError as e:
+            if e.code not in _MISSING:
+                return []
+            self._no_default = True  # also for a moment during a switch on Windows
+        else:
+            if default.type not in LINK_TYPES:
+                return []
+            identity = (default.dev, default.ino)
         # an alias file holds an id, so it follows nothing
         found = [e for e in out[1:] if not e.file and self._arrives_at(self.entry_path(e.name), identity)]
         out[:] = [e for e in out if e not in found]
         return found
 
-    def _arrives_at(self, path: str, identity: tuple[int, int]) -> bool:
-        """Whether following a link, one at a time, leads over the entry `~/.claude`: the one that `lstat` identifies
-        so, or whatever is named so in the home directory now, since a switch can replace it during the operation."""
+    def _arrives_at(self, path: str, identity: tuple[int, int] | None) -> bool:
+        """Whether following a link, one at a time, leads over the entry `~/.claude`: whatever is named so in the home
+        directory, since a switch can replace or remove it during the operation, or the one that `lstat` identifies so."""
         P = self.P
         for _ in range(_MAX_LINKS):
             try:
@@ -557,26 +562,30 @@ class Context:
                 if not directory or last == "..":  # a directory above, which is not the entry
                     return False
                 # the directory as it is on disk, so that `..` and links in it lead where the system takes them
-                path = P.join(self.fs.realpath(directory), last)
+                directory = self.fs.realpath(directory)
+                path = P.join(directory, last)
+                if self.fold_eq(last, ".claude") and (home := self.ident(self.home)) is not None and self.ident(directory) == home:
+                    return True
                 st = self.fs.lstat(path)
             except FsError:
                 return False
             if (st.dev, st.ino) == identity:
-                return True
-            if self.fold_eq(last, ".claude") and (home := self.ident(self.home)) is not None and self.ident(P.dirname(path)) == home:
                 return True
         return False
 
     def _name_followers(self, default: Entry, followers: list[Entry]) -> None:
         """Describes the names that follow `~/.claude` by the account they mean now, and adds them to its names."""
         for f in followers:
+            self._followers[f.name] = f
+            if self._no_default:  # it leads nowhere, so no account has it as a name
+                f.state = "dangling"
+                continue
             f.state = default.state
             if f.state == "ok":
                 rep = default.rep
                 f.home, f.dir, f.group, f.representative = rep.home, rep.dir, default.group, rep
                 f.alias_of = rep.name
-            self._followers[f.name] = f
-        default.also = [f.name for f in followers]
+        default.also = [] if self._no_default else [f.name for f in followers]
         for m in default.group:
             m.also = default.also
 

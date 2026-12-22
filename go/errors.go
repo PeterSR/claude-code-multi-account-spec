@@ -60,6 +60,7 @@ const (
 	WarnDefaultUnused         = "DEFAULT_UNUSED"
 	WarnListingFailed         = "LISTING_FAILED"
 	WarnConfigDirMissing      = "CONFIG_DIR_MISSING"
+	WarnMarkerUnknown         = "MARKER_UNKNOWN"
 )
 
 // Error is the one error type of the library. Path is empty when not relevant.
@@ -103,7 +104,8 @@ var warningMessages = map[string]string{
 	WarnCandidateUnavailable:  "a later marker list entry is not a usable account",
 	WarnLoginMismatch:         "another account is signed in than the one this home is meant for",
 	WarnLoginUnknown:          "who is signed in cannot be checked: the global config cannot be read",
-	WarnCwdUnavailable:        "the working directory is gone, so which account it belongs to is not known",
+	WarnMarkerUnknown:         "this directory above the working directory cannot be looked into, so whether it has a marker is not known",
+	WarnCwdUnavailable:        "the working directory is gone or cannot be looked into, so which account it belongs to is not known",
 	WarnAccountUnavailable:    "this account cannot be looked into, so whether it claims the working directory is not known",
 	WarnNameNotUsable:         "Claude Code has run on this directory, but its name cannot be the name of an account",
 	WarnListingFailed:         "this directory cannot be listed, so accounts may be missing",

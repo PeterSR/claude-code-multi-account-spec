@@ -14,7 +14,7 @@ from .fs import DIR, FILE, JUNCTION, FsError
 from .inputs import Inputs
 from .ioerr import io_errors
 from .models import HandoverResult
-from .sessions import blocks, live_sessions_in
+from .sessions import not_in_use
 
 _ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", re.ASCII)
 
@@ -31,54 +31,103 @@ class _Plan:
 _KINDS = ("file-history", "session-env", "tasks")
 
 
-def _plain_dir(ctx: Context, path: str) -> bool:
-    return ctx.lstat_type(path) == DIR
-
-
-def _slugs(ctx: Context, root: str) -> list[str]:
-    """Names under `projects` (only listed when `projects` is a plain directory)."""
-    projects = ctx.P.join(root, "projects")
-    if not _plain_dir(ctx, projects):
-        return []
-    try:
-        return ctx.fs.readdir(projects)
-    except FsError as e:
-        if e.code in ("ENOENT", "ENOTDIR"):  # it has just been removed
-            return []
-        raise
-
-
-def _bad_parents(ctx: Context, root: str) -> list[str]:
-    """Relative parents that exist but are not plain directories (links, files): never locations."""
-    out: list[str] = []
-    for rel in ["projects", *_KINDS]:
-        t = ctx.lstat_type(_abs(ctx, root, rel))
-        if t is not None and t != DIR:
-            out.append(rel)
-    if _plain_dir(ctx, ctx.P.join(root, "projects")):
-        for slug in _slugs(ctx, root):
-            t = ctx.lstat_type(_abs(ctx, root, f"projects/{slug}"))
-            if t is not None and t != DIR:
-                out.append(f"projects/{slug}")
-    return out
-
-
-def _location_rels(session: str, slugs: list[str], blocked: set[str]) -> list[str]:
-    rels: list[str] = []
-    for s in slugs:
-        if f"projects/{s}" in blocked or "projects" in blocked:
-            continue
-        rels += [f"projects/{s}/{session}.jsonl", f"projects/{s}/{session}"]
-    rels += [f"{d}/{session}" for d in _KINDS if d not in blocked]
-    return list(dict.fromkeys(rels))
-
-
 def _abs(ctx: Context, root: str, rel: str) -> str:
     return ctx.P.join(root, *rel.split("/"))
 
 
-def _inside(ctx: Context, root: str, path: str) -> bool:
-    return path.startswith(root.rstrip(ctx.P.sep) + ctx.P.sep)
+def _transcript(slug: str, session_id: str) -> str:
+    return f"projects/{slug}/{session_id}.jsonl"
+
+
+@dataclass
+class _Home:
+    """What one config home has of a session, by `lstat`. Nothing behind a parent that is a link is a location."""
+
+    root: str
+    blocked: dict[str, bool] = field(default_factory=dict)  # parents that were looked at: True when not a plain dir
+    slugs: list[str] = field(default_factory=list)
+    locs: list[tuple[str, str]] = field(default_factory=list)  # (relative path, type)
+    closed: list[str] = field(default_factory=list)  # project folders that cannot be looked into
+
+    def transcripts(self, session_id: str) -> list[str]:
+        """The slugs with a transcript, in order."""
+        return [s for s in sorted(self.slugs) if (_transcript(s, session_id), FILE) in self.locs]
+
+    def under(self, slug: str) -> bool:
+        """Whether there is a location in that project folder."""
+        return any(rel.rpartition("/")[0] == f"projects/{slug}" for rel, _ in self.locs)
+
+
+def _survey_of(ctx: Context, root: str, session_id: str, slugs: list[str]) -> _Home:
+    """The locations of a session in one config home, under its own project folders and the ones given. Only what is
+    not there is taken for missing: everything else is an `FsError`, except in a project folder, which is then
+    `closed`."""
+    home = _Home(root)
+
+    def look(rel: str) -> str | None:
+        return ctx.lstat_type(_abs(ctx, root, rel))
+
+    def plain(rel: str) -> bool:
+        kind = look(rel)
+        if kind is None:
+            return False
+        home.blocked[rel] = kind != DIR
+        return kind == DIR
+
+    if plain("projects"):
+        try:
+            names = ctx.fs.readdir(_abs(ctx, root, "projects"))
+        except FsError as e:
+            if e.code not in ("ENOENT", "ENOTDIR"):  # else it has just been removed
+                raise
+            names = []
+        home.slugs = [n for n in sorted(names) if plain(f"projects/{n}")]
+    for kind_dir in _KINDS:
+        plain(kind_dir)
+    if not home.blocked.get("projects"):
+        for slug in sorted({*home.slugs, *slugs}):
+            if home.blocked.get(f"projects/{slug}"):
+                continue
+            rels = [_transcript(slug, session_id), f"projects/{slug}/{session_id}"]
+            try:
+                found = [(rel, look(rel)) for rel in rels]
+            except FsError:
+                home.closed.append(slug)
+                continue
+            home.locs += [(rel, kind) for rel, kind in found if kind is not None]
+    for kind_dir in _KINDS:
+        if not home.blocked.get(kind_dir):
+            rel = f"{kind_dir}/{session_id}"
+            if (kind := look(rel)) is not None:
+                home.locs.append((rel, kind))
+    return home
+
+
+@dataclass
+class Survey:
+    src: _Home
+    dst: _Home
+
+
+def survey(ctx: Context, session_id: str, src: str, dst: str) -> Survey:
+    """Looks at the source and then at the destination (B4). What cannot be looked at is an `FsError` when a handover
+    could then lose something or leave it out. Another closed project folder is passed over."""
+
+    def unknown(home: _Home, slug: str) -> FsError:
+        path = _abs(ctx, home.root, _transcript(slug, session_id))
+        return FsError("EACCES", path, f"whether the session is in this folder cannot be looked at: {path}")
+
+    source = _survey_of(ctx, src, session_id, [])
+    if source.closed and not source.transcripts(session_id):
+        raise unknown(source, source.closed[0])  # it may be there
+    target = _survey_of(ctx, dst, session_id, source.slugs)
+    for slug in source.closed:
+        if target.under(slug):  # it would be taken away without being compared
+            raise unknown(source, slug)
+    for slug in target.closed:
+        if source.under(slug):  # it would be written there
+            raise unknown(target, slug)
+    return Survey(source, target)
 
 
 def _scan(ctx: Context, root: str, rel: str, plan: _Plan) -> None:
@@ -108,23 +157,37 @@ def remove_all(ctx: Context, path: str) -> None:
         ctx.fs.unlink(path)
 
 
-def _mkdirs(ctx: Context, path: str) -> None:
+def _can_list(ctx: Context, path: str) -> None:
+    """Fails when `path`, or a directory in it, cannot be listed, so that `remove_all` would stop halfway."""
+    if ctx.lstat_type(path) == DIR:
+        for child in ctx.fs.readdir(path):
+            _can_list(ctx, ctx.P.join(path, child))
+
+
+def _mkdirs(ctx: Context, path: str, created: list[str]) -> None:
     if ctx.lstat_type(path) is not None:
         return
     parent = ctx.P.parent(path)
     if parent is not None:
-        _mkdirs(ctx, parent)
+        _mkdirs(ctx, parent, created)
     ctx.fs.mkdir(path, 0o700)
+    created.append(path)
 
 
-def _stage(ctx: Context, dst_root: str, top: str, plan: _Plan, staged: list[tuple[str, str]]) -> None:
+def _stage(
+    ctx: Context, dst_root: str, top: str, plan: _Plan, staged: list[tuple[str, str]], created: list[str]
+) -> None:
     """Build one location under a temporary sibling name, recorded in `staged` at once."""
     members_d = [d for d in plan.dirs if d == top or d.startswith(top + "/")]
     members_f = [f for f in plan.files if f[0] == top or f[0].startswith(top + "/")]
     if not members_d and not members_f:
         return
     final = _abs(ctx, dst_root, top)
-    _mkdirs(ctx, ctx.P.dirname(final))
+    parent = ctx.P.dirname(final)
+    try:
+        _mkdirs(ctx, parent, created)
+    except FsError as e:  # the folder that was to be made, not the step on the way there
+        raise FsError(e.code, parent, f"cannot make {parent}: {e.code}") from e
     tmp = f"{final}.tmp.{os.getpid()}.{secrets.token_hex(6)}"
     staged.append((top, tmp))
     if members_d:
@@ -138,52 +201,22 @@ def _stage(ctx: Context, dst_root: str, top: str, plan: _Plan, staged: list[tupl
         ctx.fs.write_new(tmp, data, mode)
 
 
-@dataclass
-class Survey:
-    """What the five location kinds look like in a source and a destination (read only)."""
-
-    blocked_src: set[str]
-    src_slugs: list[str]
-    rels: list[str]  # candidate destination locations
-    src_rels: list[str]  # candidate source locations
-    existing: list[str]  # destination locations that exist, by lstat
-
-
-def survey(ctx: Context, session_id: str, src: str, dst: str) -> Survey:
-    blocked_src, blocked_dst = set(_bad_parents(ctx, src)), set(_bad_parents(ctx, dst))
-    src_slugs = [s for s in _slugs(ctx, src) if f"projects/{s}" not in blocked_src]
-    dst_slugs = [s for s in _slugs(ctx, dst) if f"projects/{s}" not in blocked_dst]
-    rels = _location_rels(session_id, sorted(set(src_slugs) | set(dst_slugs)), blocked_dst)
-    src_rels = [r for r in _location_rels(session_id, src_slugs, blocked_src)]
-    for r in src_rels:
-        if not _inside(ctx, src, _abs(ctx, src, r)):
-            raise MultiAccountError(E.INVALID_SESSION_ID, "session location escapes the config home")
-    for r in rels:
-        if not _inside(ctx, dst, _abs(ctx, dst, r)):
-            raise MultiAccountError(E.INVALID_SESSION_ID, "session location escapes the config home")
-    existing = [r for r in rels if ctx.lstat_type(_abs(ctx, dst, r)) is not None]
-    return Survey(blocked_src, src_slugs, rels, src_rels, existing)
-
-
-def fast_forward_state(
-    ctx: Context, session_id: str, src: str, dst: str, src_slugs: list[str], existing: list[str]
-) -> tuple[str, str | None]:
+def fast_forward_state(ctx: Context, session_id: str, sv: Survey) -> tuple[str, str | None]:
     """What a fast-forward would do (B4, B8): `none` when the destination holds no location,
     `diverged` (with the first such destination transcript) when a destination transcript is not a
     byte prefix of its source counterpart, `prefix` when every pair is, `other` when locations exist
     but no slug has a transcript in both."""
-    if not existing:
+    if not sv.dst.locs:
         return "none", None
     pairs = 0
-    for slug in sorted(src_slugs):
-        rel = f"projects/{slug}/{session_id}.jsonl"
-        src_path, dst_path = _abs(ctx, src, rel), _abs(ctx, dst, rel)
-        if ctx.lstat_type(src_path) != FILE or ctx.lstat_type(dst_path) != FILE:
+    for slug in sv.src.transcripts(session_id):
+        rel = _transcript(slug, session_id)
+        if (rel, FILE) not in sv.dst.locs:
             continue
         pairs += 1
-        source_bytes = ctx.fs.read_file(src_path, nofollow=True)
-        dest_bytes = ctx.fs.read_file(dst_path, nofollow=True)
-        if not source_bytes.startswith(dest_bytes):
+        source_bytes = ctx.fs.read_file(_abs(ctx, sv.src.root, rel), nofollow=True)
+        dst_path = _abs(ctx, sv.dst.root, rel)
+        if not source_bytes.startswith(ctx.fs.read_file(dst_path, nofollow=True)):
             return "diverged", dst_path
     return ("prefix" if pairs else "other"), None
 
@@ -200,9 +233,9 @@ def handover_session(
 ) -> HandoverResult:
     """Copy session `session_id` from one account to another (never moves).
 
-    Errors in order: `INVALID_SESSION_ID`, the account gates, `SAME_ACCOUNT`,
-    `SESSION_NOT_FOUND`, `SESSION_LIVE` (a live session in the source, or an unknown one unless
-    `force`), `SESSION_EXISTS` (unless `overwrite`). Only regular files and directories are
+    Errors in order: `INVALID_SESSION_ID`, the account gates, `SAME_ACCOUNT`, `IO_ERROR` when it cannot be seen what
+    there is to copy or to replace, `SESSION_NOT_FOUND`, `SESSION_LIVE` (a live session in the source, or an unknown one
+    unless `force`), `SESSION_EXISTS` (unless `overwrite`). Only regular files and directories are
     copied; links, FIFOs and devices are reported in `skipped`. A failure leaves the destination
     as it was.
 
@@ -221,60 +254,73 @@ def handover_session(
     from_name, to_name = ctx.gate(from_name).name, ctx.gate(to_name).name
     if ctx.same_account(from_name, to_name):
         raise MultiAccountError(E.SAME_ACCOUNT, f"{from_name!r} and {to_name!r} are the same account")
-    src, dst = ctx.config_home(from_name), ctx.config_home(to_name)
-    sv = survey(ctx, session_id, src, dst)
-    blocked_src, src_slugs, rels, src_rels, existing = sv.blocked_src, sv.src_slugs, sv.rels, sv.src_rels, sv.existing
-    found = [r for r in src_rels if ctx.lstat_type(_abs(ctx, src, r)) is not None]
-    if not any(ctx.lstat_type(_abs(ctx, src, r)) in (FILE, DIR) for r in found):
+    sv = survey(ctx, session_id, ctx.config_home(from_name), ctx.config_home(to_name))
+    src, dst = sv.src.root, sv.dst.root
+    if not any(kind in (FILE, DIR) for _, kind in sv.src.locs):
         raise MultiAccountError(E.SESSION_NOT_FOUND, f"no session {session_id!r} in {from_name!r}")
-    for s in live_sessions_in(ctx, ctx.config_home(from_name), gate=True):
-        if s.session_id == session_id and blocks(s.status, force):
-            raise MultiAccountError(E.SESSION_LIVE, f"session {session_id!r} is {s.status} in {from_name!r}")
+    not_in_use(ctx, src, force, session_id)
     if fast_forward and not overwrite:
         # the target's copy is about to be replaced: refuse while it is in use, and refuse a transcript
         # under a slug where the source has none (it would be deleted without being compared)
-        for s in live_sessions_in(ctx, ctx.config_home(to_name), gate=True):
-            if s.session_id == session_id and blocks(s.status, force):
-                raise MultiAccountError(E.SESSION_LIVE, f"session {session_id!r} is {s.status} in {to_name!r}")
-        bad_dst = set(_bad_parents(ctx, dst))
-        for slug in sorted(n for n in _slugs(ctx, dst) if f"projects/{n}" not in bad_dst):
-            rel = f"projects/{slug}/{session_id}.jsonl"
-            if ctx.lstat_type(_abs(ctx, dst, rel)) == FILE and ctx.lstat_type(_abs(ctx, src, rel)) != FILE:
+        not_in_use(ctx, dst, force, session_id)
+        for slug in sv.dst.transcripts(session_id):
+            if slug not in sv.src.transcripts(session_id):
+                rel = _transcript(slug, session_id)
                 raise MultiAccountError(E.SESSION_EXISTS, f"{to_name!r} holds {rel!r} and {from_name!r} has no such transcript")
-    for r in found:
-        parts = r.split("/")
+    for rel, _ in sv.src.locs:
+        parts = rel.split("/")
         needed = ["projects", f"projects/{parts[1]}"] if parts[0] == "projects" else [parts[0]]
         for parent in needed:
-            kind = ctx.lstat_type(_abs(ctx, dst, parent))
-            if kind is not None and kind != DIR:
+            if sv.dst.blocked.get(parent):
                 path = _abs(ctx, dst, parent)
                 raise MultiAccountError(E.DESTINATION_BLOCKED, f"{path} is not a plain directory", path)
+    existing = [rel for rel, _ in sv.dst.locs]
     if existing and not overwrite and fast_forward:
-        holds, diverged = fast_forward_state(ctx, session_id, src, dst, src_slugs, existing)
+        holds, diverged = fast_forward_state(ctx, session_id, sv)
         if holds == "diverged":
             raise MultiAccountError(E.SESSION_DIVERGED, f"{diverged} is not a prefix of the source transcript", diverged)
         overwrite = holds == "prefix"
     if existing and not overwrite:
         raise MultiAccountError(E.SESSION_EXISTS, f"{to_name!r} already has {session_id!r}")
-    source = [r for r in found if r in rels]
+    for rel in existing:  # each is taken away or replaced: all of it or nothing
+        _can_list(ctx, _abs(ctx, dst, rel))
 
     plan = _Plan()
-    plan.skipped.extend(sorted(blocked_src))
-    for rel in source:
-        _scan(ctx, src, rel, plan)
+    plan.skipped.extend(rel for rel, is_blocked in sv.src.blocked.items() if is_blocked)
+    plan.skipped.extend(f"projects/{slug}" for slug in sv.src.closed)
     staged: list[tuple[str, str]] = []
-    try:
-        for rel in source:
-            _stage(ctx, dst, rel, plan, staged)
-    except FsError:
+    created: list[str] = []
+
+    def clean_up() -> None:
         for _, tmp in staged:
             try:
                 remove_all(ctx, tmp)
             except FsError:  # the failure that is being reported comes first
                 pass
+        for path in reversed(created):  # only the parents this call made, and only if empty
+            try:
+                ctx.fs.rmdir(path)
+            except FsError:
+                pass
+
+    try:
+        for rel, kind in sv.src.locs:
+            if kind not in (FILE, DIR):
+                plan.skipped.append(rel)
+                continue
+            _scan(ctx, src, rel, plan)
+            _stage(ctx, dst, rel, plan, staged, created)
+        for rel, tmp in staged:
+            final = _abs(ctx, dst, rel)
+            remove_all(ctx, final)
+            ctx.fs.rename(tmp, final)
+    except FsError:
+        clean_up()
         raise
-    for rel in existing:
-        remove_all(ctx, _abs(ctx, dst, rel))
-    for rel, tmp in staged:
-        ctx.fs.rename(tmp, _abs(ctx, dst, rel))
+    # with overwrite every existing destination location goes, also those that got no replacement
+    if overwrite:
+        replaced = {rel for rel, _ in staged}
+        for rel in existing:
+            if rel not in replaced:
+                remove_all(ctx, _abs(ctx, dst, rel))
     return HandoverResult(sorted(f[0] for f in plan.files), sorted(plan.skipped))

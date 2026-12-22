@@ -150,12 +150,25 @@ def _levels(ctx: Context, opts: ResolveOptions, cwd: str) -> list[str]:
     return levels
 
 
-def _is_marker_candidate(ctx: Context, path: str) -> bool:
+def _marker_entry(ctx: Context, path: str) -> bool | None:
+    """Whether the entry at the path of a marker is one to read; None when it cannot be told what is there."""
     try:
         ctx.fs.lstat(path)
+    except FsError as e:
+        return False if e.code in ("ENOENT", "ENOTDIR") else None
+    try:
         return ctx.fs.stat(path).type != "dir"
-    except FsError:
-        return False
+    except FsError as e:
+        return e.code not in ("ENOENT", "ENOTDIR", "ELOOP")
+
+
+def _one_account(ctx: Context) -> None:
+    """Fails when more than one account could apply in a working directory that cannot be looked at."""
+    ctx.claims_known()
+    if len(ctx.counted()) > 1:
+        raise MultiAccountError(
+            E.CWD_UNAVAILABLE, "the working directory is gone or cannot be looked into, so which account it belongs to is not known"
+        )
 
 
 def _has_git(ctx: Context, level: str) -> bool:
@@ -168,18 +181,24 @@ def _has_git(ctx: Context, level: str) -> bool:
 
 def _walk(ctx: Context, opts: ResolveOptions, warnings: list[SpecWarning]) -> Resolution:
     if not ctx.inp.cwd:  # deleted: markers and claims cannot be looked up
-        ctx.claims_known()
-        if len(ctx.counted()) > 1:
-            raise MultiAccountError(E.CWD_UNAVAILABLE, "the working directory is gone, so which account it belongs to is not known")
+        _one_account(ctx)
         return _account_result(ctx, "default", "default", None, [*warnings, SpecWarning(E.CWD_UNAVAILABLE)], [])
     levels = _levels(ctx, opts, ctx.inp.cwd)
     git = [_has_git(ctx, d) for d in levels]
     ignored: list[str] = []
     warns = list(warnings)
-    claimants_loaded = False
+    claimants_loaded = unknown = False
     for i, level in enumerate(levels):
         marker_path = ctx.P.join(level, ".claude-code-multi-account")
-        if _is_marker_candidate(ctx, marker_path) and not opts.trust_repo_markers and any(git[i:]):
+        candidate = _marker_entry(ctx, marker_path)
+        if candidate is None:
+            if i == 0:
+                _one_account(ctx)
+                warns.append(SpecWarning(E.CWD_UNAVAILABLE))
+            elif not unknown and len(ctx.counted()) > 1:
+                unknown = True
+                warns.append(SpecWarning(E.MARKER_UNKNOWN, marker_path))
+        if candidate and not opts.trust_repo_markers and any(git[i:]):
             ignored.append(marker_path)
             warns.append(SpecWarning(E.MARKER_IGNORED_IN_REPO, marker_path))
         else:

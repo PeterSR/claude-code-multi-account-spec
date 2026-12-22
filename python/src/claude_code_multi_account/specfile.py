@@ -146,12 +146,6 @@ def unclaim(inp: Inputs, name: str, directory: str) -> Claims:
     ctx = Context(inp)
     entry = ctx.gate(name)
     expanded = _expand(ctx, directory)
-    pre = ctx.read_spec_fresh(entry)
-    if pre.kind == "invalid":
-        raise _invalid(pre.path)
-    if pre.kind == "none":
-        return Claims([])
-
     def change(data: dict[str, Any], existed: bool) -> dict[str, Any] | None:
         kept = [d for d in _directories(data) if not _same_claim(ctx, d, expanded)]
         if len(kept) == len(_directories(data)):
