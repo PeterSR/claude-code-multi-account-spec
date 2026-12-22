@@ -129,7 +129,6 @@ The interface and the rules of 0.5 are fixed. These were seen and left.
 - A number such as `1e999` in a limits file: Go and Python write it back, TypeScript may refuse the write.
 - `availableAt` for an `until` that is past the year 9999 in UTC: Go and Python give a year of five digits; not compared with
   TypeScript.
-- TypeScript: `markLimited` with `reason: undefined` compiles and is `INVALID_ENTRY`.
 - Under fault injection the libraries can differ: `lstat` failing on the file that `create` or `markLimited` writes or on the
   directory a move goes to, and a name that is gone just before `removeAlias` or `renameAlias` unlinks it.
 - `settings.json` nested very deep: at 20,000 levels the Go library ignores it while Claude Code and the others use it.

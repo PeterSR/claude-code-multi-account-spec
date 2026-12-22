@@ -41,6 +41,8 @@ The most likely first. Names are those of TypeScript. [PARITY.md](PARITY.md) has
     have the real name. On macOS, somebody who signed in through such a link may have to sign in once more.
 11. Python: a class that inherits from `OsFs` or `MemoryFs` and replaces only `read_file` should replace `open_read` too. Files of
     sessions are compared through that.
+12. TypeScript and Python: `updateSpecFile` and `markLimited` refuse a value that JSON cannot hold, with `INVALID_ENTRY`. That includes
+    a `Date` in TypeScript, which was written as text. Give the text.
 
 The files that 0.4 wrote are read as before.
 
