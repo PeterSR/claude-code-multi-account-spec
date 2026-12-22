@@ -79,6 +79,8 @@ is sufficient on its own. What is left:
   macOS, which is only tested as a function on Linux.
 - A file system that fails in the middle of a read, and that no read blocks on a FIFO or writes, is not expressible in a case. The Go
   library has tests for both (`go/setup_test.go`).
+- A custom directory whose path is in decomposed Unicode on Linux is used as given. Claude Code normalises `CLAUDE_CONFIG_DIR` to
+  NFC, so it would work in another directory than the one the account object describes.
 - A runner that has not been brought up to 0.5 fails the new cases. That holds for TypeScript and Python until they are.
 
 ## Added in v0.4.0

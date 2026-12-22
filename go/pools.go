@@ -116,7 +116,13 @@ func Next(in Inputs, pool, current string, now time.Time, model string) (res *Pi
 	if err != nil {
 		return nil, err
 	}
-	if a, err := w.gate(current); err == nil && a.rep != nil && !slices.Contains(m, current) {
+	a, err := w.gate(current)
+	switch {
+	case err != nil:
+		if err := ioOnly(err); err != nil {
+			return nil, err
+		}
+	case a.rep != nil && !slices.Contains(m, current):
 		current = a.rep.name
 	}
 	return w.nextOf(m, current, now, model), nil
@@ -133,25 +139,30 @@ func (w *world) checkNames(candidates []string) error {
 	return nil
 }
 
-func (w *world) firstUsableAvailable(cands []string, now time.Time, model string) *PickResult {
+func (w *world) firstUsableAvailable(cands []string, now time.Time, model string) (*PickResult, error) {
 	for _, n := range cands {
-		if w.usable(n) && w.isAvailable(w.limitsFile(w.known(n)), now, model) {
-			return &PickResult{Account: strp(n)}
+		ok, err := w.usable(n)
+		if err != nil {
+			return nil, err
+		}
+		if ok && w.isAvailable(w.limitsFile(w.known(n)), now, model) {
+			return &PickResult{Account: strp(n)}, nil
 		}
 	}
-	return &PickResult{}
+	return &PickResult{}, nil
 }
 
 // PickFrom returns the first available candidate of an ordered list, normally the Candidates of a
 // resolution (B6). Names are validated (INVALID_NAME); candidates that are not usable accounts are
 // skipped, and so is a home where another account is signed in than the one it is meant for. An empty list gives nil.
+// A candidate that cannot be followed because something cannot be listed is IO_ERROR (A2).
 func PickFrom(in Inputs, candidates []string, now time.Time, model string) (res *PickResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
 	if err := w.checkNames(candidates); err != nil {
 		return nil, err
 	}
-	return w.firstUsableAvailable(candidates, now, model), nil
+	return w.firstUsableAvailable(candidates, now, model)
 }
 
 // NextFrom returns the next available candidate after current in the list, wrapping (B6). An alias
@@ -166,6 +177,12 @@ func NextFrom(in Inputs, candidates []string, current string, now time.Time, mod
 	if err := w.checkNames(candidates); err != nil {
 		return nil, err
 	}
+	// every one of them is compared with current, so none may be left unknown
+	for _, c := range append([]string{current}, candidates...) {
+		if _, err := w.gate(c); ioOnly(err) != nil {
+			return nil, ioOnly(err)
+		}
+	}
 	same := func(c string) bool { return c == current || w.sameAccount(w.known(c), w.known(current)) }
 	pos := -1
 	for i, c := range candidates {
@@ -175,7 +192,7 @@ func NextFrom(in Inputs, candidates []string, current string, now time.Time, mod
 		}
 	}
 	if pos < 0 {
-		return w.firstUsableAvailable(w.otherLoginsFirst(candidates, current), now, model), nil
+		return w.firstUsableAvailable(w.otherLoginsFirst(candidates, current), now, model)
 	}
 	var order []string
 	for _, c := range append(append([]string{}, candidates[pos+1:]...), candidates[:pos]...) {
@@ -184,7 +201,7 @@ func NextFrom(in Inputs, candidates []string, current string, now time.Time, mod
 		}
 	}
 	order = append(order, candidates[pos])
-	return w.firstUsableAvailable(w.otherLoginsFirst(order, current), now, model), nil
+	return w.firstUsableAvailable(w.otherLoginsFirst(order, current), now, model)
 }
 
 // PoolMembersResult is the result of PoolMembers.

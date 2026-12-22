@@ -63,7 +63,7 @@ Anthropic's documentation shows ("Prior art" below), so an account set up by it 
 | `default` | `~/.claude` |
 | `plain` | Any other `~/.claude-<name>` that is a directory, or a link to one outside the homes directory. Its name is its directory. |
 | `managed` | A home at a fixed place under a meaningless id (A2). An entry that links to it is a name of it. It can have several. |
-| `custom` | A directory in a place of the user's own choosing, with no such entry. It has no name. See "Setups of your own" below. |
+| `custom` | A directory in a place of the user's own choosing, with no such entry, and `~/.claude-clientA` or `~/.claude-default`, which have an entry that gives no name (A2). It has no name. See "Setups of your own" below. |
 
 The kind belongs to the account and not to the machine. One machine can have all of them, there is one contract for all, and most
 tools never look at the kind:
@@ -82,7 +82,7 @@ tools never look at the kind:
 
 ### Setups of your own
 
-A `custom` directory works, but nothing can discover it: no entry in the home directory leads to it. It is reached in one of these
+A `custom` directory works, but nothing can discover one that no entry in the home directory leads to. It is reached in one of these
 ways:
 
 - **The program was started on it**, with `CLAUDE_CONFIG_DIR`. It is then `current` and in `accounts` of `detect` (A2).
@@ -255,7 +255,22 @@ Every operation that takes an account takes a reference, in one of these forms:
 - Nothing found is `ACCOUNT_NOT_FOUND`: the path is the entry for a name, the home's directory for an id, and none for an account.
   An account id signed in to several organizations is `REFERENCE_AMBIGUOUS`.
 - A home id means the home that its first alias leads to, and only without an alias the one in the homes directory. When all its
-  aliases are dangling it is `ACCOUNT_UNAVAILABLE` (path: where they lead).
+  aliases are dangling it is `ACCOUNT_UNAVAILABLE` (path: where they lead), and so is one without an alias whose entry in the homes
+  directory is a link that leads nowhere (path: the entry).
+
+**A reference that cannot be followed.** A directory that holds accounts can be there and not be listed (What cannot be listed,
+below). A reference that might mean something in it is then `IO_ERROR` (path: the directory, the first of those named):
+
+| Reference | `IO_ERROR` |
+|---|---|
+| A name | When it is not found, and the home directory, or on macOS the directory with the alias files, cannot be listed. `default` is always found |
+| A home id | When it is not found, and one of those or the homes directory cannot be listed |
+| By login | When any of the three cannot be listed, also when a home was found, since another may be signed in |
+
+This holds wherever a reference is followed, `resolve` included: a variable, a marker or a claim that cannot be followed gives this
+error, and `ENV_CONFLICT` is not said about two variables that cannot be compared. A later entry of a marker list stays a warning
+(A4). `pickFrom` gives the error when it reaches such a candidate, `nextFrom` when `current` or any candidate is one, and `next` when
+`current` is.
 
 An operation that needs one home fails with `REFERENCE_AMBIGUOUS` when an account has several. Nothing is picked silently. These
 do not need one: `limits`, `available`, `availableAt`, `markLimited` and `clearLimited`, whose data belongs to the login;
@@ -384,7 +399,9 @@ bytewise by name. A caller MUST NOT take `accounts[0]` for `default`. Each accou
 `homes()` returns every home once, as `{id, kind, name, configDir, aliases, login, expectedLogin, state}`: `kind` is `managed`, `plain`
 or `default`; `name` a reference to it; `aliases` all its names, sorted bytewise, with `default` among them when `~/.claude` leads to
 it; `login` as in B2; `expectedLogin` the recorded one (A3). The order is that of `list()`, then managed homes without a name by id,
-also when their state is `unreadable`. An alias whose home is gone is listed by itself. The result is a plain list and cannot say that
+also when their state is `unreadable` or `dangling`. Such a home is `dangling` when its entry in the homes directory is a link that
+leads nowhere, and `unreadable` when it cannot be looked at or into. A file in the homes directory, or a link to one, is no home and
+is ignored. An alias whose home is gone is listed by itself. The result is a plain list and cannot say that
 something is missing, so `homes` is `IO_ERROR` (path: the directory) when a directory that `detect` lists (below) cannot be listed.
 
 **A directory is given once**, also among the managed homes without a name: two entries are one directory when both lead, after following
@@ -401,7 +418,8 @@ returns `{accounts, current, unavailable, complete, warnings}`.
 its directory instead. They are:
 
 1. those of `selectAccounts` (B1), in its order;
-2. managed homes without a name, by id, each directory once (above). They are left when somebody deletes the link. `name` is the id;
+2. managed homes without a name, by id, each directory once (above). They are left when somebody deletes the link. `name` is the id.
+   Those that are `dangling` or `unreadable` are in `unavailable`;
 3. `~/.claude-default`, and directories `~/.claude-<x>` where `<x>` does not match the name grammar but does once its upper case
    letters are folded, such as `~/.claude-clientA`: those with evidence, all sorted bytewise together. They are `custom`: they claim
    nothing and are in no pool;
@@ -456,12 +474,28 @@ is then `current` but not in `accounts`.
 
 **What cannot be listed.** `detect` lists the home directory, the homes directory and, on macOS, the directory with the alias files.
 One of them that is there but cannot be listed gives the warning `LISTING_FAILED` (path: the directory), and `detect` returns what it
-finds without: `default`, `current`, and what the others hold. A file in place of one of the last two is the same as no directory. Managed homes whose names cannot be found go by their id.
+finds without: `default`, `current`, and what the others hold. A file in place of one of the last two is the same as no directory.
+Managed homes whose names cannot be found go by their id.
 
-**`complete`** is `true` only when all of them could be listed and `unavailable` is empty. A tool deletes stored data about an account
-that is no longer there only when `complete` is `true`, and even then only what is missing from a directory that it has read itself:
-the empty mount point of a drive that is not mounted cannot be told from a directory that has not been used. `complete` says nothing
-about custom directories elsewhere, since only the one that this process runs on is known.
+This is so wherever this spec says that a directory cannot be listed:
+
+- A directory that is missing is not there, and that is no failure. But when some part of its path is a link that leads nowhere, such
+  as an OS data directory on a drive that is not mounted, it cannot be told whether it is there: that is a failure to list it. An
+  implementation looks for such a link only after listing has said that there is no directory (`ENOENT` or `ENOTDIR`).
+- On macOS the directory with the alias files also counts as one that cannot be listed when it has entries and cannot be searched,
+  so that no file in it can be reached.
+
+**`complete`** is `true` only when all of them could be listed, `unavailable` is empty and there is no `CONFIG_DIR_MISSING` warning.
+`complete` says nothing about custom directories elsewhere, since only the one that this process runs on is known.
+
+**Deleting what a tool has stored.** A record may be deleted when the directory it came from has just been read and the record is not
+in it. An account that is not in `accounts` is no reason to delete: the empty mount point of a drive that is not mounted cannot be
+told from a directory that has not been used. For data that cannot be tied to a directory that was read, such as rows under an old
+path, `complete` must be `true` as well.
+
+**One directory in both lists.** `unavailable` is about entries, so a directory can be in it and in `accounts`. An example: `~/.claude`
+is missing, `~/.claude.json` is there, and `~/.claude-clientA` is a link to `~/.claude`. `default` is in `accounts`, and the link,
+which leads nowhere, is in `unavailable` with the same `key`.
 
 **`warnings`** holds `LISTING_FAILED`, `CONFIG_DIR_MISSING`, `NOT_A_DIRECTORY`, `CONFIG_DIR_REDIRECTED`, and `NAME_NOT_USABLE` for the
 directories that `list()` gives it for and that are not the same directory as one in `accounts`, `current`'s included, whatever the
@@ -470,7 +504,7 @@ path to it.
 Errors, when nothing was found, which is when `accounts` and `unavailable` are both empty:
 
 - `CLAUDE_NOT_FOUND` (path: `~/.claude`) when everything could be listed. The message says that Claude Code has not been used here,
-  which is not the same as not installed.
+  which is not the same as not installed. When `CLAUDE_CONFIG_DIR` is set, the message names its value.
 - `IO_ERROR` (path: the directory) when one could not be, the home directory first. For this error, `~/.claude` and the directory in
   `CLAUDE_CONFIG_DIR` do not count as found when `lstat` of them fails, since they may not be there.
 
@@ -495,6 +529,8 @@ settings. The directory may be missing, or not be an account at all. The first r
 | Any other, also one that is missing | `custom`: `configDir` is the path as given, and `launchEnv` sets `CLAUDE_CONFIG_DIR` to it |
 
 - `launchEnv` therefore never sets `CLAUDE_CONFIG_DIR` to `~/.claude`, unless this process itself has it set to that.
+- A path that a link `~/.claude-<name>` leads to is that plain account, so `launchEnv` starts it through the link. On macOS the login
+  belongs to the text of the path (A2), so that is another keychain item than the one of the path that was given.
 - A path that is not absolute is `INVALID_ENTRY`. There is no other error of its own. When the home directory cannot be listed, a named
   account can come out as `custom`, which starts the same directory.
 - With `logins: false`, `login` is `null` and not read.
@@ -730,7 +766,8 @@ this order.
    name's canonical path, the answer is the account gate result for that name (`ACCOUNT_NOT_FOUND`
    or `ACCOUNT_UNAVAILABLE`), because the variables agree and the account is the problem. Otherwise
    it is `ENV_CONFLICT` (a mapping to `null` never agrees). When they agree the result is the
-   mapping (`source: "config-dir"`).
+   mapping (`source: "config-dir"`). When the named one cannot be followed (A2) the answer is that `IO_ERROR`, whatever the
+   mapping says.
 4. If only `CLAUDE_CONFIG_DIR` is set, the mapping is the result (`source: "config-dir"`).
 5. If only `CLAUDE_CODE_MULTI_ACCOUNT` is set, it names the account (`source: "env"`); an undiscovered
    one is `ACCOUNT_NOT_FOUND` and a dangling or unreadable one `ACCOUNT_UNAVAILABLE`. `claude`
@@ -937,7 +974,7 @@ without a path come first, in the order they are found, and those that name a pa
 | `INVALID_NAME` | error | none | Not a reference, or not a name where only a name will do, or `default` where only a named account is allowed (B7) |
 | `RESERVED_NAME` | error on create, warning on discovery and resolve | none | A2 |
 | `ACCOUNT_NOT_FOUND` | error | `$HOME/.claude-<name>` for env and gates; the marker file for a marker binding; the claimed directory for a claim | Env or binding names an undiscovered account, or a pool of which no member can be used (B1 `launchEnv`) |
-| `ACCOUNT_UNAVAILABLE` | error, warning from `launchEnv` | the account entry | Account entry is dangling or unreadable. As a warning also for `conflict`: its claims could not be read (B1) |
+| `ACCOUNT_UNAVAILABLE` | error, warning from `launchEnv` | the account entry | Account entry, or for a home id without a name its entry in the homes directory, is dangling or unreadable. As a warning also for `conflict`: its claims could not be read (B1) |
 | `CLAUDE_NOT_FOUND` | error | `~/.claude` | `detect`: Claude Code has not been used here (A2) |
 | `CWD_UNAVAILABLE` | error or warning | none | The working directory is gone. An error when more than one account could apply (step 2) |
 | `ACCOUNT_EXISTS` | error | the entry | `create` or `adopt` on an existing entry |
@@ -967,7 +1004,7 @@ without a path come first, in the order they are found, and those that name a pa
 | `SLOT_CONFLICT` | error | `~/.claude/.claude.json` | B7 |
 | `SLOT_TARGET_INVALID` | error | the offending file | B7 |
 | `LOCK_BUSY` | error | the lock | A3 file safety rules |
-| `IO_ERROR` | error | the path | Any unexpected filesystem error |
+| `IO_ERROR` | error | the path | Any unexpected filesystem error, and a directory that cannot be listed where the answer depends on it (A2) |
 | `EMPTY_ENV` | warning | | Step 0 |
 | `ENV_NOT_APPLIED` | warning | | Step 1.5 |
 | `NON_CANONICAL_CONFIG_DIR` | warning | | Step 1 mapping, any `reason` |
@@ -1111,7 +1148,8 @@ that matches decides:
   `CLAUDE_CODE_MULTI_ACCOUNT_SOURCE`, unless it sets them. The child would inherit them otherwise.
 - **Nothing runs on the wrong login without a word.** A caller MUST NOT start Claude Code after an error. A home directory that is
   there but cannot be listed, and on macOS also the directory with the alias files, is `IO_ERROR` when claims have to be searched, a
-  pool has to be read, or `cwd` is gone; `resolve` goes on. When nothing decides, every entry that is not `ok` gives the warning
+  pool has to be read, or `cwd` is gone. `resolve` goes on there with what it finds. The exception is a reference that cannot be
+  followed, which is `IO_ERROR` for both (A2). When nothing decides, every entry that is not `ok` gives the warning
   `ACCOUNT_UNAVAILABLE` (path: the entry), since its claims could not be read. It is not an error, or a missing drive would stop work
   that has nothing to do with it. When nothing decides, the slot is not `managed`, `default` is not listed and a named account is, the
   warning is `DEFAULT_UNUSED`.
@@ -1132,7 +1170,8 @@ So a tool that supports one account and several does this, and nothing else:
 claude = detect()
 for account in claude.accounts: read(account.configDir)
 for entry in claude.unavailable: say that (entry.name or entry.configDir) cannot be read: entry.state
-if claude.complete: delete what is stored about accounts that are gone, within the limits of A2
+for directory read: delete the records stored from it that are no longer in it
+if claude.complete: delete also what cannot be tied to a directory that was read (A2)
 
 change = launchEnv()
 run "claude" with applyEnv(env, change)
@@ -1161,7 +1200,10 @@ by its id, and never a `custom` one.
   once Claude Code has run on it. When the home directory is there but cannot be listed, or on macOS the directory with the alias
   files, that is `IO_ERROR` (path: the directory): a plain list cannot say that something is missing. `detect` can.
 - With `names`: evidence is not needed. Each name passes the account gate in the order given, is replaced by its group's
-  representative, and is listed once, at its first place. An account gives all its homes. A chosen account that is missing or
+  representative, and is listed once, at its first place. An account gives all its homes, and a login there means the login that
+  the account object shows. That is not always the one an operation by name reads: with `CLAUDE_CONFIG_DIR=$HOME/.claude` outside a
+  slot, `default` is found by the login in `~/.claude/.claude.json` and not by the one in `~/.claude.json`. `locateSession` with
+  accounts does the same. A chosen account that is missing or
   unreachable is an error: leaving it out silently would look like an account with nothing in it. An
   empty list gives an empty list.
 
@@ -1438,7 +1480,8 @@ In each, every slug under `projects/` that passes the linked-parent rule (step 4
 
 Entries are sorted by `mtime` newest first, then account name, then slug, bytewise. No match is an
 empty list, not an error. In both operations `default` is listed under the name of its group's
-representative. `sessionsForAll(cwd)` returns `sessionsFor(name, cwd)` for the same set of
+representative. Without accounts, and in `sessionsForAll`, a home directory that cannot be listed, or on macOS the directory with
+the alias files, is `IO_ERROR` (path: the directory, A2). `sessionsForAll(cwd)` returns `sessionsFor(name, cwd)` for the same set of
 accounts, each entry `{account, home, id, mtime}`, sorted by `mtime` newest first, then account name,
 then id, bytewise.
 
@@ -1578,7 +1621,7 @@ resolution:
   until last, and a `current` that matches no candidate starts from the top.
 
 Candidates are references, given back as they were given. Each is validated first, so an invalid one is `INVALID_NAME` even after an available
-one. A candidate that is undiscovered, dangling or unreadable is not an error but is never
+one. A reference that cannot be followed is `IO_ERROR` (A2). A candidate that is undiscovered, dangling or unreadable is not an error but is never
 available: it is skipped. An empty list gives `null`. Pools are kept as they are.
 
 ## B7. Active slot (platform-gated)
@@ -1871,8 +1914,11 @@ elsewhere are not looked for. A program that is started on one still finds it, a
   `locateSession` and `sessionsForAll` no longer return other tools' directories, copies of `~/.claude` or empty directories. An account that
   is named still needs nothing.
 - B1: breaking: `selectAccounts` returns the account objects of `detect`. The fields of 0.4 are still there.
-- A2, B1: breaking: `homes`, and `selectAccounts` without names, fail with `IO_ERROR` when the home directory cannot be listed. `list`
-  warns.
+- A2, B1: breaking: `homes`, `selectAccounts` without names, `locateSession` without accounts and `sessionsForAll` fail with
+  `IO_ERROR` when the home directory cannot be listed. `list` warns.
+- A2, A4, B6: breaking: a reference that cannot be followed because a directory cannot be listed is `IO_ERROR`, also in `resolve`.
+- A2: a directory behind a link that leads nowhere counts as one that cannot be listed. A managed home without a name whose entry is
+  such a link is listed as `dangling`.
 - A2: breaking: `default` is listed only when it is used, so `accounts[0]` need not be `default` and the list can be empty.
 - A2: breaking: a directory without permissions is `unreadable`, and `default` has a real state. Before, such a directory of another tool made
   `resolve` fail with `SPEC_FILE_INVALID`.

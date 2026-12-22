@@ -316,7 +316,7 @@ type AccountSession struct {
 
 // SessionsForAll is SessionsFor for every account that is in use, one per alias group (named after its
 // representative), newest first, then account, then id (bytewise). The same id in two accounts is
-// listed twice. The list is never nil.
+// listed twice. A home directory that cannot be listed is IO_ERROR. The list is never nil.
 func SessionsForAll(in Inputs, cwd string) (res []AccountSession, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
@@ -327,6 +327,9 @@ func SessionsForAll(in Inputs, cwd string) (res []AccountSession, err error) {
 		id, mtime string
 	}
 	var rows []row
+	if err := w.unlisted(w.nameDirs()...); err != nil {
+		return nil, err
+	}
 	for _, a := range w.counted() {
 		for _, e := range w.projectSessions(a.dir, cwd) {
 			rows = append(rows, row{e.t.UnixMilli(), a.name, optStr(a.home), e.id, formatMtime(e.t)})

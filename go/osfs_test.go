@@ -231,3 +231,43 @@ func TestIOErrorMapping(t *testing.T) {
 		t.Errorf("ioErr = %#v", err)
 	}
 }
+
+// What is behind a link that leads nowhere, and alias files that can be listed and not reached, are not nothing.
+func TestOSFSHiddenNames(t *testing.T) {
+	home := resolved(t, t.TempDir())
+	write(t, filepath.Join(home, ".claude.json"), "{}")
+	data := filepath.Join(home, ".local", "share", osDirsName)
+	if err := os.MkdirAll(filepath.Dir(data), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	in := Inputs{Env: map[string]string{}, Cwd: home, Home: home, Platform: PlatformLinux, FS: OSFS{}, Clock: SystemClock{}}
+	incomplete := func(what string) {
+		t.Helper()
+		d, err := Detect(in, DetectOptions{})
+		if err != nil || d.Complete || len(d.Warnings) == 0 || d.Warnings[0].Code != WarnListingFailed {
+			t.Errorf("%s: %+v, %v", what, d, err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(home, "gone"), data); err != nil {
+		t.Fatal(err)
+	}
+	incomplete("data directory that leads nowhere")
+
+	if os.Getuid() == 0 {
+		return
+	}
+	in.Platform = PlatformDarwin
+	aliases := filepath.Join(data, aliasesDirName)
+	if err := os.Remove(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(aliases, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(aliases, "work"), "h.aaaaaaaaaaaa")
+	if err := os.Chmod(aliases, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(aliases, 0o700)
+	incomplete("alias directory that cannot be searched")
+}

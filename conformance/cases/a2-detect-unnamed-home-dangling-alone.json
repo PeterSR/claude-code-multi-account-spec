@@ -1,0 +1,45 @@
+{
+  "id": "a2-detect-unnamed-home-dangling-alone",
+  "description": "also with nothing else: Claude Code has been used here",
+  "spec": [
+    "A2 detect"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "symlink",
+      "target": "/mnt/h"
+    }
+  },
+  "op": {
+    "name": "detect",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "accounts": [],
+      "current": null,
+      "unavailable": [
+        {
+          "name": "h.aaaaaaaaaaaa",
+          "home": "h.aaaaaaaaaaaa",
+          "kind": "managed",
+          "configDir": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa",
+          "key": "/mnt/h",
+          "state": "dangling"
+        }
+      ],
+      "complete": false,
+      "warnings": []
+    }
+  }
+}

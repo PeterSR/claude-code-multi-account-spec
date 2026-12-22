@@ -92,18 +92,22 @@ func (w *world) scanTranscript(path, slug string) (cwd *string, owner *SessionOw
 // (B4). Accounts are given as references, and each directory is searched once. Each project folder that holds <id>.jsonl as a regular file gives one entry;
 // folders and transcripts that are links are skipped. Entries are sorted newest transcript first,
 // then by account, then by folder. No match is an empty list. An id that fails the grammar is
-// INVALID_SESSION_ID, a transcript that cannot be read is IO_ERROR. The list is never nil.
+// INVALID_SESSION_ID. A transcript that cannot be read is IO_ERROR, and so, without accounts, is a home directory
+// that cannot be listed. The list is never nil.
 func LocateSession(in Inputs, id string, accounts ...string) (res []SessionLocation, err error) {
 	defer func() { err = ioErr(err) }()
 	if !sessionIDPattern.MatchString(id) {
 		return nil, newError(CodeInvalidSessionID, "", "invalid session id %q", id)
 	}
 	w := newWorld(in)
-	search := w.counted()
+	var search []*acct
 	if accounts != nil {
-		if search, err = w.chosen(accounts); err != nil {
-			return nil, err
-		}
+		search, err = w.chosen(accounts)
+	} else if err = w.unlisted(w.nameDirs()...); err == nil {
+		search = w.counted()
+	}
+	if err != nil {
+		return nil, err
 	}
 	located, err := w.locateAmong(id, search)
 	if err != nil {

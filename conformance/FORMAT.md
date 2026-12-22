@@ -151,6 +151,7 @@ duplicate or trailing separators) to an entry object. Entry fields:
 | `dev` | dir, file | integer, default 1 |
 | `unreadable` | any | true makes access fail with EACCES, see 3.5 |
 | `unlistable` | dir | true makes only `readdir` fail with EACCES, see 3.5 |
+| `unsearchable` | dir | true lets `readdir` work and every lookup inside fail with EACCES, see 3.5 |
 | `mtime` | any | RFC 3339 UTC with up to three fractional digits, default `now`. Used by lock staleness and `sessions_for` |
 
 Every ancestor of a key that is not itself a key exists implicitly as a plain `dir` (mode `0755`).
@@ -224,6 +225,8 @@ alone does nothing. It cannot be combined with keys below that directory that a 
 with EACCES. On a link: `lstat` succeeds, `stat` fails with EACCES.
 
 `unlistable: true` on a dir: `readdir` of it fails with EACCES and everything else works, also below it (mode `0311`).
+
+`unsearchable: true` on a dir: `readdir` of it works and the lookup of any child inside it fails with EACCES (mode `0600`).
 
 Two names that differ only by case in one dir are an invalid case when `caseInsensitive`.
 
