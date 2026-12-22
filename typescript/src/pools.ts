@@ -8,6 +8,8 @@ import type { Inputs } from "./types.js";
 
 export async function members(ctx: Ctx, pool: string): Promise<string[]> {
   if (!isValidName(pool)) throw new MultiAccountError("INVALID_NAME", `invalid pool name: ${JSON.stringify(pool)}`);
+  // a list of members cannot say that one is missing
+  await ctx.requireListed(ctx.nameDirs());
   const d = await ctx.accounts();
   for (const e of d.entries) {
     if (e.state !== "ok") continue;

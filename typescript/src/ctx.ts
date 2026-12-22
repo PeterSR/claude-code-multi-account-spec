@@ -228,8 +228,10 @@ export class Ctx {
       names = await this.fs.readdir(dir);
     } catch (error) {
       const c = fsCode(error);
-      const absent = c === "ENOENT" || (c === "ENOTDIR" && dir !== this.home);
-      return { names, error: absent && !(await this.behindDeadLink(dir)) ? null : error };
+      if (c !== "ENOENT" && (c !== "ENOTDIR" || dir === this.home)) return { names, error };
+      const at = await this.deadLink(dir);
+      if (at === null) return { names, error: null };
+      return { names, error: new MultiAccountError("IO_ERROR", `cannot list ${dir}: the link ${at} on the way leads nowhere`, dir) };
     }
     // alias files that are listed and cannot be reached must not be passed over
     if (names.length > 0 && this.usesAliasFiles() && dir === this.aliasesDir() && (await this.closed(dir))) {
@@ -238,8 +240,8 @@ export class Ctx {
     return { names, error: null };
   }
 
-  /** Whether a part of `path` is a link that leads nowhere. What is behind it may well be there. */
-  private async behindDeadLink(path: string): Promise<boolean> {
+  /** The first part of `path` that is a link that leads nowhere, or null. What is behind one may well be there. */
+  private async deadLink(path: string): Promise<string | null> {
     const { root, parts } = this.P.split(path);
     let at = root ?? "";
     for (const part of parts) {
@@ -248,11 +250,11 @@ export class Ctx {
       try {
         link = isLink((await this.fs.lstat(at)).type);
       } catch {
-        return false;
+        return null;
       }
-      if (link && !(await this.fs.stat(at).then(() => true, () => false))) return true;
+      if (link && !(await this.fs.stat(at).then(() => true, () => false))) return at;
     }
-    return false;
+    return null;
   }
 
   /** The entries of a directory that says which accounts there are, read once so that every part sees the same. */
@@ -292,7 +294,10 @@ export class Ctx {
   /** IO_ERROR when one of `dirs` cannot be listed. */
   async requireListed(dirs: readonly string[]): Promise<void> {
     const [d] = await this.unlisted(dirs);
-    if (d !== undefined) throw new MultiAccountError("IO_ERROR", `cannot list ${d}`, d);
+    if (d === undefined) return;
+    const { error } = await this.listing(d);
+    // ours says more than that: it names the link that leads nowhere
+    throw error instanceof MultiAccountError ? error : new MultiAccountError("IO_ERROR", `cannot list ${d}`, d);
   }
 
   /** `requireListed` of the name directories, when the caller must not take that for a machine without claims. */
@@ -616,7 +621,8 @@ export class Ctx {
       }
       const { state, isDir } = await this.entryState(path);
       if (!isDir) {
-        if (state === "ok") notADirectory.push(path);
+        // the marker file of the home directory is not an entry someone meant as an account
+        if (state === "ok" && n !== ".claude-code-multi-account") notADirectory.push(path);
         if (state === "unreadable" || (state === "dangling" && linkish)) entries.push(this.newEntry(name, dir, state, home));
         continue;
       }
@@ -747,9 +753,9 @@ export class Ctx {
       return a.rep ?? a;
     }
     const dir = this.P.join(this.homesDir(), id);
-    const state = await this.dirState(dir);
-    if (state === "ok") return this.extra(id, dir);
-    if (state === "unreadable" || (await this.isLinkAt(dir))) {
+    const { state, isDir } = await this.entryState(dir);
+    if (state === "ok" && isDir) return this.extra(id, dir);
+    if (state === "unreadable" || (state === "dangling" && (await this.isLinkAt(dir)))) {
       throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `home ${id} is ${state}`, dir);
     }
     await this.requireListed(this.accountDirs());
@@ -880,7 +886,10 @@ export class Ctx {
   /** Turns a reference into a name for an operation that does not need the account to exist. */
   async nameFor(ref: string): Promise<string> {
     if (typeof ref === "string" && isValidName(ref)) {
-      if ((await this.entry(ref))?.state === "conflict") await this.byName(ref, null);
+      const e = await this.entry(ref);
+      // it may be there
+      if (!e) await this.requireListed(this.nameDirs());
+      if (e?.state === "conflict") await this.byName(ref, null);
       return ref;
     }
     try {

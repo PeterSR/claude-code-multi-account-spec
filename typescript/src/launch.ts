@@ -11,7 +11,6 @@ import type { DetectedAccount, Env, Inputs, LaunchEnv, LaunchResult, Platform, R
 
 /** Picks a member of a pool as `pick` does. When all have run out it is the first one without another login. */
 async function fromPool(ctx: Ctx, describer: Describer, pool: string, marker: string, res: LaunchResult): Promise<void> {
-  await ctx.claimsKnown();
   const names = await members(ctx, pool);
   const now = ctx.requireClock().now();
   res.candidates = names;
@@ -34,7 +33,10 @@ async function fromPool(ctx: Ctx, describer: Describer, pool: string, marker: st
   if (picked !== "default" && ctx.reserved.includes(picked)) {
     res.warnings.push({ code: "RESERVED_NAME", message: `${picked} is a reserved name` });
   }
-  if (e) res.warnings.push(...loginWarnings(await checkLogin(ctx, e, await ctx.globalConfigPath(picked))));
+  if (e) {
+    const globalConfig = await ctx.globalConfigPath(picked);
+    res.warnings.push(...loginWarnings(ctx, await checkLogin(ctx, e, globalConfig), e, globalConfig));
+  }
   res.warnings.push(...(await redirectWarnings(ctx, d.configDir)));
 }
 

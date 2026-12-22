@@ -101,6 +101,8 @@ export function claim(inputs: Inputs, name: string, dir: string): Promise<{ dire
     const ctx = new Ctx(inputs);
     const me = await ctx.gate(name);
     const e = expand(ctx, dir);
+    // another account may claim it
+    await ctx.requireListed(ctx.nameDirs());
     for (const o of await ctx.primaries()) {
       if (o === me || o === me.rep) continue;
       const s = await readSpec(ctx, o);

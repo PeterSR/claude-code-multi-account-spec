@@ -96,11 +96,15 @@ async function mapConfigDirImpl(inputs: Inputs, value: string): Promise<MapConfi
   };
 }
 
-export const loginWarnings = (check: LoginCheck, path?: string): Warning[] =>
+/** The path of a home's spec file, which is where the login it is meant for is recorded. */
+const specPath = (ctx: Ctx, entry: Entry): string => ctx.P.join(entry.dir, ".claude-code-multi-account.json");
+
+/** What is wrong with the login of `entry`, which is read from `globalConfig`. */
+export const loginWarnings = (ctx: Ctx, check: LoginCheck, entry: Entry, globalConfig: string): Warning[] =>
   check === "other"
-    ? [warn("LOGIN_MISMATCH", "another account is signed in than the one this home is meant for", path)]
+    ? [warn("LOGIN_MISMATCH", "another account is signed in than the one this home is meant for", specPath(ctx, entry))]
     : check === "unclear"
-      ? [warn("LOGIN_UNKNOWN", "who is signed in cannot be checked: the global config cannot be read", path)]
+      ? [warn("LOGIN_UNKNOWN", "who is signed in cannot be checked: the global config cannot be read", globalConfig)]
       : [];
 
 /** Result for a bound account. `bindPath` is the ACCOUNT_NOT_FOUND path (marker file or claimed directory). */
@@ -123,10 +127,10 @@ async function bindAccount(
     // config-dir has its own global config, checked by the caller
     const check = await checkLogin(ctx, entry, globalConfig);
     if (check === "other" && (source === "marker-file" || source === "claim")) {
-      const path = ctx.P.join(entry.dir, ".claude-code-multi-account.json");
+      const path = specPath(ctx, entry);
       throw new MultiAccountError("LOGIN_MISMATCH", `another account is signed in to ${name} than the one it is meant for`, path);
     }
-    w.push(...loginWarnings(check));
+    w.push(...loginWarnings(ctx, check, entry, globalConfig));
   }
   w.push(...(await redirectWarnings(ctx, entry.dir)));
   const globalConfig = await ctx.globalConfigPath(name);
@@ -169,8 +173,10 @@ async function bindList(
       if (err instanceof MultiAccountError) return null;
       throw err;
     });
-    if (e) w.push(...loginWarnings(await checkLogin(ctx, e, await ctx.globalConfigPath(e.name)), e.dir));
-    else w.push(warn("CANDIDATE_UNAVAILABLE", `${n} is not an available account`, isValidName(n) ? ctx.entryPath(n) : undefined));
+    if (e) {
+      const globalConfig = await ctx.globalConfigPath(e.name);
+      w.push(...loginWarnings(ctx, await checkLogin(ctx, e, globalConfig), e, globalConfig));
+    } else w.push(warn("CANDIDATE_UNAVAILABLE", `${n} is not an available account`, isValidName(n) ? ctx.entryPath(n) : undefined));
   }
   return bindAccount(ctx, names[0] as string, source, matchedPath, w, ignored, bindPath, names);
 }
@@ -249,7 +255,8 @@ async function decide(ctx: Ctx, opts: ResolveOptions): Promise<ResolveResult> {
       };
     }
     const r = await bindAccount(ctx, m.account, "config-dir", null, [], [], null);
-    const check = globalConfig === null ? "fine" : await checkLogin(ctx, (await ctx.entry(m.account)) as Entry, globalConfig);
+    const entry = (await ctx.entry(m.account)) as Entry;
+    const login = globalConfig === null ? [] : loginWarnings(ctx, await checkLogin(ctx, entry, globalConfig), entry, globalConfig);
     // the change has to lead to the global config that the value leads to (A4 Result)
     let launchEnv = r.launchEnv as LaunchEnv;
     if (globalConfig !== null && (await ctx.key(await configAfter(ctx, launchEnv))) !== (await ctx.key(globalConfig))) {
@@ -264,7 +271,7 @@ async function decide(ctx: Ctx, opts: ResolveOptions): Promise<ResolveResult> {
       exists,
       globalConfig,
       overriddenBy: await overriddenBy(ctx, V),
-      warnings: [...w, ...r.warnings, ...loginWarnings(check)],
+      warnings: [...w, ...r.warnings, ...login],
     };
   }
   if (M !== undefined) {

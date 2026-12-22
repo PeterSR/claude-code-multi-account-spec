@@ -113,7 +113,10 @@ export interface LocatedSession {
 /** `locateSession` in the account of that (representative) name, for a valid id. */
 export async function locateIn(ctx: Ctx, id: string, name: string): Promise<LocatedSession[]> {
   const search = [...(await ctx.primaries()), ...ctx.lookedUpHomes()];
-  return locateAmong(ctx, id, search.filter((e) => e.name === name));
+  const found = search.filter((e) => e.name === name);
+  // it may be there
+  if (found.length === 0) await ctx.requireListed(ctx.nameDirs());
+  return locateAmong(ctx, id, found);
 }
 
 async function locateAmong(ctx: Ctx, id: string, search: readonly Entry[]): Promise<LocatedSession[]> {

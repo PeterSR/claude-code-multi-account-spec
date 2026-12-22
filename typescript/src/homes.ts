@@ -216,6 +216,8 @@ export function addAlias(inputs: Inputs, ref: string, alias: string, opts: Alias
     const a = await ctx.gate(ref);
     if (a.home === null) throw notManaged(a.name);
     await checkNewName(ctx, alias);
+    // the result names them all
+    await ctx.requireListed(ctx.nameDirs());
     const link = opts.link === true && ctx.usesAliasFiles();
     const dir = await ctx.realDir(a);
     const makeLink = (): Promise<void> => ctx.fs.symlink(dir, ctx.entryPath(alias), "dir");
@@ -242,6 +244,8 @@ export function renameAlias(inputs: Inputs, alias: string, to: string): Promise<
     const a = await ctx.gate(alias);
     if (a.home === null || a.name === "default") throw notManaged(alias);
     await checkNewName(ctx, to);
+    // another name may go through this one
+    await ctx.requireListed(ctx.nameDirs());
     await aliasLock(ctx, a.dir, async () => {
       await checkFree(ctx, to);
       await throughSlot(ctx, alias);
@@ -269,6 +273,8 @@ export function removeAlias(inputs: Inputs, alias: string, opts: AliasOptions = 
       throw notManaged(alias);
     }
     if (a.name === "default") throw notManaged(alias);
+    // another name may go through this one
+    await ctx.requireListed(ctx.nameDirs());
     await aliasLock(ctx, a.dir, async () => {
       await throughSlot(ctx, alias);
       await throughAlias(ctx, alias);

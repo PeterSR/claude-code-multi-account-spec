@@ -160,6 +160,35 @@ describe("warnings", () => {
   });
 });
 
+describe("login warnings", () => {
+  test("carry the spec file, or the global config that was read, also for a later marker entry", async () => {
+    const home = await newHome();
+    const other = "22222222-2222-2222-2222-222222222222";
+    const meant = JSON.stringify({ version: 1, login: { accountUuid: other, organizationUuid: other } });
+    await account(home, "work");
+    const wrong = await account(home, "wrong");
+    const odd = await account(home, "odd");
+    for (const dir of [wrong, odd]) await writeFile(join(dir, ".claude-code-multi-account.json"), meant);
+    await writeFile(join(odd, ".claude.json"), "not json");
+    const project = join(home, "project");
+    await mkdir(project);
+    await writeFile(join(project, ".claude-code-multi-account"), "work,wrong,odd\n");
+    const spec = (dir: string): string => join(dir, ".claude-code-multi-account.json");
+    const logins = (w: readonly Warning[]): unknown[] => w.filter((x) => x.code.startsWith("LOGIN_")).map((x) => [x.code, x.path]);
+    const inp = inputs(home, { cwd: project });
+    // by path
+    assert.deepEqual(logins((await resolve(inp, { ceilingDirs: [home] })).warnings), [
+      ["LOGIN_UNKNOWN", join(odd, ".claude.json")],
+      ["LOGIN_MISMATCH", spec(wrong)],
+    ]);
+    for (const env of [{ CLAUDE_CODE_MULTI_ACCOUNT: "wrong" }, { CLAUDE_CONFIG_DIR: wrong }]) {
+      const at = inputs(home, { env });
+      assert.deepEqual(logins((await resolve(at)).warnings), [["LOGIN_MISMATCH", spec(wrong)]]);
+      assert.deepEqual(logins((await launchEnv(at)).warnings), [["LOGIN_MISMATCH", spec(wrong)]]);
+    }
+  });
+});
+
 describe("files read as JSON", () => {
   const limit = 64 * 1024 * 1024;
 
@@ -252,6 +281,8 @@ describe("a directory behind a link that leads nowhere", () => {
     assert.deepEqual(d.warnings.map((w) => [w.code, w.path]), [["LISTING_FAILED", join(data, "homes")]]);
     await assert.rejects(homes(inp), { code: "IO_ERROR", path: join(data, "homes") });
     await assert.rejects(env(inp, "h.000000000000"), { code: "IO_ERROR", path: join(data, "homes") });
+    // the message names the link that is in the way
+    await assert.rejects(homes(inp), (e: Error) => e.message.includes(`the link ${data} on the way`));
   });
 });
 
