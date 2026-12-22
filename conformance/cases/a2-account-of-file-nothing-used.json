@@ -1,0 +1,57 @@
+{
+  "id": "a2-account-of-file-nothing-used",
+  "description": "where Claude Code has not been used",
+  "spec": [
+    "A2 accountOfFile"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/srv/cc/projects/-p/a.jsonl": {
+      "type": "file",
+      "content": ""
+    }
+  },
+  "op": {
+    "name": "account_of_file",
+    "args": {
+      "path": "/srv/cc/projects/-p/a.jsonl"
+    }
+  },
+  "expect": {
+    "result": {
+      "account": {
+        "name": null,
+        "home": null,
+        "kind": "custom",
+        "aliases": [],
+        "configDir": "/srv/cc",
+        "globalConfig": "/srv/cc/.claude.json",
+        "login": null,
+        "key": "/srv/cc",
+        "launchEnv": {
+          "set": {
+            "CLAUDE_CONFIG_DIR": "/srv/cc"
+          },
+          "unset": [
+            "CLAUDE_CODE_MULTI_ACCOUNT",
+            "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+            "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+          ]
+        },
+        "label": "/srv/cc",
+        "projectsDir": "/srv/cc/projects",
+        "overriddenBy": [],
+        "state": "ok"
+      }
+    }
+  }
+}

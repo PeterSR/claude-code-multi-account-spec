@@ -309,7 +309,8 @@ def test_a_follower_during_switches(tmp_path: Path, gap: bool) -> None:
     try:
         end = time.monotonic() + 1.5
         looks = 0
-        while time.monotonic() < end:
+        # a slow machine takes longer to have looked often enough, and does not fail for it
+        while time.monotonic() < end or (not failed and (looks <= 20 or switches <= 20)):
             found = detect(inp, logins=False).accounts
             try:
                 found += select_accounts(inp, ["aa"], logins=False)

@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from . import errors as E
 from .context import Context
 from .detect import detected, everywhere
 from .discover import chosen
 from .errors import MultiAccountError
-from .fs import DIR, FILE, FsError
+from .fs import FILE, FsError
 from .inputs import Inputs
 from .ioerr import io_errors
 from .jsonio import parse_json
 from .models import SessionLocation, SessionOwner
 from .place import AccountPlace, require_place
-from .projects import project_slug
+from .projects import is_plain_dir, leads_to_dir, project_slug
 from .sessionref import SESSION_ID_RE
 from .sessions import live_sessions_in
 from .timeutil import format_millis
@@ -68,15 +68,17 @@ Searched = tuple[str | None, str | None, str]
 
 
 def locate_in(ctx: Context, session_id: str, only: str) -> list[tuple[SessionLocation, list[object] | None]]:
-    """`locate_among` the account of one (representative) name."""
+    """`locate_among` the account of one (representative) name. It finds nothing behind a link: this is for what
+    moves sessions and follows their moves (B4 step 4)."""
     search: list[Searched] = [(e.name, e.home, ctx.config_home(e.name)) for e in ctx.primaries() + ctx.extras if e.name == only]
     if not search:  # it may be there
         ctx.require_listed(ctx.name_dirs())
-    return locate_among(ctx, session_id, search)
+    return locate_among(ctx, session_id, search, is_folder=is_plain_dir)
 
 
 def locate_among(
-    ctx: Context, session_id: str, search: list[Searched], scan: bool = True
+    ctx: Context, session_id: str, search: list[Searched], scan: bool = True,
+    is_folder: Callable[[Context, str], bool] = leads_to_dir,
 ) -> list[tuple[SessionLocation, list[object] | None]]:
     """`locate_session` on a prepared context, with the first `derived-from` sessions of each transcript (B8)."""
     P, fs = ctx.P, ctx.fs
@@ -84,18 +86,18 @@ def locate_among(
     for name, home, root in search:
         projects = P.join(root, "projects")
         hits: list[tuple[str, str, int]] = []
+        if not is_folder(ctx, projects):
+            continue
         try:
-            if fs.lstat(projects).type != DIR:
-                continue
             slugs = fs.readdir(projects)
         except FsError:
             continue
         for slug in slugs:
             folder = P.join(projects, slug)
             path = P.join(folder, session_id + ".jsonl")
+            if not is_folder(ctx, folder):
+                continue
             try:
-                if fs.lstat(folder).type != DIR:
-                    continue
                 st = fs.lstat(path)
             except FsError:
                 continue
@@ -137,8 +139,9 @@ def locate_session(
     references and accounts from `detect`, `select_accounts`, `account_at` or `resolve`, mixed. Each directory is
     searched once. Without `accounts`, a directory that has to be listed to know them and cannot be is `IO_ERROR`.
 
-    One entry per project folder that holds `<id>.jsonl` as a regular file. Folders and transcripts
-    that are links are skipped. Newest transcript first, then account (one without a name last), then `config_dir`,
+    One entry per project folder that holds `<id>.jsonl` as a regular file. Links to folders are followed, as Claude
+    Code does, and a transcript that is a link is skipped. A folder that two accounts share gives an entry for each,
+    since each can resume the session. Newest transcript first, then account (one without a name last), then `config_dir`,
     then folder. No match is an empty list. `INVALID_SESSION_ID` for an id that fails the grammar; a transcript that
     cannot be read is `IO_ERROR`. With `scan=False` no transcript is opened, and `cwd`, `owner` and `orgs_seen` are
     None, which means that they are not known.
@@ -148,5 +151,8 @@ def locate_session(
     if isinstance(accounts, str):
         raise TypeError("accounts is a list of references and account objects")
     ctx = Context(inp)
-    search = everywhere(ctx) if accounts is None else _searched_in(ctx, list(accounts))
+    if accounts is None:
+        search: list[Searched] = [(a.name, a.home, a.config_dir) for a in everywhere(ctx).accounts]
+    else:
+        search = _searched_in(ctx, list(accounts))
     return [loc for loc, _ in locate_among(ctx, session_id, search, scan)]

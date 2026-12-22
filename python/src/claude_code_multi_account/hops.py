@@ -11,7 +11,7 @@ from .statedir import mkdir_state
 from .context import Context
 from .errors import MultiAccountError
 from .fs import FsError
-from .handover import fast_forward_state, handover_session, survey
+from .handover import fast_forward_state, handover_session, not_moved, survey
 from .homes import names_of_home
 from .identity import identity
 from .loginid import login_of
@@ -42,6 +42,10 @@ def _home_of_session(ctx: Context, r: SessionRef) -> SessionRef:
     if len(homes) > 1:
         holding = [e for e in homes if locate_in(ctx, r.session_id, only=e.name)]
         if not holding:
+            for e in homes:
+                error = not_moved(ctx, r.session_id, e.name, e.dir)
+                if error.code == E.SOURCE_BLOCKED:
+                    raise error
             raise MultiAccountError(E.SESSION_NOT_FOUND, f"no session {r.session_id!r} in {r.account!r}")
         if len(holding) > 1:
             names = ", ".join(e.name for e in holding)
@@ -80,7 +84,7 @@ def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[MovePlan, Sessi
     sv = survey(ctx, r.session_id, ctx.config_home(r.account), ctx.config_home(to))
     entries = locate_in(ctx, r.session_id, only=_representative(ctx, r.account))
     if not entries:
-        raise MultiAccountError(E.SESSION_NOT_FOUND, f"no session {r.session_id!r} in {r.account!r}")
+        raise not_moved(ctx, r.session_id, r.account, ctx.config_home(r.account), to, ctx.config_home(to))
     source = entries[0][0]
     dst = ctx.config_home(to)
     holds, _ = fast_forward_state(ctx, r.session_id, sv)
@@ -124,7 +128,7 @@ def plan_move(inp: Inputs, ref: str, to: str) -> MovePlan:
     """Describe a hop of `ref` to account `to` without changing anything (B8).
 
     Errors in order: `INVALID_SESSION_REF`, the account gate for the ref's account then `to`,
-    `SAME_ACCOUNT`, `SESSION_NOT_FOUND` (the source account holds no `<id>.jsonl`). Liveness is
+    `SAME_ACCOUNT`, `SOURCE_BLOCKED` (it is only behind a link), `SESSION_NOT_FOUND` (the source account holds no `<id>.jsonl`). Liveness is
     reported in `source_status`, never refused.
     """
     return _plan(Context(inp), inp, ref, to)[0]
@@ -134,7 +138,8 @@ def plan_move(inp: Inputs, ref: str, to: str) -> MovePlan:
 def move_session(inp: Inputs, ref: str, to: str, force: bool = False) -> MoveResult:
     """Hop `ref` to account `to` (B8): the checks of `plan_move`, then `handover_session` with
     `fast_forward` and `force` (so `SESSION_LIVE` and `SESSION_DIVERGED` apply), then a hop record in
-    `<state>/hops/`. Returns `{hop, copied, skipped, resume}`; `hop` is the record as written."""
+    `<state>/hops/`. Returns `{hop, copied, skipped, resume}`, and `kept` as `handover_session` has it; `hop` is the record
+    as written."""
     ctx = Context(inp)
     plan, parsed, source, to_rep, ident = _plan(ctx, inp, ref, to)
     session_id = parsed.session_id
@@ -162,7 +167,7 @@ def move_session(inp: Inputs, ref: str, to: str, force: bool = False) -> MoveRes
         if home is not None:
             end["home"] = home
     _write_hop(ctx, inp, hop, at)
-    return MoveResult(hop, result.copied, result.skipped, plan.resume)
+    return MoveResult(hop, result.copied, result.skipped, plan.resume, result.kept)
 
 
 def _is_end(x: object) -> bool:

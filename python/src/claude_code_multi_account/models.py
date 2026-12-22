@@ -198,7 +198,11 @@ class DetectedAccount:
     name (`login`, `usage`, `sessions_for`, ...) to read its data, and its `launch_env` to `apply_env` to start
     Claude Code on it.
 
-    `name` is None for the kind `custom`; show `config_dir` then. `home` is the id of a managed home. `kind` is
+    `name` is None for the kind `custom`. `label` is what to show to a person: the name, or the directory of an account
+    without one; it is not a reference. `projects_dir` is where its transcripts are, links followed: two accounts can
+    share one, it may not exist, and a path found by walking it goes to `account_of_file`. `overridden_by` names what
+    still replaces the login when Claude Code is started with `launch_env`, such as an API key in the environment;
+    empty when nothing does, and None when it was not read, which is so only with `logins=False`. `home` is the id of a managed home. `kind` is
     `managed`, `plain`, `default` or `custom`; most programs do not need it. `config_dir` holds its sessions and
     settings: do not export it as `CLAUDE_CONFIG_DIR`, use `launch_env`. `global_config` is the path of its
     `.claude.json`, which may not exist. Store data about the account under `key`.
@@ -216,6 +220,9 @@ class DetectedAccount:
     # about the directory: "ok", "unreadable", or "missing" when nothing is there, or a file, or a link that leads
     # nowhere. Missing is normal for `default` and a new account. Only `account_at` gives it
     state: str | None = None
+    label: str = ""
+    projects_dir: str = ""
+    overridden_by: list[str] | None = None
     _omit_if_none: ClassVar[tuple[str, ...]] = ("state",)
 
 
@@ -231,6 +238,7 @@ class UnavailableAccount:
     config_dir: str
     state: str
     key: str
+    label: str = ""  # what to show to a person, as in `DetectedAccount`
 
 
 @dataclass(frozen=True)
@@ -419,13 +427,24 @@ class SessionLocation:
 
 @dataclass(frozen=True)
 class AccountSession:
-    """B4: one entry of `sessions_for_all`."""
+    """B4: one entry of `sessions_for_all` and `all_sessions`."""
 
     account: str | None  # None for a directory without a name: show `config_dir` then
     home: str | None
     config_dir: str
     id: str
     mtime: str
+    slug: str = ""  # the project folder name
+    transcript_path: str = ""
+
+
+@dataclass(frozen=True)
+class AllSessions:
+    """B4: the result of `all_sessions`. `unread` are the paths that may hold more sessions and cannot be read:
+    directories, links that lead nowhere, and transcripts. When it is empty nothing was left out."""
+
+    sessions: list[AccountSession]
+    unread: list[str]
 
 
 @dataclass(frozen=True)
@@ -456,6 +475,11 @@ class MoveResult:
     copied: list[str]
     skipped: list[str]
     resume: Resume
+    # Old transcripts in the destination that somebody added to while they were replaced, which only happens with a
+    # fast-forward: full paths, and the files stay beside the new ones. Tell the user where they are: lines in them may
+    # be missing from the session, and they can be deleted once the user has seen to that. Empty otherwise.
+    kept: list[str] = field(default_factory=list)
+    _omit_if_empty: ClassVar[tuple[str, ...]] = ("kept",)
 
 
 @dataclass(frozen=True)
@@ -512,6 +536,11 @@ class HandoverResult:
 
     copied: list[str]
     skipped: list[str]
+    # Old transcripts in the destination that somebody added to while they were replaced, which only happens with a
+    # fast-forward: full paths, and the files stay beside the new ones. Tell the user where they are: lines in them may
+    # be missing from the session, and they can be deleted once the user has seen to that. Empty otherwise.
+    kept: list[str] = field(default_factory=list)
+    _omit_if_empty: ClassVar[tuple[str, ...]] = ("kept",)
 
 
 @dataclass(frozen=True)
@@ -534,10 +563,11 @@ def jsonable(value: Any) -> Any:
     if is_dataclass(value) and not isinstance(value, type):
         omit = getattr(type(value), "_omit_none", False)
         omitted = getattr(type(value), "_omit_if_none", ())
+        unset = getattr(type(value), "_omit_if_empty", ())
         out: dict[str, Any] = {}
         for f in fields(value):
             v = getattr(value, f.name)
-            if v is None and (omit or f.name in omitted):
+            if v is None and (omit or f.name in omitted) or f.name in unset and not v:
                 continue
             # a session record is JSON already, and can be nested deeper than this can follow
             out[_camel(f.name)] = v if f.name == "record" else jsonable(v)

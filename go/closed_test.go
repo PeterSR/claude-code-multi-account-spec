@@ -145,7 +145,7 @@ func followerDuringSwitches(t *testing.T, gap bool) {
 			}
 		}
 	}()
-	for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end) && !t.Failed(); {
+	for i := 0; i < 200 && !t.Failed(); i++ {
 		d, err := Detect(in, DetectOptions{NoLogins: true})
 		if err != nil {
 			t.Error(err)

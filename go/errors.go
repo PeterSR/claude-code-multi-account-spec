@@ -21,6 +21,7 @@ const (
 	CodeInvalidSessionID   = "INVALID_SESSION_ID"
 	CodeSameAccount        = "SAME_ACCOUNT"
 	CodeSessionNotFound    = "SESSION_NOT_FOUND"
+	CodeSourceBlocked      = "SOURCE_BLOCKED"
 	CodeSessionLive        = "SESSION_LIVE"
 	CodeSessionExists      = "SESSION_EXISTS"
 	CodeStateFileInvalid   = "STATE_FILE_INVALID"

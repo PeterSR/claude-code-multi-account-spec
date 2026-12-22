@@ -84,10 +84,10 @@ func fileInfoOf(fi os.FileInfo, path string, followed bool) (FileInfo, error) {
 		out.Type = TypeDir
 	case m&os.ModeNamedPipe != 0:
 		out.Type = TypeFifo
-	case m&(os.ModeDevice|os.ModeCharDevice) != 0:
-		out.Type = TypeDevice
-	default:
+	case m.IsRegular() || m.Type() == os.ModeIrregular: // such as a file of a cloud drive on Windows, which can be read
 		out.Type = TypeFile
+	default: // also a socket
+		out.Type = TypeDevice
 	}
 	var err error
 	out.Dev, out.Ino, err = identityOf(fi, path, followed)

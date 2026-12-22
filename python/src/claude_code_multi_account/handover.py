@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from . import errors as E
 from .context import Context
 from .errors import MultiAccountError
-from .fs import DIR, FILE, JUNCTION, FsError, ReadHandle, Stat, open_read
+from .fs import DIR, FILE, JUNCTION, LINK_TYPES, FsError, ReadHandle, Stat, open_read
 from .inputs import Inputs
 from .ioerr import io_errors
 from .models import HandoverResult
@@ -160,6 +160,10 @@ class Survey:
     dst: _Home
 
 
+def _blocked_parent(path: str) -> MultiAccountError:
+    return MultiAccountError(E.DESTINATION_BLOCKED, f"{path} is not a plain directory", path)
+
+
 def _one_folder(path: str, other: str) -> MultiAccountError:
     return MultiAccountError(
         E.DESTINATION_BLOCKED, f"{path} is the same folder as {other!r} there, and the source has the session in both: one of the two in the "
@@ -252,14 +256,14 @@ def _still_a_prefix(ctx: Context, location: str, old: str, copy: str) -> None:
 
 def _swap(
     ctx: Context, dst_root: str, existing: list[str], staged: list[tuple[str, str]], compare: frozenset[str]
-) -> list[str]:
+) -> list[tuple[str, str | None]]:
     """Move the old locations aside, then the copies in (B4, "The swap"). Transcripts step aside last and come in
     first, so that whenever this process stops, the destination has a transcript that a fast-forward can go on from,
     or nothing of the session. Each old transcript that is named in `compare` must still be a prefix of its copy when it
-    has stepped aside. A failure puts everything back, but never over something that is there by now. The result is where the old
-    ones are."""
+    has stepped aside. A failure puts everything back, but never over something that is there by now. The result is where
+    the old ones are, each with its location when it is to be compared once more before it is removed."""
     steps: list[tuple[str, str]] = []  # (from, to) of each rename that was made
-    aside: list[str] = []
+    aside: list[tuple[str, str]] = []  # (location, where the old one is)
     pairs: list[tuple[str, str]] = []  # (location, where it is now) of the old ones to compare
     try:
         for rel in sorted(existing, key=_is_transcript):
@@ -270,7 +274,7 @@ def _swap(
             except FsError as e:
                 raise FsError(e.code, path) from e
             steps.append((path, old))
-            aside.append(old)
+            aside.append((rel, old))
             if rel in compare:
                 pairs.append((rel, old))
         copies = dict(staged)
@@ -301,7 +305,8 @@ def _swap(
                 E.IO_ERROR, f"the old copy could not be put back and is in {', '.join(kept)}: {cause}", kept[0]
             ) from cause
         raise
-    return aside
+    compared = {old for rel, old in pairs if rel in copies}
+    return [(old, _abs(ctx, dst_root, rel) if old in compared else None) for rel, old in aside]
 
 
 def _mkdirs(ctx: Context, path: str, created: list[str]) -> None:
@@ -310,7 +315,12 @@ def _mkdirs(ctx: Context, path: str, created: list[str]) -> None:
     parent = ctx.P.parent(path)
     if parent is not None:
         _mkdirs(ctx, parent, created)
-    ctx.fs.mkdir(path, 0o700)
+    try:
+        ctx.fs.mkdir(path, 0o700)
+    except FsError as e:
+        if e.code == "EEXIST":  # somebody else has made it
+            return
+        raise
     created.append(path)
 
 
@@ -329,18 +339,21 @@ def _stage(
     if not members_d and not members_f:
         return
     final = _abs(ctx, dst_root, top)
-    parent = ctx.P.dirname(final)
-    try:
-        _mkdirs(ctx, parent, created)
-    except FsError as e:  # the folder that was to be made, not the step on the way there
-        raise FsError(e.code, parent, f"cannot make {parent}: {e.code}") from e
-    parts = top.split("/")
-    if parts[0] == "projects":  # two folders that were not there before can turn out to be one, now that one is made
-        st = ctx.fs.lstat(parent)
-        for other, seen in folders.items():
-            if other != parts[1] and (seen.dev, seen.ino) == (st.dev, st.ino):
-                raise _one_folder(parent, other)
-        folders[parts[1]] = st
+    for rel in _parents_of(top):
+        parent = _abs(ctx, dst_root, rel)
+        try:
+            _mkdirs(ctx, parent, created)
+            st = ctx.fs.lstat(parent)  # it can be another one than was looked at before
+        except FsError as e:  # the folder that was to be made, not the step on the way there
+            raise FsError(e.code, parent, f"cannot make {parent}: {e.code}") from e
+        if st.type != DIR:
+            raise _blocked_parent(parent)
+        group, _, slug = rel.partition("/")
+        if group == "projects" and slug:  # two folders that were not there before can turn out to be one, now that one is made
+            for other, seen in folders.items():
+                if other != slug and (seen.dev, seen.ino) == (st.dev, st.ino):
+                    raise _one_folder(parent, other)
+            folders[slug] = st
     tmp = f"{final}.tmp.{_suffix(ctx)}"
     staged.append((top, tmp))
     if members_d:
@@ -410,6 +423,68 @@ def fast_forward_state(ctx: Context, session_id: str, sv: Survey) -> tuple[str, 
     return ("prefix" if pairs else "other"), None
 
 
+def _parents_of(rel: str) -> list[str]:
+    """The directories in the config home that a location is in, outermost first."""
+    parent = rel.rpartition("/")[0]
+    return ["projects", parent] if rel.startswith("projects/") else [parent]
+
+
+def _behind_link(ctx: Context, root: str, session_id: str) -> tuple[str, str] | None:
+    """A transcript that is only reachable through a link in one config home: the first such link and the path of the
+    transcript, both relative. It only looks, and is for saying why a session is not moved."""
+    projects = _abs(ctx, root, "projects")
+    try:
+        linked = ctx.fs.lstat(projects).type in LINK_TYPES
+    except FsError:
+        return None
+    try:
+        names = sorted(ctx.fs.readdir(projects))
+    except FsError:
+        return None
+    for name in names:
+        folder = f"projects/{name}"
+        link = "projects"
+        transcript = _transcript(name, session_id)
+        try:
+            if not linked:
+                link = folder
+                if ctx.fs.lstat(_abs(ctx, root, folder)).type not in LINK_TYPES:
+                    continue
+            if ctx.fs.lstat(_abs(ctx, root, transcript)).type == FILE:
+                return link, transcript
+        except FsError:
+            continue
+    return None
+
+
+def _same_file(ctx: Context, a: str, b: str, rel: str) -> bool:
+    """Whether the config homes have one and the same file at `rel`, whichever links lead to it."""
+    try:
+        x, y = ctx.fs.stat(_abs(ctx, a, rel)), ctx.fs.stat(_abs(ctx, b, rel))
+    except FsError:
+        return False
+    return (x.dev, x.ino) == (y.dev, y.ino)
+
+
+def _already_has(path: str, to: str, session_id: str) -> str:
+    return f"{path} is a link, and {to!r} already has session {session_id!r}: both accounts use the same folder, so there is nothing to move"
+
+
+def not_moved(
+    ctx: Context, session_id: str, from_name: str, src: str, to: str = "", dst: str | None = None
+) -> MultiAccountError:
+    """The error for a session without a transcript to copy in the config home `src`."""
+    found = _behind_link(ctx, src, session_id)
+    if found is None:
+        return MultiAccountError(E.SESSION_NOT_FOUND, f"no session {session_id!r} in {from_name!r}")
+    link, rel = found
+    path = _abs(ctx, src, link)
+    if dst is not None and _same_file(ctx, src, dst, rel):
+        return MultiAccountError(E.SOURCE_BLOCKED, _already_has(path, to, session_id), path)
+    message = f"session {session_id!r} of {from_name!r} is behind the link {path}, and this library does not move sessions through links"
+    return MultiAccountError(E.SOURCE_BLOCKED, message, path)
+
+
 @io_errors
 def handover_session(
     inp: Inputs,
@@ -423,11 +498,13 @@ def handover_session(
     """Copy session `session_id` from one account to another (never moves).
 
     Errors in order: `INVALID_SESSION_ID`, the account gates, `SAME_ACCOUNT`, `IO_ERROR` when it cannot be seen what
-    there is to copy or to replace, `SESSION_NOT_FOUND`, `SESSION_LIVE` (a live session in the source, or an unknown one
+    there is to copy or to replace, `SOURCE_BLOCKED` for a session that is only reachable through a link (path),
+    `SESSION_NOT_FOUND`, `SESSION_LIVE` (a live session in the source, or an unknown one
     unless `force`), `SESSION_EXISTS` (unless `overwrite`). Only regular files and directories are
     copied; links, FIFOs and devices are reported in `skipped`. A failure leaves the destination
     as it was. An old copy that cannot be removed afterwards stays as `<location>.old.<suffix>`, and the
-    handover has succeeded.
+    handover has succeeded. So does, with `fast_forward`, an old transcript that somebody has added to meanwhile, and
+    `kept` says where it is.
 
     With `fast_forward` (and without `overwrite`) a destination that holds an older copy is replaced:
     for each source project folder whose `<id>.jsonl` is a regular file in both accounts, every
@@ -446,8 +523,10 @@ def handover_session(
         raise MultiAccountError(E.SAME_ACCOUNT, f"{from_name!r} and {to_name!r} are the same account")
     sv = survey(ctx, session_id, ctx.config_home(from_name), ctx.config_home(to_name))
     src, dst = sv.src.root, sv.dst.root
-    if not any(kind in (FILE, DIR) for _, kind in sv.src.locs):
-        raise MultiAccountError(E.SESSION_NOT_FOUND, f"no session {session_id!r} in {from_name!r}")
+    if not sv.src.transcripts(session_id):
+        error = not_moved(ctx, session_id, from_name, src, to_name, dst)
+        if error.code == E.SOURCE_BLOCKED or not any(kind in (FILE, DIR) for _, kind in sv.src.locs):
+            raise error
     not_in_use(ctx, src, force, session_id)
     if fast_forward and not overwrite:
         # the target's copy is about to be replaced: refuse while it is in use, and refuse a transcript
@@ -458,12 +537,12 @@ def handover_session(
                 rel = _transcript(slug, session_id)
                 raise MultiAccountError(E.SESSION_EXISTS, f"{to_name!r} holds {rel!r} and {from_name!r} has no such transcript")
     for rel, _ in sv.src.locs:
-        parts = rel.split("/")
-        needed = ["projects", f"projects/{parts[1]}"] if parts[0] == "projects" else [parts[0]]
-        for parent in needed:
+        for parent in _parents_of(rel):
             if sv.dst.blocked.get(parent):
                 path = _abs(ctx, dst, parent)
-                raise MultiAccountError(E.DESTINATION_BLOCKED, f"{path} is not a plain directory", path)
+                if any(_same_file(ctx, src, dst, _transcript(slug, session_id)) for slug in sv.src.transcripts(session_id)):
+                    raise MultiAccountError(E.DESTINATION_BLOCKED, _already_has(path, to_name, session_id), path)
+                raise _blocked_parent(path)
     existing = [rel for rel, _ in sv.dst.locs]
     compare = frozenset[str]()  # the old transcripts that a fast-forward looks at again after they have stepped aside
     if fast_forward and not overwrite:
@@ -511,9 +590,18 @@ def handover_session(
     except BaseException:
         clean_up()
         raise
-    for path in aside:
+    kept: list[str] = []
+    for old, location in aside:
+        if location is not None:  # somebody who has it open can still have added to it
+            try:
+                still = _is_prefix_file(ctx, old, location)
+            except FsError:
+                still = False
+            if not still:
+                kept.append(old)
+                continue
         try:
-            remove_all(ctx, path)
+            remove_all(ctx, old)
         except FsError:  # it is out of the way, so what cannot be removed does no harm
             pass
-    return HandoverResult(sorted(f[0] for f in plan.files), sorted(plan.skipped))
+    return HandoverResult(sorted(f[0] for f in plan.files), sorted(plan.skipped), sorted(kept))

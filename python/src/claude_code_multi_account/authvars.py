@@ -28,7 +28,9 @@ def settings_env(ctx: Context, config_home: str | None) -> tuple[dict[str, str],
     `apiKeyHelper`. An unreadable file gives nothing."""
     if not config_home or not ctx.P.is_abs(config_home):
         return {}, False
-    settings = ctx.read_json(ctx.P.join(config_home, "settings.json"))
+    if config_home not in ctx.settings:  # once in an operation
+        ctx.settings[config_home] = ctx.read_json(ctx.P.join(config_home, "settings.json"))
+    settings = ctx.settings[config_home]
     if not isinstance(settings, dict):
         return {}, False
     block, helper = settings.get("env"), settings.get("apiKeyHelper")

@@ -338,28 +338,33 @@ type projectEntry struct {
 	t  time.Time
 }
 
-// projectSessions lists the transcripts of cwd in an account (no gate), newest first, then id bytewise.
-// projects and the project folder must be plain directories, else the list is empty.
-func (w *world) projectSessions(configDir, cwd string) []projectEntry {
-	var found []projectEntry
-	projects := w.p.join(configDir, "projects")
-	d := w.p.join(projects, ProjectSlug(cwd))
-	for _, p := range []string{projects, d} {
-		if fi, err := w.fs.Lstat(p); err != nil || fi.Type != TypeDir {
-			return nil
-		}
-	}
-	names, err := w.fs.ReadDir(d)
+// leadsToDir says whether path is a directory or a link to one. Claude Code follows links to its project folders.
+func (w *world) leadsToDir(path string) bool {
+	fi, err := w.fs.Stat(path)
+	return err == nil && fi.Type == TypeDir
+}
+
+// transcriptsIn lists the transcripts in a project folder, newest first, then id bytewise. Links are not listed. unread
+// has what may hold more: the folder when it cannot be listed, and files that cannot be looked at.
+func (w *world) transcriptsIn(folder string) (found []projectEntry, unread []string) {
+	names, err := w.fs.ReadDir(folder)
 	if err != nil {
-		return nil
+		if !isErrno(err, ENOENT, ENOTDIR) {
+			unread = append(unread, folder)
+		}
+		return nil, unread
 	}
 	for _, n := range names {
 		id, ok := strings.CutSuffix(n, ".jsonl")
 		if !ok || !sessionIDPattern.MatchString(id) {
 			continue
 		}
-		if fi, err := w.fs.Lstat(w.p.join(d, n)); err == nil && fi.Type == TypeFile {
+		path := w.p.join(folder, n)
+		switch fi, err := w.fs.Lstat(path); {
+		case err == nil && fi.Type == TypeFile:
 			found = append(found, projectEntry{id, fi.Mtime})
+		case err != nil && !isErrno(err, ENOENT):
+			unread = append(unread, path)
 		}
 	}
 	sort.SliceStable(found, func(i, j int) bool {
@@ -368,7 +373,15 @@ func (w *world) projectSessions(configDir, cwd string) []projectEntry {
 		}
 		return found[i].id < found[j].id
 	})
-	return found
+	return found, unread
+}
+
+// slugOf is the name of the project folder for a working directory, which is that of its real path.
+func (w *world) slugOf(cwd string) (string, error) {
+	if !w.p.isAbs(cwd) {
+		return "", newError(CodeInvalidEntry, cwd, "the working directory must be an absolute path, got %q", cwd)
+	}
+	return ProjectSlug(w.key(cwd)), nil
 }
 
 // formatMtime is an mtime as UTC with exactly three fractional digits.
@@ -376,46 +389,60 @@ func formatMtime(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:0
 
 // SessionsFor lists the session transcripts of a working directory, newest first (B4): the
 // <id>.jsonl regular files (not links) with a valid session id inside
-// <config home>/projects/<ProjectSlug(cwd)>. Both folders must be plain directories, else the list
-// is empty. Mtime is UTC with milliseconds.
+// <config home>/projects/<ProjectSlug of the real path of cwd>. Links to the folder are followed, as Claude Code does.
+// Without such a folder the list is empty. Mtime is UTC with milliseconds. A cwd that is not absolute is INVALID_ENTRY.
 func SessionsFor(in Inputs, name, cwd string) (res *SessionsForResult, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
+	slug, err := w.slugOf(cwd)
+	if err != nil {
+		return nil, err
+	}
 	a, err := w.gate(name)
 	if err != nil {
 		return nil, err
 	}
-	return w.sessionsFor(a.dir, cwd), nil
+	return w.sessionsFor(a.dir, slug), nil
 }
 
 // SessionsForAccount is SessionsFor for an account from [Detect] or a resolution.
 func SessionsForAccount(in Inputs, a AccountPlace, cwd string) (res *SessionsForResult, err error) {
 	defer func() { err = ioErr(err) }()
+	w := newWorld(in)
+	slug, err := w.slugOf(cwd)
+	if err != nil {
+		return nil, err
+	}
 	p, err := mustPlace(a)
 	if err != nil {
 		return nil, err
 	}
-	return newWorld(in).sessionsFor(p.configDir, cwd), nil
+	return w.sessionsFor(p.configDir, slug), nil
 }
 
-func (w *world) sessionsFor(configDir, cwd string) *SessionsForResult {
+func (w *world) sessionsFor(configDir, slug string) *SessionsForResult {
 	out := &SessionsForResult{Sessions: []ProjectSession{}}
-	for _, e := range w.projectSessions(configDir, cwd) {
+	found, _ := w.transcriptsIn(w.p.join(configDir, "projects", slug))
+	for _, e := range found {
 		out.Sessions = append(out.Sessions, ProjectSession{ID: e.id, Mtime: formatMtime(e.t)})
 	}
 	return out
 }
 
-// AccountSession is one entry of SessionsForAll.
+// AccountSession is one entry of [SessionsForAll] and [AllSessions].
 type AccountSession struct {
-	// Account is empty for a directory without a name. Show ConfigDir then.
+	// Account is the name of the account, empty for a directory without one. Show ConfigDir then.
 	Account string `json:"account"`
 	// Home is the id of a managed home, nil for another.
 	Home *string `json:"home"`
 	// ConfigDir is that of the account in Accounts of [Detect].
 	ConfigDir string `json:"configDir"`
-	ID        string `json:"id"`
-	Mtime     string `json:"mtime"`
+	// Slug is the project folder name.
+	Slug           string `json:"slug"`
+	ID             string `json:"id"`
+	TranscriptPath string `json:"transcriptPath"`
+	// Mtime is UTC with three fractional digits.
+	Mtime string `json:"mtime"`
 }
 
 // MarshalJSON writes an empty account as null.
@@ -427,32 +454,138 @@ func (s AccountSession) MarshalJSON() ([]byte, error) {
 	}{nullable(s.Account), plain(s)})
 }
 
+// sessionLister collects the sessions of project folders, each folder once.
+type sessionLister struct {
+	w      *world
+	seen   dirSet
+	rows   []sessionRow
+	unread []string
+}
+
+type sessionRow struct {
+	ms int64
+	s  AccountSession
+}
+
+func (l *sessionLister) add(a searched, slug string) {
+	folder := l.w.p.join(a.dir, "projects", slug)
+	if !l.first(folder) {
+		return
+	}
+	found, unread := l.w.transcriptsIn(folder)
+	l.unread = append(l.unread, unread...)
+	for _, e := range found {
+		l.rows = append(l.rows, sessionRow{e.t.UnixMilli(), AccountSession{a.name, optStr(a.home), a.dir, slug, e.id, l.w.p.join(folder, e.id+".jsonl"), formatMtime(e.t)}})
+	}
+}
+
+// first is true for a directory that has not been seen under any path. What cannot be looked at is unread.
+func (l *sessionLister) first(dir string) bool {
+	fi, err := l.w.fs.Stat(dir)
+	if err != nil {
+		if _, lerr := l.w.fs.Lstat(dir); !isErrno(lerr, ENOENT, ENOTDIR) { // it is there, or that cannot be told
+			l.unread = append(l.unread, dir)
+		}
+		return false
+	}
+	id := [2]uint64{fi.Dev, fi.Ino}
+	if fi.Type != TypeDir || l.seen[id] {
+		return false
+	}
+	l.seen[id] = true
+	return true
+}
+
+func (l *sessionLister) sorted() []AccountSession {
+	slices.SortStableFunc(l.rows, func(a, b sessionRow) int {
+		return cmp.Or(cmp.Compare(b.ms, a.ms), compareNames(a.s.Account, b.s.Account), strings.Compare(a.s.ConfigDir, b.s.ConfigDir),
+			strings.Compare(a.s.Slug, b.s.Slug), strings.Compare(a.s.ID, b.s.ID))
+	})
+	out := make([]AccountSession, 0, len(l.rows))
+	for _, r := range l.rows {
+		out = append(out, r.s)
+	}
+	return out
+}
+
+// currentFirst are the accounts to list sessions of. A folder that several share is listed for the current one.
+func currentFirst(d *Detected) []searched {
+	accounts := slices.Clone(d.Accounts)
+	slices.SortStableFunc(accounts, func(a, b DetectedAccount) int { return first(d.isCurrent(a), d.isCurrent(b)) })
+	return searchedAt(accounts)
+}
+
 // SessionsForAll is SessionsFor for every account in Accounts of [Detect], newest first, then account (one without a
-// name last), then ConfigDir, then id (bytewise). The same id in two accounts is listed twice. When a directory that
+// name last), then ConfigDir, then id (bytewise). The same id in two accounts is listed twice, and a folder that accounts
+// share by a link once, for the account this process runs on or else the first. When a directory that
 // has to be listed to know the accounts cannot be, that is IO_ERROR. The list is never nil.
 func SessionsForAll(in Inputs, cwd string) (res []AccountSession, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
-	search, err := w.everywhere()
+	slug, err := w.slugOf(cwd)
 	if err != nil {
 		return nil, err
 	}
-	type row struct {
-		ms int64
-		s  AccountSession
+	d, err := w.everywhere()
+	if err != nil {
+		return nil, err
 	}
-	var rows []row
-	for _, a := range search {
-		for _, e := range w.projectSessions(a.dir, cwd) {
-			rows = append(rows, row{e.t.UnixMilli(), AccountSession{a.name, optStr(a.home), a.dir, e.id, formatMtime(e.t)}})
+	l := sessionLister{w: w, seen: dirSet{}}
+	for _, a := range currentFirst(d) {
+		l.add(a, slug)
+	}
+	return l.sorted(), nil
+}
+
+// AllSessionsResult is the result of [AllSessions].
+type AllSessionsResult struct {
+	Sessions []AccountSession `json:"sessions"`
+	// Unread are the paths that may hold more sessions but cannot be read: directories, links that lead nowhere, and
+	// transcripts. When it is empty nothing was left out.
+	Unread []string `json:"unread"`
+}
+
+// AllSessions lists the sessions of every project in every account in Accounts of [Detect], in the order of
+// [SessionsForAll] and then by project folder (B4). No transcript is opened, and those of subagents are not listed. A session
+// that was copied to another account is listed for both. What cannot be read is in Unread and is no error, and a machine
+// where Claude Code has not been used gives two empty lists.
+func AllSessions(in Inputs) (res *AllSessionsResult, err error) {
+	defer func() { err = ioErr(err) }()
+	w := newWorld(in)
+	d := w.detectQuick()
+	l := sessionLister{w: w, seen: dirSet{}}
+	for _, x := range d.Warnings {
+		if x.Code == WarnListingFailed || x.Code == WarnConfigDirMissing {
+			l.unread = append(l.unread, x.Path)
 		}
 	}
-	slices.SortStableFunc(rows, func(a, b row) int {
-		return cmp.Or(cmp.Compare(b.ms, a.ms), compareNames(a.s.Account, b.s.Account), strings.Compare(a.s.ConfigDir, b.s.ConfigDir), strings.Compare(a.s.ID, b.s.ID))
-	})
-	out := make([]AccountSession, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, r.s)
+	for _, a := range d.Unavailable {
+		l.unread = append(l.unread, a.ConfigDir)
 	}
-	return out, nil
+	for _, a := range currentFirst(d) {
+		projects := w.p.join(a.dir, "projects")
+		if !l.first(projects) {
+			continue
+		}
+		slugs, err := w.fs.ReadDir(projects)
+		if err != nil {
+			if !isErrno(err, ENOENT, ENOTDIR) {
+				l.unread = append(l.unread, projects)
+			}
+			continue
+		}
+		slugs = sorted(slugs)
+		plain := map[string]bool{} // a folder goes by its own name before that of a link to it
+		for _, s := range slugs {
+			fi, err := w.fs.Lstat(w.p.join(projects, s))
+			plain[s] = err == nil && fi.Type == TypeDir
+		}
+		slices.SortStableFunc(slugs, func(a, b string) int { return first(plain[a], plain[b]) })
+		for _, s := range slugs {
+			l.add(a, s)
+		}
+	}
+	slices.Sort(l.unread)
+	unread := slices.Compact(l.unread)
+	return &AllSessionsResult{Sessions: l.sorted(), Unread: append([]string{}, unread...)}, nil
 }

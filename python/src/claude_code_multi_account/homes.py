@@ -6,6 +6,7 @@ from collections.abc import Callable
 
 from . import errors as E
 from .authvars import settings_replace_login
+from .atomic import Planned, locked
 from .context import SPEC_FILE, Context, Entry, require_text
 from .errors import MultiAccountError
 from .inputs import Inputs
@@ -15,7 +16,7 @@ from .loginid import config_login, object_login
 from .models import ConfirmedLogin, Home, Login, ResolvedReference, SpecWarning
 from .paths import is_valid_name
 from .references import account_ref, valid_home_id
-from .specfile import update_spec_file
+from .specfile import merge_spec, spec_lock
 
 # What a home's recorded login says about the current one.
 FINE, UNCLEAR, OTHER = range(3)
@@ -252,11 +253,19 @@ def confirm_login(inp: Inputs, ref: str) -> ConfirmedLogin:
     """Record who is signed in at a home as the login it is meant for (A3), in its spec file. A claim or marker
     then refuses the home when someone else is signed in (`LOGIN_MISMATCH`). `LOGIN_UNKNOWN` when nobody is
     signed in or the global config cannot be read."""
-    ctx = Context(inp)
-    entry = ctx.gate(ref)
-    global_config = ctx.global_config_path(entry.name)
-    found = config_login(ctx.read_json(global_config))
-    if found is None:
-        raise MultiAccountError(E.LOGIN_UNKNOWN, f"nobody is signed in to {entry.name!r}", global_config)
-    update_spec_file(inp, entry.name, {"login": {"accountUuid": found.account_uuid, "organizationUuid": found.organization_uuid}})
-    return ConfirmedLogin(found)
+
+    def plan(ctx: Context) -> Planned[ConfirmedLogin]:
+        entry = ctx.gate(ref)
+        global_config = ctx.global_config_path(entry.name)
+        found = config_login(ctx.read_json(global_config))
+        if found is None:
+            raise MultiAccountError(E.LOGIN_UNKNOWN, f"nobody is signed in to {entry.name!r}", global_config)
+        login = {"accountUuid": found.account_uuid, "organizationUuid": found.organization_uuid}
+
+        def do() -> ConfirmedLogin:
+            merge_spec(ctx, entry, lambda data, existed: {**data, "login": login})
+            return ConfirmedLogin(found)
+
+        return Planned(spec_lock(ctx, entry), do)
+
+    return locked(inp, plan)

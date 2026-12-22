@@ -62,7 +62,10 @@
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },
-      "state": "ok"
+      "state": "ok",
+      "label": "job",
+      "projectsDir": "/srv/cc/projects",
+      "overriddenBy": []
     }
   }
 }

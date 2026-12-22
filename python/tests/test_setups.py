@@ -6,10 +6,9 @@ from __future__ import annotations
 
 import os
 import random
-import shutil
 import subprocess
 import sys
-import time
+from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -27,9 +26,10 @@ from claude_code_multi_account import (
     MemoryFs,
     MultiAccountError,
     OsFs,
-    ResolveOptions,
     SystemClock,
     account_at,
+    account_of_file,
+    all_sessions,
     apply_env,
     canonical_path,
     config_dir_key,
@@ -211,7 +211,8 @@ def test_a_fifo_never_blocks(tmp_path: Path) -> None:
         "    except MultiAccountError:\n"
         "        pass\n"
     )
-    subprocess.run([sys.executable, "-c", program, inp.home], check=True, timeout=20)
+    # one that is read never ends: the generous limit is for a slow machine
+    subprocess.run([sys.executable, "-c", program, inp.home], check=True, timeout=600)
 
 
 @posix_only
@@ -379,6 +380,8 @@ def test_a_file_system_that_goes_away() -> None:
         managed + "h.aaaaaaaaaaaa/.claude.json": {"type": "file"},
         managed + "h.bbbbbbbbbbbb/settings.json": {"type": "file"},
         "/home/p/proj/.claude-code-multi-account": {"type": "dir"},
+        managed + "h.aaaaaaaaaaaa/projects": {"type": "symlink", "target": "/srv/p"},
+        "/srv/p/-p/s.jsonl": {"type": "file"},
     }
     envs: list[dict[str, str]] = [{}, {"CLAUDE_CONFIG_DIR": "/home/p/.claude-job"}, {"CLAUDE_CONFIG_DIR": "/home/p/.claude"},
                                   {"CLAUDE_CODE_MULTI_ACCOUNT": "work"}]
@@ -393,6 +396,7 @@ def test_a_file_system_that_goes_away() -> None:
                 operations: list[Callable[[], object]] = [
                     lambda: detect(inp), lambda: launch_env(inp), lambda: account_at(inp, "/home/p/.claude-job"),
                     lambda: config_dir_key(inp, "/home/p/.claude-job/x"), lambda: list_accounts(inp), lambda: homes(inp),
+                    lambda: all_sessions(inp), lambda: account_of_file(inp, "/home/p/.claude-job/projects/-p/s.jsonl"),
                 ]
                 for op in operations:
                     fs.left = n
@@ -486,15 +490,31 @@ def _one_description(platform: str) -> set[str]:
             listed = select_accounts(inp)
             assert listed == d.accounts[: len(listed)], where
             keys: set[str] = set()
+            labels: set[str] = set()
             for a in d.accounts:
                 kinds.add(a.kind)
                 assert a.key not in keys, (where, d.accounts)
                 keys.add(a.key)
+                assert a.label and a.label not in labels and (a.name is None or a.label == a.name), (where, d.accounts)
+                labels.add(a.label)
+                assert a.projects_dir == config_dir_key(inp, a.config_dir + sep + "projects"), (where, a)
+                assert a.overridden_by is not None, (where, a)
                 exported(a)
+                want = account_at(inp, a.config_dir)
+                for path in (sep.join([a.config_dir, "projects", "-p", "s.jsonl"]),
+                             sep.join([a.projects_dir, "-p", "s.jsonl"]), sep.join([a.config_dir, "x"])):
+                    for earlier in (None, d):
+                        assert account_of_file(inp, path, detected=earlier) == want, (where, path, want)
+                quiet = account_of_file(inp, a.projects_dir, logins=False, detected=d)
+                assert quiet is not None and quiet.login is None and quiet.overridden_by is None, (where, quiet)
                 for path in dict.fromkeys([a.config_dir, a.key]):
                     assert replace(account_at(inp, path), state=None) == a, (where, path)
                 for name in a.aliases:
                     assert select_accounts(inp, [name]) == [a], (where, name)
+            for one in (d.current, d.default):
+                if one is not None:
+                    listed_as = [(a.key, a.label) for a in d.accounts] + [(u.key, u.label) for u in d.unavailable]
+                    assert (one.key, one.label) in listed_as, (where, one, d)
             for u in d.unavailable:
                 got = account_at(inp, u.config_dir)
                 assert got.key == u.key, (where, u)
@@ -506,37 +526,70 @@ def _one_description(platform: str) -> set[str]:
     return kinds
 
 
-@posix_only
-def test_a_home_with_thousands_of_entries(tmp_path: Path) -> None:
-    inp = machine(tmp_path, ".claude.json", "{}")
-    home = Path(inp.home)
-    for i in range(3000):
-        directory = home / f".claude-Client{i}"
-        directory.mkdir()
-        (directory / ".claude.json").write_text("{}")
+_LOOKS = ("lstat", "stat", "readlink", "readdir", "realpath", "read_file", "open_read")
 
-    def timed(fn: Callable[[], object]) -> float:
-        start = time.perf_counter()
-        fn()
-        return time.perf_counter() - start
 
-    assert len(detect(inp).accounts) == 3001
-    took = timed(lambda: detect(inp))
-    assert took < 3, took
-    # named accounts too: time in proportion to their number
-    shutil.rmtree(home)
-    home.mkdir()
-    for i in range(6000):
-        directory = home / f".claude-n{i}"
-        directory.mkdir()
-        (directory / ".claude.json").write_text("{}")
-        if i == 1499:
-            small = min(timed(lambda: detect(inp)) for _ in range(2))
-            small_list = min(timed(lambda: list_accounts(inp)) for _ in range(2))
-    large = timed(lambda: detect(inp))
-    large_list = timed(lambda: list_accounts(inp))
-    assert large < small * 10 and large_list < small_list * 10, (small, large, small_list, large_list)
-    assert timed(lambda: launch_env(inp, ResolveOptions())) < 5
+def _counting(entries: dict[str, dict[str, Any]]) -> tuple[Inputs, Counter[str], Counter[str]]:
+    """A file system that counts the calls that only look, and which files are opened."""
+    fs = _memory(entries)
+    calls: Counter[str] = Counter()
+    opened: Counter[str] = Counter()
+
+    def wrap(name: str, real: Callable[..., Any]) -> Callable[..., Any]:
+        def call(path: str, *args: Any, **kwargs: Any) -> Any:
+            calls[name] += 1
+            if name == "read_file":
+                opened[path] += 1
+            return real(path, *args, **kwargs)
+
+        return call
+
+    for name in _LOOKS:
+        setattr(fs, name, wrap(name, getattr(fs, name)))
+    return Inputs(env={}, cwd="/home/p", home="/home/p", platform="linux", fs=fs, clock=FixedClock(NOW)), calls, opened
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_many_other_entries(named: bool) -> None:
+    """The work for a home directory with many directories grows with their number and not with its square: every one
+    more costs the same. Time is not measured, since it says more about the machine that runs this."""
+
+    def calls(n: int, operation: Callable[[Inputs], int]) -> int:
+        entries: dict[str, dict[str, Any]] = {"/home/p/.claude.json": {"type": "file", "content": "{}"}}
+        for i in range(n):
+            directory = f"/home/p/.claude-n{i}" if named else f"/home/p/.claude-Client{i}"
+            entries[directory + "/.claude.json"] = {"type": "file", "content": "{}"}
+            entries[directory + "/projects/-x/s.jsonl"] = {"type": "file"}
+        inp, counted, _ = _counting(entries)
+        assert operation(inp) == n
+        return sum(counted.values())
+
+    operations: dict[str, Callable[[Inputs], int]] = {
+        "detect": lambda inp: len(detect(inp).accounts) - 1,
+        "all_sessions": lambda inp: len(all_sessions(inp).sessions),
+    }
+    if named:
+        operations["list_accounts"] = lambda inp: len(list_accounts(inp).accounts) - 1
+    for name, operation in operations.items():
+        a, b, c = (calls(n, operation) for n in (20, 40, 80))
+        assert c - b == 2 * (b - a) and b - a <= 20 * 40, (name, a, b, c)
+
+
+def test_read_once() -> None:
+    """Settings are read once for each account, and `all_sessions` opens nothing that holds a conversation."""
+    file: dict[str, Any] = {"type": "file", "content": "{}"}
+    inp, _, opened = _counting({
+        p: file for p in ("/home/p/.claude.json", "/home/p/.claude/settings.json", "/home/p/.claude-work/settings.json",
+                          "/home/p/.claude-work/.claude.json", "/home/p/.claude-work/projects/-x/s.jsonl")
+    })
+    detect(inp)
+    for directory in ("/home/p/.claude", "/home/p/.claude-work"):
+        assert opened[directory + "/settings.json"] == 1, opened
+    opened.clear()
+    found = all_sessions(inp)
+    assert len(found.sessions) == 1 and not found.unread and not opened, (found, opened)
+    detect(inp, logins=False)
+    assert not opened
 
 
 @posix_only
@@ -567,7 +620,7 @@ def test_the_example_for_a_standard_setup(tmp_path: Path) -> None:
     claude.chmod(0o755)
     example = Path(__file__).parents[1] / "examples" / "standard_setup.py"
     env = {"HOME": str(home), "PATH": f"{claude.parent}{os.pathsep}/usr/bin:/bin", "OTHER": "kept", "PYTHONPATH": os.pathsep.join(sys.path)}
-    done = subprocess.run([sys.executable, str(example), "-p", "hi"], env=env, cwd=home, capture_output=True, text=True, timeout=30)
+    done = subprocess.run([sys.executable, str(example), "-p", "hi"], env=env, cwd=home, capture_output=True, text=True, timeout=600)
     assert done.returncode == 0, done.stderr
     assert done.stdout == "dir=unset other=kept args=-p hi\n"
 

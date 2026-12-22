@@ -47,7 +47,9 @@
           "id": "ok-1",
           "mtime": "2026-10-01T10:00:00.000Z",
           "home": null,
-          "configDir": "/home/p/.claude-a"
+          "configDir": "/home/p/.claude-a",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-a/projects/-home-p-proj/ok-1.jsonl"
         }
       ]
     }

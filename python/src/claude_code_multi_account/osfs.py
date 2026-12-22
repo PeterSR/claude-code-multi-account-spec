@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import errno
+import io
 import os
 import posixpath
 import stat as stat_mod
@@ -11,7 +12,7 @@ import sys
 from collections.abc import Callable
 from typing import TypeVar
 
-from .fs import DEVICE, DIR, FIFO, FILE, JUNCTION, SYMLINK, FsError, Stat
+from .fs import DEVICE, DIR, FIFO, FILE, JUNCTION, SYMLINK, FsError, ReadHandle, Stat
 from .nfc import nfc
 
 _T = TypeVar("_T")
@@ -147,7 +148,15 @@ class OsFs:
             return real
         return _stored_case(real, {} if self._listings is None else self._listings)
 
-    def open_read(self, path: str, *, nofollow: bool = False) -> _OsFile:
+    def open_read(self, path: str, *, nofollow: bool = False) -> ReadHandle:
+        if self._reads_its_own_way():  # a subclass from 0.4: what it does to reading holds for these too
+            return io.BytesIO(self.read_file(path, nofollow=nofollow))
+        return self._open(path, nofollow=nofollow)
+
+    def _reads_its_own_way(self) -> bool:
+        return getattr(self.read_file, "__func__", None) is not OsFs.read_file
+
+    def _open(self, path: str, *, nofollow: bool) -> _OsFile:
         flags = os.O_RDONLY | _BINARY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
         if nofollow:
             if hasattr(os, "O_NOFOLLOW"):
@@ -157,7 +166,8 @@ class OsFs:
         return _OsFile(path, _call(path, lambda: os.open(path, flags), "open"))
 
     def read_file(self, path: str, cap: int | None = None, *, nofollow: bool = False) -> bytes:
-        handle = self.open_read(path, nofollow=nofollow)
+        # not `open_read` of a subclass that overrides this method and calls it: that one would call back here
+        handle = (self._open if self._reads_its_own_way() else self.open_read)(path, nofollow=nofollow)
         try:
             chunks: list[bytes] = []
             left = cap

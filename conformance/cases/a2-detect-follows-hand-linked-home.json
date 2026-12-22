@@ -66,7 +66,10 @@
               "CLAUDE_CONFIG_DIR",
               "CLAUDE_SECURESTORAGE_CONFIG_DIR"
             ]
-          }
+          },
+          "label": "default",
+          "projectsDir": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/projects",
+          "overriddenBy": []
         }
       ],
       "current": {
@@ -93,7 +96,10 @@
             "CLAUDE_CONFIG_DIR",
             "CLAUDE_SECURESTORAGE_CONFIG_DIR"
           ]
-        }
+        },
+        "label": "default",
+        "projectsDir": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/projects",
+        "overriddenBy": []
       },
       "unavailable": [],
       "complete": true,
@@ -122,7 +128,10 @@
             "CLAUDE_CONFIG_DIR",
             "CLAUDE_SECURESTORAGE_CONFIG_DIR"
           ]
-        }
+        },
+        "label": "default",
+        "projectsDir": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/projects",
+        "overriddenBy": []
       }
     }
   }

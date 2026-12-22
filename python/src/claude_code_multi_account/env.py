@@ -83,7 +83,10 @@ def overridden_by(ctx: Context, config_home: str | None, cleared: bool = False) 
 
 @io_errors
 def env(inp: Inputs, name: str, clear_auth_overrides: bool = False) -> EnvDelta:
-    """Delta to launch `name`: what to set, what to unset, and what still overrides the login."""
+    """Delta to launch `name`: what to set, what to unset, and what still overrides the login.
+
+    It does not check that the account exists: with a mistyped name Claude Code starts signed out in a new directory.
+    To start an account that exists, take the `launch_env` of the object that `select_accounts` gives."""
     ctx = Context(inp)
     name = name_for(ctx, name)
     delta = name_delta(ctx, name, clear_auth_overrides)

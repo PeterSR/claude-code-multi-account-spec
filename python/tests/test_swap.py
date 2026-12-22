@@ -28,6 +28,7 @@ from claude_code_multi_account import (
 )
 from claude_code_multi_account.fs import ReadHandle
 from claude_code_multi_account.handover import _COMPARE_SIZE, _is_prefix
+from claude_code_multi_account.models import jsonable
 from test_closed import NOW
 
 A, B = "/home/p/.claude-a", "/home/p/.claude-b"
@@ -490,10 +491,13 @@ def test_a_line_added_during_the_swap() -> None:
                 {rel: text("1\n2\n"), "projects/Q/s-1.jsonl": text("q\n"), "tasks/s-1/a": text("new")},
                 {rel: text("1\n"), "tasks/s-1/a": text("old")},
             )
-            seen, added = 0, False
+            seen, added, compared = 0, False, False
 
             def before(op: str, path: str) -> None:
-                nonlocal seen, added
+                nonlocal seen, added, compared
+                if by_open and compared:  # later ones keep the old copy: see test_a_line_added_to_the_old_copy
+                    return
+                compared = compared or (op == "open" and ".old." in path)
                 if by_open and op != "rename" and not (op == "open" and ".old." in path):
                     return
                 seen += 1
@@ -521,6 +525,82 @@ def test_a_line_added_during_the_swap() -> None:
                 assert error is not None and (error.code, error.path) == ("SESSION_DIVERGED", PLACE), (n, error, after)
                 assert after["tasks/s-1/a"] == "=old" and len(after) == 7, after
     assert codes["SESSION_DIVERGED"] and codes["IO_ERROR"] and codes["done"], codes
+
+
+@pytest.mark.parametrize("parent", ["projects", "projects/P", "tasks"])
+def test_a_parent_that_becomes_a_link(parent: str) -> None:
+    """A link that takes the place of a folder of the destination after it was looked at is not written through."""
+    inp, fs = disks({"projects/P/s-1.jsonl": text("1\n"), "tasks/s-1/a": text("new")}, {"elsewhere": {"type": "dir"}})
+    at = f"{B}/{parent}"
+
+    def before(op: str, path: str) -> None:
+        if op == "mkdir" and path == at:
+            fs.before = None
+            fs.b.symlink(B + "/elsewhere", at, "dir")
+
+    fs.before = before
+    error = raised(lambda: handover_session(inp, "s-1", "a", "b"))
+    assert (error.code, error.path) == ("DESTINATION_BLOCKED", at)
+    assert not [p for p in held(fs.b, B) if p.startswith("elsewhere/") or ".tmp." in p]
+
+
+def _at_second_comparison(fs: TwoDisks, rel: str, run: Callable[[str], None]) -> list[str]:
+    """Calls `run` when an old transcript is opened the second time. The result gets the path of each opening."""
+    opened: list[str] = []
+
+    def before(op: str, path: str) -> None:
+        if op == "open" and path.startswith(f"{B}/{rel}.old."):
+            opened.append(path)
+            if len(opened) == 2:
+                run(path)
+
+    fs.before = before
+    return opened
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_a_line_added_to_the_old_copy(closed: bool) -> None:
+    """A line that is added to the old transcript up to the moment it would be removed keeps it from being removed."""
+    rel = "projects/P/s-1.jsonl"
+    inp, fs = disks({rel: text("1\n2\n"), "projects/Q/s-1.jsonl": text("q\n"), "tasks/s-1/a": text("new")},
+                    {rel: text("1\n"), "projects/Q/s-1.jsonl": text("q\n"), "tasks/s-1/a": text("old")})
+
+    def add(path: str) -> None:
+        fs.b.unlink(path)
+        fs.b.write_new(path, b"1\ntheirs\n", 0o600)
+        if closed:
+            fs.b._node(path, False).unreadable = True
+
+    opened = _at_second_comparison(fs, rel, add)
+    result = handover_session(inp, "s-1", "a", "b", fast_forward=True)
+    assert len(opened) == 2 and result.kept == [opened[0]], (result, opened)
+    fs.b.lstat(opened[0])
+    after = held(fs.b, B)
+    assert len([p for p in after if ".old." in p]) == 1, after
+    assert after[rel] == "=1\n2\n" and after["tasks/s-1/a"] == "=new", after
+
+
+class NoUnlink(TwoDisks):
+    def unlink(self, path: str) -> None:
+        raise FsError("EACCES", path)
+
+
+@pytest.mark.parametrize("how", ["added", "stuck", ""])
+def test_kept(how: str) -> None:
+    """A move says so too, and nothing is said when nothing was kept, also when an old copy could not be removed."""
+    rel = "projects/P/s-1.jsonl"
+    inp, fs = disks({rel: text("1\n2\n")}, {rel: text("1\n")})
+    if how == "added":
+        def add(path: str) -> None:
+            fs.b.unlink(path)
+            fs.b.write_new(path, b"1\ntheirs\n", 0o600)
+
+        _at_second_comparison(fs, rel, add)
+    if how == "stuck":
+        fs.__class__ = NoUnlink
+    result = move_session(inp, "a:s-1", "b")
+    assert (len(result.kept) == 1) == (how == "added"), result
+    assert ("kept" in jsonable(result)) == bool(result.kept)
 
 
 class Pieces:

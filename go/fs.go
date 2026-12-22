@@ -79,11 +79,11 @@ type FileType string
 // File types.
 const (
 	TypeDir      FileType = "dir"
-	TypeFile     FileType = "file"
+	TypeFile     FileType = "file" // a regular file, nothing else
 	TypeSymlink  FileType = "symlink"
 	TypeJunction FileType = "junction"
 	TypeFifo     FileType = "fifo"
-	TypeDevice   FileType = "device"
+	TypeDevice   FileType = "device" // a device, a socket, or whatever else is none of the others
 )
 
 // IsLink reports whether the type is a symlink or a junction.

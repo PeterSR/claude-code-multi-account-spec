@@ -55,6 +55,7 @@ type world struct {
 	noLogins    bool    // leave out what takes reading a file of each account
 	needNames   bool    // not knowing which accounts there are is an error when claims are searched
 	viaDefault  *string // see defaultVia
+	settings    map[string]settings
 }
 
 func newWorld(in Inputs) *world {

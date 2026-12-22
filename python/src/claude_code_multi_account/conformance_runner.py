@@ -56,6 +56,8 @@ from . import (
     login,
     login_for,
     select_accounts,
+    account_of_file,
+    all_sessions,
     publish_usage,
     limits,
     locate_session,
@@ -215,6 +217,10 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
         "resolve": lambda: resolve(inp, options),
         "detect": lambda: detect(inp, logins),
         "account_at": lambda: account_at(inp, args["dir"], logins),
+        "account_of_file": lambda: {"account": account_of_file(
+            inp, args["path"], logins, detect(inp, logins=False) if args.get("detected") else None
+        )},
+        "all_sessions": lambda: all_sessions(inp),
         "launch_env": lambda: launch_env(inp, options),
         "apply_env": lambda: {"env": apply_env(args["env"], LaunchEnv(args["change"]["set"], args["change"]["unset"]), inp.platform)},
         "config_dir_key": lambda: {"key": config_dir_key(inp, args["dir"])},

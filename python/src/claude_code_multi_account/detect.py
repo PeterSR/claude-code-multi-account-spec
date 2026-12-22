@@ -8,7 +8,7 @@ from dataclasses import replace
 from . import errors as E
 from .authvars import redirect_warnings
 from .context import Context, Entry
-from .env import dir_delta, kept_delta, name_delta
+from .env import dir_delta, kept_delta, name_delta, overridden_by
 from .errors import MultiAccountError
 from .fs import DIR, FsError
 from .homes import unnamed_homes
@@ -32,9 +32,37 @@ def _login(ctx: Context, global_config: str) -> Login | None:
     return None if ctx.no_logins else config_login(ctx.read_json(global_config))
 
 
+def label_of(ctx: Context, name: str | None, directory: str) -> str:
+    """What a person calls an account: its name, else its directory, with `~` for the home directory."""
+    if name:
+        return name
+    P = ctx.P
+    directory, home = P.normalize(directory), P.normalize(ctx.home)
+    a, b = (fold(directory), fold(home)) if ctx.case_insensitive else (directory, home)
+    if a == b:
+        return "~"
+    if P.below(a, b):
+        return "~" + directory[len(home.rstrip(P.sep)):]
+    return directory
+
+
+def _projects_dir(ctx: Context, config_dir: str) -> str:
+    return ctx.key(ctx.P.join(config_dir, "projects"))
+
+
+def _still_overridden_by(ctx: Context, config_dir: str) -> list[str] | None:
+    """What replaces the login of an account that is started with its `launch_env`, None without logins."""
+    if ctx.no_logins:
+        return None
+    return [k for k in overridden_by(ctx, config_dir) if k != "CLAUDE_SECURESTORAGE_CONFIG_DIR"]
+
+
 def _describe(ctx: Context, e: Entry, directory: str, global_config: str, delta: LaunchEnv) -> DetectedAccount:
+    name = e.name or None
     return DetectedAccount(
-        e.name or None, e.home, e.kind, e.aliases, directory, global_config, _login(ctx, global_config), delta, ctx.key(directory)
+        name, e.home, e.kind, e.aliases, directory, global_config, _login(ctx, global_config), delta, ctx.key(directory),
+        label=label_of(ctx, name, directory), projects_dir=_projects_dir(ctx, directory),
+        overridden_by=_still_overridden_by(ctx, directory),
     )
 
 
@@ -43,7 +71,8 @@ def _custom(ctx: Context, directory: str) -> DetectedAccount:
     global_config = ctx.global_config_in(directory)
     return DetectedAccount(
         None, None, "custom", [], directory, global_config, _login(ctx, global_config),
-        dir_delta(ctx, None, directory), ctx.key(directory),
+        dir_delta(ctx, None, directory), ctx.key(directory), label=label_of(ctx, None, directory),
+        projects_dir=_projects_dir(ctx, directory), overridden_by=_still_overridden_by(ctx, directory),
     )
 
 
@@ -97,7 +126,10 @@ def plain_claude(ctx: Context) -> DetectedAccount:
     e = _default_rep(ctx)
     if ctx.slot_managed():
         return detected(ctx, e)
-    return replace(_as_default(ctx, e), config_dir=ctx.config_home("default"), key=ctx.key(ctx.config_home("default")))
+    directory = ctx.config_home("default")
+    return replace(
+        _as_default(ctx, e), config_dir=directory, key=ctx.key(directory), projects_dir=_projects_dir(ctx, directory)
+    )
 
 
 def other_entries(ctx: Context) -> tuple[list[Entry], list[SpecWarning]]:
@@ -168,7 +200,10 @@ def _detect(ctx: Context) -> tuple[Detected, bool]:
 
     def add_unavailable(e: Entry, kind: str) -> None:
         nonlocal seen
-        unavailable.append(UnavailableAccount(e.name or None, e.home, kind, e.dir, e.state, ctx.key(e.dir)))
+        name = e.name or None
+        unavailable.append(
+            UnavailableAccount(name, e.home, kind, e.dir, e.state, ctx.key(e.dir), label_of(ctx, name, e.dir))
+        )
         seen = seen or e.name != "default" or ctx.is_there(e.dir)
 
     accounts += [detected(ctx, e) for e in ctx.counted()]
@@ -231,7 +266,8 @@ def _current(
         if mapped == "default":
             e = e.rep
         current = replace(
-            current, name=e.name, home=e.home, kind=e.kind, aliases=e.aliases, launch_env=kept_delta(ctx, mapped, value)
+            current, name=e.name, home=e.home, kind=e.kind, aliases=e.aliases, launch_env=kept_delta(ctx, mapped, value),
+            label=label_of(ctx, e.name, value),
         )
     # the key of the account that the value means, which can be another spelling of its directory
     key = current.key
@@ -242,7 +278,7 @@ def _current(
     for a in accounts:
         if a.key not in (current.key, key) and not ctx.same_dir(a.config_dir, value):
             continue
-        current = replace(current, key=a.key)
+        current = replace(current, key=a.key, label=a.label)
         if mapped is None:
             current = replace(current, name=a.name, home=a.home, kind=a.kind, aliases=a.aliases)
         return current
@@ -255,7 +291,7 @@ def _current(
         if other is not None and other.name is not None:
             found, aliases = other, other_aliases
     if found is not None:
-        current = replace(current, key=found.key)
+        current = replace(current, key=found.key, label=found.label)
         if mapped is None:
             current = replace(current, name=found.name, home=found.home, kind=found.kind, aliases=aliases)
         return current
@@ -265,11 +301,15 @@ def _current(
     except FsError:
         closed = True
     if closed:
-        unavailable.append(UnavailableAccount(current.name, current.home, current.kind, value, "unreadable", current.key))
+        unavailable.append(
+            UnavailableAccount(current.name, current.home, current.kind, value, "unreadable", current.key, current.label)
+        )
     elif mapped is not None:
         e = ctx.entry(mapped)
         assert e is not None
-        accounts.append(detected(ctx, e.rep))
+        entry = detected(ctx, e.rep)
+        current = replace(current, label=entry.label)
+        accounts.append(entry)
     else:
         accounts.append(current)
     return current
@@ -297,13 +337,20 @@ def detect(inp: Inputs, logins: bool = True) -> Detected:
     return result
 
 
-def everywhere(ctx: Context) -> list[tuple[str | None, str | None, str]]:
-    """`(name, home, config_dir)` of every account in `accounts` of `detect`, none when there is nothing. It is an
-    error when they cannot all be known."""
+def detect_quick(ctx: Context) -> Detected:
+    """What `detect` finds, without logins and without an error."""
+    left, ctx.no_logins = ctx.no_logins, True
+    try:
+        return _detect(ctx)[0]
+    finally:
+        ctx.no_logins = left
+
+
+def everywhere(ctx: Context) -> Detected:
+    """What `detect` finds, without logins, for the operations that look in every account: it is an error when the
+    accounts cannot all be known."""
     ctx.require_listed(ctx.account_dirs())
-    ctx.no_logins = True
-    found, _ = _detect(ctx)
-    return [(a.name, a.home, a.config_dir) for a in found.accounts]
+    return detect_quick(ctx)
 
 
 def _checked_dir(ctx: Context, directory: str | os.PathLike[str]) -> str:
@@ -335,23 +382,29 @@ def account_at(inp: Inputs, directory: str | os.PathLike[str], logins: bool = Tr
     take `default` of `detect`.
 
     It looks for all accounts each time. For many paths, compare `config_dir_key` with the keys from `detect` first.
+
+    It takes any path for a config directory. For a transcript or another file in one, use `account_of_file`.
     """
     ctx = Context(inp)
-    found = _account_at(ctx, _checked_dir(ctx, directory), logins)
+    path = _checked_dir(ctx, directory)
+    ctx.no_logins = not logins
+    return stated(ctx, account_in(ctx, path, detect_quick(ctx)))
+
+
+def stated(ctx: Context, found: DetectedAccount) -> DetectedAccount:
+    """With the state of its directory."""
     state, is_dir = ctx.entry_state(found.config_dir)
     if state != "unreadable":
         state = "ok" if state == "ok" and is_dir else "missing"
     return replace(found, state=state)
 
 
-def _account_at(ctx: Context, path: str, logins: bool) -> DetectedAccount:
-    ctx.no_logins = True  # of the others
-    found, _ = _detect(ctx)
-    ctx.no_logins = not logins
+def account_in(ctx: Context, path: str, found: Detected) -> DetectedAccount:
+    """The account of a directory, given what `detect` found. Logins are read unless `ctx.no_logins`."""
     key = ctx.key(path)
     for a in found.accounts:
-        if a.key == key or ctx.same_dir(a.config_dir, path):
-            return replace(a, login=_login(ctx, a.global_config))
+        if a.key == key or ctx.same_dir(a.config_dir, path):  # what was found can have been made without logins
+            return replace(a, login=_login(ctx, a.global_config), overridden_by=_still_overridden_by(ctx, a.config_dir))
     # an account that is not listed: it has not been used yet, or cannot be looked into
     mapped = map_config_dir_in(ctx, path)[0]
     if mapped is not None:
@@ -361,7 +414,9 @@ def _account_at(ctx: Context, path: str, logins: bool) -> DetectedAccount:
     there, aliases = _unavailable_at(ctx, found.unavailable, key)
     default = ctx.key(ctx.config_home("default"))
     if there is not None and there.name != "default":
-        return replace(_custom(ctx, there.config_dir), name=there.name, home=there.home, kind=there.kind, aliases=aliases)
+        return replace(
+            _custom(ctx, there.config_dir), name=there.name, home=there.home, kind=there.kind, aliases=aliases, label=there.label
+        )
     if there is not None or ctx.fold_eq(key, default):
         e = ctx.entry("default")
         assert e is not None

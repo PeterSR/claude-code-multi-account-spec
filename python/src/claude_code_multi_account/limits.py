@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from . import errors as E
-from .atomic import in_account_dir, lock_dir, write_file_atomic
+from .atomic import Planned, locked, write_file_atomic
 from .authvars import settings_replace_login
 from .context import Context
 from .errors import MultiAccountError
@@ -135,22 +135,18 @@ def _key(entry: object) -> tuple[str, Any] | None:
     return entry["window"], entry.get("model")
 
 
-def _modify(
-    ctx: Context, file: _File, change: Callable[[list[Any]], list[Any]]
-) -> Limits:
-    """Read, change and write the state file with the lock held across all three."""
+def _write_state(ctx: Context, file: _File, change: Callable[[list[Any]], list[Any]]) -> Limits:
+    """Read, change and write the state file, whose lock is held."""
     path = file.path
     now = instant_of(ctx.now())
-    assert ctx.inp.clock is not None
-    with in_account_dir(ctx, ctx.P.dirname(path)), lock_dir(ctx.fs, path + ".lock", ctx.inp.clock, ctx.inp.lock_wait):
-        try:
-            state = _load_state(ctx, file)
-        except _Invalid as e:
-            raise MultiAccountError(E.STATE_FILE_INVALID, "state file is not understood", path) from e
-        limits = change(list(state["limits"]))
-        state["limits"] = [e for e in limits if (u := _until(e)) is None or u > now]
-        state["version"] = 1
-        write_file_atomic(ctx.fs, ctx.P, path, json.dumps(state, indent=2).encode("utf-8"))
+    try:
+        state = _load_state(ctx, file)
+    except _Invalid as e:
+        raise MultiAccountError(E.STATE_FILE_INVALID, "state file is not understood", path) from e
+    limits = change(list(state["limits"]))
+    state["limits"] = [e for e in limits if (u := _until(e)) is None or u > now]
+    state["version"] = 1
+    write_file_atomic(ctx.fs, ctx.P, path, json.dumps(state, indent=2).encode("utf-8"))
     return Limits(state["limits"])
 
 
@@ -174,8 +170,7 @@ def mark_limited(inp: Inputs, name: AccountArg, entry: LimitEntry) -> Limits:
     Other tools' entries and keys are preserved verbatim. An unreadable or non-version-1 state
     file is never overwritten (`STATE_FILE_INVALID`); a bad `entry` is `INVALID_ENTRY`.
     """
-    ctx = Context(inp)
-    return _mark(ctx, _file_for(ctx, name), entry)
+    return _mark(inp, lambda ctx: _file_for(ctx, name), entry)
 
 
 @io_errors
@@ -187,47 +182,53 @@ def mark_limited_for(inp: Inputs, resolution: AccountPlace | None, entry: LimitE
     resolution without a directory (a pool) is `ACCOUNT_NOT_FOUND`.
     """
     place = require_place(resolution)
-    ctx = Context(inp)
-    return _mark(ctx, _limits_file_at(ctx, place.config_dir, place.global_config), entry)
+    return _mark(inp, lambda ctx: _limits_file_at(ctx, place.config_dir, place.global_config), entry)
 
 
-def _mark(ctx: Context, file: _File, entry: LimitEntry) -> Limits:
-    _validate(entry)
-    _check_clear(file)
-    new: dict[str, Any] = {"window": entry.window, "model": entry.model, "until": entry.until}
-    if entry.reason is not None:
-        new["reason"] = entry.reason
-    if entry.updated_by is not None:
-        new["updatedBy"] = entry.updated_by
-    new["updatedAt"] = format_time(ctx.now())
-    new_until = parse_instant(entry.until)
-    assert new_until is not None
+def _mark(inp: Inputs, find: Callable[[Context], _File], entry: LimitEntry) -> Limits:
+    def plan(ctx: Context) -> Planned[Limits]:
+        file = find(ctx)
+        _validate(entry)
+        _check_clear(file)
+        new: dict[str, Any] = {"window": entry.window, "model": entry.model, "until": entry.until}
+        if entry.reason is not None:
+            new["reason"] = entry.reason
+        if entry.updated_by is not None:
+            new["updatedBy"] = entry.updated_by
+        new["updatedAt"] = format_time(ctx.now())
+        new_until = parse_instant(entry.until)
+        assert new_until is not None
 
-    def change(limits: list[Any]) -> list[Any]:
-        for i, old in enumerate(limits):
-            if _key(old) == (entry.window, entry.model):
-                old_until = _until(old)
-                if old_until is None or new_until >= old_until:
-                    limits[i] = new
-                return limits
-        limits.append(new)
-        return limits
+        def change(limits: list[Any]) -> list[Any]:
+            for i, old in enumerate(limits):
+                if _key(old) == (entry.window, entry.model):
+                    old_until = _until(old)
+                    if old_until is None or new_until >= old_until:
+                        limits[i] = new
+                    return limits
+            limits.append(new)
+            return limits
 
-    if file.login is not None:
-        directory = ctx.P.dirname(file.path)
-        mkdir_state(ctx, directory, ctx.P.dirname(directory), directory)
-    return _modify(ctx, file, change)
+        if file.login is not None:  # the lock is in there
+            directory = ctx.P.dirname(file.path)
+            mkdir_state(ctx, directory, ctx.P.dirname(directory), directory)
+        return Planned(file.path + ".lock", lambda: _write_state(ctx, file, change))
+
+    return locked(inp, plan)
 
 
 @io_errors
 def clear_limited(inp: Inputs, name: AccountArg, window: str, model: str | None = None) -> Limits:
     """Remove the `(window, model)` entries and drop past ones. No state file means no write."""
-    ctx = Context(inp)
-    file = _file_for(ctx, name)
-    _check_clear(file)
-    if ctx.lstat_type(file.path) is None:
-        return Limits([])
-    return _modify(ctx, file, lambda ls: [e for e in ls if _key(e) != (window, model)])
+
+    def plan(ctx: Context) -> Planned[Limits]:
+        file = _file_for(ctx, name)
+        _check_clear(file)
+        if ctx.lstat_type(file.path) is None:
+            return Planned(None, lambda: Limits([]))
+        return Planned(file.path + ".lock", lambda: _write_state(ctx, file, lambda ls: [e for e in ls if _key(e) != (window, model)]))
+
+    return locked(inp, plan)
 
 
 def is_available(ctx: Context, name: str, model: str | None) -> bool:

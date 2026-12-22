@@ -59,7 +59,10 @@
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },
-      "state": "unreadable"
+      "state": "unreadable",
+      "label": "h.bbbbbbbbbbbb",
+      "projectsDir": "/Users/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb/projects",
+      "overriddenBy": []
     }
   }
 }

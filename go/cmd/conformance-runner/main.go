@@ -170,6 +170,7 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		Report             ma.UsageReport             `json:"report"`
 		Accounts           []json.RawMessage          `json:"accounts"`
 		Scan               *bool                      `json:"scan"`
+		Detected           bool                       `json:"detected"`
 		Records            bool                       `json:"records"`
 		Logins             *bool                      `json:"logins"`
 		Env                map[string]string          `json:"env"`
@@ -214,6 +215,22 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		return ma.Detect(in, list)
 	case "account_at":
 		return ma.AccountAt(in, a.Dir, list)
+	case "account_of_file":
+		of := ma.AccountOfFileOptions{NoLogins: list.NoLogins}
+		if a.Detected {
+			d, err := ma.Detect(in, ma.DetectOptions{NoLogins: true})
+			if err != nil {
+				return nil, err
+			}
+			of.Detected = d
+		}
+		acc, err := ma.AccountOfFile(in, a.Path, of)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"account": acc}, nil
+	case "all_sessions":
+		return ma.AllSessions(in)
 	case "launch_env":
 		return ma.LaunchEnv(in, opts)
 	case "apply_env":

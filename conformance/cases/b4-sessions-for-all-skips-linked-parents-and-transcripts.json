@@ -1,6 +1,6 @@
 {
   "id": "b4-sessions-for-all-skips-linked-parents-and-transcripts",
-  "description": "linked parents and transcripts are not listed",
+  "description": "linked folders are followed, linked transcripts are not listed",
   "spec": [
     "B4"
   ],
@@ -71,11 +71,31 @@
     "result": {
       "sessions": [
         {
+          "account": "a",
+          "id": "x1",
+          "mtime": "2026-10-06T12:00:00.000Z",
+          "home": null,
+          "configDir": "/home/p/.claude-a",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-a/projects/-home-p-proj/x1.jsonl"
+        },
+        {
+          "account": "b",
+          "id": "x2",
+          "mtime": "2026-10-06T12:00:00.000Z",
+          "home": null,
+          "configDir": "/home/p/.claude-b",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-b/projects/-home-p-proj/x2.jsonl"
+        },
+        {
           "account": "d",
           "id": "ok-1",
           "mtime": "2026-10-01T10:00:00.000Z",
           "home": null,
-          "configDir": "/home/p/.claude-d"
+          "configDir": "/home/p/.claude-d",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-d/projects/-home-p-proj/ok-1.jsonl"
         }
       ]
     }

@@ -60,7 +60,10 @@
               "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
               "CLAUDE_SECURESTORAGE_CONFIG_DIR"
             ]
-          }
+          },
+          "label": "default",
+          "projectsDir": "/srv/dot/projects",
+          "overriddenBy": []
         }
       ],
       "current": {
@@ -86,7 +89,10 @@
             "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
             "CLAUDE_SECURESTORAGE_CONFIG_DIR"
           ]
-        }
+        },
+        "label": "default",
+        "projectsDir": "/srv/dot/projects",
+        "overriddenBy": []
       },
       "unavailable": [],
       "complete": true,
@@ -114,7 +120,10 @@
             "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
             "CLAUDE_SECURESTORAGE_CONFIG_DIR"
           ]
-        }
+        },
+        "label": "default",
+        "projectsDir": "/srv/dot/projects",
+        "overriddenBy": []
       }
     }
   }

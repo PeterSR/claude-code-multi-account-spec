@@ -71,6 +71,49 @@ func (w *world) lock(path string) error {
 	}
 }
 
+// planned is what an operation is going to do: the lock it needs, "" for none, and the changes, made with it held.
+type planned struct {
+	lock string
+	do   func() error
+}
+
+// maxPlans bounds how often an operation starts again because it belongs under another lock by now.
+const maxPlans = 10
+
+// locked runs an operation that takes a lock (A3, "look again under the lock"). plan makes every check and says what
+// to do. It runs before the lock is taken, and again with a new world once it is held, since whatever was seen before
+// can be different by then. Only the second plan is carried out, so plan must not keep anything outside.
+func locked(in Inputs, plan func(w *world) (planned, error)) error {
+	var last string
+	for range maxPlans {
+		w := newWorld(in)
+		p, err := plan(w)
+		if err != nil {
+			return err
+		}
+		last = p.lock
+		done := false
+		err = w.inAccountDir(w.p.dirname(p.lock), func() error {
+			if p.lock != "" {
+				if err := w.lock(p.lock); err != nil {
+					return err
+				}
+				defer w.unlock(p.lock)
+			}
+			now, err := plan(newWorld(in))
+			if err != nil || now.lock != p.lock {
+				return err
+			}
+			done = true
+			return now.do()
+		})
+		if done || err != nil {
+			return err
+		}
+	}
+	return newError(CodeLockBusy, last, "what this lock is for changes all the time")
+}
+
 // inAccountDir runs fn, which writes in an account's directory. ~/.claude is made first when it is missing and
 // only ~/.claude.json exists, and removed again when nothing was written.
 func (w *world) inAccountDir(dir string, fn func() error) error {

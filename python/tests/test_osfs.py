@@ -104,7 +104,7 @@ def test_read_file_fifo_does_not_block(tmp_path: Path, fs: OsFs) -> None:
     os.mkfifo(tmp_path / "fifo")
     # in a process of its own, so that a read that blocks fails here and does not stop the tests
     program = "import sys\nfrom claude_code_multi_account import OsFs\nassert OsFs().read_file(sys.argv[1], 16) == b''\n"
-    subprocess.run([sys.executable, "-c", program, str(tmp_path / "fifo")], check=True, timeout=20)
+    subprocess.run([sys.executable, "-c", program, str(tmp_path / "fifo")], check=True, timeout=600)  # a read that blocks never ends
 
 
 def test_files_are_read_and_written_byte_for_byte(tmp_path: Path, fs: OsFs) -> None:

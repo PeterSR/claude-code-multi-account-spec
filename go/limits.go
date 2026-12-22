@@ -84,14 +84,27 @@ func (w *world) sharedLimits(ref string) (limitsFile, error) {
 	return w.limitsFile(homes[0].name), nil
 }
 
-// limitsFor is the world and the limits file of an account from Detect or a resolution.
-func limitsFor(in Inputs, a AccountPlace) (*world, limitsFile, error) {
-	p, err := mustPlace(a)
-	if err != nil {
-		return nil, limitsFile{}, err
+// limitsOfRef finds the limits file of a reference, and limitsOfPlace that of an account from Detect or a
+// resolution. Who is signed in is read each time.
+func limitsOfRef(ref string) func(*world) (limitsFile, error) {
+	return func(w *world) (limitsFile, error) { return w.sharedLimits(ref) }
+}
+
+func limitsOfPlace(a AccountPlace) func(*world) (limitsFile, error) {
+	return func(w *world) (limitsFile, error) {
+		p, err := mustPlace(a)
+		if err != nil {
+			return limitsFile{}, err
+		}
+		return w.limitsFileAt(p.configDir, p.globalConfig), nil
 	}
+}
+
+// limitsFor is the world and the limits file of an account from Detect or a resolution, for what only reads.
+func limitsFor(in Inputs, a AccountPlace) (*world, limitsFile, error) {
 	w := newWorld(in)
-	return w, w.limitsFileAt(p.configDir, p.globalConfig), nil
+	f, err := limitsOfPlace(a)(w)
+	return w, f, err
 }
 
 func (w *world) limitsFileAt(configDir, globalConfig string) limitsFile {
@@ -269,40 +282,23 @@ func (w *world) dropPast(limits []any) []any {
 	return out
 }
 
-// lockedStateWrite runs fn under the state file lock; fn returns the document to write.
-func (w *world) lockedStateWrite(f limitsFile, fn func(doc map[string]any) ([]any, error)) (limits []any, err error) {
-	err = w.inAccountDir(w.p.dirname(f.path), func() error {
-		limits, err = w.stateWrite(f, fn)
-		return err
-	})
-	return limits, err
-}
-
-func (w *world) stateWrite(f limitsFile, fn func(doc map[string]any) ([]any, error)) ([]any, error) {
-	sp := f.path
-	lock := sp + ".lock"
-	if err := w.lock(lock); err != nil {
-		return nil, err
-	}
-	defer w.unlock(lock)
+// stateWrite merges into the limits file, whose lock is held: fn returns the limits to write.
+func (w *world) stateWrite(f limitsFile, fn func(limits []any) []any) (*LimitsResult, error) {
 	doc, err := w.readStateForWrite(f)
 	if err != nil {
 		return nil, err
 	}
-	limits, err := fn(doc)
-	if err != nil {
-		return nil, err
-	}
+	limits := fn(limitsOf(doc))
 	doc["version"] = 1
 	doc["limits"] = limits
 	b, err := marshalPlain(doc)
 	if err != nil {
 		return nil, err
 	}
-	if err := w.writeUnderLock(sp, b); err != nil {
+	if err := w.writeUnderLock(f.path, b); err != nil {
 		return nil, err
 	}
-	return limits, nil
+	return &LimitsResult{Limits: limits}, nil
 }
 
 // LimitEntry is the entry MarkLimited records. Model is nil for a window covering all models.
@@ -324,12 +320,7 @@ type LimitEntry struct {
 // clock's now.
 func MarkLimited(in Inputs, name string, entry LimitEntry) (res *LimitsResult, err error) {
 	defer func() { err = ioErr(err) }()
-	w := newWorld(in)
-	f, err := w.sharedLimits(name)
-	if err != nil {
-		return nil, err
-	}
-	return w.markLimited(f, entry.document())
+	return markLimited(in, limitsOfRef(name), entry.document())
 }
 
 func (entry LimitEntry) document() map[string]any {
@@ -354,23 +345,43 @@ func (entry LimitEntry) document() map[string]any {
 // OverriddenBy is not the login's and must not be recorded. Without a directory (a pool) it is ACCOUNT_NOT_FOUND.
 func MarkLimitedFor(in Inputs, a AccountPlace, entry LimitEntry) (res *LimitsResult, err error) {
 	defer func() { err = ioErr(err) }()
-	w, f, err := limitsFor(in, a)
+	return markLimited(in, limitsOfPlace(a), entry.document())
+}
+
+func markLimited(in Inputs, find func(*world) (limitsFile, error), entry map[string]any) (res *LimitsResult, err error) {
+	err = locked(in, func(w *world) (planned, error) {
+		f, err := find(w)
+		if err != nil {
+			return planned{}, err
+		}
+		if !validEntry(entry) {
+			return planned{}, newError(CodeInvalidEntry, "", "invalid limit entry")
+		}
+		if err := f.forWrite(); err != nil {
+			return planned{}, err
+		}
+		if err := w.needClock(); err != nil {
+			return planned{}, err
+		}
+		if f.login != nil { // the lock is in there
+			dir := w.p.dirname(f.path)
+			if err := w.mkdirState(dir, w.p.dirname(dir), dir); err != nil {
+				return planned{}, err
+			}
+		}
+		return planned{f.path + ".lock", func() error {
+			res, err = w.stateWrite(f, func(limits []any) []any { return w.dropPast(w.mergeLimit(limits, entry)) })
+			return err
+		}}, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	return w.markLimited(f, entry.document())
+	return res, nil
 }
 
-func (w *world) markLimited(f limitsFile, entry map[string]any) (*LimitsResult, error) {
-	if !validEntry(entry) {
-		return nil, newError(CodeInvalidEntry, "", "invalid limit entry")
-	}
-	if err := f.forWrite(); err != nil {
-		return nil, err
-	}
-	if err := w.needClock(); err != nil {
-		return nil, err
-	}
+// mergeLimit puts a valid entry in the place of the one with its key, unless that one lasts longer.
+func (w *world) mergeLimit(limits []any, entry map[string]any) []any {
 	e := make(map[string]any, len(entry)+2)
 	for k, v := range entry {
 		e[k] = v
@@ -381,83 +392,61 @@ func (w *world) markLimited(f limitsFile, entry map[string]any) (*LimitsResult, 
 	}
 	ew, em, _ := entryKey(e)
 	nu, _ := parseInstant(e["until"].(string))
-	if f.login != nil {
-		dir := w.p.dirname(f.path)
-		if err := w.mkdirState(dir, w.p.dirname(dir), dir); err != nil {
-			return nil, err
-		}
-	}
-	limits, err := w.lockedStateWrite(f, func(doc map[string]any) ([]any, error) {
-		lim := limitsOf(doc)
-		merged := false
-		for i, o := range lim {
-			if ow, om, ok := entryKey(o); ok && sameKey(ew, em, ow, om) {
-				if ou, ok := entryUntil(o); !ok || !nu.Before(ou) {
-					lim[i] = e
-				}
-				merged = true
-				break
+	for i, o := range limits {
+		if ow, om, ok := entryKey(o); ok && sameKey(ew, em, ow, om) {
+			if ou, ok := entryUntil(o); !ok || !nu.Before(ou) {
+				limits[i] = e
 			}
+			return limits
 		}
-		if !merged {
-			lim = append(lim, e)
-		}
-		return w.dropPast(lim), nil
-	})
-	if err != nil {
-		return nil, err
 	}
-	return &LimitsResult{Limits: limits}, nil
+	return append(limits, e)
 }
 
 // ClearLimited removes the limit for (window, model) and drops entries already past (B5). With no
 // state file nothing is written. model nil means a window covering all models.
 func ClearLimited(in Inputs, name, window string, model *string) (res *LimitsResult, err error) {
 	defer func() { err = ioErr(err) }()
-	w := newWorld(in)
-	f, err := w.sharedLimits(name)
-	if err != nil {
-		return nil, err
-	}
-	return w.clearLimited(f, window, model)
+	return clearLimited(in, limitsOfRef(name), window, model)
 }
 
 // ClearLimitedFor is ClearLimited for an account from [Detect] or a resolution.
 func ClearLimitedFor(in Inputs, a AccountPlace, window string, model *string) (res *LimitsResult, err error) {
 	defer func() { err = ioErr(err) }()
-	w, f, err := limitsFor(in, a)
-	if err != nil {
-		return nil, err
-	}
-	return w.clearLimited(f, window, model)
+	return clearLimited(in, limitsOfPlace(a), window, model)
 }
 
-func (w *world) clearLimited(f limitsFile, window string, model *string) (*LimitsResult, error) {
-	if err := f.forWrite(); err != nil {
-		return nil, err
-	}
-	if fi, err := w.lookAt(f.path); err != nil {
-		return nil, err
-	} else if fi == nil {
-		return &LimitsResult{Limits: []any{}}, nil
-	}
-	if err := w.needClock(); err != nil {
-		return nil, err
-	}
-	limits, err := w.lockedStateWrite(f, func(doc map[string]any) ([]any, error) {
-		kept := []any{}
-		for _, x := range limitsOf(doc) {
-			if xw, xm, ok := entryKey(x); ok && sameKey(xw, xm, window, model) {
-				continue
-			}
-			kept = append(kept, x)
+func clearLimited(in Inputs, find func(*world) (limitsFile, error), window string, model *string) (res *LimitsResult, err error) {
+	err = locked(in, func(w *world) (planned, error) {
+		f, err := find(w)
+		if err != nil {
+			return planned{}, err
 		}
-		return w.dropPast(kept), nil
+		if err := f.forWrite(); err != nil {
+			return planned{}, err
+		}
+		if fi, err := w.lookAt(f.path); err != nil {
+			return planned{}, err
+		} else if fi == nil {
+			return planned{"", func() error { res = &LimitsResult{Limits: []any{}}; return nil }}, nil
+		}
+		return planned{f.path + ".lock", func() error {
+			res, err = w.stateWrite(f, func(limits []any) []any {
+				kept := []any{}
+				for _, x := range limits {
+					if xw, xm, ok := entryKey(x); !ok || !sameKey(xw, xm, window, model) {
+						kept = append(kept, x)
+					}
+				}
+				return w.dropPast(kept)
+			})
+			return err
+		}}, nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &LimitsResult{Limits: limits}, nil
+	return res, nil
 }
 
 // isAvailable is B5 availability: model is "" for all-models limits only.

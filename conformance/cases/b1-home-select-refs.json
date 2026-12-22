@@ -85,7 +85,10 @@
               "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
               "CLAUDE_SECURESTORAGE_CONFIG_DIR"
             ]
-          }
+          },
+          "label": "abc",
+          "projectsDir": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/projects",
+          "overriddenBy": []
         },
         {
           "name": "zed",
@@ -110,7 +113,10 @@
               "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
               "CLAUDE_SECURESTORAGE_CONFIG_DIR"
             ]
-          }
+          },
+          "label": "zed",
+          "projectsDir": "/home/p/.claude-zed/projects",
+          "overriddenBy": []
         },
         {
           "name": "h.bbbbbbbbbbbb",
@@ -130,7 +136,10 @@
               "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
               "CLAUDE_SECURESTORAGE_CONFIG_DIR"
             ]
-          }
+          },
+          "label": "h.bbbbbbbbbbbb",
+          "projectsDir": "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb/projects",
+          "overriddenBy": []
         }
       ]
     }

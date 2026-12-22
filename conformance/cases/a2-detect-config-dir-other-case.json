@@ -55,7 +55,10 @@
               "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
               "CLAUDE_SECURESTORAGE_CONFIG_DIR"
             ]
-          }
+          },
+          "label": "work",
+          "projectsDir": "/Users/p/.claude-work/projects",
+          "overriddenBy": []
         }
       ],
       "current": {
@@ -81,7 +84,10 @@
             "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
             "CLAUDE_SECURESTORAGE_CONFIG_DIR"
           ]
-        }
+        },
+        "label": "work",
+        "projectsDir": "/Users/p/.claude-work/projects",
+        "overriddenBy": []
       },
       "unavailable": [],
       "complete": true,

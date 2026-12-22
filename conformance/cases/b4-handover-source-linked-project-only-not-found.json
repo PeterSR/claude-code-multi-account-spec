@@ -1,6 +1,6 @@
 {
   "id": "b4-handover-source-linked-project-only-not-found",
-  "description": "only a linked project folder holds the id: SESSION_NOT_FOUND",
+  "description": "only a linked project folder holds the id: SOURCE_BLOCKED, not SESSION_NOT_FOUND",
   "spec": [
     "B4"
   ],
@@ -40,8 +40,8 @@
   },
   "expect": {
     "error": {
-      "code": "SESSION_NOT_FOUND",
-      "path": null
+      "code": "SOURCE_BLOCKED",
+      "path": "/home/p/.claude-a/projects/-x"
     }
   },
   "expectFs": {

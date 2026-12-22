@@ -1,6 +1,6 @@
 {
   "id": "b4-sessions-for-linked-slug-empty",
-  "description": "a project folder that is a link is never a location",
+  "description": "a project folder that is a link is followed",
   "spec": [
     "B4"
   ],
@@ -33,7 +33,12 @@
   },
   "expect": {
     "result": {
-      "sessions": []
+      "sessions": [
+        {
+          "id": "x-1",
+          "mtime": "2026-10-06T12:00:00.000Z"
+        }
+      ]
     }
   }
 }

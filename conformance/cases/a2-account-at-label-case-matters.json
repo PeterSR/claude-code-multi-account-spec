@@ -1,0 +1,58 @@
+{
+  "id": "a2-account-at-label-case-matters",
+  "description": "where case matters another spelling of the home directory is another directory",
+  "spec": [
+    "A2 accountAt"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    }
+  },
+  "op": {
+    "name": "account_at",
+    "args": {
+      "dir": "/home/P/cc"
+    }
+  },
+  "expect": {
+    "result": {
+      "name": null,
+      "home": null,
+      "kind": "custom",
+      "aliases": [],
+      "configDir": "/home/P/cc",
+      "globalConfig": "/home/P/cc/.claude.json",
+      "login": null,
+      "key": "/home/P/cc",
+      "launchEnv": {
+        "set": {
+          "CLAUDE_CONFIG_DIR": "/home/P/cc"
+        },
+        "unset": [
+          "CLAUDE_CODE_MULTI_ACCOUNT",
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+        ]
+      },
+      "state": "missing",
+      "label": "/home/P/cc",
+      "projectsDir": "/home/P/cc/projects",
+      "overriddenBy": []
+    }
+  }
+}

@@ -55,7 +55,10 @@
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },
-      "state": "unreadable"
+      "state": "unreadable",
+      "label": "work",
+      "projectsDir": "/home/p/.claude-work/projects",
+      "overriddenBy": []
     }
   }
 }

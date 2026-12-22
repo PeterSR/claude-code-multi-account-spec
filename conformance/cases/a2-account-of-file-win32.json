@@ -1,0 +1,60 @@
+{
+  "id": "a2-account-of-file-win32",
+  "description": "split at both separators, with a folder name of Windows",
+  "spec": [
+    "A2 accountOfFile"
+  ],
+  "platform": "win32",
+  "caseInsensitive": true,
+  "home": "C:\\Users\\p",
+  "cwd": "C:\\Users\\p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "C:\\Users\\p": {
+      "type": "dir"
+    },
+    "C:\\Users\\p\\.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "C:\\Users\\p\\.claude": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "account_of_file",
+    "args": {
+      "path": "D:/cc\\projects/C--src-r\\a.jsonl"
+    }
+  },
+  "expect": {
+    "result": {
+      "account": {
+        "name": null,
+        "home": null,
+        "kind": "custom",
+        "aliases": [],
+        "configDir": "D:\\cc",
+        "globalConfig": "D:\\cc\\.claude.json",
+        "login": null,
+        "key": "D:\\cc",
+        "launchEnv": {
+          "set": {
+            "CLAUDE_CONFIG_DIR": "D:\\cc"
+          },
+          "unset": [
+            "CLAUDE_CODE_MULTI_ACCOUNT",
+            "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+            "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+          ]
+        },
+        "label": "D:\\cc",
+        "projectsDir": "D:\\cc\\projects",
+        "overriddenBy": [],
+        "state": "missing"
+      }
+    }
+  }
+}

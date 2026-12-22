@@ -59,6 +59,10 @@ class PathOps:
         """Join then normalise, like Node's `path.join`."""
         return self.normalize(self.sep.join(parts))
 
+    def below(self, path: str, directory: str) -> bool:
+        """Whether a normalised path is below a directory, by text."""
+        return len(path) > len(directory) and path.startswith(directory.rstrip(self.sep) + self.sep)
+
     def split_last(self, path: str) -> tuple[str, str]:
         """Splits a path that is not normalised before its last component. Separators and `.` at the end say
         nothing."""

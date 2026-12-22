@@ -53,14 +53,15 @@ Someone with one account sees no difference. Someone with two gets the right one
 ```ts
 import { fromProcess, selectAccounts } from "claude-code-multi-account-core";
 
-for (const { name, configDir } of await selectAccounts(fromProcess())) {
-  console.log(name, configDir);   // e.g. "personal" "/home/me/.claude-personal"
+for (const { label, configDir } of await selectAccounts(fromProcess())) {
+  console.log(label, configDir);   // e.g. "personal" "/home/me/.claude-personal"
 }
 ```
 
 Pass names, `selectAccounts(inputs, ["work"])`, to look only in the accounts a user chose.
 
-**If your tool lets people choose**, offer the names from `list` and launch with `env(inputs, name)`.
+**If your tool lets people choose**, show the `label` of each entry in `accounts` of `detect`, store its `configDir`, and launch with the
+`launchEnv` that `accountAt` gives for that directory then. `overriddenBy` says when something else, such as an API key in the environment, would still replace that login.
 
 ## What it can help with
 
@@ -77,7 +78,8 @@ Use one of these or all of them. Each works without the others.
 | Notice that somebody else is signed in than before | `confirmLogin` |
 | Provide usage numbers, for your own program or for every tool on the machine | `usageSource`, `publishUsage` |
 | Look in all accounts, or some | `selectAccounts` |
-| Find a session, or a project's sessions, in every account | `locateSession`, `sessionsForAll` |
+| Find a session, a project's sessions, or all sessions, in every account | `locateSession`, `sessionsForAll`, `allSessions` |
+| Tell which account a transcript belongs to, for a tool with an index of its own | `accountOfFile`, `projectsDir` of an account |
 | See which sessions are running | `liveSessions` |
 | Remember that an account has run out, and until when | `markLimited`, `availableAt`, `limitFromUsage` |
 | Choose the next account with usage left | `pick`, `next`, `pickFrom`, `nextFrom` |

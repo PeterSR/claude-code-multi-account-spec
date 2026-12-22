@@ -1,6 +1,6 @@
 {
   "id": "b4-locate-linked-projects-dir-skipped",
-  "description": "a linked projects directory is never read",
+  "description": "a linked projects directory is followed",
   "spec": [
     "B4"
   ],
@@ -46,6 +46,18 @@
   "expect": {
     "result": {
       "entries": [
+        {
+          "account": "a",
+          "slug": "-home-p-proj",
+          "transcriptPath": "/home/p/.claude-a/projects/-home-p-proj/sess-1.jsonl",
+          "mtime": "2026-10-06T12:00:00.000Z",
+          "cwd": null,
+          "status": "none",
+          "owner": null,
+          "orgsSeen": [],
+          "home": null,
+          "configDir": "/home/p/.claude-a"
+        },
         {
           "account": "b",
           "slug": "-home-p-proj",

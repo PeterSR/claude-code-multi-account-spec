@@ -62,7 +62,10 @@
               "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
               "CLAUDE_SECURESTORAGE_CONFIG_DIR"
             ]
-          }
+          },
+          "label": "h.aaaaaaaaaaaa",
+          "projectsDir": "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/projects",
+          "overriddenBy": []
         }
       ],
       "current": null,
@@ -73,7 +76,8 @@
           "kind": "plain",
           "configDir": "/Users/p/.claude-work",
           "key": "/Users/p/.claude-work",
-          "state": "conflict"
+          "state": "conflict",
+          "label": "work"
         }
       ],
       "complete": false,

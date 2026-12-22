@@ -4,21 +4,33 @@ from __future__ import annotations
 
 import os
 import secrets
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import TYPE_CHECKING
+from dataclasses import dataclass
+from typing import Generic, TypeVar
 
 from . import errors as E
+from .context import Context
 from .errors import MultiAccountError
 from .fs import Fs, FsError
+from .inputs import Inputs
 from .paths import PathOps
 from .timeutil import Clock
 
-if TYPE_CHECKING:
-    from .context import Context
-
 STALE_LOCK_SECONDS = 10
 RETRY_STEP = 0.05
+# how often an operation starts again because it belongs under another lock by now
+MAX_PLANS = 10
+
+T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class Planned(Generic[T]):
+    """What an operation is going to do: the lock it needs, None for none, and the changes, made with it held."""
+
+    lock: str | None
+    do: Callable[[], T]
 
 
 def _busy(lock: str) -> MultiAccountError:
@@ -100,6 +112,27 @@ def in_account_dir(ctx: Context, directory: str) -> Iterator[None]:
                 pass
 
 
+def locked(inp: Inputs, plan: Callable[[Context], Planned[T]]) -> T:
+    """Runs an operation that takes a lock (A3, "look again under the lock"). `plan` makes every check and says what
+    to do. It runs before the lock is taken, and again with a new context once it is held, since whatever was seen
+    before can be different by then. Only the second plan is carried out, so `plan` must not keep anything outside."""
+    last: str | None = None
+    for _ in range(MAX_PLANS):
+        ctx = Context(inp)
+        first = plan(ctx)
+        last = first.lock
+        if first.lock is None:
+            again = plan(Context(inp))
+            if again.lock is None:
+                return again.do()
+            continue
+        with in_account_dir(ctx, ctx.P.dirname(first.lock)), lock_dir(ctx.fs, first.lock, ctx.clock, inp.lock_wait):
+            again = plan(Context(inp))
+            if again.lock == first.lock:
+                return again.do()
+    raise MultiAccountError(E.LOCK_BUSY, "what this lock is for changes all the time", last)
+
+
 def write_file_atomic(fs: Fs, ops: PathOps, path: str, data: bytes) -> None:
     """Write `data` to `path` (following one link hop) via a 0600 temp file and rename."""
     target = path
@@ -111,12 +144,13 @@ def write_file_atomic(fs: Fs, ops: PathOps, path: str, data: bytes) -> None:
         if e.code not in ("ENOENT", "ENOTDIR"):
             raise
     tmp = f"{target}.tmp.{os.getpid()}.{secrets.token_hex(6)}"
-    fs.write_new(tmp, data, 0o600)
     try:
+        fs.write_new(tmp, data, 0o600)
         fs.rename(tmp, target)
-    except FsError:
-        try:
-            fs.unlink(tmp)
-        except FsError:
-            pass
+    except BaseException as e:
+        if not (isinstance(e, FsError) and e.code == "EEXIST"):  # then the file is not ours
+            try:
+                fs.unlink(tmp)
+            except FsError:
+                pass
         raise

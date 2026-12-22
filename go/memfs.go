@@ -420,13 +420,11 @@ func (f *memFile) Close() error { return nil }
 // Open implements [FS].
 func (m *MemFS) Open(path string, flags OpenFlag, mode uint32) (File, error) {
 	if flags&OpenCreateExcl != 0 {
-		pn, name, err := m.parentOf("open", path)
-		if err != nil {
+		if err := m.mustNotExist("open", path); err != nil { // before the permission, as the kernel does
 			return nil, err
 		}
-		if _, err := m.Lstat(path); err == nil {
-			return nil, fsErr("open", path, EEXIST)
-		} else if ErrnoOf(err) != ENOENT {
+		pn, name, err := m.parentOf("open", path)
+		if err != nil {
 			return nil, err
 		}
 		n := &memNode{typ: TypeFile, mode: mode, mtime: m.now, dev: 1, ino: m.newIno()}

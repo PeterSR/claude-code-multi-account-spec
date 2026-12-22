@@ -1,8 +1,7 @@
 # Cases changed for 0.5
 
-2537 cases, 756 of them new. 206 of the 1781 earlier ones changed: 201 of `discover`, `homes`, `locate_session`, `select_accounts` and
-`sessions_for_all`, and five of `resolve` (below). None
-was removed. The cases of the other operations still use empty directories as accounts, which shows that an account that is named is not
+2749 cases, 968 of them new. 211 of the 1781 earlier ones changed: 201 of `discover`, `homes`, `locate_session`, `select_accounts` and
+`sessions_for_all`, five of `resolve`, and five of `sessions_for` and `handover_session` (all below). None was removed. The cases of the other operations still use empty directories as accounts, which shows that an account that is named is not
 checked.
 
 | Operation | Changed |
@@ -13,6 +12,8 @@ checked.
 | `locate_session` | 69 |
 | `select_accounts` | 17 |
 | `sessions_for_all` | 12 |
+| `sessions_for` | 3 |
+| `handover_session` | 2 |
 
 `a2-discover-marker-file-in-home`, one of the changed `discover` cases, also lost its `NOT_A_DIRECTORY`: the marker file in the home
 directory is not reported any more.
@@ -120,6 +121,32 @@ The new tables are in `conformance/gen/gen_v5.py`. A `*` stands for the rest of 
 | An alias goes while another name cannot be looked at | `a2-alias-remove-*-unknown`, `a2-alias-rename-*-unknown`, and `go/closed_test.go` |
 | The marker file in the home directory that cannot be looked at | `a2-discover-follows-marker-*`, `a2-detect-marker-closed` |
 | A name that follows `~/.claude` when that is not there | `*follows-missing*`, and a switch during `detect` in `go/closed_test.go` |
+
+| Labels, projects, what replaces a login (`conformance/gen/gen_v9.py`) | Cases |
+|---|---|
+| `label` | `a2-detect-label-*`, `a2-account-at-label-*`, and `go/setup_test.go`, which checks on many machines that no two are the same |
+| `projectsDir` | `a2-detect-projects-dir-*` |
+| `overriddenBy` of an account | `a2-detect-overridden-*`, `a2-account-at-overridden-*`, `b1-select-accounts-overridden*` |
+| `accountOfFile` | `a2-account-of-file-*`. Those with `-on-p2` and `-on-home` are the same paths with another `CLAUDE_CONFIG_DIR`, and those with `-detected` the same again with an earlier result of `detect` |
+| `cwd` of `sessionsFor` and `sessionsForAll` | `b4-sessions-for-cwd-*`, `b4-sessions-for-all-cwd-*` |
+| `allSessions` | `b4-all-sessions-*` |
+| Shared folders and links to them | `b4-all-sessions-shared*`, `b4-sessions-for-all-shared*`, `b4-locate-shared`, `b4-locate-linked-*`, `b8-ancestors-linked`, and on a real file system `go/shared_test.go` |
+| `SOURCE_BLOCKED` | `b4-handover-source-linked-*`, `b4-handover-both-linked`, `b4-handover-destination-linked-to-source`, `b8-plan-source-linked*`, `b8-plan-both-linked`, `b8-move-source-linked` |
+| `kept` | None can make it happen. By hand `TestKept` and `TestLineAddedToTheOldCopy` in `go/swap_test.go` |
+
+## Account objects and links to projects
+
+Every case with a result of `detect`, `account_at` and `select_accounts` has the new fields `label`, `projectsDir` and `overriddenBy`, and
+`label` in `unavailable`. Every session of `sessions_for_all` has `slug` and `transcriptPath`. These cases changed in another way:
+
+| Case | Reason |
+|---|---|
+| `b4-sessions-for-linked-projects-dir-empty`, `b4-sessions-for-linked-slug-empty` | A linked `projects` and a linked project folder are followed, so the session is listed. The names are those of 0.4 |
+| `b4-sessions-for-all-skips-linked-parents-and-transcripts` | The same. The linked transcript is still not listed |
+| `b4-locate-linked-projects-dir-skipped`, `b4-locate-linked-slug-dir-skipped` | The same for `locate_session` |
+| `b4-sessions-for-win32-style-cwd` | A path of Windows is not absolute on Linux. It is a case of win32 now |
+| `b4-handover-source-linked-project-only-not-found` | `SOURCE_BLOCKED` with the link, not `SESSION_NOT_FOUND` |
+| `b4-handover-source-linked-project-skipped` | The same. Before, the other files of the session were copied without its transcript, which cannot be resumed |
 
 ## Cases new in 0.5 that section 9 changed
 

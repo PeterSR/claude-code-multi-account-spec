@@ -545,20 +545,42 @@ func (w *world) dropAlias(a *acct) error {
 	return w.dropLink(a.name)
 }
 
-// aliasLock runs fn under the lock that every change to the aliases of a homes directory takes.
-func (w *world) aliasLock(home string, fn func() error) error {
+// aliasLock is the lock that every change to the aliases of a homes directory takes, "" when that directory is gone
+// and there is nothing to protect.
+func (w *world) aliasLock(home string) (string, error) {
 	dir := w.p.dirname(w.p.dirname(home))
-	lock := w.p.join(dir, "aliases.lock")
 	if _, err := w.fs.Stat(dir); isErrno(err, ENOENT, ENOTDIR) {
-		return fn() // the homes directory is gone, so there is nothing to protect
+		return "", nil
 	} else if err != nil {
-		return ioPath(err, dir)
+		return "", ioPath(err, dir)
 	}
-	if err := w.lock(lock); err != nil {
-		return err
+	return w.p.join(dir, "aliases.lock"), nil
+}
+
+// changeAliases runs an operation on the aliases of a managed home. plan makes its checks and gives the account, the
+// path of the home and the change.
+func changeAliases(in Inputs, plan func(w *world) (a *acct, home string, do func() error, err error)) (res *AliasResult, err error) {
+	err = locked(in, func(w *world) (planned, error) {
+		a, home, do, err := plan(w)
+		if err != nil {
+			return planned{}, err
+		}
+		if err := w.unlisted(w.nameDirs()...); err != nil { // another name may go through this one, and the result names them all
+			return planned{}, err
+		}
+		lock, err := w.aliasLock(home)
+		return planned{lock, func() error {
+			if err := do(); err != nil {
+				return err
+			}
+			res = &AliasResult{Home: a.home, Aliases: newWorld(in).namesOfHome(a.home)}
+			return nil
+		}}, err
+	})
+	if err != nil {
+		return nil, err
 	}
-	defer w.unlock(lock)
-	return fn()
+	return res, nil
 }
 
 func (w *world) namesOfHome(id string) []string {
@@ -639,43 +661,46 @@ func hasEntryLink(w *world, name string) bool {
 // that is in use ACCOUNT_EXISTS. On macOS, Link also adds the link to an alias that the home already has.
 func AddAlias(in Inputs, ref, alias string, opts AliasOptions) (res *AliasResult, err error) {
 	defer func() { err = ioErr(err) }()
-	w := newWorld(in)
-	a, err := w.gate(ref)
-	if err != nil {
-		return nil, err
-	}
-	if a.home == "" {
-		return nil, notManaged(a.name)
-	}
-	if err := w.checkNewName(alias); err != nil {
-		return nil, err
-	}
-	if err := w.unlisted(w.nameDirs()...); err != nil { // the result names them all
-		return nil, err
-	}
-	link := opts.Link && w.usesAliasFiles()
-	err = w.aliasLock(w.realDir(a), func() error {
-		have := w.account(alias)
-		if link && have != nil && have.home == a.home && have.file && !hasEntryLink(w, alias) {
-			return w.fs.Symlink(w.realDir(a), w.entryPath(alias), LinkDir)
+	return changeAliases(in, func(w *world) (*acct, string, func() error, error) {
+		a, err := w.gate(ref)
+		if err != nil {
+			return nil, "", nil, err
 		}
-		if p, err := w.taken(alias); err != nil {
-			return err
-		} else if p != "" {
-			return newError(CodeAccountExists, p, "%q is in use", alias)
+		if a.home == "" {
+			return nil, "", nil, notManaged(a.name)
 		}
-		if err := w.writeAlias(a.home, w.realDir(a), alias); err != nil {
-			return err
+		if err := w.checkNewName(alias); err != nil {
+			return nil, "", nil, err
 		}
-		if link {
-			return w.fs.Symlink(w.realDir(a), w.entryPath(alias), LinkDir)
-		}
-		return nil
+		home := w.realDir(a)
+		link := opts.Link && w.usesAliasFiles()
+		return a, home, func() error {
+			have := w.account(alias)
+			if link && have != nil && have.home == a.home && have.file && !hasEntryLink(w, alias) {
+				return w.fs.Symlink(home, w.entryPath(alias), LinkDir)
+			}
+			if err := w.free(alias); err != nil {
+				return err
+			}
+			if err := w.writeAlias(a.home, home, alias); err != nil {
+				return err
+			}
+			if link {
+				return w.fs.Symlink(home, w.entryPath(alias), LinkDir)
+			}
+			return nil
+		}, nil
 	})
-	if err != nil {
-		return nil, err
+}
+
+// free fails when a name is in use.
+func (w *world) free(name string) error {
+	if p, err := w.taken(name); err != nil {
+		return err
+	} else if p != "" {
+		return newError(CodeAccountExists, p, "%q is in use", name)
 	}
-	return &AliasResult{Home: a.home, Aliases: newWorld(in).namesOfHome(a.home)}, nil
+	return nil
 }
 
 // realDir is the path of a managed home, also when the account is default because the slot holds it.
@@ -700,98 +725,84 @@ func (w *world) realDir(a *acct) string {
 // The caller makes sure that nothing runs with the old link as CLAUDE_CONFIG_DIR.
 func RenameAlias(in Inputs, old, name string) (res *AliasResult, err error) {
 	defer func() { err = ioErr(err) }()
-	w := newWorld(in)
-	if !ValidName(old) {
-		return nil, newError(CodeInvalidName, "", "invalid alias %q", old)
-	}
-	if w.follower(old) != nil {
-		return nil, notManaged(old)
-	}
-	a, err := w.gate(old)
-	if err != nil {
-		return nil, err
-	}
-	if a.home == "" || a.name == DefaultName {
-		return nil, notManaged(old)
-	}
-	if err := w.checkNewName(name); err != nil {
-		return nil, err
-	}
-	if err := w.unlisted(w.nameDirs()...); err != nil { // another name may go through this one
-		return nil, err
-	}
-	err = w.aliasLock(a.dir, func() error {
-		if p, err := w.taken(name); err != nil {
-			return err
-		} else if p != "" {
-			return newError(CodeAccountExists, p, "%q is in use", name)
+	return changeAliases(in, func(w *world) (*acct, string, func() error, error) {
+		if !ValidName(old) {
+			return nil, "", nil, newError(CodeInvalidName, "", "invalid alias %q", old)
 		}
-		if err := w.throughSlot(old); err != nil {
-			return err
+		if w.follower(old) != nil {
+			return nil, "", nil, notManaged(old)
 		}
-		if err := w.throughAlias(old); err != nil {
-			return err
+		a, err := w.gate(old)
+		if err != nil {
+			return nil, "", nil, err
 		}
-		link := w.usesAliasFiles() && hasEntryLink(w, old)
-		if err := w.writeAlias(a.home, a.dir, name); err != nil {
-			return err
+		if a.home == "" || a.name == DefaultName {
+			return nil, "", nil, notManaged(old)
 		}
-		if link {
-			if err := w.fs.Symlink(a.dir, w.entryPath(name), LinkDir); err != nil {
+		if err := w.checkNewName(name); err != nil {
+			return nil, "", nil, err
+		}
+		return a, a.dir, func() error {
+			if err := w.free(name); err != nil {
 				return err
 			}
-		}
-		return w.dropAlias(a)
+			if err := w.throughSlot(old); err != nil {
+				return err
+			}
+			if err := w.throughAlias(old); err != nil {
+				return err
+			}
+			link := w.usesAliasFiles() && hasEntryLink(w, old)
+			if err := w.writeAlias(a.home, a.dir, name); err != nil {
+				return err
+			}
+			if link {
+				if err := w.fs.Symlink(a.dir, w.entryPath(name), LinkDir); err != nil {
+					return err
+				}
+			}
+			return w.dropAlias(a)
+		}, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return &AliasResult{Home: a.home, Aliases: newWorld(in).namesOfHome(a.home)}, nil
 }
 
 // RemoveAlias takes a name away from a managed home (A2), never the home. The last name of a home that exists is
 // LAST_ALIAS. A name whose home is gone can be removed.
 func RemoveAlias(in Inputs, alias string, opts AliasOptions) (res *AliasResult, err error) {
 	defer func() { err = ioErr(err) }()
-	w := newWorld(in)
-	if !ValidName(alias) {
-		return nil, newError(CodeInvalidName, "", "invalid alias %q", alias)
-	}
-	if w.follower(alias) != nil {
-		return nil, notManaged(alias)
-	}
-	a := w.account(alias)
-	if a == nil || a.home == "" || a.state == StateUnreadable {
-		if _, err := w.gate(alias); err != nil {
-			return nil, err
+	return changeAliases(in, func(w *world) (*acct, string, func() error, error) {
+		if !ValidName(alias) {
+			return nil, "", nil, newError(CodeInvalidName, "", "invalid alias %q", alias)
 		}
-		return nil, notManaged(alias)
-	}
-	if a.name == DefaultName {
-		return nil, notManaged(alias)
-	}
-	if err := w.unlisted(w.nameDirs()...); err != nil { // another name may go through this one
-		return nil, err
-	}
-	err = w.aliasLock(a.dir, func() error {
-		if err := w.throughSlot(alias); err != nil {
-			return err
+		if w.follower(alias) != nil {
+			return nil, "", nil, notManaged(alias)
 		}
-		if err := w.throughAlias(alias); err != nil {
-			return err
+		a := w.account(alias)
+		if a == nil || a.home == "" || a.state == StateUnreadable {
+			if _, err := w.gate(alias); err != nil {
+				return nil, "", nil, err
+			}
+			return nil, "", nil, notManaged(alias)
 		}
-		if opts.Link && a.file {
-			return w.dropLink(alias)
+		if a.name == DefaultName {
+			return nil, "", nil, notManaged(alias)
 		}
-		if a.state == StateOK && len(w.namesOfHome(a.home)) < 2 {
-			return newError(CodeLastAlias, "", "%q is the only name of its home", alias)
-		}
-		return w.dropAlias(a)
+		return a, a.dir, func() error {
+			if err := w.throughSlot(alias); err != nil {
+				return err
+			}
+			if err := w.throughAlias(alias); err != nil {
+				return err
+			}
+			if opts.Link && a.file {
+				return w.dropLink(alias)
+			}
+			if a.state == StateOK && len(w.namesOfHome(a.home)) < 2 {
+				return newError(CodeLastAlias, "", "%q is the only name of its home", alias)
+			}
+			return w.dropAlias(a)
+		}, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return &AliasResult{Home: a.home, Aliases: newWorld(in).namesOfHome(a.home)}, nil
 }
 
 // What a home's recorded login says about the current one.
@@ -847,21 +858,26 @@ type ConfirmLoginResult struct {
 // nobody is signed in or the global config cannot be read.
 func ConfirmLogin(in Inputs, ref string) (res *ConfirmLoginResult, err error) {
 	defer func() { err = ioErr(err) }()
-	w := newWorld(in)
-	a, err := w.gate(ref)
+	err = locked(in, func(w *world) (planned, error) {
+		a, err := w.gate(ref)
+		if err != nil {
+			return planned{}, err
+		}
+		gc := w.globalConfigPath(a.name)
+		l := w.loginAt(gc)
+		if l == nil {
+			return planned{}, newError(CodeLoginUnknown, gc, "nobody is signed in to %q", a.name)
+		}
+		return planned{w.specLock(a), func() error {
+			res = &ConfirmLoginResult{Login: *l}
+			_, err := w.mergeSpec(a, map[string]any{"login": map[string]any{"accountUuid": l.AccountUUID, "organizationUuid": l.OrganizationUUID}})
+			return err
+		}}, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	gc := w.globalConfigPath(a.name)
-	l := w.loginAt(gc)
-	if l == nil {
-		return nil, newError(CodeLoginUnknown, gc, "nobody is signed in to %q", a.name)
-	}
-	if _, err := UpdateSpecFile(in, a.name, map[string]any{"login": map[string]any{
-		"accountUuid": l.AccountUUID, "organizationUuid": l.OrganizationUUID}}); err != nil {
-		return nil, err
-	}
-	return &ConfirmLoginResult{Login: *l}, nil
+	return res, nil
 }
 
 func trimASCII(b []byte) string { return strings.Trim(string(b), " \t\n\v\f\r") }
