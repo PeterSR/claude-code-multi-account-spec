@@ -771,11 +771,14 @@ the absent-pid test, before any marker comparison). A missing `sessions` dir giv
    changed.
 9. Build each copy as `<location>.tmp.<suffix>`: directories with mode `0700`, files with their mode. Then the swap. With `overwrite`,
    `rename` every existing destination location to `<location>.old.<suffix>` (a link itself, its target untouched), transcripts
-   (`projects/<slug>/<id>.jsonl`) last. `rename` every copy to its location, transcripts first; when `lstat` shows something there it is
+   (`projects/<slug>/<id>.jsonl`) last. With `fastForward` (and not `overwrite`) read each pair again, the `.old.` file and the `.tmp.`
+   copy: no longer a prefix is `SESSION_DIVERGED` (path = the location), a read error `IO_ERROR` (path = the location), both after the
+   undoing below. `rename` every copy to its location, transcripts first; when `lstat` shows something there it is
    `SESSION_EXISTS` (path null). Remove the `.old.` ones and ignore what fails. When a `rename` fails: `IO_ERROR` (path = the
-   location), after renaming everything back in reverse order and removing the copies and the directories that were made. When an
-   `.old.` one cannot be renamed back, path = the first such `.old.` path in the order in which they are renamed back. Never touch
-   `from`.
+   location), after renaming everything back in reverse order and removing the copies and the directories that were made. `lstat` each
+   place first and do not rename when something is there or `lstat` fails other than with ENOENT or ENOTDIR. When an
+   `.old.` one is not renamed back, the error is `IO_ERROR`, path = the first such `.old.` path in the order in which they are renamed
+   back. Never touch `from`.
 
 Result `{"copied": [relative file paths, `/` separated, relative to the config home, sorted
 bytewise], "skipped": [relative paths of skipped entries, sorted bytewise]}` (`copied` is files

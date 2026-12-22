@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import io
 from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Any
@@ -259,6 +260,9 @@ class MemoryFs:
         if n.type in (FIFO, DEVICE):
             return b""
         return n.content if cap is None else n.content[:cap]
+
+    def open_read(self, path: str, *, nofollow: bool = False) -> io.BytesIO:
+        return io.BytesIO(self.read_file(path, nofollow=nofollow))
 
     def mkdir(self, path: str, mode: int) -> None:
         self._must_not_exist(path)

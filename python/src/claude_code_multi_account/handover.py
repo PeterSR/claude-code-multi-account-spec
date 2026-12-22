@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from . import errors as E
 from .context import Context
 from .errors import MultiAccountError
-from .fs import DIR, FILE, JUNCTION, FsError, Stat
+from .fs import DIR, FILE, JUNCTION, FsError, ReadHandle, Stat
 from .inputs import Inputs
 from .ioerr import io_errors
 from .models import HandoverResult
@@ -162,7 +162,9 @@ class Survey:
 
 def _one_folder(path: str, other: str) -> MultiAccountError:
     return MultiAccountError(
-        E.DESTINATION_BLOCKED, f"{path} is the same folder as {other!r} there, and the source has the session in both", path
+        E.DESTINATION_BLOCKED, f"{path} is the same folder as {other!r} there, and the source has the session in both: one of the two in the "
+        "source has to be renamed or removed first",
+        path,
     )
 
 
@@ -241,24 +243,24 @@ def _is_transcript(rel: str) -> bool:
 def _still_a_prefix(ctx: Context, location: str, old: str, copy: str) -> None:
     """Refuses to replace a transcript of the destination that has got lines since it was compared."""
     try:
-        before, after = ctx.fs.read_file(old, nofollow=True), ctx.fs.read_file(copy, nofollow=True)
+        holds = _is_prefix_file(ctx, old, copy)
     except FsError as e:
         raise FsError(e.code, location) from e
-    if not after.startswith(before):
-        raise MultiAccountError(E.SESSION_DIVERGED, f"{location} is not a prefix of the source transcript", location)
+    if not holds:
+        raise MultiAccountError(E.SESSION_DIVERGED, f"{location} has changed while the session was copied", location)
 
 
 def _swap(
-    ctx: Context, dst_root: str, existing: list[str], staged: list[tuple[str, str]], compare: bool
+    ctx: Context, dst_root: str, existing: list[str], staged: list[tuple[str, str]], compare: frozenset[str]
 ) -> list[str]:
     """Move the old locations aside, then the copies in (B4, "The swap"). Transcripts step aside last and come in
     first, so that whenever this process stops, the destination has a transcript that a fast-forward can go on from,
-    or nothing of the session. With `compare`, each old transcript that stepped aside must still be a prefix of its
-    copy. A failure puts everything back, but never over something that is there by now. The result is where the old
+    or nothing of the session. Each old transcript that is named in `compare` must still be a prefix of its copy when it
+    has stepped aside. A failure puts everything back, but never over something that is there by now. The result is where the old
     ones are."""
     steps: list[tuple[str, str]] = []  # (from, to) of each rename that was made
     aside: list[str] = []
-    transcripts: list[tuple[str, str]] = []  # (location, where it is now) of the old ones
+    pairs: list[tuple[str, str]] = []  # (location, where it is now) of the old ones to compare
     try:
         for rel in sorted(existing, key=_is_transcript):
             path = _abs(ctx, dst_root, rel)
@@ -269,13 +271,12 @@ def _swap(
                 raise FsError(e.code, path) from e
             steps.append((path, old))
             aside.append(old)
-            if _is_transcript(rel):
-                transcripts.append((rel, old))
-        if compare:
-            copies = dict(staged)
-            for rel, old in transcripts:
-                if rel in copies:
-                    _still_a_prefix(ctx, _abs(ctx, dst_root, rel), old, copies[rel])
+            if rel in compare:
+                pairs.append((rel, old))
+        copies = dict(staged)
+        for rel, old in pairs:
+            if rel in copies:
+                _still_a_prefix(ctx, _abs(ctx, dst_root, rel), old, copies[rel])
         for rel, tmp in sorted(staged, key=lambda s: not _is_transcript(s[0])):
             final = _abs(ctx, dst_root, rel)
             if _look_at(ctx, final) is not None:
@@ -353,6 +354,43 @@ def _stage(
         ctx.fs.write_new(tmp, data, mode)
 
 
+_COMPARE_SIZE = 64 << 10
+
+
+def _read_full(handle: ReadHandle, size: int) -> bytes:
+    """`size` bytes, or what is left when the file ends first."""
+    out = bytearray()
+    while len(out) < size:
+        piece = handle.read(size - len(out))
+        if not piece:
+            break
+        out += piece
+    return bytes(out)
+
+
+def _is_prefix(old: ReadHandle, new: ReadHandle) -> bool:
+    """Whether the content of one file starts that of the other. Both are read in pieces, since transcripts can be
+    large."""
+    while True:
+        piece = _read_full(old, _COMPARE_SIZE)
+        if _read_full(new, len(piece)) != piece:
+            return False
+        if len(piece) < _COMPARE_SIZE:  # the old one ends here
+            return True
+
+
+def _is_prefix_file(ctx: Context, old: str, new: str) -> bool:
+    copy = ctx.fs.open_read(new, nofollow=True)
+    try:
+        before = ctx.fs.open_read(old, nofollow=True)
+        try:
+            return _is_prefix(before, copy)
+        finally:
+            before.close()
+    finally:
+        copy.close()
+
+
 def fast_forward_state(ctx: Context, session_id: str, sv: Survey) -> tuple[str, str | None]:
     """What a fast-forward would do (B4, B8): `none` when the destination holds no location,
     `diverged` (with the first such destination transcript) when a destination transcript is not a
@@ -366,9 +404,8 @@ def fast_forward_state(ctx: Context, session_id: str, sv: Survey) -> tuple[str, 
         if (rel, FILE) not in sv.dst.locs:
             continue
         pairs += 1
-        source_bytes = ctx.fs.read_file(_abs(ctx, sv.src.root, rel), nofollow=True)
         dst_path = _abs(ctx, sv.dst.root, rel)
-        if not source_bytes.startswith(ctx.fs.read_file(dst_path, nofollow=True)):
+        if not _is_prefix_file(ctx, dst_path, _abs(ctx, sv.src.root, rel)):
             return "diverged", dst_path
     return ("prefix" if pairs else "other"), None
 
@@ -428,14 +465,19 @@ def handover_session(
                 path = _abs(ctx, dst, parent)
                 raise MultiAccountError(E.DESTINATION_BLOCKED, f"{path} is not a plain directory", path)
     existing = [rel for rel, _ in sv.dst.locs]
-    compare = fast_forward and not overwrite
+    compare = frozenset[str]()  # the old transcripts that a fast-forward looks at again after they have stepped aside
+    if fast_forward and not overwrite:
+        compare = frozenset(rel for rel, kind in sv.dst.locs if kind == FILE and _is_transcript(rel))
     if existing and not overwrite and fast_forward:
         holds, diverged = fast_forward_state(ctx, session_id, sv)
         if holds == "diverged":
             raise MultiAccountError(E.SESSION_DIVERGED, f"{diverged} is not a prefix of the source transcript", diverged)
         overwrite = holds == "prefix"
     if existing and not overwrite:
-        raise MultiAccountError(E.SESSION_EXISTS, f"{to_name!r} already has {session_id!r}")
+        raise MultiAccountError(E.SESSION_EXISTS, (
+            f"session {session_id!r} already exists in {to_name!r}: fast_forward goes on when the source continues it, "
+            "also after an interrupted handover, and overwrite replaces it"
+        ))
     for rel in existing:  # each is taken away or replaced: all of it or nothing
         _can_list(ctx, _abs(ctx, dst, rel))
 

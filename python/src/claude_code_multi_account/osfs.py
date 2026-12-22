@@ -87,6 +87,22 @@ def _to_stat(st: os.stat_result, path: str, follow: bool) -> Stat:
     return Stat(_kind(st, follow), st.st_dev, st.st_ino, st.st_size, stat_mod.S_IMODE(st.st_mode), mtime)
 
 
+class _OsFile:
+    def __init__(self, path: str, fd: int) -> None:
+        self.path, self.fd = path, fd
+
+    def read(self, size: int) -> bytes:
+        try:
+            return _call(self.path, lambda: os.read(self.fd, size))
+        except FsError as e:
+            if e.code == "EAGAIN":  # empty non-blocking FIFO: no data
+                return b""
+            raise
+
+    def close(self) -> None:
+        os.close(self.fd)
+
+
 class OsFs:
     """`Fs` implementation over the real filesystem."""
 
@@ -131,32 +147,30 @@ class OsFs:
             return real
         return _stored_case(real, {} if self._listings is None else self._listings)
 
-    def read_file(self, path: str, cap: int | None = None, *, nofollow: bool = False) -> bytes:
+    def open_read(self, path: str, *, nofollow: bool = False) -> _OsFile:
         flags = os.O_RDONLY | _BINARY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
         if nofollow:
             if hasattr(os, "O_NOFOLLOW"):
                 flags |= os.O_NOFOLLOW
             elif stat_mod.S_ISLNK(_call(path, lambda: os.lstat(path)).st_mode):
                 raise FsError("ELOOP", path)
-        fd = _call(path, lambda: os.open(path, flags), "open")
+        return _OsFile(path, _call(path, lambda: os.open(path, flags), "open"))
+
+    def read_file(self, path: str, cap: int | None = None, *, nofollow: bool = False) -> bytes:
+        handle = self.open_read(path, nofollow=nofollow)
         try:
             chunks: list[bytes] = []
             left = cap
             while left is None or left > 0:
-                want = 65536 if left is None else min(65536, left)
-                chunk = _call(path, lambda: os.read(fd, want))
+                chunk = handle.read(65536 if left is None else min(65536, left))
                 if not chunk:
                     break
                 chunks.append(chunk)
                 if left is not None:
                     left -= len(chunk)
             return b"".join(chunks)
-        except FsError as e:
-            if e.code == "EAGAIN":  # empty non-blocking FIFO: no data
-                return b"".join(chunks)
-            raise
         finally:
-            os.close(fd)
+            handle.close()
 
     def mkdir(self, path: str, mode: int) -> None:
         _call(path, lambda: os.mkdir(path, mode), "mkdir")

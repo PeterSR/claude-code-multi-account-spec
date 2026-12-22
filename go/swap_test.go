@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -19,7 +20,13 @@ type twoDisks struct {
 	renames     int
 	stuck, dead bool
 	failed      bool
-	during      func() // runs once, when the first file of the source is read
+	before      func(op, path string) // is called before every operation on the destination
+}
+
+func (d *twoDisks) event(op, path string) {
+	if d.before != nil && d.on(path) == FS(d.b) {
+		d.before(op, path)
+	}
 }
 
 const diskB = "/home/p/.claude-b"
@@ -42,6 +49,7 @@ func (d *twoDisks) Lstat(p string) (FileInfo, error) {
 	if err := d.gone(p); err != nil {
 		return FileInfo{}, err
 	}
+	d.event("lstat", p)
 	fi, err := d.on(p).Lstat(p)
 	if d.on(p) == FS(d.b) {
 		fi.Dev = 2
@@ -56,40 +64,23 @@ func (d *twoDisks) Stat(p string) (FileInfo, error) {
 	}
 	return fi, err
 }
-func (d *twoDisks) ReadDir(p string) ([]string, error) { return d.on(p).ReadDir(p) }
-func (d *twoDisks) Realpath(p string) (string, error)  { return d.on(p).Realpath(p) }
-func (d *twoDisks) Readlink(p string) (string, error)  { return d.on(p).Readlink(p) }
+func (d *twoDisks) ReadDir(p string) ([]string, error) {
+	d.event("readdir", p)
+	return d.on(p).ReadDir(p)
+}
+func (d *twoDisks) Realpath(p string) (string, error) { return d.on(p).Realpath(p) }
+func (d *twoDisks) Readlink(p string) (string, error) { return d.on(p).Readlink(p) }
 func (d *twoDisks) Open(p string, f OpenFlag, m uint32) (File, error) {
-	if run := d.during; run != nil && strings.HasSuffix(p, ".claude-a/projects/P/s-1.jsonl") {
-		d.during = nil
-		run()
-	}
+	d.event("open", p)
 	return d.on(p).Open(p, f, m)
 }
-func (d *twoDisks) Mkdir(p string, m uint32) error { return d.on(p).Mkdir(p, m) }
-
-// A session that Claude Code or somebody else makes in the destination during the copy is not replaced.
-func TestSessionMadeDuringTheCopy(t *testing.T) {
-	a := map[string]MemEntry{"projects/P/s-1.jsonl": text("1\n2\n"), "tasks/s-1/a": text("new")}
-	for _, made := range []string{"projects/P/s-1.jsonl", "tasks/s-1/a"} {
-		in, d := disks(t, false, false, a, nil)
-		d.during = func() {
-			if err := d.b.Load(map[string]MemEntry{diskB + "/" + made: text("theirs")}); err != nil {
-				t.Error(err)
-			}
-		}
-		_, err := HandoverSession(in, "s-1", "a", "b", HandoverOptions{Overwrite: true})
-		wantCode(t, err, CodeSessionExists, "")
-		if after := held(d.b, diskB); after[made] != "=theirs" || len(after) > 5 {
-			t.Errorf("%s: %v", made, after)
-		}
-	}
-}
+func (d *twoDisks) Mkdir(p string, m uint32) error { d.event("mkdir", p); return d.on(p).Mkdir(p, m) }
 
 func (d *twoDisks) Rmdir(p string) error {
 	if err := d.gone(p); err != nil {
 		return err
 	}
+	d.event("rmdir", p)
 	return d.on(p).Rmdir(p)
 }
 
@@ -97,10 +88,14 @@ func (d *twoDisks) Unlink(p string) error {
 	if err := d.gone(p); err != nil {
 		return err
 	}
+	d.event("unlink", p)
 	return d.on(p).Unlink(p)
 }
 
 func (d *twoDisks) Rename(a, b string) error {
+	if !strings.Contains(a+b, ".tmp.") && !strings.Contains(a, ".old.") { // the others look first, and that is an event
+		d.event("rename", a)
+	}
 	if d.failed && (d.stuck || d.dead) {
 		return fsErr("rename", a, EIO)
 	}
@@ -224,6 +219,174 @@ func TestSwapThatStops(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// addTo adds to a file of the destination, as somebody who opens it by its path.
+func (d *twoDisks) addTo(t *testing.T, rel, line string) {
+	t.Helper()
+	old := strings.TrimPrefix(held(d.b, diskB)[rel], "=")
+	if err := d.b.Load(map[string]MemEntry{diskB + "/" + rel: text(old + line)}); err != nil {
+		t.Error(err)
+	}
+}
+
+// What Claude Code or somebody else makes in the destination while a session is swapped in stays, with the old copy
+// beside it.
+func TestSessionMadeDuringTheCopy(t *testing.T) {
+	a := map[string]MemEntry{"projects/P/s-1.jsonl": text("1\n2\n"), "tasks/s-1/a": text("new")}
+	b := map[string]MemEntry{"projects/P/s-1.jsonl": text("1\n"), "tasks/s-1/a": text("old")}
+	for _, opts := range []HandoverOptions{{Overwrite: true}, {FastForward: true}} {
+		for _, made := range []string{"projects/P/s-1.jsonl", "tasks/s-1/a"} {
+			for _, had := range []map[string]MemEntry{nil, b} {
+				in, d := disks(t, false, false, a, had)
+				at := diskB + "/" + strings.TrimSuffix(made, "/a")
+				d.before = func(op, path string) { // when the old one, if any, has stepped aside
+					if op != "lstat" || path != at {
+						return
+					}
+					now := held(d.b, diskB)
+					_, there := now[strings.TrimSuffix(made, "/a")]
+					if there {
+						return
+					}
+					for p := range now {
+						if strings.HasPrefix(diskB+"/"+p, at+".tmp.") {
+							d.addTo(t, made, "theirs")
+							return
+						}
+					}
+				}
+				_, err := HandoverSession(in, "s-1", "a", "b", opts)
+				after := held(d.b, diskB)
+				if after[made] != "=theirs" {
+					t.Errorf("%+v, %s: theirs is gone: %v, %v", opts, made, err, after)
+				}
+				if had == nil {
+					wantCode(t, err, CodeSessionExists, "")
+					if len(after) > 5 {
+						t.Errorf("%+v, %s: left over: %v", opts, made, after)
+					}
+					continue
+				}
+				var e *Error
+				if !asError(err, &e) || e.Code != CodeIOError || !strings.HasPrefix(e.Path, at+".old.") || !strings.Contains(e.Error(), e.Path) {
+					t.Fatalf("%+v, %s: %v", opts, made, err)
+				}
+				rel, _ := strings.CutPrefix(e.Path, diskB+"/")
+				if after[rel] != "="+had[made].Content && after[rel+"/a"] != "="+had[made].Content {
+					t.Errorf("%+v, %s: the old copy is not in %s: %v", opts, made, rel, after)
+				}
+				for p, old := range had { // the other one is back
+					if p != made && after[p] != "="+old.Content {
+						t.Errorf("%+v, %s: %s = %q", opts, made, p, after[p])
+					}
+				}
+			}
+		}
+	}
+}
+
+// Before an old copy goes back, a place that cannot be looked at counts as taken.
+func TestOldCopyGoesNowhereUnseen(t *testing.T) {
+	in, d := disks(t, false, false, map[string]MemEntry{"projects/P/s-1.jsonl": text("1\n2\n")}, map[string]MemEntry{"projects/P/s-1.jsonl": text("1\n"), "tasks/s-1/a": text("old")})
+	d.renames = 3 // the copy of the transcript cannot come in
+	place := diskB + "/projects/P/s-1.jsonl"
+	in.FS = &afterFailure{twoDisks: d, path: place}
+	_, err := HandoverSession(in, "s-1", "a", "b", HandoverOptions{FastForward: true})
+	var e *Error
+	if !asError(err, &e) || e.Code != CodeIOError || !strings.HasPrefix(e.Path, place+".old.") {
+		t.Errorf("error = %v", err)
+	}
+	if after := held(d.b, diskB); after["tasks/s-1/a"] != "=old" || after[strings.TrimPrefix(e.Path, diskB+"/")] != "=1\n" {
+		t.Errorf("the destination holds %v", after)
+	}
+}
+
+type afterFailure struct {
+	*twoDisks
+	path string
+}
+
+func (f *afterFailure) Lstat(p string) (FileInfo, error) {
+	if f.failed && p == f.path {
+		return FileInfo{}, fsErr("lstat", p, EACCES)
+	}
+	return f.twoDisks.Lstat(p)
+}
+
+// A line that is added to the transcript in the destination, before whatever step, is never lost by a fast-forward.
+func TestLineAddedDuringTheSwap(t *testing.T) {
+	const rel = "projects/P/s-1.jsonl"
+	codes := map[string]int{}
+	for _, byOpen := range []bool{false, true} { // byOpen: by somebody who has the file open, up to where it is compared
+		for n := 1; ; n++ {
+			in, d := disks(t, false, false, map[string]MemEntry{rel: text("1\n2\n"), "projects/Q/s-1.jsonl": text("q\n"), "tasks/s-1/a": text("new")},
+				map[string]MemEntry{rel: text("1\n"), "tasks/s-1/a": text("old")})
+			seen, added := 0, false
+			d.before = func(op, path string) {
+				if byOpen && op != "rename" && !(op == "open" && strings.Contains(path, ".old.")) {
+					return
+				}
+				if seen++; seen != n {
+					return
+				}
+				added = true
+				to := rel
+				if byOpen {
+					for p := range held(d.b, diskB) {
+						if strings.HasPrefix(p, rel+".old.") {
+							to = p
+						}
+					}
+				}
+				d.addTo(t, to, "theirs\n")
+			}
+			_, err := HandoverSession(in, "s-1", "a", "b", HandoverOptions{FastForward: true})
+			if !added {
+				if err != nil || n < 3 {
+					t.Fatalf("after %d steps: %v", n, err)
+				}
+				break
+			}
+			var e *Error
+			if asError(err, &e) {
+				codes[e.Code]++
+			} else {
+				codes["done"]++
+			}
+			kept := false
+			after := held(d.b, diskB)
+			for p, c := range after {
+				kept = kept || strings.HasPrefix(p, rel) && strings.Contains(c, "theirs\n")
+			}
+			if !kept {
+				t.Errorf("step %d: the line is lost: %v, %v", n, err, after)
+			}
+			if byOpen && (e == nil || e.Code != CodeSessionDiverged || e.Path != diskB+"/"+rel || after["tasks/s-1/a"] != "=old" || len(after) != 7) {
+				t.Errorf("step %d: %v, %v", n, err, after)
+			}
+		}
+	}
+	if codes[CodeSessionDiverged] == 0 || codes[CodeIOError] == 0 || codes["done"] == 0 {
+		t.Errorf("not every way was seen: %v", codes)
+	}
+}
+
+// Transcripts are compared in pieces, whatever a read gives.
+func TestIsPrefixInPieces(t *testing.T) {
+	long := strings.Repeat("0123456789abcdef", 3*compareSize/16)
+	for _, c := range []struct {
+		old, new string
+		want     bool
+	}{{"", "", true}, {"", "a", true}, {"a", "", false}, {long, long, true}, {long, long + "x", true}, {long + "x", long, false}, {long[:compareSize], long, true},
+		{long[:compareSize+1], long[:compareSize], false}, {long[:compareSize] + "x", long, false}, {long[:len(long)-1] + "x", long, false}} {
+		if got, err := isPrefix(iotest.HalfReader(strings.NewReader(c.old)), iotest.DataErrReader(strings.NewReader(c.new))); got != c.want || err != nil {
+			t.Errorf("isPrefix(%d bytes, %d bytes) = %v, %v", len(c.old), len(c.new), got, err)
+		}
+	}
+	if _, err := isPrefix(iotest.TimeoutReader(strings.NewReader(long)), strings.NewReader(long)); err == nil {
+		t.Error("a failed read is no answer")
 	}
 }
 

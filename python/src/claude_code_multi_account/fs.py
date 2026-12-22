@@ -41,6 +41,16 @@ class Stat:
         return self.type in LINK_TYPES
 
 
+class ReadHandle(Protocol):
+    """A file that is open for reading."""
+
+    def read(self, size: int) -> bytes:
+        """At most `size` bytes from where the last read ended, `b""` at the end. A failure is an `FsError`."""
+        ...
+
+    def close(self) -> None: ...
+
+
 @runtime_checkable
 class Fs(Protocol):
     """Filesystem operations the library needs. All failures raise `FsError`."""
@@ -70,6 +80,10 @@ class Fs(Protocol):
 
         With `nofollow`, a link in the last component fails with ELOOP.
         """
+        ...
+
+    def open_read(self, path: str, *, nofollow: bool = False) -> ReadHandle:
+        """Like `read_file`, for a file that is read in pieces."""
         ...
 
     def mkdir(self, path: str, mode: int) -> None: ...

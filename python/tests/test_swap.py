@@ -3,6 +3,7 @@ cannot be looked at (A2): what the shared cases cannot express."""
 
 from __future__ import annotations
 
+import io
 import os
 import random
 from collections import Counter
@@ -24,6 +25,8 @@ from claude_code_multi_account import (
     remove_alias,
     rename_alias,
 )
+from claude_code_multi_account.fs import ReadHandle
+from claude_code_multi_account.handover import _COMPARE_SIZE, _is_prefix
 from test_closed import NOW
 
 A, B = "/home/p/.claude-a", "/home/p/.claude-b"
@@ -42,12 +45,15 @@ class TwoDisks:
     def __init__(self, a: MemoryFs, b: MemoryFs) -> None:
         self.a, self.b = a, b
         self.renames, self.stuck, self.dead, self.failed = 0, False, False, False
-        self.during: Callable[[], None] | None = None  # runs once, when a file of the source is read
-        self.before: Callable[[str, str], None] | None = None  # runs before each rename
+        self.before: Callable[[str, str], None] | None = None  # is called before every operation on the destination
         self.renamed: list[tuple[str, str]] = []
 
     def on(self, path: str) -> MemoryFs:
         return self.b if path == B or path.startswith(B + "/") else self.a
+
+    def _event(self, op: str, path: str) -> None:
+        if self.before is not None and self.on(path) is self.b:
+            self.before(op, path)
 
     def _alive(self, path: str) -> None:
         if self.failed and self.dead:
@@ -55,6 +61,7 @@ class TwoDisks:
 
     def lstat(self, path: str) -> Stat:
         self._alive(path)
+        self._event("lstat", path)
         st = self.on(path).lstat(path)
         return Stat(st.type, 2 if self.on(path) is self.b else st.dev, st.ino, st.size, st.mode, st.mtime)
 
@@ -66,19 +73,22 @@ class TwoDisks:
         return self.on(path).readlink(path)
 
     def readdir(self, path: str) -> list[str]:
+        self._event("readdir", path)
         return self.on(path).readdir(path)
 
     def realpath(self, path: str) -> str:
         return self.on(path).realpath(path)
 
     def read_file(self, path: str, cap: int | None = None, *, nofollow: bool = False) -> bytes:
-        run = self.during
-        if run is not None and path == A + "/projects/P/s-1.jsonl":
-            self.during = None
-            run()
+        self._event("open", path)
         return self.on(path).read_file(path, cap, nofollow=nofollow)
 
+    def open_read(self, path: str, *, nofollow: bool = False) -> ReadHandle:
+        self._event("open", path)
+        return self.on(path).open_read(path, nofollow=nofollow)
+
     def mkdir(self, path: str, mode: int) -> None:
+        self._event("mkdir", path)
         self.on(path).mkdir(path, mode)
 
     def write_new(self, path: str, data: bytes, mode: int) -> None:
@@ -89,21 +99,23 @@ class TwoDisks:
 
     def rmdir(self, path: str) -> None:
         self._alive(path)
+        self._event("rmdir", path)
         self.on(path).rmdir(path)
 
     def unlink(self, path: str) -> None:
         self._alive(path)
+        self._event("unlink", path)
         self.on(path).unlink(path)
 
     def rename(self, src: str, dst: str) -> None:
+        if ".tmp." not in src + dst and ".old." not in src:  # the others look first, and that is an event
+            self._event("rename", src)
         if self.failed and (self.stuck or self.dead):
             raise FsError("EIO", src)
         self.renames -= 1
         if self.renames == 0:
             self.failed = True
             raise FsError("EACCES", src)
-        if self.before is not None:
-            self.before(src, dst)
         self.on(src).rename(src, dst)
         self.renamed.append((src, dst))
 
@@ -151,20 +163,6 @@ def raised(call: Callable[[], object]) -> MultiAccountError:
     with pytest.raises(MultiAccountError) as e:
         call()
     return e.value
-
-
-@pytest.mark.parametrize("made", ["projects/P/s-1.jsonl", "tasks/s-1/a"])
-def test_a_session_made_during_the_copy_is_not_replaced(made: str) -> None:
-    inp, fs = disks({"projects/P/s-1.jsonl": text("1\n2\n"), "tasks/s-1/a": text("new")}, {})
-
-    def make() -> None:
-        put(fs.b, f"{B}/{made}", "theirs")
-
-    fs.during = make
-    error = raised(lambda: handover_session(inp, "s-1", "a", "b", overwrite=True))
-    assert (error.code, error.path) == ("SESSION_EXISTS", None)
-    after = held(fs.b, B)
-    assert after[made] == "=theirs" and not [p for p in after if ".tmp." in p or ".old." in p], after
 
 
 SOURCE = {
@@ -420,73 +418,151 @@ def test_every_old_copy_that_stays_aside_is_named() -> None:
     assert len(aside) == 4 and all(p in str(error) for p in aside)
 
 
-@pytest.mark.parametrize("way", ["fastForward", "overwrite"])
-@pytest.mark.parametrize("step", range(0, 9))
-def test_a_line_added_to_the_destination_before_each_step(step: int, way: str) -> None:
-    """Step 0 is while the source is read, 1 to 4 before each old one steps aside, 5 before the look at the place of
-    the first copy, and 6 to 8 before the renames after it. A fast-forward never loses the line."""
-    inp, fs = disks(SOURCE, OLDER)
-    seen = 0
+def add_to(fs: TwoDisks, rel: str, line: str) -> None:
+    """Add to a file of the destination, as somebody who opens it by its path."""
+    put(fs.b, f"{B}/{rel}", held(fs.b, B).get(rel, "=")[1:] + line)
 
-    def add() -> None:
-        now = fs.b.dump().get(PLACE, {}).get("content", "")
-        put(fs.b, PLACE, now + "mine\n")
 
-    def before(src: str, dst: str) -> None:
-        nonlocal seen
-        seen += 1
-        if seen == step and step != 5:
-            add()
+@pytest.mark.parametrize("had", [False, True], ids=["nothing there", "an old one there"])
+@pytest.mark.parametrize("made", ["projects/P/s-1.jsonl", "tasks/s-1/a"])
+@pytest.mark.parametrize("way", ["overwrite", "fast_forward"])
+def test_a_session_made_during_the_copy(way: str, made: str, had: bool) -> None:
+    """What is made in the destination while a session is swapped in stays, with the old copy beside it."""
+    old = {"projects/P/s-1.jsonl": "1\n", "tasks/s-1/a": "old"} if had else {}
+    inp, fs = disks(
+        {"projects/P/s-1.jsonl": text("1\n2\n"), "tasks/s-1/a": text("new")}, {p: text(c) for p, c in old.items()}
+    )
+    location = made.removesuffix("/a")
+    at = f"{B}/{location}"
 
-    real, looked = fs.lstat, False
-
-    def lstat(path: str) -> Stat:
-        nonlocal looked
-        if path == PLACE and seen == 4 and not looked:
-            looked = True
-            add()
-        return real(path)
+    def before(op: str, path: str) -> None:  # when the old one, if any, has stepped aside
+        if op != "lstat" or path != at:
+            return
+        now = held(fs.b, B)
+        if location not in now and any(f"{B}/{p}".startswith(at + ".tmp.") for p in now):
+            add_to(fs, made, "theirs")
 
     fs.before = before
-    if step == 0:
-        fs.during = add
-    elif step == 5:
-        fs.lstat = lstat  # type: ignore[method-assign]
-    try:
-        handover_session(inp, "s-1", "a", "b", fast_forward=way == "fastForward", overwrite=way == "overwrite")
-    except MultiAccountError as e:
-        error: MultiAccountError | None = e
-    else:
-        error = None
+    error = raised(
+        lambda: handover_session(inp, "s-1", "a", "b", overwrite=way == "overwrite", fast_forward=way == "fast_forward")
+    )
     after = held(fs.b, B)
-    assert not [p for p in after if ".tmp." in p], after
-    kept = [c for p, c in after.items() if p.startswith("projects/P/s-1.jsonl") and "mine" in c]
-    if way == "overwrite" and error is None:
-        return  # asked for
-    assert kept, (error, after)
-    if step > 5:  # the copy is in by then, and the line goes to it
-        assert error is None, error
+    assert after[made] == "=theirs", (error, after)
+    if not had:
+        assert (error.code, error.path) == ("SESSION_EXISTS", None) and len(after) <= 5, (error, after)
         return
-    assert error is not None
-    if error.code == "SESSION_DIVERGED":
-        assert error.path == PLACE and not [p for p in after if ".old." in p], after
-    elif error.code == "IO_ERROR":  # the old one cannot be put back over what is there by now
-        assert error.path is not None and ".old." in error.path and fs.b.dump()[error.path]
-    else:
-        assert error.code == "SESSION_EXISTS", error
+    assert error.code == "IO_ERROR" and error.path is not None and error.path.startswith(at + ".old."), error
+    assert error.path in str(error)
+    rel = error.path[len(B) + 1 :]
+    assert "=" + old[made] in (after.get(rel), after.get(rel + "/a")), after
+    assert all(after[p] == "=" + c for p, c in old.items() if p != made), after  # the other one is back
+
+
+def test_an_old_copy_goes_nowhere_unseen() -> None:
+    """Before an old copy goes back, a place that cannot be looked at counts as taken."""
+    inp, fs = disks(
+        {"projects/P/s-1.jsonl": text("1\n2\n")}, {"projects/P/s-1.jsonl": text("1\n"), "tasks/s-1/a": text("old")}
+    )
+    fs.renames = 3  # the copy of the transcript cannot come in
+    real = fs.lstat
+
+    def lstat(path: str) -> Stat:
+        if fs.failed and path == PLACE:
+            raise FsError("EACCES", path)
+        return real(path)
+
+    fs.lstat = lstat  # type: ignore[method-assign]
+    error = raised(lambda: handover_session(inp, "s-1", "a", "b", fast_forward=True))
+    assert error.code == "IO_ERROR" and error.path is not None and error.path.startswith(PLACE + ".old."), error
+    after = held(fs.b, B)
+    assert after["tasks/s-1/a"] == "=old" and after[error.path[len(B) + 1 :]] == "=1\n", after
+
+
+def test_a_line_added_during_the_swap() -> None:
+    """A line that is added to the transcript in the destination, before whatever step, is never lost by a
+    fast-forward. `by_open` is somebody who has the file open, up to where it is compared."""
+    rel = "projects/P/s-1.jsonl"
+    codes: Counter[str] = Counter()
+    for by_open in (False, True):
+        for n in range(1, 500):
+            inp, fs = disks(
+                {rel: text("1\n2\n"), "projects/Q/s-1.jsonl": text("q\n"), "tasks/s-1/a": text("new")},
+                {rel: text("1\n"), "tasks/s-1/a": text("old")},
+            )
+            seen, added = 0, False
+
+            def before(op: str, path: str) -> None:
+                nonlocal seen, added
+                if by_open and op != "rename" and not (op == "open" and ".old." in path):
+                    return
+                seen += 1
+                if seen != n:
+                    return
+                added = True
+                to = rel
+                if by_open:
+                    to = next((p for p in held(fs.b, B) if p.startswith(rel + ".old.")), rel)
+                add_to(fs, to, "theirs\n")
+
+            fs.before = before
+            error: MultiAccountError | None = None
+            try:
+                handover_session(inp, "s-1", "a", "b", fast_forward=True)
+            except MultiAccountError as e:
+                error = e
+            if not added:
+                assert error is None and n >= 3, (n, error)
+                break
+            codes[error.code if error else "done"] += 1
+            after = held(fs.b, B)
+            assert any(p.startswith(rel) and "theirs\n" in c for p, c in after.items()), (n, error, after)
+            if by_open:
+                assert error is not None and (error.code, error.path) == ("SESSION_DIVERGED", PLACE), (n, error, after)
+                assert after["tasks/s-1/a"] == "=old" and len(after) == 7, after
+    assert codes["SESSION_DIVERGED"] and codes["IO_ERROR"] and codes["done"], codes
+
+
+class Pieces:
+    """Gives half of what is asked for, and fails at the second read when `fails`."""
+
+    def __init__(self, content: str, fails: bool = False) -> None:
+        self.data, self.fails, self.reads = io.BytesIO(content.encode()), fails, 0
+
+    def read(self, size: int) -> bytes:
+        self.reads += 1
+        if self.fails and self.reads > 1:
+            raise FsError("EIO", "x")
+        return self.data.read((size + 1) // 2)
+
+    def close(self) -> None:
+        pass
+
+
+def test_is_prefix_in_pieces() -> None:
+    size = _COMPARE_SIZE
+    long = "0123456789abcdef" * (3 * size // 16)
+    for old, new, want in [
+        ("", "", True), ("", "a", True), ("a", "", False), (long, long, True), (long, long + "x", True),
+        (long + "x", long, False), (long[:size], long, True), (long[: size + 1], long[:size], False),
+        (long[:size] + "x", long, False), (long[:-1] + "x", long, False),
+    ]:
+        assert _is_prefix(Pieces(old), Pieces(new)) is want, (len(old), len(new))
+    with pytest.raises(FsError):
+        _is_prefix(Pieces(long, fails=True), Pieces(long))
 
 
 @pytest.mark.parametrize("fails", [".old.", ".tmp."])
 def test_a_transcript_that_cannot_be_read_again(fails: str) -> None:
     inp, fs = disks(SOURCE, OLDER)
-    real = fs.read_file
+    real = fs.open_read
 
-    def read_file(path: str, cap: int | None = None, *, nofollow: bool = False) -> bytes:
+    def open_read(path: str, *, nofollow: bool = False) -> ReadHandle:
+        # the first comparison reads the transcripts themselves, the second what stepped aside and the copy
         if fails in path:
             raise FsError("EIO", path)
-        return real(path, cap, nofollow=nofollow)
+        return real(path, nofollow=nofollow)
 
-    fs.read_file = read_file  # type: ignore[method-assign]
+    fs.open_read = open_read  # type: ignore[method-assign]
     before = held(fs.b, B)
     error = raised(lambda: handover_session(inp, "s-1", "a", "b", fast_forward=True))
     assert error.code == "IO_ERROR" and error.path is not None and error.path.endswith("s-1.jsonl")
