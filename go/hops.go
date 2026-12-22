@@ -1,6 +1,7 @@
 package multiaccount
 
 import (
+	"cmp"
 	"regexp"
 	"sort"
 	"strconv"
@@ -117,7 +118,7 @@ func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, err = w.homeOfSession(r)
+	r, err = w.homeOfSession(r, true)
 	if err != nil {
 		return nil, err
 	}
@@ -137,13 +138,26 @@ func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := w.sourceBlocked(r.SessionID, r.Account, sv.src.root, w.looksAt(sv.src.paths(w, r.SessionID)...), to, sv.dst.root); err != nil {
+		return nil, err
+	}
 	if len(entries) == 0 {
-		return nil, w.notMoved(r.SessionID, r.Account, w.configHome(r.Account), to, w.configHome(to))
+		return nil, sessionNotFound(r.SessionID, r.Account)
 	}
 	source := entries[0].loc
+	if _, ok := sv.unpaired(r.SessionID); !ok { // else that comes first, and TargetHolds says it
+		if err := w.targetBlocked(r.SessionID, to, sv); err != nil {
+			return nil, err
+		}
+	}
 	holds, _, err := w.fastForwardState(r.SessionID, sv)
 	if err != nil {
 		return nil, err
+	}
+	if holds == HoldsPrefix {
+		if err := w.canReplace(sv.dst); err != nil {
+			return nil, err
+		}
 	}
 	sourceStatus, targetStatus := w.statusFor(w.configHome(r.Account), r.SessionID), w.statusFor(w.configHome(to), r.SessionID)
 	ident := w.identityAt(w.globalConfigPath(to))
@@ -185,14 +199,15 @@ func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 }
 
 // homeOfSession turns the account of a session reference into a name. An account that is signed in at several
-// homes means the one that holds the session.
-func (w *world) homeOfSession(r SessionRef) (SessionRef, error) {
+// homes means the one that holds the session. With move it must not have a newer one behind a link in another home.
+func (w *world) homeOfSession(r SessionRef, move bool) (SessionRef, error) {
 	homes, err := w.lookup(r.Account, "")
 	if err != nil {
 		return r, err
 	}
 	if len(homes) > 1 {
 		var holding []*acct
+		var have []string
 		for _, a := range homes {
 			entries, err := w.locateIn(r.SessionID, a.name)
 			if err != nil {
@@ -201,16 +216,20 @@ func (w *world) homeOfSession(r SessionRef) (SessionRef, error) {
 			if len(entries) > 0 {
 				holding = append(holding, a)
 			}
+			for _, e := range entries {
+				have = append(have, e.loc.TranscriptPath)
+			}
 		}
 		switch len(holding) {
-		case 0:
-			for _, a := range homes {
-				if err := w.notMoved(r.SessionID, a.name, a.dir, "", ""); isSourceBlocked(err) {
+		case 0, 1:
+			if move {
+				if err := w.anyBlocked(r.SessionID, homes, w.looksAt(have...)); err != nil {
 					return r, err
 				}
 			}
-			return r, newError(CodeSessionNotFound, "", "session %q not found in %q", r.SessionID, r.Account)
-		case 1:
+			if holding == nil {
+				return r, sessionNotFound(r.SessionID, r.Account)
+			}
 			homes = holding
 		default:
 			return r, newError(CodeReferenceAmbiguous, "", "session %q is in several homes of %s: %s", r.SessionID, r.Account, strings.Join(namesOf(holding), ", "))
@@ -219,9 +238,22 @@ func (w *world) homeOfSession(r SessionRef) (SessionRef, error) {
 	return SessionRef{Account: homes[0].name, SessionID: r.SessionID}, nil
 }
 
+// anyBlocked is sourceBlocked for several homes: a session behind a link before a home where that cannot be seen.
+func (w *world) anyBlocked(id string, homes []*acct, have []FileInfo) error {
+	var closed error
+	for _, a := range homes {
+		err := w.sourceBlocked(id, a.name, a.dir, have, "", "")
+		if isSourceBlocked(err) {
+			return err
+		}
+		closed = cmp.Or(closed, err)
+	}
+	return closed
+}
+
 // recordRef is homeOfSession for reading records, whose accounts may be gone: then it is the reference as given.
 func (w *world) recordRef(r SessionRef) (SessionRef, error) {
-	named, err := w.homeOfSession(r)
+	named, err := w.homeOfSession(r, false)
 	if e, ok := err.(*Error); ok && (e.Code == CodeReferenceAmbiguous || e.Code == CodeIOError) || err != nil && !ok {
 		return r, err
 	} else if err != nil {
@@ -251,8 +283,8 @@ func boolTri(b bool) Tri {
 
 // PlanMove describes a hop of ref ("<account>:<session-id>") to the account to without changing
 // anything (B8). Errors in order: INVALID_SESSION_REF, the account gate for the ref's account then
-// to, SAME_ACCOUNT, IO_ERROR as in HandoverSession, SOURCE_BLOCKED (it is only behind a link), SESSION_NOT_FOUND (the source account holds no <id>.jsonl). Liveness is reported
-// in SourceStatus, never refused.
+// to, SAME_ACCOUNT, then every error that MoveSession would give before it writes. Only what the plan can say itself is no
+// error: SESSION_LIVE is in SourceStatus and TargetStatus, SESSION_DIVERGED and SESSION_EXISTS are in TargetHolds.
 func PlanMove(in Inputs, ref, to string) (res *MovePlan, err error) {
 	defer func() { err = ioErr(err) }()
 	p, err := newWorld(in).checkMove(ref, to)

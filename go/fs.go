@@ -20,6 +20,7 @@ const (
 	EINVAL    Errno = "EINVAL"
 	EISDIR    Errno = "EISDIR"
 	ENOTEMPTY Errno = "ENOTEMPTY"
+	EROFS     Errno = "EROFS"
 	EIO       Errno = "EIO"
 )
 

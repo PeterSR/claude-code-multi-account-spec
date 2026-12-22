@@ -537,11 +537,24 @@ func SessionsForAll(in Inputs, cwd string) (res []AccountSession, err error) {
 	return l.sorted(), nil
 }
 
+// foldersFirst sorts the entries of a projects directory: a folder goes by its own name before that of a link to it.
+func (w *world) foldersFirst(projects string, slugs []string) []string {
+	slugs = sorted(slugs)
+	plain := map[string]bool{}
+	for _, s := range slugs {
+		plain[s] = w.isPlainDir(w.p.join(projects, s))
+	}
+	slices.SortStableFunc(slugs, func(a, b string) int { return first(plain[a], plain[b]) })
+	return slugs
+}
+
 // AllSessionsResult is the result of [AllSessions].
 type AllSessionsResult struct {
 	Sessions []AccountSession `json:"sessions"`
 	// Unread are the paths that may hold more sessions but cannot be read: directories, links that lead nowhere, and
-	// transcripts. When it is empty nothing was left out.
+	// transcripts. When it is empty, everything that can hold sessions of an account was read. Two things are not in it:
+	// a transcript that is a link itself, which is never listed, and an account whose settings send its sessions to
+	// another directory, which [Detect] has the warning CONFIG_DIR_REDIRECTED for.
 	Unread []string `json:"unread"`
 }
 
@@ -554,6 +567,7 @@ func AllSessions(in Inputs) (res *AllSessionsResult, err error) {
 	w := newWorld(in)
 	d := w.detectQuick()
 	l := sessionLister{w: w, seen: dirSet{}}
+	roots := sessionLister{w: w, seen: dirSet{}} // apart: what is projects of one account can be a project folder of another
 	for _, x := range d.Warnings {
 		if x.Code == WarnListingFailed || x.Code == WarnConfigDirMissing {
 			l.unread = append(l.unread, x.Path)
@@ -564,7 +578,7 @@ func AllSessions(in Inputs) (res *AllSessionsResult, err error) {
 	}
 	for _, a := range currentFirst(d) {
 		projects := w.p.join(a.dir, "projects")
-		if !l.first(projects) {
+		if !roots.first(projects) {
 			continue
 		}
 		slugs, err := w.fs.ReadDir(projects)
@@ -574,18 +588,12 @@ func AllSessions(in Inputs) (res *AllSessionsResult, err error) {
 			}
 			continue
 		}
-		slugs = sorted(slugs)
-		plain := map[string]bool{} // a folder goes by its own name before that of a link to it
-		for _, s := range slugs {
-			fi, err := w.fs.Lstat(w.p.join(projects, s))
-			plain[s] = err == nil && fi.Type == TypeDir
-		}
-		slices.SortStableFunc(slugs, func(a, b string) int { return first(plain[a], plain[b]) })
-		for _, s := range slugs {
+		for _, s := range w.foldersFirst(projects, slugs) {
 			l.add(a, s)
 		}
 	}
-	slices.Sort(l.unread)
-	unread := slices.Compact(l.unread)
+	unread := append(l.unread, roots.unread...)
+	slices.Sort(unread)
+	unread = slices.Compact(unread)
 	return &AllSessionsResult{Sessions: l.sorted(), Unread: append([]string{}, unread...)}, nil
 }

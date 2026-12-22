@@ -56,9 +56,11 @@ func (w *world) homeOfFile(path string, d *Detected) string {
 		}
 		break
 	}
-	if shared := accountSharing(w.p, real, d); shared != nil {
-		if t := w.p.transcriptHome(real); t == "" || !w.p.below(t, w.p.dirname(shared.ProjectsDir)) {
-			return shared.ConfigDir
+	for _, p := range []string{real, path} { // a project folder below the shared projects can be a link itself
+		if shared := accountSharing(w.p, p, d); shared != nil {
+			if t := w.p.transcriptHome(p); t == "" || !w.p.below(t, w.p.dirname(shared.ProjectsDir)) {
+				return shared.ConfigDir
+			}
 		}
 	}
 	return form
@@ -76,12 +78,12 @@ func (w *world) accountAbove(path string, d *Detected) string {
 	return ""
 }
 
-// accountSharing is the account whose transcripts are where a real path leads: with the deepest projects directory, then
+// accountSharing is the account whose transcripts are at a path: with the deepest projects directory, then
 // the current one, then the first.
-func accountSharing(p pathFlavor, real string, d *Detected) *DetectedAccount {
+func accountSharing(p pathFlavor, path string, d *Detected) *DetectedAccount {
 	var best *DetectedAccount
 	for i, a := range d.Accounts {
-		if !p.below(real, a.ProjectsDir) {
+		if !p.below(path, a.ProjectsDir) {
 			continue
 		}
 		if best == nil || p.below(a.ProjectsDir, best.ProjectsDir) || a.ProjectsDir == best.ProjectsDir && d.isCurrent(a) {

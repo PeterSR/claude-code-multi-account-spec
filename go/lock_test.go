@@ -281,6 +281,7 @@ func TestNeverTheRightLock(t *testing.T) {
 
 // Two that adopt at the same time: one does it, the other is told, and nothing is lost.
 func TestAdoptTwiceAtOnce(t *testing.T) {
+	t.Parallel()
 	for range 20 {
 		in := machine(t, ".claude/projects/P/s.jsonl", "1", ".claude.json", signedIn(1).Content)
 		in.LockWait = 5 * time.Second
@@ -454,6 +455,7 @@ func TestActivateLeavesWhatOthersMade(t *testing.T) {
 
 // Adopt that cannot go back says where the data is. What others made meanwhile stays.
 func TestAdoptThatStops(t *testing.T) {
+	t.Parallel()
 	const config, line = `{"projects":{}}`, "1"
 	for _, has := range []map[string]MemEntry{
 		{hp + "/.claude/projects/P/s.jsonl": text(line), hp + "/.claude.json": text(config)},

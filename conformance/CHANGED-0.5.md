@@ -1,7 +1,7 @@
 # Cases changed for 0.5
 
-2785 cases, 1004 of them new. 211 of the 1781 earlier ones changed: 201 of `discover`, `homes`, `locate_session`, `select_accounts` and
-`sessions_for_all`, five of `resolve`, and five of `sessions_for` and `handover_session` (all below). None was removed. The cases of the other operations still use empty directories as accounts, which shows that an account that is named is not
+2844 cases, 1063 of them new. 211 of the 1781 earlier ones changed: 201 of `discover`, `homes`, `locate_session`, `select_accounts` and
+`sessions_for_all`, five of `resolve`, and five of `sessions_for` and `handover_session` (all below). None was removed, and seven have a new name. The cases of the other operations still use empty directories as accounts, which shows that an account that is named is not
 checked.
 
 | Operation | Changed |
@@ -137,6 +137,7 @@ The new tables are in `conformance/gen/gen_v5.py`. A `*` stands for the rest of 
 | Locks (`conformance/gen/gen_v10.py`) | Cases |
 |---|---|
 | The slot lock for what is written in `~/.claude` | `a3-slot-lock-*`. That it helps is by hand: `TestWritersOfDefaultDuringASwitch` in `go/meanwhile_test.go` |
+| A home directory that is not writable | `a3-slot-lock-*home-unwritable*`, `b7-adopt-home-unwritable`, `b7-activate-home-unwritable`, by hand `TestNoSlotLock` |
 | Taking over a stale lock | `a3-takeover-*`, by hand `TestTakeoverTwiceAtOnce` |
 | A first look that fails | `b7-first-look-*`, by hand `TestActivateManyAtOnce` |
 | What `adopt` has moved, a name taken meanwhile, one bound for all locks | By hand `TestAdoptThatStandsStill`, `TestNameTakenMeanwhile`, `TestLinkOfAnAliasTakenMeanwhile`, `TestLockWaitIsForAll` |
@@ -148,12 +149,37 @@ Every case with a result of `detect`, `account_at` and `select_accounts` has the
 
 | Case | Reason |
 |---|---|
-| `b4-sessions-for-linked-projects-dir-empty`, `b4-sessions-for-linked-slug-empty` | A linked `projects` and a linked project folder are followed, so the session is listed. The names are those of 0.4 |
-| `b4-sessions-for-all-skips-linked-parents-and-transcripts` | The same. The linked transcript is still not listed |
-| `b4-locate-linked-projects-dir-skipped`, `b4-locate-linked-slug-dir-skipped` | The same for `locate_session` |
+| `b4-sessions-for-linked-projects-dir`, `b4-sessions-for-linked-slug` | A linked `projects` and a linked project folder are followed, so the session is listed |
+| `b4-sessions-for-all-linked-parents` | The same. The linked transcript is still not listed |
+| `b4-locate-linked-projects-dir`, `b4-locate-linked-slug-dir` | The same for `locate_session` |
 | `b4-sessions-for-win32-style-cwd` | A path of Windows is not absolute on Linux. It is a case of win32 now |
-| `b4-handover-source-linked-project-only-not-found` | `SOURCE_BLOCKED` with the link, not `SESSION_NOT_FOUND` |
-| `b4-handover-source-linked-project-skipped` | The same. Before, the other files of the session were copied without its transcript, which cannot be resumed |
+| `b4-handover-source-linked-project-only` | `SOURCE_BLOCKED` with the link, not `SESSION_NOT_FOUND` |
+| `b4-handover-source-linked-project` | The same. Before, the other files of the session were copied without its transcript, which cannot be resumed |
+
+### Sessions behind links, counted and moved
+
+| What | Cases |
+|---|---|
+| `projects` of one account that is a project folder of another | `b4-all-sessions-projects-in-projects`, `b4-all-sessions-folder-as-projects` |
+| A linked folder in shared `projects` | `a2-account-of-file-shared-linked-folder*` |
+| A newer copy behind a link, and an older one, one of the same time and a link to the same folder | `b4-handover-source-*-behind-link`, `b4-handover-source-link-to-own-folder`, `b8-plan-source-newer-*`, `b8-move-source-newer-*`, `b8-plan-homes-*` |
+| What is behind a link cannot be looked at | `b4-handover-source-closed-*`, `b8-plan-source-closed-*`, `b8-move-source-closed-*` |
+| The plan gives the errors of the move | `b8-plan-target-linked-*`, `b8-plan-target-unpaired*`, `b8-plan-target-prefix-closed` |
+| One entry for a file in each account | `b4-locate-folder-before-link`, `b4-locate-two-links`, `b4-locate-shared-folder-each-account` |
+
+### New names
+
+These seven said the opposite of what they expect now. The cases are the same ones.
+
+| In 0.4 | Now |
+|---|---|
+| `b4-sessions-for-linked-projects-dir-empty` | `b4-sessions-for-linked-projects-dir` |
+| `b4-sessions-for-linked-slug-empty` | `b4-sessions-for-linked-slug` |
+| `b4-sessions-for-all-skips-linked-parents-and-transcripts` | `b4-sessions-for-all-linked-parents` |
+| `b4-locate-linked-projects-dir-skipped` | `b4-locate-linked-projects-dir` |
+| `b4-locate-linked-slug-dir-skipped` | `b4-locate-linked-slug-dir` |
+| `b4-handover-source-linked-project-only-not-found` | `b4-handover-source-linked-project-only` |
+| `b4-handover-source-linked-project-skipped` | `b4-handover-source-linked-project` |
 
 ## Cases new in 0.5 that section 9 changed
 
@@ -323,8 +349,8 @@ Every entry also has `configDir`. What else changed:
 | `b4-locate-line-limit-counts-bytes-skipped` | A plain account gets a global config, so that it is still listed |
 | `b4-locate-line-of-65536-bytes-is-read` | A plain account gets a global config, so that it is still listed |
 | `b4-locate-line-of-65537-bytes-is-skipped` | A plain account gets a global config, so that it is still listed |
-| `b4-locate-linked-projects-dir-skipped` | A plain account gets a global config, so that it is still listed |
-| `b4-locate-linked-slug-dir-skipped` | A plain account gets a global config, so that it is still listed |
+| `b4-locate-linked-projects-dir` | A plain account gets a global config, so that it is still listed |
+| `b4-locate-linked-slug-dir` | A plain account gets a global config, so that it is still listed |
 | `b4-locate-long-line-does-not-stop-the-scan` | A plain account gets a global config, so that it is still listed |
 | `b4-locate-mtime-before-account-name` | A plain account gets a global config, so that it is still listed |
 | `b4-locate-no-accounts-with-projects` | A plain account gets a global config, so that it is still listed |
@@ -405,7 +431,7 @@ Every entry also has `configDir`. What else changed:
 | `b4-sessions-for-all-other-cwd-not-listed` | A plain account gets a global config, so that it is still listed |
 | `b4-sessions-for-all-same-id-two-accounts` | A plain account gets a global config, so that it is still listed |
 | `b4-sessions-for-all-skips-accounts-that-are-not-ok` | A plain account gets a global config, so that it is still listed |
-| `b4-sessions-for-all-skips-linked-parents-and-transcripts` | A plain account gets a global config, so that it is still listed |
+| `b4-sessions-for-all-linked-parents` | A plain account gets a global config, so that it is still listed |
 | `b4-sessions-for-all-symlink-alias-listed-once` | A plain account gets a global config, so that it is still listed |
 | `b4-home-sessions-all` | Only `configDir` |
 | `b4-sessions-for-all-alias-listed-once` | Only `configDir` |

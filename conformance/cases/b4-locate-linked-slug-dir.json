@@ -1,5 +1,5 @@
 {
-  "id": "b4-locate-linked-slug-dir-skipped",
+  "id": "b4-locate-linked-slug-dir",
   "description": "a linked project folder is followed",
   "spec": [
     "B4"

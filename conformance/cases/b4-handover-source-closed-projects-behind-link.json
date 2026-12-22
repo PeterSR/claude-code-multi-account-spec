@@ -1,6 +1,6 @@
 {
-  "id": "b4-handover-source-linked-project-only-not-found",
-  "description": "only a linked project folder holds the id: SOURCE_BLOCKED, not SESSION_NOT_FOUND",
+  "id": "b4-handover-source-closed-projects-behind-link",
+  "description": "also when all of projects is a link",
   "spec": [
     "B4"
   ],
@@ -21,13 +21,13 @@
     "/home/p/.claude-b": {
       "type": "dir"
     },
-    "/home/p/.claude-a/projects/-x": {
+    "/home/p/.claude-a/projects": {
       "type": "symlink",
-      "target": "/data/x"
+      "target": "/far"
     },
-    "/data/x/sess-1.jsonl": {
-      "type": "file",
-      "content": "secret"
+    "/far": {
+      "type": "dir",
+      "unlistable": true
     }
   },
   "op": {
@@ -40,8 +40,8 @@
   },
   "expect": {
     "error": {
-      "code": "SOURCE_BLOCKED",
-      "path": "/home/p/.claude-a/projects/-x"
+      "code": "IO_ERROR",
+      "path": "/home/p/.claude-a/projects"
     }
   },
   "expectFs": {

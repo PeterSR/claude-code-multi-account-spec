@@ -1,0 +1,46 @@
+{
+  "id": "b4-handover-source-behind-dangling-link",
+  "description": "a link that leads nowhere has nothing",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-p": {
+      "type": "symlink",
+      "target": "/mnt/p"
+    }
+  },
+  "op": {
+    "name": "handover_session",
+    "args": {
+      "id": "sess-1",
+      "from": "a",
+      "to": "b"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "SESSION_NOT_FOUND",
+      "path": null
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-b/projects": null
+  }
+}

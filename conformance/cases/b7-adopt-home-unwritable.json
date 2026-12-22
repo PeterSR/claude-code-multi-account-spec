@@ -1,0 +1,46 @@
+{
+  "id": "b7-adopt-home-unwritable",
+  "description": "the slot is not changed without its lock",
+  "spec": [
+    "B7"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir",
+      "unwritable": true
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude/.credentials.json": {
+      "type": "file",
+      "content": "cred"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"a\":1}"
+    }
+  },
+  "op": {
+    "name": "adopt",
+    "args": {
+      "name": "work"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "IO_ERROR",
+      "path": "/home/p/.claude-slot.lock"
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-slot.lock": null
+  }
+}

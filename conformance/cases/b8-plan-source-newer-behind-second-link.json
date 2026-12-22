@@ -1,0 +1,61 @@
+{
+  "id": "b8-plan-source-newer-behind-second-link",
+  "description": "the first link with a newer one is named, not one with an older one",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-p/sess-1.jsonl": {
+      "type": "file",
+      "content": "1\n",
+      "mtime": "2026-10-01T10:00:00.000Z"
+    },
+    "/home/p/.claude-a/projects/-q": {
+      "type": "symlink",
+      "target": "/far/-q"
+    },
+    "/far/-q/sess-1.jsonl": {
+      "type": "file",
+      "content": "1\n2\n",
+      "mtime": "2026-10-02T10:00:00.000Z"
+    },
+    "/home/p/.claude-a/projects/-a": {
+      "type": "symlink",
+      "target": "/far/-a"
+    },
+    "/far/-a/sess-1.jsonl": {
+      "type": "file",
+      "content": "",
+      "mtime": "2026-09-30T10:00:00.000Z"
+    }
+  },
+  "op": {
+    "name": "plan_move",
+    "args": {
+      "ref": "a:sess-1",
+      "to": "b"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "SOURCE_BLOCKED",
+      "path": "/home/p/.claude-a/projects/-q"
+    }
+  }
+}

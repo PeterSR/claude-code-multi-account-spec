@@ -1,0 +1,76 @@
+{
+  "id": "b4-locate-shared-folder-each-account",
+  "description": "but each account that has the folder gives one",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-p/sess-1.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-a/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude-a/projects/-new": {
+      "type": "symlink",
+      "target": "/home/p/.claude-a/projects/-p"
+    },
+    "/home/p/.claude-b/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/home/p/.claude-b/projects/-p": {
+      "type": "symlink",
+      "target": "/home/p/.claude-a/projects/-p"
+    }
+  },
+  "op": {
+    "name": "locate_session",
+    "args": {
+      "id": "sess-1"
+    }
+  },
+  "expect": {
+    "result": {
+      "entries": [
+        {
+          "account": "a",
+          "slug": "-p",
+          "transcriptPath": "/home/p/.claude-a/projects/-p/sess-1.jsonl",
+          "mtime": "2026-10-01T10:00:00.000Z",
+          "cwd": null,
+          "status": "none",
+          "owner": null,
+          "orgsSeen": [],
+          "home": null,
+          "configDir": "/home/p/.claude-a"
+        },
+        {
+          "account": "b",
+          "slug": "-p",
+          "transcriptPath": "/home/p/.claude-b/projects/-p/sess-1.jsonl",
+          "mtime": "2026-10-01T10:00:00.000Z",
+          "cwd": null,
+          "status": "none",
+          "owner": null,
+          "orgsSeen": [],
+          "home": null,
+          "configDir": "/home/p/.claude-b"
+        }
+      ]
+    }
+  }
+}
