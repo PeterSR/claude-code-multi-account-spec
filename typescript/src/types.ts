@@ -211,8 +211,12 @@ export interface Detected {
   current: DetectedAccount | null;
   unavailable: UnavailableAccount[];
   /**
-   * Everything could be listed and `unavailable` is empty. Delete stored data only when it is true, and even then only
-   * what is missing from a directory you have read yourself.
+   * Everything could be listed, `unavailable` is empty and `CLAUDE_CONFIG_DIR` does not name a missing directory. It
+   * says nothing about custom directories, except the one this process runs on.
+   *
+   * Delete a record you have stored when you have just read the directory it came from and the record is not in it.
+   * An account that is not in `accounts` is no reason to delete. For data you cannot tie to a directory you read,
+   * such as rows under an old path, `complete` must be true as well.
    */
   complete: boolean;
   warnings: import("./errors.js").Warning[];
