@@ -239,6 +239,22 @@ describe("what cannot be looked into or listed", () => {
   });
 });
 
+describe("a directory behind a link that leads nowhere", () => {
+  test("counts as one that cannot be listed", { skip: !posix }, async () => {
+    const home = await newHome();
+    await mkdir(join(home, ".claude"));
+    const data = join(home, ".local", "share", "claude-code-multi-account");
+    await mkdir(join(home, ".local", "share"), { recursive: true });
+    await symlink(join(home, "not-mounted"), data);
+    const inp = inputs(home, { platform: "linux" });
+    const d = await detect(inp);
+    assert.equal(d.complete, false);
+    assert.deepEqual(d.warnings.map((w) => [w.code, w.path]), [["LISTING_FAILED", join(data, "homes")]]);
+    await assert.rejects(homes(inp), { code: "IO_ERROR", path: join(data, "homes") });
+    await assert.rejects(env(inp, "h.000000000000"), { code: "IO_ERROR", path: join(data, "homes") });
+  });
+});
+
 describe("a deleted working directory", () => {
   test("fromProcess says it is gone, and nothing is guessed", { skip: !posix }, async () => {
     const home = await newHome();
