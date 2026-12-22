@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -100,6 +101,9 @@ func TestSessionsThatCannotBeRead(t *testing.T) {
 		}
 		_, err := Adopt(in, "work", SlotOptions{})
 		wantCode(t, err, code, at)
+		if err == nil || !strings.Contains(err.Error(), path) {
+			t.Errorf("the error does not name %s: %v", path, err)
+		}
 		if l, err := os.Lstat(filepath.Join(in.Home, ".claude")); err != nil || !l.IsDir() {
 			t.Errorf("~/.claude = %v, %v", l, err)
 		}
@@ -217,6 +221,142 @@ func TestFollowerIsKnownByItsName(t *testing.T) {
 			if ok, _ := names(d); !slices.Equal(ok, []string{"work"}) || !slices.Contains(d.Accounts[0].Aliases, "aa") && !gap {
 				t.Errorf("%s, gap %v: accounts %+v", platform, gap, d.Accounts)
 			}
+		}
+	}
+}
+
+// A directory of the old copy that cannot be written to, as `sudo claude` can leave it.
+func TestOldCopyThatCannotBeRemoved(t *testing.T) {
+	entries := []string{".claude-a/projects/P/s-1.jsonl", "1\n2\n", ".claude-a/tasks/s-1/a", "new", ".claude-b/projects/P/s-1.jsonl", "1\n",
+		".claude-b/tasks/s-1/a", "old", ".claude-b/tasks/s-1/m/f", "old"}
+	lock := func(in Inputs, dir string) func() {
+		dir = filepath.Join(in.Home, dir)
+		close000(t, dir)
+		if err := os.Chmod(dir, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		return func() { _ = os.Chmod(dir, 0o755) }
+	}
+	in := machine(t, entries...)
+	open := lock(in, ".claude-b/tasks/s-1/m")
+	if _, err := MoveSession(in, "a:s-1", "b", MoveOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	left, _ := filepath.Glob(filepath.Join(in.Home, ".claude-b/tasks/s-1.old.*"))
+	if len(left) != 1 {
+		t.Fatalf("left over: %v", left)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(left[0], "m"), 0o755) })
+	open()
+	now := everything(t, filepath.Join(in.Home, ".claude-b"))
+	if now[filepath.Join(in.Home, ".claude-b/tasks/s-1/a")] != "new" || now[filepath.Join(in.Home, ".claude-b/projects/P/s-1.jsonl")] != "1\n2\n" {
+		t.Errorf("the destination holds %v", now)
+	}
+	if es, err := LocateSession(in, "s-1", "b"); err != nil || len(es) != 1 {
+		t.Errorf("LocateSession = %+v, %v", es, err)
+	}
+
+	in = machine(t, entries...)
+	before := everything(t, filepath.Join(in.Home, ".claude-b"))
+	if err := os.RemoveAll(filepath.Join(in.Home, ".claude-a/tasks")); err != nil {
+		t.Fatal(err)
+	}
+	open = lock(in, ".claude-b/tasks")
+	_, err := MoveSession(in, "a:s-1", "b", MoveOptions{})
+	open()
+	wantCode(t, err, CodeIOError, filepath.Join(in.Home, ".claude-b/tasks/s-1"))
+	if now := everything(t, filepath.Join(in.Home, ".claude-b")); !sameTree(before, now) {
+		t.Errorf("%v\nis now %v", before, now)
+	}
+}
+
+// failsAt fails one operation on one path, from the given time on that it is asked for.
+type failsAt struct {
+	FS
+	op, path string
+	after    int
+}
+
+func (f *failsAt) check(op, path string) error {
+	if op == f.op && path == f.path {
+		if f.after--; f.after < 0 {
+			return fsErr(op, path, EACCES)
+		}
+	}
+	return nil
+}
+
+func (f *failsAt) Lstat(p string) (FileInfo, error) {
+	if err := f.check("lstat", p); err != nil {
+		return FileInfo{}, err
+	}
+	return f.FS.Lstat(p)
+}
+
+func (f *failsAt) Stat(p string) (FileInfo, error) {
+	if err := f.check("stat", p); err != nil {
+		return FileInfo{}, err
+	}
+	return f.FS.Stat(p)
+}
+
+func (f *failsAt) Readlink(p string) (string, error) {
+	if err := f.check("readlink", p); err != nil {
+		return "", err
+	}
+	return f.FS.Readlink(p)
+}
+
+// Taking a name away with something that cannot be looked at: it fails and changes nothing, or it is done.
+func TestAliasWithWhatCannotBeLookedAt(t *testing.T) {
+	const homes, id = "/home/p/.local/share/claude-code-multi-account/homes/", "h.aaaaaaaaaaaa"
+	const job, zed, slot = "/home/p/.claude-job", "/home/p/.claude-zed", "/home/p/.claude"
+	link := func(to string) MemEntry { return MemEntry{Type: TypeSymlink, Target: to} }
+	refused := map[string]int{}
+	for _, where := range [][2]string{{"readlink", zed}, {"lstat", zed}, {"readlink", slot}, {"lstat", slot}, {"lstat", job}, {"stat", "/home/p/.local/share/claude-code-multi-account"}} {
+		for _, how := range [][2]bool{{false, true}, {true, true}, {false, false}} {
+			rename, through := how[0], how[1]
+			for after := range 12 {
+				mem := NewMemFS(PlatformLinux, false, time.Unix(0, 0))
+				if err := mem.Load(map[string]MemEntry{homes + id + "/.claude.json": {Type: TypeFile}, job: link(homes + id), "/home/p/.claude-work": link(homes + id), zed: link(job), slot: link("/home/p/.claude-work")}); err != nil {
+					t.Fatal(err)
+				}
+				if !through {
+					if err := mem.Unlink(zed); err != nil {
+						t.Fatal(err)
+					}
+				}
+				f := &failsAt{FS: mem, op: where[0], path: where[1], after: after}
+				in := Inputs{Env: map[string]string{}, Cwd: "/home/p", Home: "/home/p", Platform: PlatformLinux, FS: f, Clock: FixedClock(time.Unix(0, 0))}
+				var err error
+				if rename {
+					_, err = RenameAlias(in, "job", "new")
+				} else {
+					_, err = RemoveAlias(in, "job", AliasOptions{})
+				}
+				var e *Error
+				_, there := mem.Lstat(job)
+				if err == nil && !through {
+					if there == nil {
+						t.Errorf("%v after %d: done, and the name is still there", where, after)
+					}
+					continue
+				}
+				if !asError(err, &e) { // ~/.claude-zed goes through it, so it is never done
+					t.Fatalf("%v after %d, rename %v: %v", where, after, rename, err)
+				}
+				if e.Code == CodeIOError && e.Path == where[1] {
+					refused[where[0]+where[1]]++
+				}
+				if there != nil {
+					t.Errorf("%v after %d: the name is gone: %v", where, after, there)
+				}
+			}
+		}
+	}
+	for _, want := range []string{"readlink" + zed, "lstat" + zed, "readlink" + slot, "lstat" + slot, "stat/home/p/.local/share/claude-code-multi-account"} {
+		if refused[want] == 0 {
+			t.Errorf("never refused for %s: %v", want, refused)
 		}
 	}
 }

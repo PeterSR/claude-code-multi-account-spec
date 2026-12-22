@@ -135,6 +135,7 @@ def _build(case: Mapping[str, Any]) -> tuple[Inputs, MemoryFs]:
         user_name=opts.get("userName"),
         can_create_symlinks=opts.get("canCreateSymlinks", True),
         case_insensitive=case["caseInsensitive"],
+        temp_suffix=lambda: "1234.abcdef012345",
         home_id=lambda: "h.0123456789ab",
     )
     return inp, fs

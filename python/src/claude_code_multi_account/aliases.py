@@ -122,11 +122,24 @@ def _not_managed(name: str) -> MultiAccountError:
     return MultiAccountError(E.HOME_NOT_MANAGED, f"{name!r} is not a managed home: its name is its directory")
 
 
+def _goes_through(ctx: Context, path: str, name: str) -> bool:
+    """Whether `path` is a link to the entry of a name. Not knowing is an `FsError`, since that link would lead
+    nowhere after the name is gone."""
+    if ctx.lstat_type(path) not in LINK_TYPES:
+        return False
+    try:
+        target = ctx.fs.readlink(path)
+    except FsError as e:
+        if e.code == "ENOENT":
+            return False
+        raise
+    return ctx.link_target(target) == ctx.entry_path(name)
+
+
 def _through_slot(ctx: Context, name: str) -> None:
     """Refuses to take a name away that `~/.claude` goes through."""
     link = ctx.P.join(ctx.home, ".claude")
-    target = ctx.link_at(link)
-    if target is not None and ctx.link_target(target) == ctx.entry_path(name):
+    if _goes_through(ctx, link, name):
         raise MultiAccountError(E.SLOT_STATE, f"~/.claude goes through {name!r}: activate it again first", link)
 
 
@@ -136,8 +149,7 @@ def _through_alias(ctx: Context, name: str) -> None:
         if entry.name in (name, "default"):
             continue
         path = ctx.entry_path(entry.name)
-        target = ctx.link_at(path)
-        if target is not None and ctx.link_target(target) == ctx.entry_path(name):
+        if _goes_through(ctx, path, name):
             raise MultiAccountError(E.ALIAS_IN_USE, f"{entry.name!r} links to {name!r}: remove or rename it first", path)
 
 

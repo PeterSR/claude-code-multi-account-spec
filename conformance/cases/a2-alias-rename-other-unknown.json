@@ -1,0 +1,54 @@
+{
+  "id": "a2-alias-rename-other-unknown",
+  "description": "another name may go through this one",
+  "spec": [
+    "A2 Aliases"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "dir"
+    },
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.claude-job": {
+      "type": "symlink",
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.claude-zed": {
+      "type": "file",
+      "content": "",
+      "denied": true
+    }
+  },
+  "op": {
+    "name": "rename_alias",
+    "args": {
+      "alias": "job",
+      "to": "new"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "IO_ERROR",
+      "path": "/home/p/.claude-zed"
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-job": {
+      "target": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/home/p/.claude-new": null
+  }
+}

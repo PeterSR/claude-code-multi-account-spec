@@ -4,6 +4,7 @@ where permissions and races are real."""
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 import threading
 import time
@@ -30,6 +31,7 @@ from claude_code_multi_account import (
     detect,
     handover_session,
     launch_env,
+    locate_session,
     move_session,
     plan_move,
     resolve,
@@ -197,12 +199,46 @@ def test_sessions_that_cannot_be_read(tmp_path: Path, shut: str) -> None:
     want = ("IO_ERROR", str(Path(inp.home, shut))) if directory else ("SESSION_LIVE", None)
     with unreadable():
         for force in (False, True) if directory else (False,):
-            assert error_of(lambda: adopt(inp, "work", force=force)) == want
+            with pytest.raises(MultiAccountError) as e:
+                adopt(inp, "work", force=force)
+            assert (e.value.code, e.value.path) == want
+            assert str(record if shut == "loop" else Path(inp.home, shut)) in str(e.value)
             assert error_of(lambda: move_session(inp, "default:s-1", "b", force=force)) == want
         assert Path(inp.home, ".claude").is_dir() and not Path(inp.home, ".claude").is_symlink()
         if not directory:  # as any unknown session
             assert move_session(inp, "default:s-1", "b", force=True).copied
             adopt(inp, "work", exempt_pids=[12])
+
+
+@closing
+def test_an_old_copy_that_cannot_be_removed(tmp_path: Path) -> None:
+    """A directory that cannot be written to, as `sudo claude` can leave it."""
+    files = {
+        ".claude-a/projects/P/s-1.jsonl": "1\n2\n", ".claude-a/tasks/s-1/a": "new", ".claude-b/projects/P/s-1.jsonl": "1\n",
+        ".claude-b/tasks/s-1/a": "old", ".claude-b/tasks/s-1/m/f": "old",
+    }
+    inp = machine(tmp_path / "one", files)
+    b = Path(inp.home, ".claude-b")
+    (b / "tasks/s-1/m").chmod(0o555)
+    try:
+        move_session(inp, "a:s-1", "b")
+    finally:
+        for left in b.glob("tasks/*/m"):
+            left.chmod(0o755)
+    assert len(list(b.glob("tasks/s-1.old.*"))) == 1
+    assert (b / "tasks/s-1/a").read_text() == "new" and (b / "projects/P/s-1.jsonl").read_text() == "1\n2\n"
+    assert len(locate_session(inp, "s-1", ["b"])) == 1
+
+    inp = machine(tmp_path / "two", files)
+    b = Path(inp.home, ".claude-b")
+    shutil.rmtree(Path(inp.home, ".claude-a/tasks"))
+    before = everything(b)
+    (b / "tasks").chmod(0o555)
+    try:
+        assert error_of(lambda: move_session(inp, "a:s-1", "b")) == ("IO_ERROR", str(b / "tasks/s-1"))
+    finally:
+        (b / "tasks").chmod(0o755)
+    assert everything(b) == before
 
 
 @closing

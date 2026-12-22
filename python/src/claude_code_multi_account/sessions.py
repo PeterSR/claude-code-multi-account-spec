@@ -21,9 +21,9 @@ def blocks(status: str, force: bool) -> bool:
     return status == "live" or (status == "unknown" and not force)
 
 
-def _read_sessions(ctx: Context, config_dir: str, records: bool = False) -> tuple[list[Session], list[int]]:
-    """The session records under `<config dir>/sessions`, sorted by pid, and the pids of the records that are there
-    and cannot be read. A directory that is there and cannot be listed is an `FsError`."""
+def _read_sessions(ctx: Context, config_dir: str, records: bool = False) -> tuple[list[Session], list[tuple[int, str]]]:
+    """The session records under `<config dir>/sessions`, sorted by pid, and the pid and file of each record that is
+    there and cannot be read. A directory that is there and cannot be listed is an `FsError`."""
     inp = ctx.inp
     sessions_dir = ctx.P.join(config_dir, "sessions")
     try:
@@ -33,7 +33,7 @@ def _read_sessions(ctx: Context, config_dir: str, records: bool = False) -> tupl
             return [], []
         raise
     out: list[Session] = []
-    unread: list[int] = []
+    unread: list[tuple[int, str]] = []
     for fname in names:
         m = _SESSION_FILE.fullmatch(fname)
         if not m:
@@ -43,7 +43,7 @@ def _read_sessions(ctx: Context, config_dir: str, records: bool = False) -> tupl
         data = ctx.read_json(path)
         if not isinstance(data, dict):
             if data is None and _unreadable(ctx, path):
-                unread.append(pid)
+                unread.append((pid, path))
             continue
         sid = data.get("sessionId")
         sid = sid if isinstance(sid, str) else None
@@ -77,12 +77,34 @@ def not_in_use(
     one. A record that cannot be read counts as `unknown` and as that session. A directory with the records that
     cannot be listed is an `FsError`."""
     found, unread = _read_sessions(ctx, config_dir)
-    found += [Session(pid, session_id, "unknown") for pid in unread]
     for s in found:
         if s.pid in exempt or (session_id is not None and s.session_id != session_id):
             continue
         if blocks(s.status, force):
             raise MultiAccountError(E.SESSION_LIVE, f"the session with pid {s.pid} is {s.status}")
+    for pid, path in [] if force else unread:
+        if pid not in exempt:
+            raise MultiAccountError(
+                E.SESSION_LIVE,
+                f"{path} cannot be read, so whether this session runs is unknown; remove the file if it is left over, or pass force",
+            )
+
+
+def status_of(sessions: list[Session], session_id: str) -> str:
+    """The status of a session among these records: `live`, `unknown`, `dead` or `none`."""
+    states = {s.status for s in sessions if s.session_id == session_id}
+    return next((x for x in ("live", "unknown", "dead") if x in states), "none")
+
+
+def status_for(ctx: Context, config_dir: str, session_id: str) -> str:
+    """`status_of` for somebody who wants to change the files of the session: at least `unknown` when a record, or
+    the list of them, cannot be read."""
+    try:
+        found, unread = _read_sessions(ctx, config_dir)
+    except FsError:
+        return "unknown"
+    status = status_of(found, session_id)
+    return "unknown" if unread and status != "live" else status
 
 
 def _status(ctx: Context, inp: Inputs, pid: int, data: dict[str, object]) -> str:

@@ -206,7 +206,8 @@ def check(case, out):
                         bad.append('fs: %s %s expected %r, got %r' % (p, k, v, have.get(k)))
             for p in fs:
                 last = p.replace('\\', '/').rsplit('/', 1)[-1]
-                if (('.tmp.' in last) or last.endswith('.lock')) and p not in efs:
+                stays = any(e.get('unwritable') for e in case['fs'].values())  # an old copy that could not be removed
+                if ('.tmp.' in last or last.endswith('.lock') or '.old.' in last and p not in case['fs'] and not stays) and p not in efs:
                     bad.append('fs: leftover temp or lock %s' % p)
     return bad
 

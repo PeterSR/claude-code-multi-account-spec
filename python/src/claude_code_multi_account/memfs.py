@@ -15,7 +15,7 @@ _MAX_HOPS = 40
 
 
 class _Node:
-    __slots__ = ("type", "children", "content", "target", "dev", "ino", "mode", "mtime", "unreadable", "unlistable", "unsearchable", "denied")
+    __slots__ = ("type", "children", "content", "target", "dev", "ino", "mode", "mtime", "unreadable", "unlistable", "unsearchable", "denied", "unwritable")
 
     def __init__(self, type_: str, dev: int, ino: int, mode: int, mtime: float) -> None:
         self.type = type_
@@ -30,6 +30,7 @@ class _Node:
         self.unlistable = False
         self.unsearchable = False
         self.denied = False  # every look at the entry itself fails, while what is beside it can be reached
+        self.unwritable = False  # its entries cannot be added, renamed or removed
 
 
 class _Root:
@@ -129,6 +130,7 @@ class MemoryFs:
         node.unlistable = bool(e.get("unlistable", False))
         node.unsearchable = bool(e.get("unsearchable", False))
         node.denied = bool(e.get("denied", False))
+        node.unwritable = bool(e.get("unwritable", False))
         if "inode" in e:
             self._by_inode[(dev, ino)] = node
         if type_ == FILE:
@@ -202,7 +204,7 @@ class MemoryFs:
         pn = self._node(parent)
         if pn.type != DIR:
             raise FsError("ENOTDIR", path)
-        if pn.unsearchable:
+        if pn.unsearchable or pn.unwritable:  # only what changes a directory comes here
             raise FsError("EACCES", path)
         return pn, self.P.split(norm)[1][-1]
 

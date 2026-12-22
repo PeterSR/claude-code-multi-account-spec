@@ -81,6 +81,7 @@ class Inputs:
     lock_wait: float = 0.0
     usage_source: Callable[[UsageLogin], UsageReport | None] | None = None
     home_id: Callable[[], str] | None = None
+    temp_suffix: Callable[[], str] | None = None  # "<pid>.<12 hex>" of the names beside a destination, for tests
 
 
 def platform_name() -> str:

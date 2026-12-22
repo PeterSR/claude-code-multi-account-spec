@@ -578,10 +578,29 @@ func notManaged(name string) error {
 // throughSlot refuses to take a name away that ~/.claude goes through.
 func (w *world) throughSlot(name string) error {
 	l, _ := w.slotPaths()
-	if t, err := w.fs.Readlink(l); err == nil && w.linkTarget(t) == w.p.join(w.entryPath(name)) {
+	if through, err := w.goesThrough(l, name); err != nil {
+		return err
+	} else if through {
 		return newError(CodeSlotState, l, "~/.claude goes through %q: activate it again first", name)
 	}
 	return nil
+}
+
+// goesThrough says whether path is a link to the entry of a name. Not knowing is an IO_ERROR, since that link would
+// lead nowhere afterwards.
+func (w *world) goesThrough(path, name string) (bool, error) {
+	fi, err := w.lookAt(path)
+	if err != nil || fi == nil || !fi.Type.IsLink() {
+		return false, err
+	}
+	t, err := w.fs.Readlink(path)
+	if isErrno(err, ENOENT) {
+		return false, nil
+	}
+	if err != nil {
+		return false, ioPath(err, path)
+	}
+	return w.linkTarget(t) == w.entryPath(name), nil
 }
 
 // slotHome is the id of the managed home that ~/.claude links straight to, empty when it does not.
@@ -602,7 +621,9 @@ func (w *world) throughAlias(name string) error {
 			continue
 		}
 		p := w.entryPath(a.name)
-		if t, err := w.fs.Readlink(p); err == nil && w.linkTarget(t) == w.entryPath(name) {
+		if through, err := w.goesThrough(p, name); err != nil {
+			return err
+		} else if through {
 			return newError(CodeAliasInUse, p, "%q links to %q: remove or rename it first", a.name, name)
 		}
 	}

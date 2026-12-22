@@ -620,14 +620,15 @@ class Context:
         try:
             link = self.fs.lstat(path).type in LINK_TYPES
         except FsError:
-            return Entry(name, self.canonical(name), "unreadable")
+            # what cannot be looked at under the name of the marker file of the home directory is no account
+            return None if name == "code-multi-account" else Entry(name, self.canonical(name), "unreadable")
         home, directory = None, self.canonical(name)
         if link:
             target = self._absolute_target(path)
             if target is not None and (hid := self.managed_home(target)) is not None:
                 home, directory = hid, target
         state, is_dir = self.entry_state(path)
-        if name == "code-multi-account" and state == "dangling":  # the marker file, on a drive that is not there
+        if name == "code-multi-account" and not is_dir and state != "ok":  # the marker file, not known to be a directory
             return None
         if not is_dir:
             if state == "ok" and name != "code-multi-account":  # the marker file, ours, in the home directory

@@ -1,0 +1,84 @@
+{
+  "id": "b4-handover-after-interrupted",
+  "description": "what an interrupted handover left is no location of the session",
+  "spec": [
+    "B4"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-p/sess-1.jsonl": {
+      "type": "file",
+      "content": "1\n2\n"
+    },
+    "/home/p/.claude-b/projects/-p/sess-1.old.9.abc": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b/tasks/sess-1.old.9.abc": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b/projects/-p/sess-1.jsonl.old.9.abc": {
+      "type": "file",
+      "content": "old"
+    },
+    "/home/p/.claude-b/projects/-p/sess-1.old.9.abc/tool": {
+      "type": "file",
+      "content": "t"
+    },
+    "/home/p/.claude-b/tasks/sess-1.old.9.abc/a": {
+      "type": "file",
+      "content": "old"
+    },
+    "/home/p/.claude-b/projects/-p/sess-1.jsonl.tmp.9.abc": {
+      "type": "file",
+      "content": "part"
+    }
+  },
+  "op": {
+    "name": "handover_session",
+    "args": {
+      "id": "sess-1",
+      "from": "a",
+      "to": "b"
+    }
+  },
+  "expect": {
+    "result": {
+      "copied": [
+        "projects/-p/sess-1.jsonl"
+      ],
+      "skipped": []
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-b/projects/-p/sess-1.jsonl": {
+      "content": "1\n2\n"
+    },
+    "/home/p/.claude-b/projects/-p/sess-1.jsonl.old.9.abc": {
+      "content": "old"
+    },
+    "/home/p/.claude-b/projects/-p/sess-1.old.9.abc/tool": {
+      "content": "t"
+    },
+    "/home/p/.claude-b/tasks/sess-1.old.9.abc/a": {
+      "content": "old"
+    },
+    "/home/p/.claude-b/projects/-p/sess-1.jsonl.tmp.9.abc": {
+      "content": "part"
+    }
+  }
+}

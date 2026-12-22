@@ -1,0 +1,57 @@
+{
+  "id": "b4-handover-folder-case-exists",
+  "description": "a session there is found",
+  "spec": [
+    "B4"
+  ],
+  "platform": "darwin",
+  "caseInsensitive": true,
+  "home": "/Users/p",
+  "cwd": "/Users/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/Users/p": {
+      "type": "dir"
+    },
+    "/Users/p/.claude-a/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/Users/p/.claude-b/.claude.json": {
+      "type": "file",
+      "content": "{}"
+    },
+    "/Users/p/.claude-a/projects/-Dev/sess-1.jsonl": {
+      "type": "file",
+      "content": "1\n2\n"
+    },
+    "/Users/p/.claude-b/projects/-dev/sess-1.jsonl": {
+      "type": "file",
+      "content": "old"
+    }
+  },
+  "op": {
+    "name": "handover_session",
+    "args": {
+      "id": "sess-1",
+      "from": "a",
+      "to": "b"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "SESSION_EXISTS",
+      "path": null
+    }
+  },
+  "expectFs": {
+    "/Users/p/.claude-a/projects/-Dev/sess-1.jsonl": {
+      "content": "1\n2\n"
+    },
+    "/Users/p/.claude-b/projects/-dev/sess-1.jsonl": {
+      "content": "old"
+    }
+  }
+}

@@ -22,7 +22,7 @@ from .locate import locate_in
 from .models import Ancestor, MovePlan, MoveResult, Resume, SessionLocation, SessionRef
 from .osdirs import os_dirs
 from .references import valid_home_id
-from .sessions import live_sessions_in
+from .sessions import status_for
 from .sessionref import SESSION_ID_RE, parse_session_ref
 from .timeutil import format_time
 
@@ -96,9 +96,9 @@ def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[MovePlan, Sessi
     args = ["--resume", r.session_id]
     if differ is not False:
         args.append("--allow-account-switch")
-    to_states = {x.status for x in live_sessions_in(ctx, dst) if x.session_id == r.session_id}
-    target_status = next((x for x in ("live", "unknown", "dead") if x in to_states), "none")
-    plan = MovePlan(source.status, target_status, holds, differ, crosses, Resume(source.cwd, args))
+    source_status = status_for(ctx, ctx.config_home(r.account), r.session_id)
+    target_status = status_for(ctx, dst, r.session_id)
+    plan = MovePlan(source_status, target_status, holds, differ, crosses, Resume(source.cwd, args))
     return plan, r, source, _representative(ctx, to), ident
 
 
