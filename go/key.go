@@ -18,6 +18,9 @@ func (w *world) checkAbs(dir string) error {
 	return nil
 }
 
+// maxLinks is how many links are followed before it counts as a loop.
+const maxLinks = 40
+
 // key is the real path of dir. Links are followed as far as they lead, so that a directory on a drive that is not
 // there now keeps its key. What cannot be resolved is added to the real path of its parent as it is.
 func (w *world) key(dir string) string {
@@ -35,7 +38,7 @@ func (w *world) key(dir string) string {
 		_, comps := w.p.split(p)
 		par = real(par)
 		p = w.p.join(par, comps[len(comps)-1])
-		if t, lerr := w.fs.Readlink(p); lerr == nil && isErrno(err, ENOENT, ENOTDIR) && hops < 40 {
+		if t, lerr := w.fs.Readlink(p); lerr == nil && isErrno(err, ENOENT, ENOTDIR) && hops < maxLinks {
 			hops++
 			if !w.p.isAbs(t) {
 				t = w.p.join(par, t)

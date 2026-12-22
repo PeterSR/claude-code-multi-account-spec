@@ -46,7 +46,8 @@
             "organizationUuid": null
           },
           "orgsSeen": [],
-          "home": null
+          "home": null,
+          "configDir": "/home/p/.claude-a"
         }
       ]
     }

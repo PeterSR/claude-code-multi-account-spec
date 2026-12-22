@@ -47,13 +47,15 @@
           "account": "b",
           "id": "same",
           "mtime": "2026-10-02T10:00:00.000Z",
-          "home": null
+          "home": null,
+          "configDir": "/home/p/.claude-b"
         },
         {
           "account": "a",
           "id": "same",
           "mtime": "2026-10-01T10:00:00.000Z",
-          "home": null
+          "home": null,
+          "configDir": "/home/p/.claude-a"
         }
       ]
     }

@@ -50,7 +50,8 @@
             "o2",
             "o3"
           ],
-          "home": null
+          "home": null,
+          "configDir": "/home/p/.claude-a"
         }
       ]
     }

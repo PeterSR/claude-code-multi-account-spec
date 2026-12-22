@@ -1,0 +1,112 @@
+{
+  "id": "a2-detect-follows-loop",
+  "description": "~/.claude goes through the name itself",
+  "spec": [
+    "A2 detect"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "symlink",
+      "target": "/home/p/.claude-current"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude-current": {
+      "type": "symlink",
+      "target": "/home/p/.claude"
+    }
+  },
+  "op": {
+    "name": "detect",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "accounts": [],
+      "current": {
+        "name": "default",
+        "home": null,
+        "kind": "default",
+        "aliases": [
+          "current",
+          "default"
+        ],
+        "configDir": "/home/p/.claude",
+        "globalConfig": "/home/p/.claude.json",
+        "login": {
+          "accountUuid": "11111111-1111-4111-8111-111111111111",
+          "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        },
+        "key": "/home/p/.claude",
+        "launchEnv": {
+          "set": {
+            "CLAUDE_CODE_MULTI_ACCOUNT": "default"
+          },
+          "unset": [
+            "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+            "CLAUDE_CONFIG_DIR",
+            "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+          ]
+        }
+      },
+      "unavailable": [
+        {
+          "name": "default",
+          "home": null,
+          "kind": "default",
+          "configDir": "/home/p/.claude",
+          "key": "/home/p/.claude",
+          "state": "dangling"
+        },
+        {
+          "name": "current",
+          "home": null,
+          "kind": "plain",
+          "configDir": "/home/p/.claude-current",
+          "key": "/home/p/.claude-current",
+          "state": "dangling"
+        }
+      ],
+      "complete": false,
+      "warnings": [],
+      "default": {
+        "name": "default",
+        "home": null,
+        "kind": "default",
+        "aliases": [
+          "current",
+          "default"
+        ],
+        "configDir": "/home/p/.claude",
+        "globalConfig": "/home/p/.claude.json",
+        "login": {
+          "accountUuid": "11111111-1111-4111-8111-111111111111",
+          "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        },
+        "key": "/home/p/.claude",
+        "launchEnv": {
+          "set": {
+            "CLAUDE_CODE_MULTI_ACCOUNT": "default"
+          },
+          "unset": [
+            "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+            "CLAUDE_CONFIG_DIR",
+            "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+          ]
+        }
+      }
+    }
+  }
+}

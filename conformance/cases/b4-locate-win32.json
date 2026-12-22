@@ -43,7 +43,8 @@
           "status": "none",
           "owner": null,
           "orgsSeen": [],
-          "home": null
+          "home": null,
+          "configDir": "C:\\Users\\p\\.claude-a"
         }
       ]
     }

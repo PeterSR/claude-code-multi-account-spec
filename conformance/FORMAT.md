@@ -256,7 +256,7 @@ given value, key order irrelevant). Paths not listed are not checked, except for
 
 - **References** (SPEC.md A2): `name`, `from`, `to`, `current`, `candidates`, `names` and `ref` take every form. Below, `name` is what
   the reference leads to. `login`, `identity`, `usage`, `credentials`, `limits`, `available`, `available_at`, `mark_limited`,
-  `clear_limited`, `live_sessions` and `sessions_for` also take `detect` or `at` in place of `name`. `detect` is `"current"`, or a
+  `clear_limited`, `live_sessions`, `session_of_pid`, `sessions_for` and `credential_locations` also take `detect` or `at` in place of `name`. `detect` is `"current"`, or a
   `key`: the runner calls `detect` and gives the library its `current`, or the entry of `accounts` with that key, as the account
   (SPEC.md B1, Accounts as arguments). `at` is a directory: the runner gives the result of `accountAt` for it. There is no gate then.
   No such account is the library's "no account". The id of a home made by `create` or `adopt` is always `h.0123456789ab`.
@@ -265,7 +265,7 @@ given value, key order irrelevant). Paths not listed are not checked, except for
   (`ACCOUNT_NOT_FOUND`, path = `join(home, ".claude-"+name)`), and not dangling or unreadable
   (`ACCOUNT_UNAVAILABLE`, same path). `env` and `credential_locations` gate only an account form. Pure ops (`canonical_path`, `os_dirs`, `project_slug`, `parse_session_ref`,
   `format_session_ref`, `limit_from_status_line`, `limit_from_usage`) do not gate; `locate_session` and
-  `sessions_for_all` search every `ok` account instead of taking one. `hops_of` and `ancestors` do not gate either: they read
+  `sessions_for_all` search the accounts of `detect` instead of taking one. `hops_of` and `ancestors` do not gate either: they read
   records, and the accounts they name may be gone.
 - **Config home** of an account: `default` is `join(home, ".claude")`, a managed home its own path, another account its
   canonical path. All reads inside an account go through that path (links followed by the FS).
@@ -499,7 +499,7 @@ Error `path` for `INVALID_NAME` and `RESERVED_NAME` is null.
 **`detect`** args `{logins?}` (default true). SPEC.md A2. Result:
 
 ```
-{"accounts": [Account...], "current": Account|null, "unavailable": [Unavailable...],
+{"accounts": [Account...], "current": Account|null, "default": Account|null, "unavailable": [Unavailable...],
  "complete": bool, "warnings": [Warning...]}
 Account: {"name": str|null, "home": str|null, "kind": "managed"|"plain"|"default"|"custom", "aliases": [str...],
           "configDir": str, "globalConfig": str, "login": null|{"accountUuid", "organizationUuid"},
@@ -507,6 +507,7 @@ Account: {"name": str|null, "home": str|null, "kind": "managed"|"plain"|"default
 Unavailable: {"name", "home", "kind", "configDir", "state": "dangling"|"unreadable"|"conflict", "key"}
 ```
 
+`default` is what `current` would be without `CLAUDE_CONFIG_DIR`, and `current` itself when that means `~/.claude` outside a managed slot.
 `unset` is sorted bytewise. `configDir` and the `CLAUDE_CONFIG_DIR` of `launchEnv` in `current` are the variable's value as given. It
 lists `home`, on macOS the directory with the alias files, and the homes directory. A `readdir` that fails with anything but ENOENT, or
 ENOTDIR for the last two, gives a `LISTING_FAILED` (path = the directory), and `complete` is false. With no such failure and nothing
@@ -514,8 +515,8 @@ found the error is `CLAUDE_NOT_FOUND` (path = `join(home, ".claude")`). With one
 of them, in the order above). Then `~/.claude` in `unavailable` and a directory of `CLAUDE_CONFIG_DIR` in `unavailable` count as found
 only when `lstat` of the path succeeds.
 
-**`account_at`** args `{dir, logins?}` (default true). SPEC.md A2. The result is an `Account` as above. `INVALID_ENTRY` (path null)
-when `dir` is not absolute.
+**`account_at`** args `{dir, logins?}` (default true). SPEC.md A2. The result is an `Account` as above with one more field, `"state": "ok"|"unreadable"|"missing"`, that of `configDir`.
+`INVALID_ENTRY` (path null) when `dir` is not absolute.
 
 A managed home without a name is left out when `stat` of it gives the device and inode of a listed account (state `ok` or `unreadable`) or of
 a home with a bytewise smaller id. That holds for `homes`, `detect` and the references by login.
@@ -607,7 +608,9 @@ under `env` in `<config home>/settings.json`, which clearing does not remove), t
 whose `apiKeyHelper` is a non-empty string). Each name at most once.
 
 **`credential_locations`** args `{name}`. Reads where the name leads, and on win32 the global config. An account that only plain `claude`
-has used (section 4) has those of `default`. Result `{"locations": [...]}` of items
+has used (section 4) has those of `default`. With `detect` or `at` the config home is the `CLAUDE_CONFIG_DIR` in `set` of the account's
+`launchEnv`, in NFC and hashed as it is, and without one that of `default`, with no hash. `globalConfig` of the account then decides on
+win32. No account is `ACCOUNT_NOT_FOUND` (path null). Result `{"locations": [...]}` of items
 `{"file": path}`, `{"keychain": {"service", "account"}}`, `{"credentialManager": {}}`. `file` is
 `<config home>/.credentials.json`.
 
@@ -669,7 +672,8 @@ is the number `expiresAt` (milliseconds since the epoch) as RFC 3339 UTC with th
 else `null`; `expired` is `expiresAt <= now`, false when `expiresAt` is null. `scopes` keeps the string
 elements of an array and is `[]` otherwise. No refresh token appears anywhere in the result.
 
-**`live_sessions`** args `{name}`. Account gate. Lists `<config home>/sessions`, takes files whose
+**`live_sessions`** args `{name, records?}` (default false). Account gate. With `records` every entry also has `"record"`, the parsed
+object of the file. Lists `<config home>/sessions`, takes files whose
 name fully matches `[1-9][0-9]{0,9}\.json` (ASCII digits), parses each (a file that is not a JSON
 object is skipped). Result `{"sessions": [{"pid": int, "sessionId": str|null, "status":
 "live"|"dead"|"unknown"}]}` sorted by pid ascending. `pid` is the number from the file name.
@@ -851,20 +855,23 @@ one). Entries of `readdir(d)` named `<id>.jsonl` with `<id>` fitting the session
 `mtime` the file's mtime as UTC with exactly three fractional digits, sorted by mtime descending then
 id ascending bytewise.
 
-**`locate_session`** args `{id, accounts?}`. Read only. `id` must fully match the session id grammar,
-else `INVALID_SESSION_ID`. Without `accounts` the account set is the listed accounts with state `ok`, one per alias group
-(its representative: the first named member, `default` only when alone); spec files are never read. With `accounts` it is
-what `select_accounts` gives for them as `names`, with its errors. In each
+**`locate_session`** args `{id, accounts?, scan?}` (default true). Read only. `id` must fully match the session id grammar,
+else `INVALID_SESSION_ID`. Without `accounts` the account set is `accounts` of `detect`, and empty where that is `CLAUDE_NOT_FOUND`.
+A directory that `detect` lists and that cannot be listed is `IO_ERROR`. Spec files are never read. An item of `accounts` is a
+reference, or `{"detect": ...}` or `{"at": ...}`, for which the runner gives an account object as in section 4. The set is then what
+`select_accounts` gives for the references as `names`, with its errors, and then the objects, each directory once. An object that is no
+account is `ACCOUNT_NOT_FOUND` (path null). In each
 account `projects` must be a plain dir by `lstat` (else the account has no entry; so if `readdir` fails) and
 each `projects/<slug>` must be a plain dir by `lstat`; a slug whose `<id>.jsonl` is a regular file by `lstat`
 (not a link, not a dir) gives one entry. Result `{"entries": [...]}`, each
-`{"account", "slug", "transcriptPath", "mtime", "cwd", "status", "owner", "orgsSeen"}`:
+`{"account", "home", "configDir", "slug", "transcriptPath", "mtime", "cwd", "status", "owner", "orgsSeen"}`:
 
-- `account`: the representative's name. `slug`: the folder name. `transcriptPath`:
-  `join(<config home of account>, "projects", slug, id + ".jsonl")`. `mtime`: as `sessions_for` (UTC, three
+- `account`, `home` and `configDir`: `name` (null for `custom`), `home` and `configDir` of the account object. `slug`: the folder name.
+  `transcriptPath`: `join(configDir, "projects", slug, id + ".jsonl")`. `mtime`: as `sessions_for` (UTC, three
   fractional digits).
 - `status`: from the records of `live_sessions(account)` whose `sessionId` equals `id`: `live` if any is live,
   else `unknown` if any is unknown, else `dead` if any is dead, else `none`.
+- With `scan` false the transcript is not opened, and `cwd`, `owner` and `orgsSeen` are `null`.
 - The transcript is read whole (`O_NOFOLLOW`; a read failure is `IO_ERROR`, path = the transcript) and split
   on byte `\n`; the last segment (after the final `\n`, or the whole file when it has none) is never a line.
   A line of more than 65536 bytes (the bytes before its `\n`; a `\r` counts) is skipped. The other lines
@@ -877,11 +884,11 @@ each `projects/<slug>` must be a plain dir by `lstat`; a slug whose `<id>.jsonl`
 - `orgsSeen`: in line order, the string `organizationUuid` of every line whose `type` is the string
   `session-owner` or `credential_org`, each organization once (first occurrence). An empty string is kept.
 
-Entries are sorted by `mtime` descending, then `account` bytewise, then `slug` bytewise.
+Entries are sorted by `mtime` descending, then `account` bytewise with null last, then `configDir` bytewise, then `slug` bytewise.
 
 **`sessions_for_all`** args `{cwd}`. No account gate. For the same account set as `locate_session` without `accounts`, the
-`sessions_for(account, cwd)` listing. Result `{"sessions": [{"account", "id", "mtime"}]}` sorted by `mtime`
-descending, then `account` bytewise, then `id` bytewise.
+`sessions_for(account, cwd)` listing. Result `{"sessions": [{"account", "home", "configDir", "id", "mtime"}]}` sorted by
+`mtime` descending, then `account` bytewise with null last, then `configDir` bytewise, then `id` bytewise.
 
 **`plan_move`** args `{ref, to}`. Read only (no `fs` dump). `ref` is a string `<account>:<session-id>`. Checks in order:
 `INVALID_SESSION_REF` (as `parse_session_ref`); the account gate for the ref's account, then for `to`; `SAME_ACCOUNT`

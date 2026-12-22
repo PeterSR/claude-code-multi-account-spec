@@ -31,10 +31,10 @@ OPS = {
     'claim': {'name', 'dir'}, 'unclaim': {'name', 'dir'}, 'pool_members': {'pool'}, 'session_of_pid': {'name', 'pid'},
     'project_slug': {'cwd'}, 'sessions_for': {'name', 'cwd'}, 'os_dirs': set(),
     'credentials': {'name'},
-    'live_sessions': {'name'},
+    'live_sessions': {'name', 'records'},
     'handover_session': {'id', 'from', 'to', 'overwrite', 'force', 'fastForward'},
     'parse_session_ref': {'ref'}, 'format_session_ref': {'account', 'sessionId'},
-    'locate_session': {'id', 'accounts'}, 'sessions_for_all': {'cwd'},
+    'locate_session': {'id', 'accounts', 'scan'}, 'sessions_for_all': {'cwd'},
     'plan_move': {'ref', 'to'}, 'move_session': {'ref', 'to', 'force'}, 'hops_of': {'ref'}, 'ancestors': {'ref'},
     'limit_from_status_line': {'payload'},
     'limit_from_usage': {'usage'}, 'select_accounts': {'names', 'logins'},
@@ -51,7 +51,7 @@ OPS = {
     'detect': {'logins'}, 'launch_env': set(), 'apply_env': {'env', 'change'}, 'config_dir_key': {'dir'}, 'account_at': {'dir', 'logins'},
 }
 # these also take an account in place of a name: detect ('current' or a key) or at (a directory for accountAt)
-TAKES_ACCOUNT = {'login', 'identity', 'usage', 'credentials', 'limits', 'available', 'available_at', 'mark_limited', 'clear_limited', 'live_sessions', 'sessions_for'}
+TAKES_ACCOUNT = {'login', 'identity', 'usage', 'credentials', 'limits', 'available', 'available_at', 'mark_limited', 'clear_limited', 'live_sessions', 'sessions_for', 'session_of_pid', 'credential_locations'}
 OP_REQUIRED = {
     'canonical_path': {'name'}, 'map_config_dir': {'value'}, 'parse_marker': {'path'}, 'create': {'name'},
     'env': {'name'}, 'credential_locations': {'name'}, 'credentials': {'name'}, 'pick_from': {'candidates'}, 'next_from': {'candidates', 'current'},
@@ -261,7 +261,10 @@ def check_case(path, problems):
             a = opd['args']
             if 'exemptPids' in a and not (isinstance(a['exemptPids'], list) and all(isinstance(x, int) and not isinstance(x, bool) for x in a['exemptPids'])):
                 bad('exemptPids must be a list of integers')
-            for k in ('fastForward', 'overwrite', 'force'):
+            for x in a.get('accounts', []) if n == 'locate_session' else []:
+                if not (isinstance(x, str) or isinstance(x, dict) and len(x) == 1 and next(iter(x)) in ('detect', 'at') and isinstance(next(iter(x.values())), str)):
+                    bad('accounts holds references and {detect} or {at}: %r' % (x,))
+            for k in ('fastForward', 'overwrite', 'force', 'scan', 'records'):
                 if k in a and not isinstance(a[k], bool):
                     bad('%s must be a bool' % k)
             for k in ('ref', 'account', 'to'):

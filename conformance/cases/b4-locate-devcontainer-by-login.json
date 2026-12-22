@@ -54,7 +54,8 @@
           "slug": "-home-p",
           "cwd": null,
           "owner": null,
-          "orgsSeen": []
+          "orgsSeen": [],
+          "configDir": "/home/p/.claude"
         }
       ]
     }

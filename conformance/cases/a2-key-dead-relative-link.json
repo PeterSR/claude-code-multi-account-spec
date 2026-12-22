@@ -1,0 +1,38 @@
+{
+  "id": "a2-key-dead-relative-link",
+  "description": "a relative link starts where its directory really is",
+  "spec": [
+    "A2 Keys"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/srv/d": {
+      "type": "symlink",
+      "target": "/mnt/a/b"
+    },
+    "/mnt/a/b/l": {
+      "type": "symlink",
+      "target": "../gone"
+    }
+  },
+  "op": {
+    "name": "config_dir_key",
+    "args": {
+      "dir": "/srv/d/l"
+    }
+  },
+  "expect": {
+    "result": {
+      "key": "/mnt/a/gone"
+    }
+  }
+}

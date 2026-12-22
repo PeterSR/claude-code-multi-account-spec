@@ -57,7 +57,8 @@
           "slug": "-home-p",
           "cwd": null,
           "owner": null,
-          "orgsSeen": []
+          "orgsSeen": [],
+          "configDir": "/home/p/.claude"
         },
         {
           "account": "work",
@@ -68,7 +69,8 @@
           "slug": "-home-p",
           "cwd": null,
           "owner": null,
-          "orgsSeen": []
+          "orgsSeen": [],
+          "configDir": "/home/p/.claude-work"
         }
       ]
     }

@@ -45,7 +45,8 @@
             "org-1",
             "org-2"
           ],
-          "home": null
+          "home": null,
+          "configDir": "/home/p/.claude"
         }
       ]
     }

@@ -61,25 +61,29 @@
           "account": "a",
           "id": "y1",
           "mtime": "2026-10-01T10:00:00.000Z",
-          "home": null
+          "home": null,
+          "configDir": "/home/p/.claude-a"
         },
         {
           "account": "a",
           "id": "z9",
           "mtime": "2026-10-01T10:00:00.000Z",
-          "home": null
+          "home": null,
+          "configDir": "/home/p/.claude-a"
         },
         {
           "account": "b",
           "id": "x1",
           "mtime": "2026-10-01T10:00:00.000Z",
-          "home": null
+          "home": null,
+          "configDir": "/home/p/.claude-b"
         },
         {
           "account": "z",
           "id": "k",
           "mtime": "2026-10-01T10:00:00.000Z",
-          "home": null
+          "home": null,
+          "configDir": "/home/p/.claude-z"
         }
       ]
     }

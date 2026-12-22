@@ -59,7 +59,8 @@
       "current": null,
       "unavailable": [],
       "complete": true,
-      "warnings": []
+      "warnings": [],
+      "default": null
     }
   }
 }
