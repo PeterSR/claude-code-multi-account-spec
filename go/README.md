@@ -48,6 +48,9 @@ func main() {
 }
 ```
 
+`Detect` gives every account with a `Label` to show, `AllSessions` every session of every account, and `AccountOfFile` the account that a
+transcript belongs to.
+
 `MoveSession(in, ref, to, MoveOptions{})` performs the hop, `HopsOf` reads the records and `Ancestors` walks
 a session back through hops and `derived-from` records.
 

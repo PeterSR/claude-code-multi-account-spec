@@ -11,8 +11,11 @@ import (
 // whose names end in For, such as [LoginFor] and [UsageFor], to read its data, and its LaunchEnv to [ApplyEnv] to
 // start Claude Code on it. A struct that embeds it takes over its MarshalJSON, and loses its own fields in JSON.
 type DetectedAccount struct {
-	// Name is empty when Kind is [KindCustom]. Show ConfigDir then.
+	// Name is empty when Kind is [KindCustom].
 	Name string `json:"name"`
+	// Label is what to show to a person: the name, or the directory of an account without one. Not a reference: use Name or
+	// ConfigDir for that.
+	Label string `json:"label"`
 	// Home is the id of a managed home, empty for another.
 	Home string `json:"home"`
 	// Kind is managed, plain, default or custom. Most programs do not need it.
@@ -21,14 +24,22 @@ type DetectedAccount struct {
 	Aliases []string `json:"aliases"`
 	// ConfigDir holds its sessions and settings. Do not export it as CLAUDE_CONFIG_DIR: use LaunchEnv.
 	ConfigDir string `json:"configDir"`
+	// ProjectsDir is where its transcripts are, links followed. Two accounts can share one. A path found by walking it goes
+	// to [AccountOfFile]. It may not exist.
+	ProjectsDir string `json:"projectsDir"`
 	// GlobalConfig is the path of its .claude.json, which may not exist.
 	GlobalConfig string `json:"globalConfig"`
 	// Login is who is signed in, nil when nobody is.
 	Login *Login `json:"login"`
 	// Key is what to store data about this account under. It survives a switch and a rename of a managed home.
 	Key string `json:"key"`
-	// LaunchEnv is the change that starts Claude Code on this account.
+	// LaunchEnv is the change that starts Claude Code on this account. Check OverriddenBy: an API key in the environment
+	// still replaces this login.
 	LaunchEnv EnvDelta `json:"launchEnv"`
+	// OverriddenBy names what still replaces the login when Claude Code is started with LaunchEnv, from the environment of
+	// this process and the settings of the account. It is empty when nothing does, and nil when it was not read, which is
+	// only so with [DetectOptions.NoLogins].
+	OverriddenBy []string `json:"overriddenBy"`
 	// State is about the directory: [StateOK], [StateUnreadable], or [StateMissing] when nothing is there, or a file, or
 	// a link that leads nowhere. Missing is normal for default and for a new account. For custom it means that Claude Code
 	// would start signed out in a new directory. Only [AccountAt] gives it, and it is empty elsewhere.
@@ -58,6 +69,8 @@ func (a DetectedAccount) MarshalJSON() ([]byte, error) {
 type UnavailableAccount struct {
 	// Name is empty when Kind is [KindCustom].
 	Name string `json:"name"`
+	// Label is what to show to a person, as in [DetectedAccount].
+	Label string `json:"label"`
 	// Home is the id of a managed home, empty for another.
 	Home      string `json:"home"`
 	Kind      string `json:"kind"`
@@ -102,8 +115,8 @@ type Detected struct {
 
 // DetectOptions are the options of [Detect], [SelectAccounts] and [AccountAt].
 type DetectOptions struct {
-	// NoLogins leaves out what takes reading a file of each account: Login is nil and nothing is said about
-	// settings that send sessions elsewhere. It is for programs that run on every repaint.
+	// NoLogins leaves out what takes reading a file of each account: Login and OverriddenBy are nil and nothing is said
+	// about settings that send sessions elsewhere. It is for programs that run on every repaint.
 	NoLogins bool
 }
 
@@ -142,6 +155,8 @@ func Detect(in Inputs, opts DetectOptions) (res *Detected, err error) {
 // Default of [Detect].
 //
 // It looks for all accounts each time. For many paths, compare [ConfigDirKey] with the keys from Detect first.
+//
+// It takes any path for a config directory. For a transcript or another file in one, use [AccountOfFile].
 func AccountAt(in Inputs, dir string, opts DetectOptions) (res *DetectedAccount, err error) {
 	defer func() { err = ioErr(err) }()
 	w := newWorld(in)
@@ -149,7 +164,11 @@ func AccountAt(in Inputs, dir string, opts DetectOptions) (res *DetectedAccount,
 		return nil, err
 	}
 	w.noLogins = opts.NoLogins
-	a := w.accountAt(dir)
+	return w.stated(w.accountAt(dir, w.detectQuick())), nil
+}
+
+// stated fills in the state of the directory.
+func (w *world) stated(a DetectedAccount) *DetectedAccount {
 	a.State = StateUnreadable
 	switch st, isDir := w.entryState(a.ConfigDir); {
 	case st == StateOK && isDir:
@@ -157,18 +176,24 @@ func AccountAt(in Inputs, dir string, opts DetectOptions) (res *DetectedAccount,
 	case st != StateUnreadable:
 		a.State = StateMissing
 	}
-	return &a, nil
+	return &a
 }
 
-func (w *world) accountAt(dir string) DetectedAccount {
+// detectQuick is detect without logins.
+func (w *world) detectQuick() *Detected {
 	left := w.noLogins
-	w.noLogins = true // of the others
+	w.noLogins = true
 	d, _ := w.detect()
 	w.noLogins = left
+	return d
+}
+
+// accountAt describes the account of dir, given what detect says.
+func (w *world) accountAt(dir string, d *Detected) DetectedAccount {
 	key := w.key(dir)
 	for _, a := range d.Accounts {
 		if a.Key == key || w.sameDir(a.ConfigDir, dir) {
-			a.Login = w.loginUnlessLeftOut(a.GlobalConfig)
+			a.Login, a.OverriddenBy = w.loginUnlessLeftOut(a.GlobalConfig), w.stillOverriddenBy(a.ConfigDir) // d has neither
 			return a
 		}
 	}
@@ -181,7 +206,7 @@ func (w *world) accountAt(dir string) DetectedAccount {
 	switch {
 	case u != nil && u.Name != DefaultName:
 		a := w.custom(u.ConfigDir)
-		a.Name, a.Home, a.Kind, a.Aliases = u.Name, u.Home, u.Kind, aliases
+		a.Name, a.Label, a.Home, a.Kind, a.Aliases = u.Name, u.Label, u.Home, u.Kind, aliases
 		return a
 	case u != nil || key == def || w.in.CaseInsensitive && fold(key) == fold(def):
 		return w.detected(w.account(DefaultName))
@@ -228,7 +253,7 @@ func (w *world) accountDirs() []string { return append(w.nameDirs(), w.homesDir(
 func (w *world) detect() (d *Detected, seen bool) {
 	d = &Detected{Accounts: []DetectedAccount{}, Unavailable: []UnavailableAccount{}}
 	unavailable := func(a *acct, kind, name string) {
-		d.Unavailable = append(d.Unavailable, UnavailableAccount{Name: name, Home: a.home, Kind: kind, ConfigDir: a.dir, Key: w.key(a.dir), State: a.state})
+		d.Unavailable = append(d.Unavailable, UnavailableAccount{Name: name, Label: w.label(name, a.dir), Home: a.home, Kind: kind, ConfigDir: a.dir, Key: w.key(a.dir), State: a.state})
 		seen = seen || a.name != DefaultName || w.isThere(a.dir)
 	}
 	for _, a := range w.counted() {
@@ -340,19 +365,51 @@ func (w *world) plainClaude() DetectedAccount {
 	}
 	d := w.asDefault(a)
 	d.ConfigDir = w.configHome(DefaultName)
+	d.ProjectsDir = w.projectsDir(d.ConfigDir)
 	return d
 }
 
 func (w *world) describe(a *acct, dir, globalConfig string, env EnvDelta) DetectedAccount {
-	return DetectedAccount{Name: a.name, Home: a.home, Kind: a.kind(), Aliases: a.aliases(), ConfigDir: dir,
-		GlobalConfig: globalConfig, Login: w.loginUnlessLeftOut(globalConfig), Key: w.key(dir), LaunchEnv: env}
+	return DetectedAccount{Name: a.name, Label: w.label(a.name, dir), Home: a.home, Kind: a.kind(), Aliases: a.aliases(), ConfigDir: dir, ProjectsDir: w.projectsDir(dir),
+		GlobalConfig: globalConfig, Login: w.loginUnlessLeftOut(globalConfig), Key: w.key(dir), LaunchEnv: env, OverriddenBy: w.stillOverriddenBy(dir)}
 }
 
 // custom describes a directory that no name leads to.
 func (w *world) custom(dir string) DetectedAccount {
 	gc := w.globalConfigForHome(dir)
-	return DetectedAccount{Kind: KindCustom, Aliases: []string{}, ConfigDir: dir, GlobalConfig: gc,
-		Login: w.loginUnlessLeftOut(gc), Key: w.key(dir), LaunchEnv: w.launchDelta("", dir)}
+	return DetectedAccount{Label: w.label("", dir), Kind: KindCustom, Aliases: []string{}, ConfigDir: dir, ProjectsDir: w.projectsDir(dir), GlobalConfig: gc,
+		Login: w.loginUnlessLeftOut(gc), Key: w.key(dir), LaunchEnv: w.launchDelta("", dir), OverriddenBy: w.stillOverriddenBy(dir)}
+}
+
+// label is what a person calls an account: its name, else its directory, with ~ for the home directory.
+func (w *world) label(name, dir string) string {
+	if name != "" {
+		return name
+	}
+	dir = w.p.normalize(dir)
+	home := w.p.normalize(w.in.Home)
+	a, b := dir, home
+	if w.in.CaseInsensitive {
+		a, b = fold(a), fold(b)
+	}
+	switch {
+	case a == b:
+		return "~"
+	case w.p.below(a, b):
+		return "~" + dir[len(strings.TrimSuffix(home, w.p.sep())):]
+	}
+	return dir
+}
+
+// projectsDir is where the transcripts of a config directory are. Several can share one by a link.
+func (w *world) projectsDir(configDir string) string { return w.key(w.p.join(configDir, "projects")) }
+
+// stillOverriddenBy is what replaces the login of an account that is started with its launchEnv, nil without logins.
+func (w *world) stillOverriddenBy(configDir string) []string {
+	if w.noLogins {
+		return nil
+	}
+	return slices.DeleteFunc(w.overriddenBy(configDir, false), func(k string) bool { return k == EnvSecureStorageConfigDir })
 }
 
 func (w *world) loginUnlessLeftOut(gc string) *Login {
@@ -392,6 +449,7 @@ func (w *world) addCurrent(d *Detected) {
 		}
 		c.Name, c.Home, c.Kind, c.Aliases = a.name, a.home, a.kind(), a.aliases()
 		c.LaunchEnv = w.keptDelta(mapped, v)
+		c.Label = w.label(c.Name, v)
 	}
 	// the key of the account that v means, which can be another spelling of its directory than v
 	key := c.Key
@@ -402,7 +460,7 @@ func (w *world) addCurrent(d *Detected) {
 		if a.Key != c.Key && a.Key != key && !w.sameDir(a.ConfigDir, v) {
 			continue
 		}
-		c.Key = a.Key
+		c.Key, c.Label = a.Key, a.Label
 		if mapped == "" {
 			c.Name, c.Home, c.Kind, c.Aliases = a.Name, a.Home, a.Kind, a.Aliases
 		}
@@ -419,18 +477,20 @@ func (w *world) addCurrent(d *Detected) {
 		}
 	}
 	if u != nil {
-		c.Key = u.Key
+		c.Key, c.Label = u.Key, u.Label
 		if mapped == "" {
 			c.Name, c.Home, c.Kind, c.Aliases = u.Name, u.Home, u.Kind, aliases
 		}
 		return
 	}
 	if _, err := w.fs.Stat(v); err != nil || w.closed(v) {
-		d.Unavailable = append(d.Unavailable, UnavailableAccount{Name: c.Name, Home: c.Home, Kind: c.Kind, ConfigDir: v, Key: c.Key, State: StateUnreadable})
+		d.Unavailable = append(d.Unavailable, UnavailableAccount{Name: c.Name, Label: c.Label, Home: c.Home, Kind: c.Kind, ConfigDir: v, Key: c.Key, State: StateUnreadable})
 		return
 	}
 	if mapped != "" {
-		d.Accounts = append(d.Accounts, w.detected(w.account(mapped).representative()))
+		entry := w.detected(w.account(mapped).representative())
+		c.Label = entry.Label
+		d.Accounts = append(d.Accounts, entry)
 	} else {
 		d.Accounts = append(d.Accounts, c)
 	}

@@ -225,14 +225,35 @@ func oneDescription(t *testing.T, platform string) {
 			if err != nil || len(listed) > len(d.Accounts) || !reflect.DeepEqual(listed, append([]DetectedAccount{}, d.Accounts[:len(listed)]...)) {
 				fail("SelectAccounts", listed, d.Accounts)
 			}
-			keys := map[string]bool{}
+			keys, labels := map[string]bool{}, map[string]bool{}
 			for _, a := range d.Accounts {
 				kinds[a.Kind] = true
 				if keys[a.Key] {
 					fail("listed twice", a, d.Accounts)
 				}
 				keys[a.Key] = true
+				if labels[a.Label] || a.Label == "" || a.Name != "" && a.Label != a.Name {
+					fail("label", a, d.Accounts)
+				}
+				labels[a.Label] = true
+				if dir, err := ConfigDirKey(in, p.join(a.ConfigDir, "projects")); err != nil || dir != a.ProjectsDir || a.OverriddenBy == nil {
+					fail("projectsDir", a, dir)
+				}
 				exported(a)
+				want, err := AccountAt(in, a.ConfigDir, DetectOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, path := range []string{p.join(a.ConfigDir, "projects", "-p", "s.jsonl"), p.join(a.ProjectsDir, "-p", "s.jsonl"), p.join(a.ConfigDir, "x")} {
+					for _, earlier := range []*Detected{nil, d} {
+						if got, err := AccountOfFile(in, path, AccountOfFileOptions{Detected: earlier}); err != nil || !reflect.DeepEqual(got, want) {
+							fail("AccountOfFile "+path, got, want)
+						}
+					}
+				}
+				if got, err := AccountOfFile(in, a.ProjectsDir, AccountOfFileOptions{Detected: d, NoLogins: true}); err != nil || got == nil || got.Login != nil || got.OverriddenBy != nil {
+					fail("AccountOfFile without logins", got, a)
+				}
 				for _, path := range slices.Compact([]string{a.ConfigDir, a.Key}) {
 					got, err := AccountAt(in, path, DetectOptions{})
 					if err != nil || got.State == "" {
@@ -246,6 +267,16 @@ func oneDescription(t *testing.T, platform string) {
 					if got, err := SelectAccounts(in, []string{n}, DetectOptions{}); err != nil || !reflect.DeepEqual(got, []DetectedAccount{a}) {
 						fail("SelectAccounts by name "+n, got, a)
 					}
+				}
+			}
+			for _, c := range []*DetectedAccount{d.Current, d.Default} {
+				if c == nil {
+					continue
+				}
+				ok := slices.ContainsFunc(d.Accounts, func(a DetectedAccount) bool { return a.Key == c.Key && a.Label == c.Label }) ||
+					slices.ContainsFunc(d.Unavailable, func(a UnavailableAccount) bool { return a.Key == c.Key && a.Label == c.Label })
+				if !ok {
+					fail("the label of its entry", c, d)
 				}
 			}
 			for _, a := range d.Unavailable {
@@ -391,20 +422,13 @@ func TestFifoNeverBlocks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		d, err := Detect(in, DetectOptions{})
-		if err != nil || len(d.Accounts) != 2 {
-			t.Errorf("Detect = %+v, %v", d, err)
-		}
-		_, _ = LaunchEnv(in, ResolveOptions{})
-	}()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("a FIFO was read")
+	// one that is read never ends, and then the timeout of go test ends this
+	d, err := Detect(in, DetectOptions{})
+	if err != nil || len(d.Accounts) != 2 {
+		t.Errorf("Detect = %+v, %v", d, err)
 	}
+	_, _ = LaunchEnv(in, ResolveOptions{})
+	_, _ = AllSessions(in)
 }
 
 // failing is a file system where call number n and all later ones fail, as when a drive goes away, and where
@@ -491,6 +515,8 @@ func TestFileSystemThatGoesAway(t *testing.T) {
 		homes + id + "/.claude.json":              {Type: "file"},
 		homes + "h.bbbbbbbbbbbb/settings.json":    {Type: "file"},
 		"/home/p/proj/.claude-code-multi-account": {Type: "dir"},
+		homes + id + "/projects":                  {Type: "symlink", Target: "/srv/p"},
+		"/srv/p/-p/s.jsonl":                       {Type: "file"},
 	}
 	for _, env := range []map[string]string{{}, {EnvConfigDir: "/home/p/.claude-job"}, {EnvConfigDir: "/home/p/.claude"}, {EnvMultiAccount: "work"}} {
 		for _, with := range []Errno{ENOENT, EACCES, EIO, ELOOP} {
@@ -517,6 +543,14 @@ func TestFileSystemThatGoesAway(t *testing.T) {
 				f.left = n
 				_, err = ConfigDirKey(in, "/home/p/.claude-job/x")
 				check("ConfigDirKey", err)
+				longest = max(longest, n-f.left)
+				f.left = n
+				_, err = AllSessions(in)
+				check("AllSessions", err)
+				longest = max(longest, n-f.left)
+				f.left = n
+				_, err = AccountOfFile(in, "/home/p/.claude-job/projects/-p/s.jsonl", AccountOfFileOptions{})
+				check("AccountOfFile", err)
 				if longest <= n && f.left >= 0 {
 					break // nothing failed
 				}
@@ -558,28 +592,89 @@ func TestNoAccountGiven(t *testing.T) {
 	}
 }
 
-// A home directory with thousands of custom directories is still quick to look through.
+// counting is a file system that counts the calls that only look.
+type counting struct {
+	FS
+	calls  int
+	opened map[string]int
+}
+
+func (c *counting) Lstat(p string) (FileInfo, error)  { c.calls++; return c.FS.Lstat(p) }
+func (c *counting) Stat(p string) (FileInfo, error)   { c.calls++; return c.FS.Stat(p) }
+func (c *counting) Readlink(p string) (string, error) { c.calls++; return c.FS.Readlink(p) }
+func (c *counting) ReadDir(p string) ([]string, error) {
+	c.calls++
+	return c.FS.ReadDir(p)
+}
+func (c *counting) Realpath(p string) (string, error) { c.calls++; return c.FS.Realpath(p) }
+func (c *counting) Open(p string, flags OpenFlag, mode uint32) (File, error) {
+	c.calls++
+	c.opened[p]++
+	return c.FS.Open(p, flags, mode)
+}
+
+// The work for a home directory with many custom directories grows with their number and not with its square: every
+// one more costs the same. Time is not measured, since it says more about the machine that runs this.
 func TestManyOtherEntries(t *testing.T) {
-	in := machine(t, ".claude.json", "{}")
-	for i := range 3000 {
-		dir := filepath.Join(in.Home, ".claude-Client"+strconv.Itoa(i))
-		if err := os.Mkdir(dir, 0o755); err != nil {
+	calls := func(n int, op func(in Inputs) (int, error)) int {
+		mem := NewMemFS(PlatformLinux, false, time.Unix(0, 0))
+		entries := map[string]MemEntry{"/home/p/.claude.json": {Type: TypeFile, Content: "{}"}}
+		for i := range n {
+			dir := "/home/p/.claude-Client" + strconv.Itoa(i)
+			entries[dir+"/.claude.json"] = MemEntry{Type: TypeFile, Content: "{}"}
+			entries[dir+"/projects/-x/s.jsonl"] = MemEntry{Type: TypeFile}
+		}
+		if err := mem.Load(entries); err != nil {
 			t.Fatal(err)
 		}
-		write(t, filepath.Join(dir, ".claude.json"), "{}")
+		fs := &counting{FS: mem, opened: map[string]int{}}
+		found, err := op(Inputs{Env: map[string]string{}, Cwd: "/home/p", Home: "/home/p", Platform: PlatformLinux, FS: fs, Clock: FixedClock(time.Unix(0, 0))})
+		if err != nil || found != n {
+			t.Fatalf("found %d of %d, %v", found, n, err)
+		}
+		return fs.calls
 	}
-	start := time.Now()
-	d, err := Detect(in, DetectOptions{})
-	took := time.Since(start)
-	if err != nil || len(d.Accounts) != 3001 {
-		t.Fatalf("Detect: %v", err)
+	for name, op := range map[string]func(in Inputs) (int, error){
+		"Detect": func(in Inputs) (int, error) {
+			d, err := Detect(in, DetectOptions{})
+			return len(d.Accounts) - 1, err
+		},
+		"AllSessions": func(in Inputs) (int, error) {
+			res, err := AllSessions(in)
+			return len(res.Sessions), err
+		},
+	} {
+		a, b, c := calls(20, op), calls(40, op), calls(80, op)
+		if c-b != 2*(b-a) || b-a > 20*40 {
+			t.Errorf("%s: %d calls for 20 directories, %d for 40, %d for 80", name, a, b, c)
+		}
 	}
-	limit := time.Second
-	if raceEnabled {
-		limit *= 10
+}
+
+// Settings are read once for each account, and AllSessions opens nothing that holds a conversation.
+func TestReadOnce(t *testing.T) {
+	mem := NewMemFS(PlatformLinux, false, time.Unix(0, 0))
+	file := MemEntry{Type: TypeFile, Content: "{}"}
+	if err := mem.Load(map[string]MemEntry{"/home/p/.claude.json": file, "/home/p/.claude/settings.json": file, "/home/p/.claude-work/settings.json": file, "/home/p/.claude-work/.claude.json": file,
+		"/home/p/.claude-work/projects/-x/s.jsonl": file}); err != nil {
+		t.Fatal(err)
 	}
-	if took > limit {
-		t.Errorf("Detect took %v", took)
+	fs := &counting{FS: mem, opened: map[string]int{}}
+	in := Inputs{Env: map[string]string{}, Cwd: "/home/p", Home: "/home/p", Platform: PlatformLinux, FS: fs, Clock: FixedClock(time.Unix(0, 0))}
+	if _, err := Detect(in, DetectOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"/home/p/.claude", "/home/p/.claude-work"} {
+		if n := fs.opened[dir+"/settings.json"]; n != 1 {
+			t.Errorf("the settings in %s were read %d times", dir, n)
+		}
+	}
+	fs.opened = map[string]int{}
+	if res, err := AllSessions(in); err != nil || len(res.Sessions) != 1 || len(res.Unread) != 0 || len(fs.opened) != 0 {
+		t.Errorf("AllSessions = %+v, %v, and opened %v", res, err, fs.opened)
+	}
+	if _, err := Detect(in, DetectOptions{NoLogins: true}); err != nil || len(fs.opened) != 0 {
+		t.Errorf("without logins %v was opened, %v", fs.opened, err)
 	}
 }
 

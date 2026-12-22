@@ -91,9 +91,27 @@ func (w *world) configAfter(d EnvDelta) string {
 	return w.ownGlobalConfigPath(DefaultName)
 }
 
+// settings is what a settings.json says about the login.
+type settings struct {
+	env    map[string]string
+	helper bool
+}
+
 // settingsEnv reads the string values of the env object and the apiKeyHelper of a settings.json
-// in the config home cfg. An unparseable file gives nothing.
+// in the config home cfg, once in a call. An unparseable file gives nothing.
 func (w *world) settingsEnv(cfg string) (env map[string]string, helper bool) {
+	s, ok := w.settings[cfg]
+	if !ok {
+		s.env, s.helper = w.readSettings(cfg)
+		if w.settings == nil {
+			w.settings = map[string]settings{}
+		}
+		w.settings[cfg] = s
+	}
+	return s.env, s.helper
+}
+
+func (w *world) readSettings(cfg string) (env map[string]string, helper bool) {
 	env = map[string]string{}
 	if cfg == "" || !w.p.isAbs(cfg) {
 		return env, false

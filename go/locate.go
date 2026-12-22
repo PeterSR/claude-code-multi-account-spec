@@ -103,7 +103,8 @@ func (w *world) scanTranscript(path, slug string) (cwd *string, owner *SessionOw
 
 // LocateSession finds a session in every account in Accounts of [Detect], or in the given ones, which can be new (B4).
 // Accounts are given as references, and each directory is searched once. Each project folder that holds <id>.jsonl as
-// a regular file gives one entry; folders and transcripts that are links are skipped. Entries are sorted newest
+// a regular file gives one entry. Links to folders are followed, as Claude Code does, and a transcript that is a link is
+// skipped. A folder that two accounts share gives an entry for each, since each can resume the session. Entries are sorted newest
 // transcript first, then by account (one without a name last), then by ConfigDir, then by folder. No match is an empty
 // list. An id that fails the grammar is INVALID_SESSION_ID. A transcript that cannot be read is IO_ERROR, and so,
 // without accounts, is a directory that has to be listed to know them and cannot be. The list is never nil.
@@ -133,14 +134,17 @@ func LocateSessionWith(in Inputs, id string, opts LocateOptions) (res []SessionL
 	w := newWorld(in)
 	var search []searched
 	if opts.References == nil && opts.Accounts == nil {
-		search, err = w.everywhere()
+		var d *Detected
+		if d, err = w.everywhere(); err == nil {
+			search = searchedAt(d.Accounts)
+		}
 	} else {
 		search, err = w.searchedIn(opts)
 	}
 	if err != nil {
 		return nil, err
 	}
-	located, err := w.locateAmong(id, search, opts.NoScan)
+	located, err := w.locateAmong(id, search, opts.NoScan, w.leadsToDir)
 	if err != nil {
 		return nil, err
 	}
@@ -162,14 +166,12 @@ func searchedAt(accounts []DetectedAccount) []searched {
 	return out
 }
 
-// everywhere are the accounts of detect. It is an error when they cannot all be known.
-func (w *world) everywhere() ([]searched, error) {
+// everywhere is what detect gives, without logins. It is an error when the accounts cannot all be known.
+func (w *world) everywhere() (*Detected, error) {
 	if err := w.listError(w.accountDirs()...); err != nil {
 		return nil, err
 	}
-	w.noLogins = true
-	d, _ := w.detect()
-	return searchedAt(d.Accounts), nil
+	return w.detectQuick(), nil
 }
 
 func (w *world) searchedIn(opts LocateOptions) ([]searched, error) {
@@ -210,7 +212,8 @@ type located struct {
 	hasDerived bool
 }
 
-// locateIn finds a session, by a valid id, in the account of that (representative) name.
+// locateIn finds a session, by a valid id, in the account of that (representative) name. It finds nothing behind a
+// link: this is for what moves sessions and follows their moves (B4 step 4).
 func (w *world) locateIn(id, name string) ([]located, error) {
 	var search []searched
 	for _, a := range append(w.primaries(), w.extras...) {
@@ -223,10 +226,17 @@ func (w *world) locateIn(id, name string) ([]located, error) {
 			return nil, err
 		}
 	}
-	return w.locateAmong(id, search, false)
+	return w.locateAmong(id, search, false, w.isPlainDir)
 }
 
-func (w *world) locateAmong(id string, search []searched, noScan bool) ([]located, error) {
+// isPlainDir says whether path itself is a directory and no link to one.
+func (w *world) isPlainDir(path string) bool {
+	fi, err := w.fs.Lstat(path)
+	return err == nil && fi.Type == TypeDir
+}
+
+// locateAmong looks in projects and its folders where isFolder allows it: leadsToDir or isPlainDir.
+func (w *world) locateAmong(id string, search []searched, noScan bool, isFolder func(string) bool) ([]located, error) {
 	type row struct {
 		ms int64
 		l  located
@@ -234,7 +244,7 @@ func (w *world) locateAmong(id string, search []searched, noScan bool) ([]locate
 	var rows []row
 	for _, a := range search {
 		projects := w.p.join(a.dir, "projects")
-		if fi, err := w.fs.Lstat(projects); err != nil || fi.Type != TypeDir {
+		if !isFolder(projects) {
 			continue
 		}
 		slugs, err := w.fs.ReadDir(projects)
@@ -248,7 +258,7 @@ func (w *world) locateAmong(id string, search []searched, noScan bool) ([]locate
 		var hits []hit
 		for _, slug := range slugs {
 			folder := w.p.join(projects, slug)
-			if fi, err := w.fs.Lstat(folder); err != nil || fi.Type != TypeDir {
+			if !isFolder(folder) {
 				continue
 			}
 			path := w.p.join(folder, id+".jsonl")

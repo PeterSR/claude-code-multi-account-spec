@@ -8,7 +8,10 @@
 //   - start Claude Code on the account that applies in the working directory: [LaunchEnv];
 //   - start it on an account that the user has chosen: the LaunchEnv of the account that [SelectAccounts] gives for its
 //     name. Not [Env], which takes any name, so that a mistyped one starts Claude Code signed out in a new directory;
-//   - find the sessions of a project in every account: [SessionsForAll].
+//   - find the sessions of a project in every account: [SessionsForAll]. All sessions: [AllSessions];
+//   - tell which account a transcript belongs to, for a program with an index of its own: [AccountOfFile].
+//
+// Show an account by its Label, and check its OverriddenBy before saying that its login is used.
 //
 // The other operations are for tools that manage accounts.
 //

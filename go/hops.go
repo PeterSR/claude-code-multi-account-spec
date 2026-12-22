@@ -78,7 +78,9 @@ type MoveResult struct {
 	Hop     HopRecord `json:"hop"`
 	Copied  []string  `json:"copied"`
 	Skipped []string  `json:"skipped"`
-	Resume  Resume    `json:"resume"`
+	// Kept is that of [HandoverResult]: old transcripts in the target to tell the user about.
+	Kept   []string `json:"kept,omitempty"`
+	Resume Resume   `json:"resume"`
 }
 
 // Ancestor is one step of a session's ancestry (B8). Via is how the session continued from the
@@ -136,7 +138,7 @@ func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 		return nil, err
 	}
 	if len(entries) == 0 {
-		return nil, newError(CodeSessionNotFound, "", "session %q not found in %q", r.SessionID, r.Account)
+		return nil, w.notMoved(r.SessionID, r.Account, w.configHome(r.Account), to, w.configHome(to))
 	}
 	source := entries[0].loc
 	holds, _, err := w.fastForwardState(r.SessionID, sv)
@@ -202,6 +204,11 @@ func (w *world) homeOfSession(r SessionRef) (SessionRef, error) {
 		}
 		switch len(holding) {
 		case 0:
+			for _, a := range homes {
+				if err := w.notMoved(r.SessionID, a.name, a.dir, "", ""); isSourceBlocked(err) {
+					return r, err
+				}
+			}
 			return r, newError(CodeSessionNotFound, "", "session %q not found in %q", r.SessionID, r.Account)
 		case 1:
 			homes = holding
@@ -244,7 +251,7 @@ func boolTri(b bool) Tri {
 
 // PlanMove describes a hop of ref ("<account>:<session-id>") to the account to without changing
 // anything (B8). Errors in order: INVALID_SESSION_REF, the account gate for the ref's account then
-// to, SAME_ACCOUNT, IO_ERROR as in HandoverSession, SESSION_NOT_FOUND (the source account holds no <id>.jsonl). Liveness is reported
+// to, SAME_ACCOUNT, IO_ERROR as in HandoverSession, SOURCE_BLOCKED (it is only behind a link), SESSION_NOT_FOUND (the source account holds no <id>.jsonl). Liveness is reported
 // in SourceStatus, never refused.
 func PlanMove(in Inputs, ref, to string) (res *MovePlan, err error) {
 	defer func() { err = ioErr(err) }()
@@ -341,7 +348,7 @@ func MoveSession(in Inputs, ref, to string, opts MoveOptions) (res *MoveResult, 
 	if err := w.writeHop(hop); err != nil {
 		return nil, err
 	}
-	return &MoveResult{Hop: hop, Copied: h.Copied, Skipped: h.Skipped, Resume: p.plan.Resume}, nil
+	return &MoveResult{Hop: hop, Copied: h.Copied, Skipped: h.Skipped, Kept: h.Kept, Resume: p.plan.Resume}, nil
 }
 
 func isHopEnd(v any) bool {
