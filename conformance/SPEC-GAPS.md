@@ -118,3 +118,9 @@ The interface and the rules of 0.5 are fixed. These were seen and left.
 - A plan can succeed where the move fails with `IO_ERROR`: when a directory inside `<id>/` of the source cannot be listed. The move changes nothing
   then. Looking into the locations of the source would find it.
 - The Go tests of `unclaim` and `updateSpecFile` during a switch run only with `MULTIACCOUNT_LONG=1`, and no CI job sets it. Run it once before a release.
+- An account whose settings set `CLAUDE_CONFIG_DIR` runs on the credentials in that other directory, while the check of the login and the limits use
+  the global config of the account. `CONFIG_DIR_REDIRECTED` is all that says so.
+- A `settings.json` with a wrong type in `permissions` or `model` is ignored by Claude Code as a whole, and still counts here.
+- `CLAUDE_CODE_OAUTH_TOKEN` with only spaces counts here and not in Claude Code.
+- A value with a NUL character in the `env` of `settings.json` counts here and not in Claude Code.
+- A global config with a byte order mark is read by Claude Code. Here it is one that cannot be read, so a marker gives `LOGIN_UNKNOWN` as a warning.

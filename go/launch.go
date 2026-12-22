@@ -110,7 +110,7 @@ func (w *world) launchFromPool(pool, marker string, res *LaunchResult) error {
 	res.Candidates = members
 	picked := w.firstAvailable(members, w.now, "").Account
 	if picked == nil {
-		i := slices.IndexFunc(members, func(n string) bool { return !w.isOtherLogin(w.account(n)) })
+		i := slices.IndexFunc(members, func(n string) bool { return !w.refused(w.account(n)) })
 		if i < 0 {
 			return newError(CodeAccountNotFound, marker, "no account of the pool %q can be used", pool)
 		}

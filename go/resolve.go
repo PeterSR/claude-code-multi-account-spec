@@ -192,6 +192,9 @@ func (w *world) loginWarnings(a *acct, gc string) []Warning {
 		return []Warning{warn(WarnLoginMismatch, w.p.join(a.dir, SpecFileName))}
 	case loginUnclear:
 		return []Warning{warn(WarnLoginUnknown, gc)}
+	case loginSpecInvalid:
+		return []Warning{{Code: WarnLoginUnknown, Path: w.spec(a).path,
+			Message: "whether the right account is signed in cannot be checked: the spec file of this home is invalid"}}
 	}
 	return nil
 }
@@ -222,8 +225,13 @@ func (w *world) resolveAccount(name, source, matched string, warnings []Warning,
 	}
 	if source != SourceConfigDir { // which has its own global config
 		gc := w.globalConfigPath(name)
-		if (source == SourceMarkerFile || source == SourceClaim) && w.checkLogin(a, gc) == loginOther {
-			return nil, newError(CodeLoginMismatch, w.p.join(a.dir, SpecFileName), "another account is signed in to %q than the one it is meant for", name)
+		if source == SourceMarkerFile || source == SourceClaim {
+			switch w.checkLogin(a, gc) {
+			case loginOther:
+				return nil, newError(CodeLoginMismatch, w.p.join(a.dir, SpecFileName), "another account is signed in to %q than the one it is meant for", name)
+			case loginSpecInvalid:
+				return nil, newError(CodeSpecFileInvalid, w.spec(a).path, "invalid spec file, so whether the right account is signed in to %q cannot be checked", name)
+			}
 		}
 		ws = append(ws, w.loginWarnings(a, gc)...)
 	}
@@ -258,14 +266,14 @@ func (w *world) bind(names []string, source, matched string, warnings []Warning,
 	return w.resolveAccount(names[0], source, matched, ws, ignored, bindPath, append([]string{}, names...))
 }
 
-// usable reports whether a reference leads to one home that can be used now: it exists, and the login it is
-// meant for has not been replaced by another.
+// usable reports whether a reference leads to one home that can be used now: it exists, its spec file is not
+// invalid, and the login it is meant for has not been replaced by another.
 func (w *world) usable(ref string) (bool, error) {
 	a, err := w.gate(ref)
 	if err != nil {
 		return false, ioOnly(err)
 	}
-	return !w.isOtherLogin(a), nil
+	return !w.refused(a), nil
 }
 
 // oneAccount fails when more than one account could apply in a working directory that cannot be looked at.

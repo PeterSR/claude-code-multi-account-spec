@@ -112,7 +112,8 @@ class View:
         s = s if isinstance(s, dict) else {}
         own = {k: v for k, v in s['env'].items() if isinstance(v, str)} if isinstance(s.get('env'), dict) else {}
         out = []
-        for k in ('CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'ANTHROPIC_PROFILE'):
+        for k in ('CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY',
+                  'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD', 'ANTHROPIC_PROFILE'):
             if any(v.strip().lower() in ('1', 'true', 'yes', 'on') if '_USE_' in k else v for v in (env.get(k, ''), own.get(k, ''))):
                 out.append(k)
         if env.get('CLAUDE_CODE_CUSTOM_OAUTH_URL'):
