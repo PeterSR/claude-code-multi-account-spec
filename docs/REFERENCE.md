@@ -1,10 +1,10 @@
 # Reference of the libraries (draft v0.5.0)
 
-This is the exact behaviour of the Go, TypeScript and Python libraries: the operations, their options, results, errors and warnings, and
-what they do in rare cases.
+This is the exact behaviour of the Go, TypeScript and Python libraries: the operations, their options, results, errors and
+warnings, and what they do in rare cases.
 
-**[SPEC.md](../SPEC.md) is the contract** that every tool follows, with or without these libraries. This document adds to it and does not
-repeat all of it. Where the two disagree, SPEC.md is right.
+**[SPEC.md](../SPEC.md) is the contract** that every tool follows, with or without these libraries. This document adds to it and
+does not repeat all of it. Where the two disagree, SPEC.md is right.
 
 - You want to use a library: start with the README of the library, and look things up here.
 - You write a tool without a library: SPEC.md is enough.
@@ -12,16 +12,16 @@ repeat all of it. Where the two disagree, SPEC.md is right.
 
 ## How to read this
 
-- **Names.** Operations and fields have one name here, written as in TypeScript. [PARITY.md](../PARITY.md) has the names in each language and
-  the names that the shared cases use.
-- **Section ids.** The ids A1 to A6 and B1 to B9 are permanent, since code, tests and cases refer to them. A is about storing and addressing
-  accounts. B is the building blocks: each stands alone, and a tool uses any, all or none of them. "Step 2" is a step of the section it is
-  written in, or of the one named with it.
-- **`name` in a signature** is any reference to an account ([References](#references)), and mostly an account object can take its place
-  ([Accounts as arguments](#accounts-as-arguments)).
-- **The account gate.** Every operation of B1 to B9 that takes an account applies it. It is `INVALID_NAME` for what is not a reference, then
-  `ACCOUNT_NOT_FOUND`, `ACCOUNT_UNAVAILABLE`, `ALIAS_CONFLICT` or `REFERENCE_AMBIGUOUS` when the reference does not lead to an account with
-  the state `ok`. `default` is always present.
+- **Names.** Operations and fields have one name here, written as in TypeScript. [PARITY.md](../PARITY.md) has the names in each
+  language and the names that the shared cases use.
+- **Section ids.** The ids A1 to A6 and B1 to B9 are permanent, since code, tests and cases refer to them. A is about storing and
+  addressing accounts. B is the building blocks: each stands alone, and a tool uses any, all or none of them. "Step 2" is a step
+  of the section it is written in, or of the one named with it.
+- **`name` in a signature** is any reference to an account ([References](#references)), and mostly an account object can take its
+  place ([Accounts as arguments](#accounts-as-arguments)).
+- **The account gate.** Every operation of B1 to B9 that takes an account applies it. It is `INVALID_NAME` for what is not a
+  reference, then `ACCOUNT_NOT_FOUND`, `ACCOUNT_UNAVAILABLE`, `ALIAS_CONFLICT` or `REFERENCE_AMBIGUOUS` when the reference does
+  not lead to an account with the state `ok`. `default` is always present.
 - **Errors** are given as codes. [One table](#error-and-warning-codes) has them all.
 - The libraries do no network I/O.
 - MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
@@ -113,7 +113,8 @@ the libraries need beyond that.
 Several homes can hold one login, and a home has one login at a time or none.
 
 - A name means nothing on another machine.
-- Where this reference says **account**, it means a home as reached by one of its names.
+- An **account** is a config directory as a tool addresses it. Most have a name. A managed home without one goes by its id, and a
+  custom directory by its path.
 
 An operation that returns a kind gives `default`, `plain`, `managed` or `custom`. For a link `~/.claude-<name>`, `plain` means
 that it leads outside the homes directory. Directories such as `~/.claude-clientA` and `~/.claude-default` have an entry that
@@ -310,9 +311,10 @@ running `claude`.
   - A macOS alias file named `default` is ignored.
   - `create`, `addAlias` and `renameAlias` refuse it as a new name with `RESERVED_NAME`, whatever the list of reserved names
     holds.
-- **Case folding** where this spec compares paths case-insensitively (case-insensitive filesystems and Windows) is ASCII-only:
-  `A-Z` map to `a-z`, every other character compares exactly. Names are ASCII, so only the home part of a path can differ in
-  non-ASCII case, which is not folded.
+- **Case folding** where this spec compares paths case-insensitively is ASCII-only: `A-Z` map to `a-z`, every other character
+  compares exactly. One input decides where: `caseInsensitive`, which says that the filesystem ignores case. The process wrapper
+  sets it on every platform but `linux`, so also on macOS and Windows. Names are ASCII, so only the home part of a path can differ
+  in non-ASCII case, which is not folded.
 
 ### References
 
@@ -1002,6 +1004,8 @@ Details:
   invalid. On Windows, `\x` and `C:x` are not absolute, and `~\` works like `~/`.
 - `priority` is a number whose value is an integer between -(2^53-1) and 2^53-1 inclusive. `2.0` is fine. `1.5`, `1e400` and
   strings are not.
+- `pool` is a pool name (A2). Any other value, of another type or against the grammar, does not make the file invalid. It counts
+  as if there were none, and `specFile` returns it as it is.
 - `login`, if present, MUST be a login (B2). It is who the home is meant for.
   - Without it a claim or marker would start billing someone else when the home is signed in to another account.
   - `resolve()` compares it (A4).
@@ -1113,10 +1117,10 @@ This rule holds for every operation that takes a lock: that of a file (this sect
     `~/.claude-slot.lock` (B7) first and the lock of its file second, holds both, and releases them in the other order.
   - These are the writers of the spec file, and of the state file in the account's directory (B5).
   - The order is always the slot first, and `adopt` and `activate` take no other lock, so nobody waits in a circle.
-- **Where the home directory is not writable, a writer goes on without the slot lock.** That is common in containers that mount
-  only `~/.claude`.
+- **Where the home directory is not writable and `~/.claude` is a real directory, a writer goes on without the slot lock.** That
+  is common in containers that mount only `~/.claude`.
   - When the slot lock cannot be made or taken over because of `EACCES`, `EPERM` or `EROFS`, only the lock of the file is taken.
-  - Who cannot write there cannot move `~/.claude` or replace its link either.
+  - When `~/.claude` is a link, it is an error (`IO_ERROR`) and nothing is written: somebody else may be able to replace the link.
   - Any other error, and a lock that somebody holds, counts as ever, and `adopt` and `activate` always need the slot lock.
 - It makes all its checks again on that, in their order and with their errors. Nothing that was read before the lock is used any
   more, a listing or the time of the clock included.
@@ -1436,9 +1440,9 @@ B7) it carries `aliasOf: <that account>`.
   - For `source: "config-dir"`, `configDir` is the variable's value as given.
 - `matchedPath` is the marker file for `marker-file`, the walked directory (not the claim string) for `claim`, and `null` for
   `env`, `config-dir` and `default`.
-- `exists` is whether `configDir` is a directory now (a launcher may point `CLAUDE_CONFIG_DIR` at a directory `claude` will
-  create). It is `false` for a pool and, for `source: "config-dir"`, when the value is relative, missing or not a directory; it is
-  `true` otherwise.
+- `exists` depends on `source`. For `config-dir` it is whether the value is a directory now, so `false` when that is relative,
+  missing or not a directory: `claude` creates one that is missing. For a pool it is `false`. For every other result it is `true`
+  and nothing is looked at, so also for a `default` without `~/.claude`.
 - `candidates` is the ordered list of accounts the binding allows: the entries of a marker list; `[account]` for a single-name
   binding, a claim, env, config-dir and default; `[]` for a pool or a foreign directory. The entries of a marker are references as
   written, also a single one, and `account` is the name the first one means.
@@ -2302,9 +2306,13 @@ Whose limit it is, the file and the merge are in [SPEC.md, 7](../SPEC.md#7-the-f
 An account whose own `settings.json` replaces the login (an `env` block or `apiKeyHelper`, A1) counts as having none here: what it
 runs into is not the login's limit.
 
-- A variable can replace the login too, but only the caller knows whether the `claude` it speaks of runs with it.
-- So a tool MUST NOT record a limit that a session met while its resolution has `overriddenBy`, and MUST NOT record what `usage`
-  says of the login for an account whose login is replaced.
+- So a limit that a session met there is recorded, with `markLimited`, and goes to the file in the account dir. What `usage` says
+  of the login is no limit of such an account, and a tool MUST NOT record it there.
+- A variable in the environment of the session can replace the login too. A tool MUST NOT record a limit that a session met then,
+  in either file. This goes first when both are so.
+- `markLimited` does not check that, since only the caller knows whether the `claude` it speaks of runs with such a variable.
+  `overriddenBy` names what replaces the login but not whether a variable or `settings.json` does, so the caller looks in the
+  environment of the session.
 
 "Has no login" means that the global config is missing or names none.
 
@@ -2398,8 +2406,8 @@ An account joins a pool with `"pool": "<pool>"` and optional `"priority": <int>`
 `.claude-code-multi-account.json` (A3).
 
 - An account is in at most one pool.
-- Members are `default` and the `ok` accounts whose spec file names the pool, counting each alias group once through its
-  representative (A2), so `default` is a member only when it is not an alias of a named account.
+- Members are `default` and the `ok` accounts whose spec file names the pool (an invalid `pool` names none, A3), counting each
+  alias group once through its representative (A2), so `default` is a member only when it is not an alias of a named account.
 - `pick(pool, now, {model})` returns the available member with the highest priority, ties broken by name bytewise (`default` is
   just a name here).
 - `next(pool, current, now, {model})` returns the next available member after `current` in that order, wrapping; the candidates
@@ -2464,6 +2472,8 @@ Windows host.
 - The slot operations work on `~/.claude` as the home path spells it, so a home path in decomposed Unicode on Linux is not
   supported for them (A1).
 - Relative link targets are resolved against `$HOME`.
+- Only `.claude.json` counts for the slot. A `.config.json` or `.claude-custom-oauth.json` (A1) is not looked at and does not
+  change the state.
 - `unsupported` takes precedence.
 - In that state `adopt` and `activate` refuse with `SLOT_UNSUPPORTED` and never rewrite credentials; the user still has all of
   Part A and can run accounts side by side.

@@ -64,8 +64,7 @@ Section ids are those of the reference. What is left:
     inside `home` are created with mode 0700. A missing parent outside `home` (an `XDG_STATE_HOME` that does not exist) is not
     created and the hop fails with `IO_ERROR`, after the session was copied. Nothing is rolled back.
 18. A ref may name any member of an alias group. `planMove` and `moveSession` look the session up in the group's representative and
-    write representatives into the record. `hopsOf` and `ancestors` compare accounts as given (no alias mapping), so a ref that
-    names a non-representative alias finds no records and `ancestors` reports it as not found.
+    write representatives into the record. `hopsOf` and `ancestors` match every alias of a managed home. The names of a plain account are compared as given, so a ref with another name than the representative finds no records and `ancestors` reports it as not found.
 19. `found` of an `ancestors` entry is false only for the oldest entry when its transcript is missing. The ref itself without a
     transcript but with a hop parent is therefore reported with `found: true`.
 20. A hop file that vanishes between listing and reading is skipped; any other read failure, and any failure listing the hops
