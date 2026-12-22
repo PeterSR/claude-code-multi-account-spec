@@ -48,6 +48,12 @@ export interface Fs {
   unlink(path: string): Promise<void>;
 }
 
+/** Whether an error says that something is not there, as against that it cannot be looked at. */
+export function isAbsent(e: unknown): boolean {
+  const c = fsCode(e);
+  return c === "ENOENT" || c === "ENOTDIR";
+}
+
 /** Error raised by the in-memory filesystem, shaped like a Node system error. */
 export class FsError extends Error {
   readonly code: string;

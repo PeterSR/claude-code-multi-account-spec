@@ -1,6 +1,7 @@
 import { decodeUtf8 } from "./bytes.js";
 import { isValidName, validReference } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
+import { fsCode } from "./fs.js";
 import type { Fs } from "./fs.js";
 import type { MarkerResult } from "./types.js";
 
@@ -34,8 +35,10 @@ async function parseMarkerImpl(fs: Fs, path: string): Promise<MarkerResult> {
   let type;
   try {
     type = (await fs.stat(path)).type;
-  } catch {
-    return none();
+  } catch (e) {
+    const c = fsCode(e);
+    if (c === "ENOENT" || c === "ENOTDIR" || c === "ELOOP") return none(); // dangling
+    throw invalid("cannot be followed");
   }
   if (type === "dir") return none();
   if (type !== "file") throw invalid("not a regular file");

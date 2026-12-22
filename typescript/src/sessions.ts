@@ -1,5 +1,6 @@
 import { Ctx, isObject } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
+import { isAbsent } from "./fs.js";
 import { mustPlace } from "./place.js";
 import type { AccountArg, Inputs, LiveSession, SessionStatus } from "./types.js";
 
@@ -27,20 +28,35 @@ export async function readSessions(ctx: Ctx, name: string): Promise<LiveSession[
 }
 
 export async function readSessionsIn(ctx: Ctx, configDir: string): Promise<LiveSession[]> {
+  try {
+    return (await scanSessions(ctx, configDir)).sessions;
+  } catch {
+    return []; // what cannot be read is no record, for a read
+  }
+}
+
+/** The session records of a config home, and the pids of those that are there and cannot be read. */
+async function scanSessions(ctx: Ctx, configDir: string): Promise<{ sessions: LiveSession[]; unread: number[] }> {
   const dir = ctx.P.join(configDir, "sessions");
   let names: string[];
   try {
     names = await ctx.fs.readdir(dir);
-  } catch {
-    return [];
+  } catch (e) {
+    if (isAbsent(e)) return { sessions: [], unread: [] };
+    throw new MultiAccountError("IO_ERROR", `cannot list ${dir}: ${e instanceof Error ? e.message : String(e)}`, dir);
   }
   const out: LiveSession[] = [];
+  const unread: number[] = [];
   for (const n of names) {
     const m = /^([1-9][0-9]{0,9})\.json$/.exec(n);
     if (!m) continue;
-    const d = await ctx.readJson(ctx.P.join(dir, n));
-    if (!isObject(d)) continue;
+    const path = ctx.P.join(dir, n);
+    const d = await ctx.readJson(path);
     const pid = Number(m[1]);
+    if (!isObject(d)) {
+      if (d === undefined && (await unreadable(ctx, path))) unread.push(pid);
+      continue;
+    }
     const domain = d["pidDomain"];
     let status: SessionStatus;
     if (domain !== undefined && domain !== null && domain !== ctx.inputs.pidDomain) {
@@ -58,7 +74,28 @@ export async function readSessionsIn(ctx: Ctx, configDir: string): Promise<LiveS
     const sid = d["sessionId"];
     out.push({ pid, sessionId: typeof sid === "string" ? sid : null, status, record: d });
   }
-  return out.sort((a, b) => a.pid - b.pid);
+  return { sessions: out.sort((a, b) => a.pid - b.pid), unread };
+}
+
+/** Whether a file is there and cannot be opened or read. */
+async function unreadable(ctx: Ctx, path: string): Promise<boolean> {
+  try {
+    if ((await ctx.fs.stat(path)).type !== "file") return false;
+    await ctx.readBytes(path, [], 1);
+    return false;
+  } catch (e) {
+    return !isAbsent(e);
+  }
+}
+
+/**
+ * Refuses to change the files of a config home that a session uses (B3): the one with `id`, or any without it. A
+ * record that cannot be read counts as unknown and as that session. `exempt` are pids that do not count.
+ */
+export async function notInUse(ctx: Ctx, configDir: string, force: boolean, exempt: readonly number[], id?: string): Promise<void> {
+  const { sessions, unread } = await scanSessions(ctx, configDir);
+  for (const pid of unread) sessions.push({ pid, sessionId: id ?? null, status: "unknown" });
+  refuseIfBlocked(sessions.filter((s) => !exempt.includes(s.pid)), force, id);
 }
 
 /**

@@ -3,7 +3,7 @@ import { Ctx, isValidName, validReference } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { fsCode, isLink } from "./fs.js";
 import { checkNewName, checkFree, dropLink, newHomeDir, writeAlias } from "./homes.js";
-import { readSessions, refuseIfBlocked } from "./sessions.js";
+import { notInUse } from "./sessions.js";
 import type { Inputs } from "./types.js";
 
 export type SlotState = "unmanaged" | "managed" | "broken" | "unsupported";
@@ -26,10 +26,6 @@ export interface SlotOptions {
    */
   exemptPids?: readonly number[];
 }
-
-/** Session records the live-session check looks at: those whose pid is not exempt. */
-const checked = <T extends { pid: number }>(sessions: readonly T[], opts: SlotOptions): T[] =>
-  sessions.filter((s) => !(opts.exemptPids ?? []).includes(s.pid));
 
 const info = (state: SlotState, name: string | null = null, home: string | null = null): SlotInfo => ({ state, name, home });
 
@@ -144,7 +140,7 @@ export function adopt(inputs: Inputs, name: string, opts: SlotOptions = {}): Pro
       throw new MultiAccountError("SLOT_TARGET_INVALID", "~/.claude/.credentials.json is a link", credPath);
     }
     await withLock(ctx, P.join(ctx.home, ".claude-slot.lock"), async () => {
-      refuseIfBlocked(checked(await readSessions(ctx, "default"), opts), opts.force === true);
+      await notInUse(ctx, await ctx.configHome("default"), opts.force === true, opts.exemptPids ?? []);
       await probeLinks(ctx);
       const { id, dir: A } = await newHomeDir(ctx);
       const undo: (() => Promise<void>)[] = [];
@@ -200,7 +196,7 @@ export function activate(inputs: Inputs, name: string, opts: SlotOptions = {}): 
     const L = P.join(ctx.home, ".claude");
     const J = P.join(ctx.home, ".claude.json");
     await withLock(ctx, P.join(ctx.home, ".claude-slot.lock"), async () => {
-      refuseIfBlocked(checked(await readSessions(ctx, current), opts), opts.force === true);
+      await notInUse(ctx, await ctx.configHome(current), opts.force === true, opts.exemptPids ?? []);
       const tj = `${J}.tmp.${ctx.tempId()}`;
       await fs.symlink(P.join(A, ".claude.json"), tj, "file");
       await fs.rename(tj, J);

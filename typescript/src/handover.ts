@@ -2,7 +2,8 @@ import { removeAll } from "./atomic.js";
 import { byteCompare } from "./bytes.js";
 import { Ctx } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
-import { readSessions, refuseIfBlocked } from "./sessions.js";
+import { isAbsent } from "./fs.js";
+import { notInUse } from "./sessions.js";
 import type { HandoverResult, Inputs } from "./types.js";
 
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
@@ -39,95 +40,122 @@ export function handoverSession(
   return guarded(() => handover(inputs, id, from, to, opts));
 }
 
-/** The read only view of the locations of one session id in a source and a destination account (B4). */
-export interface HandoverSurvey {
-  src: string;
-  dst: string;
-  at: (root: string, rel: string) => string;
-  parentKind: (root: string, rel: string) => Promise<"dir" | "absent" | "bad">;
-  skippedParents: Set<string>;
-  /** Plain-dir slugs of the source. */
-  sourceSlugs: Set<string>;
-  /** Plain-dir slugs of the destination. */
-  destSlugs: Set<string>;
-  srcLocs: { rel: string; type: string }[];
-  dstLocs: { rel: string; type: string }[];
+/** The read only view of the locations of one session id in a config home. */
+export interface HomeSurvey {
+  root: string;
+  /** By relative path (`projects`, `projects/<slug>`, `tasks`, ...): whether it is there and not a plain directory. */
+  blocked: Map<string, boolean>;
+  /** Plain-dir slugs, sorted bytewise. */
+  slugs: string[];
+  locs: { rel: string; type: string }[];
+  /** The project folders that cannot be looked into, sorted bytewise. */
+  closed: string[];
 }
 
-export async function surveyHandover(ctx: Ctx, id: string, from: string, to: string): Promise<HandoverSurvey> {
-  const { P, fs } = ctx;
-  const src = await ctx.configHome(from);
-  const dst = await ctx.configHome(to);
+export interface HandoverSurvey {
+  src: HomeSurvey;
+  dst: HomeSurvey;
+}
 
-  const at = (root: string, rel: string): string => {
-    const p = P.join(root, ...rel.split("/"));
-    if (p !== root && !p.startsWith(root + P.sep)) throw new MultiAccountError("INVALID_SESSION_ID", `location escapes the config home: ${rel}`);
-    return p;
+const transcriptRel = (slug: string, id: string): string => `projects/${slug}/${id}.jsonl`;
+
+function at(ctx: Ctx, root: string, rel: string): string {
+  const { P } = ctx;
+  const p = P.join(root, ...rel.split("/"));
+  if (p !== root && !p.startsWith(root + P.sep)) throw new MultiAccountError("INVALID_SESSION_ID", `location escapes the config home: ${rel}`);
+  return p;
+}
+
+const has = (s: HomeSurvey, rel: string, type: string): boolean => s.locs.some((l) => l.rel === rel && l.type === type);
+
+/** The slugs with a transcript, in order. */
+const transcripts = (s: HomeSurvey, id: string): string[] => s.slugs.filter((slug) => has(s, transcriptRel(slug, id), "file"));
+
+/** Whether there is a location in that project folder. */
+const under = (s: HomeSurvey, slug: string): boolean => s.locs.some((l) => l.rel.startsWith(`projects/${slug}/`));
+
+/**
+ * Finds the locations of a session in one config home, by `lstat`, under its own project folders and the `others`.
+ * Nothing behind a parent that is a link or not a directory is one. What cannot be looked at is IO_ERROR, except
+ * for a project folder, which then is in `closed`.
+ */
+async function surveyOf(ctx: Ctx, root: string, id: string, others: readonly string[]): Promise<HomeSurvey> {
+  const s: HomeSurvey = { root, blocked: new Map(), slugs: [], locs: [], closed: [] };
+  const plain = async (rel: string): Promise<boolean> => {
+    const st = await ctx.lookAt(at(ctx, root, rel));
+    if (st === null) return false;
+    s.blocked.set(rel, st.type !== "dir");
+    return st.type === "dir";
   };
-  const skippedParents = new Set<string>();
-  // Classifies a parent directory: plain dir, absent, or bad (a link or a file: never a location).
-  const parentKind = async (root: string, rel: string): Promise<"dir" | "absent" | "bad"> => {
+  if (await plain("projects")) {
+    const dir = at(ctx, root, "projects");
+    let names: string[] = [];
     try {
-      const t = (await fs.lstat(at(root, rel))).type;
-      return t === "dir" ? "dir" : "bad";
+      names = await ctx.fs.readdir(dir);
     } catch (e) {
-      if (e instanceof MultiAccountError) throw e;
-      return "absent";
+      if (!isAbsent(e)) throw new MultiAccountError("IO_ERROR", `cannot list ${dir}: ${e instanceof Error ? e.message : String(e)}`, dir);
     }
-  };
-  const slugsOf = async (root: string): Promise<{ plain: Set<string>; bad: Set<string>; projectsBad: boolean }> => {
-    const plain = new Set<string>();
-    const bad = new Set<string>();
-    const k = await parentKind(root, "projects");
-    if (k === "bad") return { plain, bad, projectsBad: true };
-    if (k === "dir") {
-      let names: string[] = [];
-      try {
-        names = await fs.readdir(at(root, "projects"));
-      } catch {
-        names = [];
-      }
-      for (const n of names) ((await parentKind(root, `projects/${n}`)) === "dir" ? plain : bad).add(n);
-    }
-    return { plain, bad, projectsBad: false };
-  };
-  const [sf, st] = [await slugsOf(src), await slugsOf(dst)];
-  // Only source-side linked parents are reported as skipped; destination ones fail in step 6 when needed.
-  if (sf.projectsBad) skippedParents.add("projects");
-  for (const n of sf.bad) skippedParents.add(`projects/${n}`);
-  const srcFlat: string[] = [];
-  const dstFlat: string[] = [];
-  for (const d of ["file-history", "session-env", "tasks"]) {
-    const sk = await parentKind(src, d);
-    const dk = await parentKind(dst, d);
-    if (sk === "bad") skippedParents.add(d);
-    else srcFlat.push(d);
-    if (dk !== "bad") dstFlat.push(d);
+    for (const n of [...names].sort(byteCompare)) if (await plain(`projects/${n}`)) s.slugs.push(n);
   }
-  const rels = (slugs: Iterable<string>, projectsOk: boolean, flat: string[]): string[] => {
-    const out = new Set<string>();
-    if (projectsOk) for (const s of slugs) out.add(`projects/${s}/${id}.jsonl`).add(`projects/${s}/${id}`);
-    for (const d of flat) out.add(`${d}/${id}`);
-    return [...out];
+  for (const d of ["file-history", "session-env", "tasks"]) await plain(d);
+  const look = async (rel: string): Promise<{ rel: string; type: string } | null> => {
+    const st = await ctx.lookAt(at(ctx, root, rel));
+    return st === null ? null : { rel, type: st.type };
   };
-  const existing = async (root: string, list: string[]): Promise<{ rel: string; type: string }[]> => {
-    const found: { rel: string; type: string }[] = [];
-    for (const rel of list) {
+  if (s.blocked.get("projects") !== true) {
+    for (const slug of [...new Set([...s.slugs, ...others])].sort(byteCompare)) {
+      let found: ({ rel: string; type: string } | null)[];
       try {
-        found.push({ rel, type: (await fs.lstat(at(root, rel))).type });
+        // one of the others may be there under another spelling, on a file system that ignores case
+        if (!s.slugs.includes(slug)) await plain(`projects/${slug}`);
+        if (s.blocked.get(`projects/${slug}`) === true) continue;
+        found = [await look(transcriptRel(slug, id)), await look(`projects/${slug}/${id}`)];
       } catch (e) {
-        if (e instanceof MultiAccountError) throw e;
+        if (!(e instanceof MultiAccountError) || e.code !== "IO_ERROR") throw e;
+        s.closed.push(slug);
+        continue;
       }
+      for (const l of found) if (l !== null) s.locs.push(l);
     }
-    return found;
-  };
-  const srcSlugs = [...sf.plain];
-  const destSlugs = [...new Set([...sf.plain, ...st.plain])].filter((n) => !st.bad.has(n));
-  const locations = (root: string, list: string[]): Promise<{ rel: string; type: string }[]> => existing(root, list);
+  }
+  for (const d of ["file-history", "session-env", "tasks"]) {
+    if (s.blocked.get(d) === true) continue;
+    const l = await look(`${d}/${id}`);
+    if (l !== null) s.locs.push(l);
+  }
+  return s;
+}
 
-  const srcLocs = await locations(src, rels(srcSlugs, !sf.projectsBad, srcFlat));
-  const dstLocs = await locations(dst, rels(destSlugs, !st.projectsBad, dstFlat));
-  return { src, dst, at, parentKind, skippedParents, sourceSlugs: sf.plain, destSlugs: st.plain, srcLocs, dstLocs };
+/**
+ * Looks at the source and then at the destination (B4). What cannot be looked at is IO_ERROR when a handover could
+ * then lose something or leave it out. Another closed project folder is passed over.
+ */
+export async function surveyHandover(ctx: Ctx, id: string, from: string, to: string): Promise<HandoverSurvey> {
+  const unknown = (s: HomeSurvey, slug: string): MultiAccountError => {
+    const p = at(ctx, s.root, transcriptRel(slug, id));
+    return new MultiAccountError("IO_ERROR", `whether the session is in this folder cannot be looked at: ${p}`, p);
+  };
+  const [fromHome, toHome] = [await ctx.configHome(from), await ctx.configHome(to)];
+  const src = await surveyOf(ctx, fromHome, id, []);
+  const first = src.closed[0];
+  if (first !== undefined && transcripts(src, id).length === 0) throw unknown(src, first); // it may be there
+  const dst = await surveyOf(ctx, toHome, id, src.slugs);
+  for (const slug of src.closed) if (under(dst, slug)) throw unknown(src, slug); // it would be taken away uncompared
+  for (const slug of dst.closed) if (under(src, slug)) throw unknown(dst, slug); // it would be written there
+  return { src, dst };
+}
+
+/** Fails when a directory in `path`, or `path` itself, cannot be listed, so that removing it would stop halfway. */
+async function requireRemovable(ctx: Ctx, path: string): Promise<void> {
+  const st = await ctx.lookAt(path);
+  if (st === null || st.type !== "dir") return;
+  let names: string[];
+  try {
+    names = await ctx.fs.readdir(path);
+  } catch (e) {
+    throw new MultiAccountError("IO_ERROR", `cannot list ${path}: ${e instanceof Error ? e.message : String(e)}`, path);
+  }
+  for (const n of names) await requireRemovable(ctx, ctx.P.join(path, n));
 }
 
 export type TargetHolds = "none" | "prefix" | "diverged" | "other";
@@ -138,15 +166,13 @@ export type TargetHolds = "none" | "prefix" | "diverged" | "other";
  * counterpart, `prefix` when every pair is, `other` when locations exist but no source slug has a transcript in both.
  */
 export async function fastForwardState(ctx: Ctx, id: string, sv: HandoverSurvey): Promise<{ holds: TargetHolds; path: string | null }> {
-  if (sv.dstLocs.length === 0) return { holds: "none", path: null };
-  const { fs } = ctx;
-  const isFile = (p: string): Promise<boolean> => fs.lstat(p).then((s) => s.type === "file", () => false);
+  if (sv.dst.locs.length === 0) return { holds: "none", path: null };
   let pairs = 0;
-  for (const slug of [...sv.sourceSlugs].sort(byteCompare)) {
-    const rel = `projects/${slug}/${id}.jsonl`;
-    const [sp, dp] = [sv.at(sv.src, rel), sv.at(sv.dst, rel)];
-    if (!(await isFile(sp)) || !(await isFile(dp))) continue;
+  for (const slug of transcripts(sv.src, id)) {
+    const rel = transcriptRel(slug, id);
+    if (!has(sv.dst, rel, "file")) continue;
     pairs++;
+    const [sp, dp] = [at(ctx, sv.src.root, rel), at(ctx, sv.dst.root, rel)];
     const [sb, db] = [await ctx.readBytes(sp, ["NOFOLLOW"]), await ctx.readBytes(dp, ["NOFOLLOW"])];
     if (db.length > sb.length || Buffer.compare(sb.subarray(0, db.length), db) !== 0) return { holds: "diverged", path: dp };
   }
@@ -163,20 +189,20 @@ async function handover(inputs: Inputs, id: string, source: string, target: stri
   const to = (await ctx.gate(target)).name;
   if (await ctx.sameAccount(from, to)) throw new MultiAccountError("SAME_ACCOUNT", `${from} and ${to} are the same account`);
   const sv = await surveyHandover(ctx, id, from, to);
-  const { src, dst, at, parentKind, skippedParents, srcLocs, dstLocs } = sv;
+  const [src, dst] = [sv.src.root, sv.dst.root];
+  const [srcLocs, dstLocs] = [sv.src.locs, sv.dst.locs];
   if (!srcLocs.some((l) => l.type === "file" || l.type === "dir")) {
     throw new MultiAccountError("SESSION_NOT_FOUND", `session ${id} not found in ${from}`);
   }
-  refuseIfBlocked(await readSessions(ctx, from), opts.force === true, id);
+  await notInUse(ctx, src, opts.force === true, [], id);
   if (opts.fastForward === true && opts.overwrite !== true) {
     // the target's copy is about to be replaced: refuse while it is in use, and refuse a transcript under a slug
     // where the source has none (it would be deleted without being compared)
-    refuseIfBlocked(await readSessions(ctx, to), opts.force === true, id);
-    const isFile = (p: string): Promise<boolean> => fs.lstat(p).then((x) => x.type === "file", () => false);
-    for (const slug of [...sv.destSlugs].sort(byteCompare)) {
-      const rel = `projects/${slug}/${id}.jsonl`;
-      if ((await isFile(at(dst, rel))) && !(await isFile(at(src, rel)))) {
-        throw new MultiAccountError("SESSION_EXISTS", `${to} holds ${rel} and ${from} has no such transcript`);
+    await notInUse(ctx, dst, opts.force === true, [], id);
+    const ours = transcripts(sv.src, id);
+    for (const slug of transcripts(sv.dst, id)) {
+      if (!ours.includes(slug)) {
+        throw new MultiAccountError("SESSION_EXISTS", `${to} holds ${transcriptRel(slug, id)} and ${from} has no such transcript`);
       }
     }
   }
@@ -184,8 +210,8 @@ async function handover(inputs: Inputs, id: string, source: string, target: stri
     const parts = rel.split("/");
     const needed = parts[0] === "projects" ? ["projects", `projects/${parts[1]}`] : [parts[0] as string];
     for (const p of needed) {
-      if ((await parentKind(dst, p)) === "bad") {
-        throw new MultiAccountError("DESTINATION_BLOCKED", `destination parent is not a plain directory: ${p}`, at(dst, p));
+      if (sv.dst.blocked.get(p) === true) {
+        throw new MultiAccountError("DESTINATION_BLOCKED", `destination parent is not a plain directory: ${p}`, at(ctx, dst, p));
       }
     }
   }
@@ -200,6 +226,8 @@ async function handover(inputs: Inputs, id: string, source: string, target: stri
   if (dstLocs.length > 0 && !overwrite) {
     throw new MultiAccountError("SESSION_EXISTS", `session ${id} exists in ${to}`);
   }
+  // each is taken away or replaced: all of it or nothing
+  for (const { rel } of dstLocs) await requireRemovable(ctx, at(ctx, dst, rel));
 
   const exists = async (p: string): Promise<boolean> => fs.lstat(p).then(() => true, () => false);
   const madeDirs: string[] = [];
@@ -212,7 +240,10 @@ async function handover(inputs: Inputs, id: string, source: string, target: stri
   };
 
   const copied: string[] = [];
-  const skipped: string[] = [...skippedParents];
+  const skipped: string[] = [
+    ...[...sv.src.blocked].filter(([, is]) => is).map(([rel]) => rel),
+    ...sv.src.closed.map((slug) => `projects/${slug}`),
+  ];
   const failed = (p: string, e: unknown): MultiAccountError =>
     new MultiAccountError("IO_ERROR", `cannot copy ${p}: ${e instanceof Error ? e.message : String(e)}`, p);
 
@@ -267,13 +298,13 @@ async function handover(inputs: Inputs, id: string, source: string, target: stri
         skipped.push(rel);
         continue;
       }
-      const final = at(dst, rel);
+      const final = at(ctx, dst, rel);
       const parent = P.parent(final);
       if (parent !== null) await mkdirs(parent);
       const tmp = `${final}.tmp.${ctx.tempId()}`;
       const item = { rel, tmp, final };
       built.push(item);
-      if (!(await copyEntry(rel, at(src, rel), tmp))) built.pop();
+      if (!(await copyEntry(rel, at(ctx, src, rel), tmp))) built.pop();
     }
   } catch (e) {
     await cleanup();
@@ -282,8 +313,11 @@ async function handover(inputs: Inputs, id: string, source: string, target: stri
 
   // Swap in: the old destination is removed only now that every replacement is complete.
   try {
-    for (const d of dstLocs) await removeAll(ctx, at(dst, d.rel));
-    for (const b of built) await fs.rename(b.tmp, b.final);
+    for (const d of dstLocs) await removeAll(ctx, at(ctx, dst, d.rel));
+    for (const b of built) {
+      await ctx.lookAt(b.final); // what cannot be looked at is not written over
+      await fs.rename(b.tmp, b.final);
+    }
   } catch (e) {
     await cleanup();
     throw e;

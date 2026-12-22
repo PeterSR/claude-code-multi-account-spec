@@ -5,7 +5,7 @@ import { envDelta, keptDelta, overriddenBy } from "./env.js";
 import { redirectWarnings } from "./detect.js";
 import { guarded, MultiAccountError, sortWarnings } from "./errors.js";
 import type { Warning } from "./errors.js";
-import { identityKey } from "./fs.js";
+import { fsCode, identityKey, isAbsent } from "./fs.js";
 import { checkLogin } from "./homes.js";
 import type { LoginCheck } from "./homes.js";
 import { parseMarker } from "./marker.js";
@@ -295,17 +295,23 @@ async function configAfter(ctx: Ctx, d: LaunchEnv): Promise<string> {
   return dir === undefined ? ctx.ownGlobalConfigPath("default") : ctx.globalConfigForHome(dir);
 }
 
+const CWD_MESSAGE = "the working directory is gone or cannot be looked into, so which account it belongs to is not known";
+
+const cwdUnavailable = (): Warning => ({ code: "CWD_UNAVAILABLE", message: CWD_MESSAGE });
+
+/** Fails when more than one account could apply in a working directory that cannot be looked at. */
+async function oneAccount(ctx: Ctx): Promise<void> {
+  await ctx.claimsKnown();
+  if ((await ctx.counted()).length > 1) throw new MultiAccountError("CWD_UNAVAILABLE", CWD_MESSAGE);
+}
+
 async function walk(ctx: Ctx, opts: ResolveOptions, warnings: Warning[]): Promise<ResolveResult> {
   const { P, fs } = ctx;
   const cwd = ctx.inputs.cwd;
   if (cwd === null) {
     // a deleted working directory: markers and claims cannot be looked up
-    await ctx.claimsKnown();
-    if ((await ctx.counted()).length > 1) {
-      throw new MultiAccountError("CWD_UNAVAILABLE", "the working directory is gone, so which account it belongs to is not known");
-    }
-    const gone: Warning = { code: "CWD_UNAVAILABLE", message: "the working directory is gone, so which account it belongs to is not known" };
-    return bindAccount(ctx, "default", "default", null, [...warnings, gone], [], null);
+    await oneAccount(ctx);
+    return bindAccount(ctx, "default", "default", null, [...warnings, cwdUnavailable()], [], null);
   }
   const levels: string[] = [];
   const ceilings = (opts.ceilingDirs ?? []).map((c) => P.normalize(c));
@@ -335,11 +341,18 @@ async function walk(ctx: Ctx, opts: ResolveOptions, warnings: Warning[]): Promis
       await fs.lstat(mp);
       try {
         candidate = (await fs.stat(mp)).type !== "dir";
-      } catch {
-        candidate = false;
+      } catch (e) {
+        candidate = !isAbsent(e) && fsCode(e) !== "ELOOP";
       }
-    } catch {
-      /* no entry */
+    } catch (e) {
+      if (isAbsent(e)) {
+        /* no entry */
+      } else if (i === 0) {
+        await oneAccount(ctx);
+        w.push(cwdUnavailable());
+      } else if (!w.some((x) => x.code === "MARKER_UNKNOWN") && (await ctx.counted()).length > 1) {
+        w.push(warn("MARKER_UNKNOWN", `cannot look for a marker above the working directory: ${mp}`, mp));
+      }
     }
     if (candidate && !trust && git.slice(i).some(Boolean)) {
       ignored.push(mp);

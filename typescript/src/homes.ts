@@ -4,7 +4,7 @@ import { encodeUtf8 } from "./bytes.js";
 import { Ctx, isObject, isValidName } from "./ctx.js";
 import type { Entry } from "./ctx.js";
 import { guarded, MultiAccountError } from "./errors.js";
-import { fsCode, isLink } from "./fs.js";
+import { fsCode, isAbsent, isLink } from "./fs.js";
 import { loginAt, loginOf, sameLogin } from "./login.js";
 import { settingsReplaceLogin } from "./env.js";
 import { updateSpecFile } from "./spec-file.js";
@@ -106,7 +106,7 @@ export async function checkNewName(ctx: Ctx, name: string): Promise<void> {
 /** The entry that already has a name, null when it is free. */
 async function taken(ctx: Ctx, name: string): Promise<string | null> {
   for (const p of [ctx.entryPath(name), ...(ctx.usesAliasFiles() ? [ctx.aliasFile(name)] : [])]) {
-    if (await ctx.fs.lstat(p).then(() => true, () => false)) return p;
+    if ((await ctx.lookAt(p)) !== null) return p;
   }
   return null;
 }
@@ -157,7 +157,8 @@ const hasEntryLink = (ctx: Ctx, name: string): Promise<boolean> =>
 
 /** Removes the link of an alias and nothing else: a real directory is never touched. */
 export async function dropLink(ctx: Ctx, name: string): Promise<void> {
-  if (await hasEntryLink(ctx, name)) await removeLink(ctx, ctx.entryPath(name));
+  const st = await ctx.lookAt(ctx.entryPath(name));
+  if (st !== null && isLink(st.type)) await removeLink(ctx, ctx.entryPath(name));
 }
 
 async function dropAlias(ctx: Ctx, a: Entry): Promise<void> {
@@ -174,7 +175,12 @@ async function aliasLock<T>(ctx: Ctx, home: string, fn: () => Promise<T>): Promi
   const up = (p: string): string => ctx.P.parent(p) ?? p;
   const lock = ctx.P.join(up(up(home)), "aliases.lock");
   // the homes directory is gone, so there is nothing to protect
-  if (!(await ctx.fs.stat(up(lock)).then(() => true, () => false))) return fn();
+  try {
+    await ctx.fs.stat(up(lock));
+  } catch (e) {
+    if (isAbsent(e)) return fn();
+    throw new MultiAccountError("IO_ERROR", `cannot look at ${up(lock)}: ${e instanceof Error ? e.message : String(e)}`, up(lock));
+  }
   return withLock(ctx, lock, fn);
 }
 

@@ -39,7 +39,9 @@ async function listImpl(inputs: Inputs): Promise<ListResult> {
     let specError: Account["specError"] = null;
     if (ok) {
       hasSpecFile = await ctx.isRegular(ctx.P.join(e.dir, ".claude-code-multi-account.json"));
-      hasGlobalConfig = await ctx.isRegular(await ctx.globalConfigPath(e.name));
+      // of a follower that of its representative, since it is not one when that is `default`
+      const config = (await ctx.follower(e.name)) === undefined ? e : (e.rep ?? e);
+      hasGlobalConfig = await ctx.isRegular(await ctx.globalConfigPath(config.name));
       const spec = await ctx.specFor(e);
       if (spec.status === "invalid") specError = { code: "SPEC_FILE_INVALID", path: spec.path };
     }

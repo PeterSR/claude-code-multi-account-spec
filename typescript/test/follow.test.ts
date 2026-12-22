@@ -180,7 +180,7 @@ describe("a switch changes no launchEnv", () => {
       const link = (target: string): FakeEntry => ({ type: win ? "junction" : "symlink", target });
       const config = (d: string): FakeEntry => ({ type: "symlink", target: `${d}${sep}.claude.json` });
       const choices: [string, (FakeEntry | null)[]][] = [
-        [home, [link(work), link(aa), link(dot), link(at("-abc")), link(at("-cur")), link(srv("gone"))]],
+        [home, [null, link(work), link(aa), link(dot), link(at("-abc")), link(at("-cur")), link(srv("gone"))]],
         [at(".json"), [null, file, config(work), config(aa)]],
         [work, [null, dir, link(aa), link(dot), closed]],
         [at("-abc"), [null, link(work), link(home), link(at("-cur"))]],
@@ -213,7 +213,7 @@ describe("a switch changes no launchEnv", () => {
         const after = load({ ...entries, [home]: link(other) });
         const follows = picked[at("-cur")]?.target !== at("-abc") || picked[at("-abc")]?.target === home;
         // ~/.claude is a loop: nothing can be started on it, and a path in the loop is only itself
-        if ((await configDirKey(before, home)) === home) continue;
+        if ((await configDirKey(before, home)) === home && picked[home] !== null) continue;
         for (const value of ["", home, at("-cur"), work, dot]) {
           const inp: Inputs = { ...before, env: { CLAUDE_CONFIG_DIR: value } };
           const context = `machine ${JSON.stringify(entries)} with CLAUDE_CONFIG_DIR=${JSON.stringify(value)}`;
@@ -227,7 +227,7 @@ describe("a switch changes no launchEnv", () => {
             const set = a.launchEnv.set["CLAUDE_CONFIG_DIR"] ?? "";
             await stays(`${what} launchEnv`, set);
             if (a.configDir !== home || (set !== "" && set !== value)) await stays(`${what} configDir`, a.configDir);
-            if (follows && a.aliases.includes("cur")) {
+            if (follows && picked[home] !== null && a.aliases.includes("cur")) {
               followed++;
               assert.notEqual(a.name, "cur", `${what} goes by a name that follows: ${context}`);
             }

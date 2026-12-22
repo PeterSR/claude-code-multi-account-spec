@@ -221,11 +221,7 @@ export function clearLimited(inputs: Inputs, account: AccountArg, window: string
     const file = await fileFor(ctx, account);
     checkClear(file);
     const path = file.path;
-    try {
-      await ctx.fs.lstat(path);
-    } catch {
-      return { limits: [] };
-    }
+    if ((await ctx.lookAt(path)) === null) return { limits: [] };
     const now = ctx.requireClock().now();
     return lockedState(ctx, path, async () => {
       const st = await readStateForWrite(ctx, file);

@@ -3,8 +3,8 @@ import { byteCompare, decodeUtf8, fold } from "./bytes.js";
 import { settingsReplaceLogin } from "./env.js";
 import { MultiAccountError } from "./errors.js";
 import type { Warning } from "./errors.js";
-import { fsCode, identityKey, isLink } from "./fs.js";
-import type { Fs } from "./fs.js";
+import { fsCode, identityKey, isAbsent, isLink } from "./fs.js";
+import type { Fs, FsStat } from "./fs.js";
 import { loginAt, loginOf, sameLogin } from "./login.js";
 import { osDirs } from "./osdirs.js";
 import { pathOps } from "./paths.js";
@@ -208,6 +208,20 @@ export class Ctx {
     } catch (e) {
       const c = fsCode(e);
       return c !== "ENOENT" && c !== "ENOTDIR";
+    }
+  }
+
+  /**
+   * `lstat` for an operation that writes: null only for what is not there (ENOENT, ENOTDIR). Anything else that
+   * keeps it from being looked at is IO_ERROR with the path (A3).
+   */
+  async lookAt(path: string): Promise<FsStat | null> {
+    try {
+      return await this.fs.lstat(path);
+    } catch (e) {
+      if (isAbsent(e)) return null;
+      const why = e instanceof Error ? e.message : String(e);
+      throw new MultiAccountError("IO_ERROR", `cannot look at ${path}: ${why}`, path);
     }
   }
 
@@ -637,7 +651,7 @@ export class Ctx {
       entries.push(this.newEntry(name, dir, state, home));
     }
     await this.mergeAliasFiles(entries);
-    const followers = await this.takeFollowers(entries);
+    const { followers, noDefault } = await this.takeFollowers(entries);
     const groups = new Map<string, Entry[]>();
     for (const e of entries) {
       if (e.state !== "ok") continue;
@@ -668,7 +682,7 @@ export class Ctx {
     }
     const def = entries[0] as Entry;
     if ((def.group?.length ?? 0) < 2) def.home = await this.slotHome(); // the slot can hold a home that has no name
-    this.nameFollowers(def, followers);
+    this.nameFollowers(def, followers, noDefault);
     const byName = new Map(entries.map((e) => [e.name, e]));
     // as a reference such a name means the account it leads to now
     for (const f of followers) byName.set(f.name, f.rep ?? f);
@@ -676,22 +690,32 @@ export class Ctx {
   }
 
   /** Takes the names that follow `~/.claude` out of `entries`. */
-  private async takeFollowers(entries: Entry[]): Promise<Entry[]> {
-    const def = await this.fs.lstat(this.P.join(this.home, ".claude")).catch(() => null);
-    if (def === null || !isLink(def.type)) return [];
+  private async takeFollowers(entries: Entry[]): Promise<{ followers: Entry[]; noDefault: boolean }> {
+    let def: FsStat | null = null;
+    try {
+      def = await this.fs.lstat(this.P.join(this.home, ".claude"));
+    } catch (e) {
+      // not there for a moment during a switch on Windows: the names are then known by where they point
+      if (!isAbsent(e)) return { followers: [], noDefault: false };
+    }
+    if (def !== null && !isLink(def.type)) return { followers: [], noDefault: false };
+    const ident = def === null ? null : identityKey(def);
     const out: Entry[] = [];
     for (let i = entries.length - 1; i > 0; i--) {
       const e = entries[i] as Entry;
       // an alias file holds an id, so it follows nothing
-      if (e.file || !(await this.arrivesAt(this.entryPath(e.name), identityKey(def)))) continue;
+      if (e.file || !(await this.arrivesAt(this.entryPath(e.name), ident))) continue;
       entries.splice(i, 1);
       out.unshift(e);
     }
-    return out;
+    return { followers: out, noDefault: def === null };
   }
 
-  /** Whether following a link, one at a time, leads over the entry that `lstat` identifies as `def`. */
-  private async arrivesAt(path: string, def: string): Promise<boolean> {
+  /**
+   * Whether following a link, one at a time, leads over the entry `~/.claude`, which `lstat` identifies as `def`
+   * (null when it is not there).
+   */
+  private async arrivesAt(path: string, def: string | null): Promise<boolean> {
     for (let hops = 0; hops < MAX_LINKS; hops++) {
       let t: string;
       try {
@@ -706,9 +730,10 @@ export class Ctx {
       try {
         const real = await this.fs.realpath(dir);
         path = this.P.join(real, last);
-        if (identityKey(await this.fs.lstat(path)) === def) return true;
-        // or by its name: a switch since `def` was read puts another link there
+        // by its name too, since a switch replaces the link and with it device and inode
         if ((this.fs.caseInsensitive ? fold(last) : last) === ".claude" && (await this.isHomeDir(real))) return true;
+        const at = identityKey(await this.fs.lstat(path));
+        if (at === def) return true;
       } catch {
         return false;
       }
@@ -735,8 +760,13 @@ export class Ctx {
   }
 
   /** Describes the names that follow `~/.claude` by the account they mean now, and adds them to its names. */
-  private nameFollowers(def: Entry, followers: readonly Entry[]): void {
+  private nameFollowers(def: Entry, followers: readonly Entry[], noDefault: boolean): void {
     if (followers.length === 0) return;
+    if (noDefault) {
+      // they lead nowhere, so no account has them as a name
+      for (const f of followers) f.state = "dangling";
+      return;
+    }
     const rep = def.rep ?? def;
     const also = followers.map((f) => f.name);
     for (const f of followers) {

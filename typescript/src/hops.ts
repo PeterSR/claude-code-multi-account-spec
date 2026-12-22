@@ -132,11 +132,11 @@ async function checkMove(ctx: Ctx, inputs: Inputs, ref: string, to: string): Pro
   const { account, sessionId } = await homeOfSession(ctx, parseSessionRef(ref));
   to = (await ctx.gate(to)).name;
   if (await ctx.sameAccount(account, to)) throw new MultiAccountError("SAME_ACCOUNT", `${account} and ${to} are the same account`);
+  const sv = await surveyHandover(ctx, sessionId, account, to); // IO_ERROR as in a handover, before "not found"
   const entries = await locateIn(ctx, sessionId, await representative(ctx, account));
   const first = entries[0];
   if (first === undefined) throw new MultiAccountError("SESSION_NOT_FOUND", `session ${sessionId} not found in ${account}`);
   const source = first.loc;
-  const sv = await surveyHandover(ctx, sessionId, account, to);
   const { holds } = await fastForwardState(ctx, sessionId, sv);
   const toStates = new Set((await readSessions(ctx, to)).filter((x) => x.sessionId === sessionId).map((x) => x.status));
   const targetStatus = (["live", "unknown", "dead"] as const).find((x) => toStates.has(x)) ?? "none";
