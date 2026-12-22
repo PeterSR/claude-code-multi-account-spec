@@ -123,6 +123,9 @@ func (w *world) listAccounts() []*acct {
 			}
 		}
 		st, isDir := w.entryState(path)
+		if n == MarkerFileName && st == StateDangling { // the marker file, on a drive that is not there
+			continue
+		}
 		if !isDir {
 			if st == StateOK && n != MarkerFileName { // ours, in the home directory
 				w.warns = append(w.warns, warn(WarnNotADirectory, path))
