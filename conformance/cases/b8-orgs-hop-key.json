@@ -1,6 +1,6 @@
 {
   "id": "b8-orgs-hop-key",
-  "description": "nobody knew the login then, nor does anybody now",
+  "description": "nobody knew the login then, nor does anybody now: it can be another one",
   "spec": [
     "B8 organizationsOf"
   ],
@@ -43,7 +43,7 @@
   },
   "expect": {
     "result": {
-      "ask": false,
+      "ask": true,
       "crosses": true,
       "reason": "account_login_replaced",
       "from": [

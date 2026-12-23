@@ -28,13 +28,13 @@ alone('hop-away-later', 'nor does it end what was agreed before', mine_(ORG3), T
 alone('hop-other-session', 'another session', mine_(ORG3), True, O3, ONE, rec(end('work', WAS, SID2), end('default', HERE1, SID2)), **Q)
 alone('hop-third', 'the transcript names an organization that the record does not: it has been elsewhere since', said(ORG2, owner={'accountUuid': A1, 'organizationUuid': ORG3}), True, [O3, side(ORG2)], ONE, INTO, **Q)
 alone('hop-from-unknown', 'the record does not say where it came from', mine_(ORG3), True, O3, ONE, rec(end('work'), end('default', HERE1)), **Q)
-alone('hop-key', 'nobody knew the login then, nor does anybody now', mine_(ORG3), True, O3, None, rec(FROMW, end('default')), env=KEY_, flag=True)
+alone('hop-key', 'nobody knew the login then, nor does anybody now: it can be another one', mine_(ORG3), True, O3, None, rec(FROMW, end('default')), env=KEY_, **Q)
 alone('hop-key-since', 'a key was set since', mine_(ORG3), True, O3, None, INTO, env=KEY_, **Q)
 alone('hop-key-gone', 'the key is gone, and nobody was asked about the login', mine_(ORG3), True, O3, ONE, rec(FROMW, end('default')), **Q)
 alone('hop-key-gone-on', 'with something in the transcript nobody is asked, and the flag is there as at the move', said(ORG1, owner={'accountUuid': A1, 'organizationUuid': ORG3}), True, [O3, ONE], None, {**rec(FROMW, end('default')), **HELP(DFLT)})
-alone('hop-signed-out', 'nobody is signed in, as at the move', mine_(ORG3), 'unknown', O3, None, {**rec(FROMW, end('default')), wl('.claude.json'): F('{}')}, reason='account_unknown', flag=True)
+alone('hop-signed-out', 'nobody is signed in, as at the move: a refusal is the question', mine_(ORG3), 'unknown', O3, None, {**rec(FROMW, end('default')), wl('.claude.json'): F('{}')}, reason='account_unknown')
 alone('hop-signed-out-since', 'and here somebody was', mine_(ORG3), 'unknown', O3, None, {**INTO, wl('.claude.json'): F('{}')}, reason='account_unknown')
-alone('hop-same-org', 'the flag stays, since the owner does', said(owner={'accountUuid': A2, 'organizationUuid': ORG1}), 'unknown', ONE, None, {**rec(end('work', (A2, ORG1)), end('default')), **HELP(DFLT)}, flag=True)
+alone('hop-same-org', 'a record without a login gives no flag either', said(owner={'accountUuid': A2, 'organizationUuid': ORG1}), 'unknown', ONE, None, {**rec(end('work', (A2, ORG1)), end('default')), **HELP(DFLT)})
 alone('hop-more-keys', 'another tool wrote it', mine_(ORG3), True, O3, ONE, rec(FROMW, {**end('default', HERE1), 'x': 1}, tool='other'), flag=True)
 for i, desc, fs in (('version', 'a later version', rec(FROMW, end('default', HERE1), version=2)), ('half', 'half written', rec(0, 0, text='{"version":1,"fr')), ('closed', 'one record cannot be read', {**INTO, HOPS + '/' + N2: F('{}', unreadable=True)}),
                     ('dir-closed', 'nor can the directory', {**INTO, HOPS: D(unreadable=True)}), ('number', 'an id that is no text', rec(FROMW, end('default', (A1, 5)))), ('ids-odd', 'or that does not fit', rec(FROMW, end('default', (A1, 'a_b'))))):

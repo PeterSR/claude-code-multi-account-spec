@@ -1069,7 +1069,7 @@ absolute target of which that is so. `source` is `replaced` for `session.configD
 `replaced`, `source` or `partial`; else `false`. `reason` is the first that fits: `account_unknown` (`t` is null), `account_login_replaced` (`replaced`), null when `crosses` is `true`,
 `session_login_replaced` (`source`), `session_unknown` (`crosses` is `"unknown"`), null. `ask` is `crosses` other than `false`, but when `same` it is that `t` is not null and `known` is not empty and does not have `t`, and that `agreed` is false.
 `agreed` (only when `same`): of the records that `hops_of` reads, the last by file name whose `to.sessionId` is the id and whose `to` is the account (`to.home` is its `home`, or there is
-no `to.home` and no `home` and `to.account` is in its `aliases`) has in `to` the pair `accountUuid`, `organizationUuid` that `identity(account)` has, where an id that does not match is null, and
+no `to.home` and no `home` and `to.account` is in its `aliases`) has a `to.organizationUuid` that matches, and in `to` the pair `accountUuid`, `organizationUuid` that `identity(account)` has, where an id that does not match is null, and
 both of the account are null when `replaced`; and each of `known` is `to.organizationUuid` or `from.organizationUuid` of it. False when there is none, or when listing or reading any record fails.
 `resume` is null when not `same`, or when `CONFIG_DIR_REDIRECTED` applies to the account and its target is not `session.configDir`, else as in `plan_move`, with the flag only when `ask`, or `agreed`, or `reason` is null.
 `from` is `known` without repetitions, those that differ from `t` (when it is not null) first. `to` is `t`, and null when `replaced`. `name` is the first `organizationName` that is not blank among the

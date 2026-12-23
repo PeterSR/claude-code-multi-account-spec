@@ -116,7 +116,7 @@ func (w *world) organizations(session SessionLocation, globalConfig, configDir s
 }
 
 // agreed says whether the user agreed to what an account does with a session by moving it there (B8): the last hop
-// record of the session into this account names the login that is used now, or none and nobody knows it now either, and the
+// record of the session into this account names an organization and the login that is used now, and the
 // transcript names no organization that the record does not. Whatever is odd means no, since that only asks once more.
 func (w *world) agreed(id string, t *transcript, globalConfig, configDir string) bool {
 	hops, err := w.allHops()
@@ -131,7 +131,7 @@ func (w *world) agreed(id string, t *transcript, globalConfig, configDir string)
 			continue
 		}
 		then := [2]string{knownID(to["accountUuid"]), knownID(to["organizationUuid"])}
-		if then != w.usedLogin(globalConfig, configDir) {
+		if then[1] == "" || then != w.usedLogin(globalConfig, configDir) {
 			return false
 		}
 		return !slices.ContainsFunc(t.organizations(), func(o string) bool { return o != then[1] && o != knownID(from["organizationUuid"]) })
