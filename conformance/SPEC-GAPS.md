@@ -124,6 +124,8 @@ What was left for later:
 - Whether the session of a hook follows `~/.claude`: `accountOfHook` does not say.
 - `from` does not say which organizations differ. With `to` `null` a question names too many.
 - `accountOfProcess` with `detected`, and with the account that the environment leads to beside `no_record`.
+- Two comparisons still go by a key that is only worked out as text (a dead link with `..` in its target): the directory that settings name with that of the account, and
+  `CLAUDE_SECURESTORAGE_CONFIG_DIR` with it. When the text is that of the account itself, nothing is reported. Read in the code, not seen.
 - `environ` of the process table is useful by itself, and only the types show it. `record` of `liveSessions` is optional in the types with `records: true` too.
 - "Is unreadable", "cannot be read now" and "the session last ran on ..., which cannot be read now" are three wordings for one thing.
 
