@@ -734,6 +734,21 @@ fp('b8-plan-crosses-unknown-source-shows-no-org', 'the transcript names no organ
    plan_of(differ='unknown', crosses='unknown'))
 fp('b8-plan-crosses-unknown-no-owner-no-orgs', 'no owner and no credential_org: unknown on both', {**tfile('a', trn(owner=None)), **TGT},
    plan_of(differ='unknown', crosses='unknown'))
+# the content goes to the organization of whatever replaces the login of the target, which nobody knows
+SAME_ORG = {**tfile('a', trn(owner=('acc-a', 'org-b'))), **TGT}
+SETB = cfgdir('b') + '/settings.json'
+for i, text, desc, crosses in (
+        ('api-key', '{"env": {"ANTHROPIC_API_KEY": "k"}}', 'a key in the settings of the target: unknown', 'unknown'),
+        ('helper', '{"apiKeyHelper": "h"}', 'an apiKeyHelper in the settings of the target: unknown', 'unknown'),
+        ('credentials-elsewhere', '{"env": {"CLAUDE_SECURESTORAGE_CONFIG_DIR": "/srv/s"}}', 'the settings of the target take the credentials of another directory: unknown', 'unknown'),
+        ('credentials-own', jd({'env': {'CLAUDE_SECURESTORAGE_CONFIG_DIR': cfgdir('b')}}), 'the settings of the target name its own credentials: false', False),
+        ('settings-not-parsed', 'not json', 'a settings.json that Claude Code does not use: false', False)):
+    fp('b8-plan-crosses-%s' % i, desc, {**SAME_ORG, SETB: F(text)}, plan_of(crosses=crosses))
+fp('b8-plan-crosses-settings-unreadable', 'the settings of the target cannot be read, so what replaces its login is not known: unknown',
+   {**SAME_ORG, SETB: {**F('{}'), 'unreadable': True}}, plan_of(crosses='unknown'))
+fp('b8-plan-crosses-variable', 'a variable that launchEnv leaves replaces the login: unknown', SAME_ORG, plan_of(crosses='unknown'),
+   env={'ANTHROPIC_API_KEY': 'k'})
+fp('b8-plan-crosses-true-with-key', 'true stays true when the login is replaced', {**SRC, **TGT, SETB: F('{"env": {"ANTHROPIC_API_KEY": "k"}}')}, plan_of())
 fp('b8-plan-live-source-reported', 'a live source session is reported, not refused',
    {**SRC, **TGT, cfgdir('a') + '/sessions/200.json': sess(200, sid=SID)}, plan_of(status='live'), processes=LIVE_P)
 fp('b8-plan-unknown-source-reported', 'an unknown source session is reported as unknown',

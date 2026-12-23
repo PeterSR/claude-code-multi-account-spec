@@ -1,4 +1,4 @@
-# Reference of the libraries (draft v0.5.0)
+# Reference of the libraries (draft v0.5.1)
 
 This is the exact behaviour of the Go, TypeScript and Python libraries: the operations, their options, results, errors and
 warnings, and what they do in rare cases.
@@ -2393,6 +2393,9 @@ runs into is not the login's limit.
 - `markLimited` does not check that, since only the caller knows whether the `claude` it speaks of runs with such a variable.
   `overriddenBy` names what replaces the login but not whether a variable or `settings.json` does, so the caller looks in the
   environment of the session.
+- `overriddenBy` describes a start with `launchEnv`, also in `current` of `detect`. A session that was started with
+  `CLAUDE_SECURESTORAGE_CONFIG_DIR` in its environment uses the login of that directory, and nothing in `current` says so. The
+  caller looks for that variable too.
 
 "Has no login" means that the global config is missing or names none.
 

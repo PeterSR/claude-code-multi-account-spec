@@ -1,8 +1,10 @@
 {
-  "about": "What the examples in the READMEs do, in every language: the lines that they print, or the code of the error that they end with. Each runs in {home}/client, where {home} is the home directory, with a program claude that prints how it was started. The machine two has the files of one as well. Every file is a minute newer than the one before it. {slug} is the project folder of {home}/client, and {true} is how the language prints true.",
+  "about": "What the examples in the READMEs do, in every language: the lines that they print, or the code of the error that they end with. Each runs in {home}/client, where {home} is the home directory, with a program claude that prints how it was started. The machines two and elsewhere have the files of one as well. In env are the variables that a machine has besides HOME and PATH. Every file is a minute newer than the one before it. {slug} is the project folder of {home}/client, and {true} is how the language prints true.",
   "stdin": { "rate_limits": { "five_hour": { "used_percentage": 100, "resets_at": 4102444800 } } },
+  "env": { "elsewhere": { "CLAUDE_SECURESTORAGE_CONFIG_DIR": "{home}/.claude-work" } },
   "machines": {
     "none": {},
+    "elsewhere": {},
     "one": {
       ".claude.json": {
         "oauthAccount": { "accountUuid": "11111111-1111-4111-8111-111111111111", "organizationUuid": "99999999-9999-4999-8999-999999999999" },
@@ -72,6 +74,7 @@
     },
     "limit-record": {
       "none": "CLAUDE_NOT_FOUND",
+      "elsewhere": [],
       "one": ["default is limited until 2100"],
       "two": ["default is limited until 2100"]
     },

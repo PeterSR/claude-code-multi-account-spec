@@ -21,6 +21,7 @@ import (
 func TestReadmeExamples(t *testing.T) {
 	var want struct {
 		Stdin    json.RawMessage
+		Env      map[string]map[string]string
 		Machines map[string]json.RawMessage
 		Examples map[string]map[string]any
 	}
@@ -70,6 +71,9 @@ func TestReadmeExamples(t *testing.T) {
 				cmd := exec.Command(program, name)
 				cmd.Dir = project
 				cmd.Env = []string{"HOME=" + home, "PATH=" + bin}
+				for name, value := range want.Env[machine] {
+					cmd.Env = append(cmd.Env, name+"="+fill(value))
+				}
 				cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(want.Stdin), &stdout, &stderr
 				err := cmd.Run()
 				if code, ok := expected.(string); ok {

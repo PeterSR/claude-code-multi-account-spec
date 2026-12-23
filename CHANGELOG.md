@@ -2,6 +2,18 @@
 
 Ids such as A2 and B1 are sections of the [reference](docs/REFERENCE.md). In entries before v0.5.0 they mean the section of that time.
 
+**v0.5.1 (draft)**
+
+**Change your code if you copied the recipe "React to a limit".** In a session that was started with `CLAUDE_SECURESTORAGE_CONFIG_DIR` in
+its environment it recorded the limit for the wrong login. The recipe now records nothing then. Look at the
+[TypeScript](typescript/README.md#react-to-a-limit), [Python](python/README.md#react-to-a-limit) or
+[Go](go/README.md#react-to-a-limit) README. The libraries themselves are as in 0.5.0.
+
+- [SPEC.md, 10](SPEC.md#10-what-a-tool-must-never-do): the rule about another organization is also for a new session that is told to
+  read a conversation, and not only for one that is moved.
+- [SPEC.md, 2](SPEC.md#references): which copy to take when a session is asked for by its id alone and several accounts have one, and
+  that an account in front of the id is binding.
+
 **v0.5.0 (draft)**
 
 The short way for a tool that has to work with one account and with several: `detect` for the accounts, `launchEnv` and `applyEnv` to

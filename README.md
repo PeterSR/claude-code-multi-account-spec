@@ -116,7 +116,7 @@ If you only want to use several accounts yourself, take
 
 ## Status
 
-Version 0.5.0 is a draft. Names and behaviour can still change between minor versions. [SPEC.md, section
+Version 0.5.1 is a draft. Names and behaviour can still change between minor versions. [SPEC.md, section
 12](SPEC.md#12-versioning) says how.
 
 It is used for real on Linux. The tests also run on macOS and Windows machines, but nobody has signed in to Claude Code there with

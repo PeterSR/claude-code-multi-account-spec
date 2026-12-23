@@ -1,6 +1,6 @@
 # Claude Code multi account spec: the contract
 
-Draft v0.5.0.
+Draft v0.5.1.
 
 Claude Code keeps a login, its sessions and its settings in one directory, `~/.claude`. The environment variable
 `CLAUDE_CONFIG_DIR` points it at another one, so a person with two logins has two directories. Claude Code does not name them,
@@ -214,7 +214,15 @@ A UUID is written with 8-4-4-4-12 hex digits and compared exactly. An account wh
 found by login. When one account is needed and several are found, it is an error.
 
 A session in an account is written `<reference>:<session id>`, such as `work:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10`. The id matches
-`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`.
+`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`. With several accounts, show a session to people in this form. `claude --resume` takes the id
+alone.
+
+The account in front is binding: when it does not have the session, that is an error. For an id alone, several accounts can have a
+copy. Unless the user chooses, a tool SHOULD take the first of these that has one:
+
+1. The account that the session last ran on, when the tool knows it. When that cannot be read, stop and say so.
+2. The account with the newest copy.
+3. Of equally new ones the account of the tool itself, then `default`.
 
 ### Making an account
 
@@ -639,7 +647,8 @@ Turning a real `~/.claude` into a managed slot moves the user's data. Follow B7 
   `tasks/`, `history.jsonl`, `skills/synced/`, `plugins/synced/` and the files of this spec. Single settings, `CLAUDE.md`, skills,
   agents, commands and plugins can be shared.
 - It MUST NOT move a session to an account of another organization without the user's explicit choice, also when it only cannot
-  rule that out. The admins there can read it.
+  rule that out. The admins there can read it. The same goes for a new session on such an account that is told to read the
+  conversation, since its content is sent there too.
 - It copies a session and leaves the original, and not while the session runs.
 
 ## 11. Conforming

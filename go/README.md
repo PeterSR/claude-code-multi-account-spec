@@ -248,8 +248,9 @@ claude, err := multiaccount.Detect(in, multiaccount.DetectOptions{})
 if err != nil {
 	return err
 }
-if claude.Current == nil || len(claude.Current.OverriddenBy) > 0 {
-	return nil // an API key was used, so it is not the limit of this login
+_, elsewhere := in.Env["CLAUDE_SECURESTORAGE_CONFIG_DIR"]
+if claude.Current == nil || elsewhere || len(claude.Current.OverriddenBy) > 0 {
+	return nil // an API key or the login of another directory was used, so it is not the limit of this login
 }
 for _, limit := range limits {
 	limit.UpdatedBy = "my-tool"

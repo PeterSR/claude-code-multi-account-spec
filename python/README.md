@@ -181,7 +181,9 @@ A status line gets the limits from Claude Code. Write them down, and every tool 
 limits = cc.limit_from_status_line(json.load(sys.stdin), datetime.now(timezone.utc))
 if limits:  # most of the time there is none, and nothing is read
     current = cc.detect(inp).current
-    if current and not current.overridden_by:  # with an API key it is not the limit of this login
+    # with an API key, or the login of another directory, it is not the limit of this login
+    elsewhere = "CLAUDE_SECURESTORAGE_CONFIG_DIR" in inp.env
+    if current and not elsewhere and not current.overridden_by:
         for limit in limits:
             cc.mark_limited(inp, current, replace(limit, updated_by="my-tool"))  # replace is from dataclasses
             print(current.label, "is limited until", limit.until[:4])

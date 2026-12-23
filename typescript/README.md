@@ -179,8 +179,9 @@ A status line gets the limits from Claude Code. Write them down, and every tool 
 const reached = limitFromStatusLine(JSON.parse(await text(process.stdin)), new Date()); // text is from node:stream/consumers
 if (reached.length > 0) { // most of the time there is none, and nothing is read
   const { current } = await detect(inputs);
-  // with an API key it is not the limit of this login
-  if (current && !current.overriddenBy?.length) {
+  // with an API key, or the login of another directory, it is not the limit of this login
+  const elsewhere = inputs.env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] !== undefined;
+  if (current && !elsewhere && !current.overriddenBy?.length) {
     for (const limit of reached) {
       await markLimited(inputs, current, { ...limit, updatedBy: "my-tool" });
       console.log(current.label, "is limited until", limit.until.slice(0, 4));

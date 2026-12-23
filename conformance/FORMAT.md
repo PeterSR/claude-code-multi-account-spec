@@ -1,6 +1,6 @@
 # Conformance format
 
-[SPEC.md](../SPEC.md) and [docs/REFERENCE.md](../docs/REFERENCE.md) (draft v0.5.0) are the authority. SPEC.md is the contract between tools,
+[SPEC.md](../SPEC.md) and [docs/REFERENCE.md](../docs/REFERENCE.md) (draft v0.5.1) are the authority. SPEC.md is the contract between tools,
 and where the two disagree it is right. Section ids such as A2 and B1 are those of the reference. This file fixes the harness details they
 leave to the suite (case syntax, fake filesystem, runner protocol, exact result shapes) so that
 three libraries (Go, TypeScript, Python) can be held to byte-identical behaviour. Anything still

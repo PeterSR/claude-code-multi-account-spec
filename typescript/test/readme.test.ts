@@ -14,6 +14,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 
 interface Expectations {
   stdin: unknown;
+  env: Record<string, Record<string, string>>;
   machines: Record<string, Record<string, unknown>>;
   examples: Record<string, Record<string, string | string[]>>;
 }
@@ -92,7 +93,7 @@ test("the examples of the READMEs", { skip: process.platform === "win32" && "nee
           }
           const run = spawnSync(process.execPath, [join(compiled, `${name}.js`)], {
             cwd: project,
-            env: { HOME: home, PATH: bin },
+            env: { HOME: home, PATH: bin, ...Object.fromEntries(Object.entries(want.env[machine] ?? {}).map(([key, value]) => [key, fill(value)])) },
             input: JSON.stringify(want.stdin),
             encoding: "utf8",
           });

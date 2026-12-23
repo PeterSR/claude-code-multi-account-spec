@@ -145,10 +145,8 @@ From the first status line that uses the Go library:
 
 From three command line tools on the Go library:
 
-- **To fix first, wrong login:** the README recipe for recording a limit asks `overriddenBy` of `detect().current`. That describes a start with
-  `launchEnv`, which unsets `CLAUDE_SECURESTORAGE_CONFIG_DIR`. A session that runs with that variable set by hand uses the login of
-  another directory, and the recipe marks the wrong one as limited. The recipe has to look at the variable too, or `current` has to
-  report it.
+- `current` of `detect` does not say that the session runs with `CLAUDE_SECURESTORAGE_CONFIG_DIR` in its environment, so with the login of
+  another directory. The README recipe for limits looks for the variable itself since 0.5.1. `current` could report it.
 - `planMove` and `moveSession` do not take a session of an account without a name, although `locateSession` gives one.
 - A relative `CLAUDE_CONFIG_DIR` that exists: `detect` says `CONFIG_DIR_MISSING`, while SPEC.md, 4 calls such a path a custom directory.
 - `selectAccounts` does not take the `label` or the path of an account without a name, so a tool with `--account` has its own rule.
