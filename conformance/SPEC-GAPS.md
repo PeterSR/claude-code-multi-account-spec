@@ -152,6 +152,9 @@ From three command line tools on the Go library:
 - `planMove` and `moveSession` do not take a session of an account without a name, although `locateSession` gives one.
 - A relative `CLAUDE_CONFIG_DIR` that exists: `detect` says `CONFIG_DIR_MISSING`, while SPEC.md, 4 calls such a path a custom directory.
 - `selectAccounts` does not take the `label` or the path of an account without a name, so a tool with `--account` has its own rule.
+- `selectAccounts` with a name fails with `IO_ERROR` when the home directory cannot be listed, also when `~/.claude-<name>` is there and
+  can be read. It could look at that path.
+- The claims of an account that cannot be read are not known, since they are stored in it. A launcher can only stop everywhere or warn.
 - `planMove` answers with an error where a tool only wants to know whether another organization may read the session.
 - Transcripts of subagents and sizes in `allSessions`, and a change of the environment as a line for a shell.
 
