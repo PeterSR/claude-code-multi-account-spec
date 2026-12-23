@@ -198,7 +198,36 @@ if err != nil {
 fmt.Println(account.Label, account.State, account.ConfigDir) // start it with account.LaunchEnv
 ```
 
-`State` is `missing` when the directory is not there now. That is no reason to delete what you stored: a drive may not be mounted.
+`State` is `gone` when the account was deleted, and `unreadable` when nobody can tell now, for example because a drive is not mounted.
+Pass over the first. At the second stop, and keep what you stored.
+
+### Go on with a session
+
+`FindSession` looks in every account. Give it the `ConfigDir` that the session last ran on when you stored it, else leave `LastOn` empty.
+
+<!-- example: resume -->
+```go
+id := "4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10"
+found, err := multiaccount.FindSession(in, id, multiaccount.FindSessionOptions{})
+if err != nil {
+	return err // also when the account it last ran on cannot be read now: do not take another one
+}
+if found == nil {
+	fmt.Println("no account has it")
+	return nil
+}
+fmt.Println(found.Account.Label, len(found.Others))
+cmd := exec.Command("claude", "--resume", id)
+cmd.Env = multiaccount.ApplyEnv(in.Platform, os.Environ(), found.Account.LaunchEnv)
+cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+return cmd.Run()
+```
+
+To go on with it on another account, ask the user first unless `OrganizationsFor(in, found.Session, account)` has `Crosses` false: the
+admins of the other organization can read it then. `From` and `To` have the names to ask with.
+
+`AccountOfProcess(in, pid, multiaccount.DetectOptions{})` says on which account a running Claude Code works. It is nil when that cannot be
+told.
 
 ### Put files of your own in every account
 

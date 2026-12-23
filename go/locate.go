@@ -208,6 +208,7 @@ func compareNames(a, b string) int {
 // located is a SessionLocation with the first derived-from sessions of its transcript (B8).
 type located struct {
 	loc        SessionLocation
+	ms         int64 // the mtime
 	derived    []any
 	hasDerived bool
 }
@@ -235,25 +236,48 @@ func (w *world) isPlainDir(path string) bool {
 	return err == nil && fi.Type == TypeDir
 }
 
+// foldersWith are the entries of a projects directory in which the transcript of a session can be seen, and those in which
+// it may be but that cannot be told. It takes one look for each folder, since there can be thousands.
+func (w *world) foldersWith(projects, id string) (slugs, unread []string) {
+	lost := func(path string) bool { return w.isLink(path) && !w.leadsToDir(path) && w.lostState(path) != StateGone }
+	names, err := w.fs.ReadDir(projects)
+	if err != nil {
+		if !isErrno(err, ENOENT, ENOTDIR) || lost(projects) {
+			unread = []string{projects}
+		}
+		return nil, unread
+	}
+	for _, slug := range names {
+		folder := w.p.join(projects, slug)
+		switch _, err := w.fs.Lstat(w.p.join(folder, id+".jsonl")); {
+		case err == nil:
+			slugs = append(slugs, slug)
+		case isErrno(err, ENOTDIR): // a file
+		case !isErrno(err, ENOENT), lost(folder):
+			unread = append(unread, folder)
+		}
+	}
+	return slugs, unread
+}
+
 // locateAmong finds a session in directories. With links it goes through a projects and project folders that are links,
 // and gives a folder that an account has under several names once, as AllSessions does.
 func (w *world) locateAmong(id string, search []searched, noScan, links bool) ([]located, error) {
+	out, _, err := w.locateUnread(id, search, noScan, links)
+	return out, err
+}
+
+// locateUnread is locateAmong with the paths that may hold the session too but cannot be looked at.
+func (w *world) locateUnread(id string, search []searched, noScan, links bool) (out []located, unread []string, err error) {
 	isFolder := w.isPlainDir
 	if links {
 		isFolder = w.leadsToDir
 	}
-	type row struct {
-		ms int64
-		l  located
-	}
-	var rows []row
 	for _, a := range search {
 		projects := w.p.join(a.dir, "projects")
-		if !isFolder(projects) {
-			continue
-		}
-		slugs, err := w.fs.ReadDir(projects)
-		if err != nil {
+		slugs, closed := w.foldersWith(projects, id)
+		unread = append(unread, closed...)
+		if len(slugs) == 0 || !isFolder(projects) {
 			continue
 		}
 		type hit struct {
@@ -281,25 +305,21 @@ func (w *world) locateAmong(id string, search []searched, noScan, links bool) ([
 		}
 		status := w.statusOf(w.sessions(a.dir), id)
 		for _, h := range hits {
-			l := located{loc: SessionLocation{
+			l := located{ms: h.fi.Mtime.UnixMilli(), loc: SessionLocation{
 				Account: a.name, Home: optStr(a.home), ConfigDir: a.dir, Slug: h.slug, TranscriptPath: h.path, Mtime: formatMtime(h.fi.Mtime), Status: status,
 			}}
 			if !noScan {
 				l.loc.Cwd, l.loc.Owner, l.loc.OrgsSeen, l.derived, l.hasDerived, err = w.scanTranscript(h.path, h.slug)
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 			}
-			rows = append(rows, row{h.fi.Mtime.UnixMilli(), l})
+			out = append(out, l)
 		}
 	}
-	slices.SortStableFunc(rows, func(x, y row) int {
-		a, b := x.l.loc, y.l.loc
+	slices.SortStableFunc(out, func(x, y located) int {
+		a, b := x.loc, y.loc
 		return cmp.Or(cmp.Compare(y.ms, x.ms), compareNames(a.Account, b.Account), strings.Compare(a.ConfigDir, b.ConfigDir), strings.Compare(a.Slug, b.Slug))
 	})
-	out := make([]located, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, r.l)
-	}
-	return out, nil
+	return out, unread, nil
 }

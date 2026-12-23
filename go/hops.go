@@ -172,24 +172,7 @@ func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 	if from, to := loginOf(fromUUID, fromOrg), loginOf(toUUID, toOrg); from != nil && to != nil {
 		differ = boolTri(*from != *to)
 	}
-	orgs := append([]string{}, source.OrgsSeen...)
-	if fromOrg != nil {
-		orgs = append(orgs, *fromOrg)
-	}
-	crosses := TriUnknown
-	if toOrg != nil && len(orgs) > 0 {
-		crosses = TriFalse
-		for _, o := range orgs {
-			if o != *toOrg {
-				crosses = TriTrue
-			}
-		}
-	}
-	// the content goes to the organization of whatever replaces the login, which nobody knows;
-	// settings that send the sessions elsewhere take the credentials from there
-	if crosses == TriFalse && (w.loginMayBeReplaced(w.configHome(to)) || len(w.redirectWarnings(w.configHome(to))) > 0) {
-		crosses = TriUnknown
-	}
+	crosses, _, _ := w.crossing(source.Owner, source.OrgsSeen, toOrg, w.configHome(to))
 	args := []string{"--resume", r.SessionID}
 	if differ != TriFalse {
 		args = append(args, "--allow-account-switch")

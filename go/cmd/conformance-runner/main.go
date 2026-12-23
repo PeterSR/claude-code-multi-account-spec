@@ -46,6 +46,8 @@ type procEntry struct {
 	ProcStartFt *string `json:"procStartFt"`
 	PidDomain   string  `json:"pidDomain"`
 	LookupError bool    `json:"lookupError"`
+	// Env is the environment it was started with, nil when that cannot be read.
+	Env map[string]string `json:"env"`
 }
 
 type fakeProcs struct {
@@ -63,6 +65,11 @@ func (f fakeProcs) Lookup(pid int) (ma.ProcessInfo, ma.LookupState) {
 		return ma.ProcessInfo{}, ma.ProcError
 	}
 	return ma.ProcessInfo{Start: e.ProcStart, StartFt: e.ProcStartFt}, ma.ProcFound
+}
+
+func (f fakeProcs) Environ(pid int) (map[string]string, bool) {
+	e := f.table[strconv.Itoa(pid)]
+	return e.Env, e.Env != nil
 }
 
 var writeOps = map[string]bool{"publish_usage": true, "move_session": true, "create": true, "add_alias": true, "rename_alias": true, "remove_alias": true, "confirm_login": true, "handover_session": true, "mark_limited": true, "clear_limited": true, "adopt": true, "activate": true, "update_spec_file": true, "claim": true, "unclaim": true}
@@ -153,6 +160,7 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		Candidates         []string                   `json:"candidates"`
 		Resolve            bool                       `json:"resolve"`
 		Pid                any                        `json:"pid"`
+		LastOn             string                     `json:"lastOn"`
 		Cwd                string                     `json:"cwd"`
 		Dir                string                     `json:"dir"`
 		Patch              any                        `json:"patch"`
@@ -191,6 +199,20 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 			}
 			return a.Source[l.Login.AccountUUID+"."+l.Login.OrganizationUUID], nil
 		}
+	}
+	if op == "organizations_of" {
+		found, err := ma.FindSession(in, a.Ref, ma.FindSessionOptions{NoLogins: true})
+		if err != nil {
+			return nil, err
+		}
+		if a.Detect == "" && a.At == "" {
+			return ma.OrganizationsOf(in, found.Session, a.To)
+		}
+		acc, err := detected(in, a.Detect, a.At)
+		if err != nil {
+			return nil, err
+		}
+		return ma.OrganizationsFor(in, found.Session, acc)
 	}
 	if a.Detect != "" || a.At != "" {
 		return runDetected(in, a.Detect, a.At, now, op, a.Window, a.Model, a.Cwd, a.Entry, pidOf(a.Pid), a.Records)
@@ -382,6 +404,10 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		return ma.AvailableAt(in, a.Name, now, model)
 	case "pool_members":
 		return ma.PoolMembers(in, a.Pool)
+	case "find_session":
+		return ma.FindSession(in, a.ID, ma.FindSessionOptions{LastOn: a.LastOn, NoLogins: list.NoLogins})
+	case "account_of_process":
+		return ma.AccountOfProcess(in, pidOf(a.Pid), list)
 	case "session_of_pid":
 		return ma.SessionOfPid(in, a.Name, pidOf(a.Pid))
 	case "os_dirs":

@@ -324,16 +324,16 @@ func asError(err error, e **Error) bool {
 }
 
 func TestDanglingLinks(t *testing.T) {
-	in := machine(t, ".claude", "->gone/default", ".claude-work", "->gone/work", ".claude-loop", "->.claude-loop")
+	in := machine(t, ".claude", "->gone/default", ".claude-work", "->gone/work", ".claude-loop", "->.claude-loop", ".claude-old", "->deleted")
 	d, err := Detect(in, DetectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, not := names(d); ok != nil || !slices.Equal(not, []string{"default dangling", "loop dangling", "work dangling"}) || d.Current != nil {
+	if ok, not := names(d); ok != nil || !slices.Equal(not, []string{"default unreadable", "loop unreadable", "old gone", "work unreadable"}) || d.Current != nil {
 		t.Errorf("accounts %v, unavailable %v, current %+v", ok, not, d.Current)
 	}
-	if d.Unavailable[2].Key != filepath.Join(in.Home, "gone", "work") {
-		t.Errorf("key = %q", d.Unavailable[2].Key)
+	if d.Unavailable[3].Key != filepath.Join(in.Home, "gone", "work") {
+		t.Errorf("key = %q", d.Unavailable[3].Key)
 	}
 }
 

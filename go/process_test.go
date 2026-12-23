@@ -4,7 +4,10 @@ package multiaccount
 
 import (
 	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -160,4 +163,100 @@ func TestInvalidUTF8MarkerAndSpec(t *testing.T) {
 	if _, err := ParseMarker(m, "/home/p/proj/.claude-code-multi-account"); err == nil || err.(*Error).Code != CodeMarkerInvalid {
 		t.Errorf("marker err = %v", err)
 	}
+}
+
+// A process of its own with a home directory of its own, as a tool sees a Claude Code that somebody started.
+func TestAccountOfRealProcess(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("linux only")
+	}
+	home := resolved(t, t.TempDir())
+	work := filepath.Join(home, ".claude-work")
+	for _, dir := range []string{filepath.Join(home, ".claude"), work} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, filepath.Join(work, ".claude.json"), "{}")
+	in, err := FromProcess()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Home, in.Cwd, in.Env = home, home, map[string]string{"HOME": home}
+	for _, c := range []struct {
+		env  []string
+		want string
+	}{
+		{[]string{"HOME=" + home}, "default"},
+		{[]string{"HOME=" + home, "CLAUDE_CONFIG_DIR=" + work}, "work"},
+		{[]string{"HOME=" + home, "CLAUDE_CONFIG_DIR=" + work, "CLAUDE_CONFIG_DIR=" + home}, ""},
+		{[]string{"HOME=/"}, ""},
+		{nil, ""},
+	} {
+		cmd := exec.Command("sleep", "60")
+		cmd.Env = append([]string{}, c.env...)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		// its environment can be empty for a moment after the start, and then nobody can tell
+		for wait := 0; wait < 200; wait++ {
+			if _, ok := (OSProcessTable{}).Environ(cmd.Process.Pid); ok || len(c.env) != 1 && c.want == "" {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		got, err := AccountOfProcess(in, cmd.Process.Pid, DetectOptions{})
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		if name := ""; err != nil {
+			t.Fatal(err)
+		} else if got != nil {
+			if name = got.Account.Name; name != c.want || got.SessionID != nil {
+				t.Errorf("with %v: %q", c.env, name)
+			}
+		} else if c.want != "" {
+			t.Errorf("with %v: nothing", c.env)
+		}
+		if after, err := AccountOfProcess(in, cmd.Process.Pid, DetectOptions{}); after != nil || err != nil {
+			t.Errorf("after its end: %v, %v", after, err)
+		}
+	}
+}
+
+// reusedPid gives another process at the second look.
+type reusedPid struct {
+	ProcessTable
+	looks int
+}
+
+func (r *reusedPid) Lookup(int) (ProcessInfo, LookupState) {
+	r.looks++
+	start := strconv.Itoa(r.looks)
+	return ProcessInfo{Start: &start}, ProcFound
+}
+
+func TestAccountOfProcessReused(t *testing.T) {
+	home := resolved(t, t.TempDir())
+	if err := os.Mkdir(filepath.Join(home, ".claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(home, ".claude.json"), "{}")
+	in, err := FromProcess()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Home, in.Cwd, in.Env = home, home, nil
+	in.Processes = &homeOf{&reusedPid{ProcessTable: OSProcessTable{}}, home}
+	if got, err := AccountOfProcess(in, 7, DetectOptions{}); got != nil || err != nil {
+		t.Errorf("another process has the number: %v, %v", got, err)
+	}
+}
+
+type homeOf struct {
+	*reusedPid
+	home string
+}
+
+func (h *homeOf) Environ(int) (map[string]string, bool) {
+	return map[string]string{"HOME": h.home}, true
 }

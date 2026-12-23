@@ -18,8 +18,9 @@ const (
 	StateOK         = "ok"
 	StateDangling   = "dangling"
 	StateUnreadable = "unreadable"
-	// StateMissing is only a state of [AccountAt].
-	StateMissing = "missing"
+	// StateGone is a directory that is not there, while the one that would hold it can be listed. Only [AccountAt],
+	// [AccountOfFile] and Unavailable of [Detect] give it, and they never give StateDangling.
+	StateGone = "gone"
 	// StateConflict is a name that means two different directories (macOS, A2).
 	StateConflict = "conflict"
 )

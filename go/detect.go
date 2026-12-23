@@ -40,9 +40,11 @@ type DetectedAccount struct {
 	// this process and the settings of the account. It is empty when nothing does, and nil when it was not read, which is
 	// only so with [DetectOptions.NoLogins].
 	OverriddenBy []string `json:"overriddenBy"`
-	// State is about the directory: [StateOK], [StateUnreadable], or [StateMissing] when nothing is there, or a file, or
-	// a link that leads nowhere. Missing is normal for default and for a new account. For custom it means that Claude Code
-	// would start signed out in a new directory. Only [AccountAt] gives it, and it is empty elsewhere.
+	// State is about the directory: [StateOK], [StateGone] or [StateUnreadable]. Gone means that it is not there, while the
+	// directory that would hold it can be listed. That is normal for default and for a new account, and for custom it means
+	// that Claude Code would start signed out in a new directory. Unreadable means that nobody can tell now: it cannot be
+	// looked into, or it may be on a drive that is not mounted. Pass over an account that is gone, and stop at one that is
+	// unreadable. Only [AccountAt] and [AccountOfFile] give it, and it is empty elsewhere.
 	State string `json:"state,omitempty"`
 }
 
@@ -76,7 +78,7 @@ type UnavailableAccount struct {
 	Kind      string `json:"kind"`
 	ConfigDir string `json:"configDir"`
 	Key       string `json:"key"`
-	// State is dangling, unreadable or conflict.
+	// State is gone, unreadable (both as in [DetectedAccount]) or conflict.
 	State string `json:"state"`
 }
 
@@ -169,14 +171,36 @@ func AccountAt(in Inputs, dir string, opts DetectOptions) (res *DetectedAccount,
 
 // stated fills in the state of the directory.
 func (w *world) stated(a DetectedAccount) *DetectedAccount {
-	a.State = StateUnreadable
-	switch st, isDir := w.entryState(a.ConfigDir); {
-	case st == StateOK && isDir:
-		a.State = StateOK
-	case st != StateUnreadable:
-		a.State = StateMissing
+	st, isDir := w.entryState(a.ConfigDir)
+	switch {
+	case st == StateOK && !isDir: // a file has its place
+		st = StateGone
+	case st == StateDangling:
+		st = w.lostState(a.ConfigDir)
 	}
+	a.State = st
 	return &a
+}
+
+// lostState says of a path that leads nowhere whether what it leads to is gone, or may be somewhere that cannot be looked
+// at now. It is gone only when the directory that would hold it can be listed. Links are followed as far as they lead. A
+// loop is not gone: nobody deleted anything.
+func (w *world) lostState(path string) string {
+	if _, err := w.fs.Stat(path); !isErrno(err, ENOENT, ENOTDIR) {
+		return StateUnreadable
+	}
+	at := w.key(path)
+	holder, ok := w.p.parent(at)
+	if !ok {
+		return StateUnreadable // a drive
+	}
+	if _, err := w.fs.Lstat(at); !isErrno(err, ENOENT) {
+		return StateUnreadable
+	}
+	if _, err := w.fs.ReadDir(holder); err != nil {
+		return StateUnreadable
+	}
+	return StateGone
 }
 
 // detectQuick is detect without logins.
@@ -253,7 +277,11 @@ func (w *world) accountDirs() []string { return append(w.nameDirs(), w.homesDir(
 func (w *world) detect() (d *Detected, seen bool) {
 	d = &Detected{Accounts: []DetectedAccount{}, Unavailable: []UnavailableAccount{}}
 	unavailable := func(a *acct, kind, name string) {
-		d.Unavailable = append(d.Unavailable, UnavailableAccount{Name: name, Label: w.label(name, a.dir), Home: a.home, Kind: kind, ConfigDir: a.dir, Key: w.key(a.dir), State: a.state})
+		state := a.state
+		if state == StateDangling {
+			state = w.lostState(a.dir)
+		}
+		d.Unavailable = append(d.Unavailable, UnavailableAccount{Name: name, Label: w.label(name, a.dir), Home: a.home, Kind: kind, ConfigDir: a.dir, Key: w.key(a.dir), State: state})
 		seen = seen || a.name != DefaultName || w.isThere(a.dir)
 	}
 	for _, a := range w.counted() {
