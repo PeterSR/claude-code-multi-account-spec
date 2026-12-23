@@ -122,7 +122,8 @@ directory without a name. Show `ConfigDir` then.
 | Find a session by its id, and go on with it | `FindSession` |
 | See every copy of a session, with who had it | `LocateSession` |
 | Know whether to ask before an account goes on with it, and how to resume it | `OrganizationsFor` |
-| Know which account a running Claude Code works on | `AccountOfProcess` |
+| Show the sessions that run, and what they are doing | `LiveSessionsFor`, with `Records` |
+| Know which account one running Claude Code works on | `AccountOfProcess` |
 | Know which account called your hook or status line | `AccountOfHook` |
 | See how much is used | `UsageFor` |
 | Remember a limit, and pick another account | `MarkLimitedFor`, `NextFrom` |
@@ -242,7 +243,7 @@ if orgs.Ask {
 	fmt.Println("another organization is signed in there now: ask the user first", orgs.From, orgs.To)
 	return nil
 }
-if orgs.Resume.Cwd == nil {
+if orgs.Resume == nil || orgs.Resume.Cwd == nil {
 	fmt.Println("nobody knows in which directory it ran")
 	return nil
 }
@@ -261,7 +262,8 @@ return cmd.Run()
   the reference has [the way on](../docs/REFERENCE.md#accounts-that-send-their-sessions-elsewhere).
 - To go on with it on another account, [move it there](#go-on-with-a-session-on-another-account).
 
-`AccountOfProcess(in, pid, multiaccount.DetectOptions{})` says on which account a running Claude Code works. When `Account` is nil, `Reason` says
+`AccountOfProcess(in, pid, multiaccount.DetectOptions{})` says on which account a running Claude Code works. It looks at every account, which takes a few milliseconds, so
+do not call it for each process in a loop: `LiveSessionsFor` gives all of one account at once. When `Account` is nil, `Reason` says
 why. For `ReasonSwitched`, `RecordedIn` is the account that it began on. On macOS and Windows it can be wrong after a link was changed, and
 while `~/.claude` is a link it answers only for sessions on the account that the link leads to now
 ([What is not seen](../docs/REFERENCE.md#what-is-not-seen)).
@@ -365,7 +367,7 @@ if plan.CrossesOrg != multiaccount.TriFalse {
 }
 moved, err := multiaccount.MoveSession(in, session, "work", multiaccount.MoveOptions{})
 if err != nil {
-	return err // SESSION_LIVE: it still runs
+	return err // SESSION_LIVE: it still runs in one of the two
 }
 accounts, err := multiaccount.SelectAccounts(in, []string{"work"}, multiaccount.DetectOptions{})
 if err != nil {
@@ -381,7 +383,8 @@ return cmd.Run()
 ```
 
 `Resume` has `--allow-account-switch` when Claude Code would refuse without it. The original stays where it was. A move needs accounts with a `Name`.
-`FindSession` gives the account and the id for `session`: `multiaccount.FormatSessionRef(found.Account.Name, found.ID)`.
+For `session`, `ref, err := multiaccount.FormatSessionRef(found.Account.Name, found.ID)` makes it from what `FindSession` gives. Look at `found.Status` first: a move refuses a session that runs in
+one of the two accounts, and does not see one that runs in a third.
 
 ## Only in Go
 
