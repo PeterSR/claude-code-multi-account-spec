@@ -135,6 +135,40 @@ Verified on 2.1.356 (Linux x86-64, 2026-12-22), with `claude auth status` in an 
   global config that stayed where it was. A number, `true`, `null` or an object gives a directory with that name in the working
   directory.
 
+### A switch under a running session
+
+Measured on 2.1.357 (Linux x86-64, 2026-12-23), for `accountOfProcess` (B3).
+
+**Method.** An interactive session in an empty home directory, in a sandbox with its own processes and no network, that talks to a stand-in
+for the API on the same machine. `~/.claude` and `~/.claude.json` are links to managed home A, as in the slot (B7). The session is started
+as plain `claude`. While it runs, both links are changed to B, later back to A, and to B again. All files of both homes were listed after
+each step. This was done with an API key, and with two made-up logins, one in each home. A third run had `CLAUDE_CONFIG_DIR` set to the
+path of A.
+
+| Moment | What was seen, started as plain `claude` |
+|---|---|
+| Before the switch | All of its files are in A: the record `sessions/<pid>.json`, the transcript, `history.jsonl` and the global config |
+| Directly after it, and 20 seconds idle | Nothing is written, in A or B |
+| The next message | It goes out with the login of B. A new transcript **with the same session id** starts in B and has only the new lines. The old one stays in A as it was. `history.jsonl` and the global config of B are written |
+| A shell command | `shell-snapshots`, and later `file-history` and `session-env`, are in B |
+| The record | It stays in A and is not written again. None is made in B |
+| `/clear` | The new conversation is in B. The record in A still has the old session id |
+| Back to A, next message | It goes to A, with the login of A. The record is written again, and still has the old session id |
+| `/exit` while the link leads to B | The record stays behind in A |
+
+- With `CLAUDE_CONFIG_DIR` set to the path of A, everything stays in A, the record gets the new session id at `/clear`, and is removed at
+  the end.
+- The environment of the process has no `CLAUDE_CONFIG_DIR` when it was not set, and nothing else that names the account. Those that it starts
+  get `CLAUDE_CODE_SESSION_ID` and `CLAUDE_PID`, and no directory.
+- It keeps no file in either home open, so open files tell nothing.
+
+So a live record shows where a session was when it started, not where it is now. After a switch, a conversation can be in two accounts,
+each with a part.
+
+**Not measured,** since it needs a real login: whether the servers accept the next message of a session under the other login, and what a
+token that is refreshed during a switch does. Remote sessions and macOS, where the login is in the keychain, were not tried either. The
+answer of `accountOfProcess` is `null` in all of these.
+
 ### Known caveats, not relied on
 
 - A Claude Console sign-in without an API key is stored outside the config directory (documented), so separate
