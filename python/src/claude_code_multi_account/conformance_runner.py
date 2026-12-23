@@ -57,6 +57,7 @@ from . import (
     login_for,
     select_accounts,
     account_of_file,
+    account_of_hook,
     account_of_process,
     find_session,
     organizations_of,
@@ -188,6 +189,14 @@ def _accounts(inp: Inputs, items: list[Any] | None) -> list[Any] | None:
     return [_account(inp, x) if isinstance(x, dict) else x for x in items]
 
 
+def _on(inp: Inputs, args: Mapping[str, Any]) -> Any:
+    """The `on` of `find_session`: left out, a reference, or an account object, None when there is no such account."""
+    if "on" not in args:
+        return ...
+    on = args["on"]
+    return _account(inp, on) if isinstance(on, dict) else on
+
+
 def _organizations(inp: Inputs, ref: str, account: Any) -> Any:
     """`organizations_of` for the session that a reference finds."""
     found = find_session(inp, ref, logins=False)
@@ -236,7 +245,8 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
             inp, args["path"], logins, detect(inp, logins=False) if args.get("detected") else None
         )},
         "all_sessions": lambda: all_sessions(inp),
-        "find_session": lambda: find_session(inp, args["id"], args.get("lastOn"), logins),
+        "find_session": lambda: find_session(inp, args["id"], args.get("lastOn"), _on(inp, args), logins),
+        "account_of_hook": lambda: account_of_hook(inp, args["payload"], logins),
         "account_of_process": lambda: account_of_process(inp, args["pid"], logins),
         "organizations_of": lambda: _organizations(inp, args["ref"], args["to"]),
         "launch_env": lambda: launch_env(inp, options),
@@ -313,6 +323,8 @@ def main() -> int:
         out["result"] = jsonable(_run_op(inp, case))
     except MultiAccountError as e:
         out["error"] = {"code": e.code, "path": e.path, "message": e.message}
+        if e.target:
+            out["error"]["target"] = e.target
     if case["op"]["name"] in WRITE_OPS:
         out["fs"] = fs.dump()
     sys.stdout.flush()

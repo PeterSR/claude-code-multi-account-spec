@@ -8,8 +8,9 @@ A program that has to work with one account and with several needs `from_process
 - start it on an account that the user has chosen: the `launch_env` of the account that `select_accounts` gives for its
   name. Not `env`, which takes any name, so that a mistyped one starts Claude Code signed out in a new directory;
 - find the sessions of a project in every account: `sessions_for_all`. All sessions: `all_sessions`;
-- go on with a session that has an id: `find_session`. Before it goes to another account: `organizations_of`;
+- go on with a session that has an id: `find_session`. Before an account goes on with it: `organizations_of`;
 - tell which account a running Claude Code works on: `account_of_process`;
+- tell which account a hook or a status line is called for: `account_of_hook`;
 - tell which account a transcript belongs to, for a program with an index of its own: `account_of_file`.
 
 Show an account by its `label`, and check its `overridden_by` before saying that its login is used.
@@ -67,6 +68,7 @@ from .fs import Fs, FsError, Stat
 from .handover import handover_session
 from .homes import confirm_login, homes, resolve_reference
 from .hops import ancestors, hops_of, move_session, plan_move
+from .hook import account_of_hook
 from .identity import credentials, identity, identity_for, usage, usage_for
 from .inputs import (
     EmptyProcessTable,
@@ -121,6 +123,7 @@ from .models import (
     MoveResult,
     Organization,
     Organizations,
+    HookAccount,
     OsDirs,
     ProcessAccount,
     Resolution,
@@ -135,6 +138,7 @@ from .models import (
     SpecError,
     SpecWarning,
     UnavailableAccount,
+    UnreadPath,
     Usage,
     UsageLogin,
     UsageReport,
@@ -161,7 +165,7 @@ from .usage import publish_usage
 __all__ = [
     "account_of_file", "all_sessions", "AllSessions",
     "find_session", "FoundSession", "SessionCopy", "organizations_of", "Organization", "Organizations",
-    "account_of_process", "ProcessAccount",
+    "account_of_process", "ProcessAccount", "account_of_hook", "HookAccount", "UnreadPath",
     "detect", "account_at", "config_dir_key", "launch_env", "apply_env", "Detected", "DetectedAccount",
     "UnavailableAccount", "LaunchResult", "AccountArg", "AccountPlace", "EnvChange",
     "Ancestor", "MovePlan", "MoveResult", "Resume", "ancestors", "move_session", "plan_move", "hops_of",

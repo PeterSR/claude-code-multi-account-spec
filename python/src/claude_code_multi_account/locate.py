@@ -210,6 +210,8 @@ def locate_unread(
         slugs, closed = _folders_with(ctx, projects, session_id)
         unread += closed
         if not slugs or not is_folder(ctx, projects):
+            if slugs and links:
+                unread.append(projects)
             continue
         seen: set[tuple[int, int]] = set()
         if links:
@@ -218,20 +220,22 @@ def locate_unread(
             folder = P.join(projects, slug)
             path = P.join(folder, session_id + ".jsonl")
             if not is_folder(ctx, folder):
+                if links:  # it was there a moment ago
+                    unread.append(folder)
                 continue
             if links:
                 try:
                     there = fs.stat(folder)
                 except FsError:
+                    unread.append(folder)
                     continue
                 if (there.dev, there.ino) in seen:
                     continue
                 seen.add((there.dev, there.ino))
             try:
                 st = fs.lstat(path)
-            except FsError as e:
-                if e.code not in ("ENOENT", "ENOTDIR"):  # it could be seen a moment ago
-                    unread.append(folder)
+            except FsError:  # it was there a moment ago, so it may still be somewhere
+                unread.append(folder)
                 continue
             if st.type == FILE:
                 hits.append((slug, path, round(st.mtime * 1000)))

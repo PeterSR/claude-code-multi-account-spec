@@ -22,6 +22,7 @@ from claude_code_multi_account import (
     find_session,
     from_process,
     organizations_of,
+    UnreadPath,
     project_slug,
 )
 from claude_code_multi_account.context import Context
@@ -167,7 +168,7 @@ def test_closed_gone_and_looping_on_disk(tmp_path: Path) -> None:
             return error.code
         return None if found is None else (found.account.label, found.session.cwd, found.unread)
 
-    plain: tuple[str, str, list[str]] = ("default", "/w", [])
+    plain: tuple[str, str, list[UnreadPath]] = ("default", "/w", [])
     assert outcome() == plain
     # a link that is left of a deleted account does no harm
     work.symlink_to(home / "deleted")
@@ -175,7 +176,7 @@ def test_closed_gone_and_looping_on_disk(tmp_path: Path) -> None:
     # one into what is not there may be a drive
     work.unlink()
     work.symlink_to(home / "drive" / "work")
-    assert outcome() == ("default", "/w", [str(work)]) and outcome(work) == "ACCOUNT_UNAVAILABLE"
+    assert outcome() == ("default", "/w", [UnreadPath(str(work), "ACCOUNT_UNAVAILABLE")]) and outcome(work) == "ACCOUNT_UNAVAILABLE"
     work.unlink()
     work.symlink_to(work)
     assert outcome(work) == "ACCOUNT_UNAVAILABLE"
@@ -185,9 +186,9 @@ def test_closed_gone_and_looping_on_disk(tmp_path: Path) -> None:
     (work / ".claude.json").write_text("{}")
     other.chmod(0)
     try:
-        assert outcome() == ("default", "/w", [str(other)])
+        assert outcome() == ("default", "/w", [UnreadPath(str(other), "IO_ERROR")])
         assert outcome(work) == "ACCOUNT_UNAVAILABLE"
-        assert outcome(default) == ("default", "/w", [str(other)])
+        assert outcome(default) == ("default", "/w", [UnreadPath(str(other), "IO_ERROR")])
         with pytest.raises(MultiAccountError) as error:
             find_session(inp, f"work:{SESSION}")
         assert (error.value.code, error.value.path) == ("IO_ERROR", str(other))
@@ -247,7 +248,7 @@ def test_sessions_sent_to_what_is_not_looked_in() -> None:
         inp = _two_homes(**{"/h/.claude/settings.json": away})
         found = find_session(inp, SESSION, logins=logins)
         assert found is not None and found.account.name == "work"
-        assert (found.others, found.unread) == ([], ["/h/.claude/settings.json"])
+        assert (found.others, found.unread) == ([], [UnreadPath("/h/.claude/settings.json", "CONFIG_DIR_REDIRECTED")])
         with pytest.raises(MultiAccountError) as error:
             find_session(inp, SESSION, last_on="/h/.claude", logins=logins)
-        assert (error.value.code, error.value.path) == ("ACCOUNT_UNAVAILABLE", "/h/.claude/settings.json")
+        assert (error.value.code, error.value.path) == ("CONFIG_DIR_REDIRECTED", "/h/.claude/settings.json")

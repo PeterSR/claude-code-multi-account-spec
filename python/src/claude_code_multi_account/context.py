@@ -193,6 +193,11 @@ class Context:
             return "ok" if is_dir else "gone"
         return "unreadable" if state == "unreadable" else self.lost_state(directory)
 
+    def shown_state(self, entry: Entry) -> str:
+        """The state of an entry as it is reported. "dangling", a link or an alias file that leads nowhere, is what the
+        rules are about, and what is reported for it is `gone` or `unreadable`."""
+        return self.lost_state(entry.dir) if entry.state == "dangling" else entry.state
+
     def lost_state(self, path: str) -> str:
         """`presence` of a path that did not lead to a directory: `gone` or `unreadable`. Links are followed as far as
         they lead. A loop is not gone: nobody deleted anything."""

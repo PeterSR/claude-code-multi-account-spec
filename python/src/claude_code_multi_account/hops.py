@@ -25,13 +25,12 @@ from .handover import (
 )
 from .homes import names_of_home
 from .identity import identity
-from .loginid import login_of
 from .inputs import Inputs
 from .ioerr import io_errors
 from .jsonio import parse_json
 from .locate import Located, locate_in
-from .models import Ancestor, MovePlan, MoveResult, Resume, SessionLocation, SessionRef
-from .organizations import crossing
+from .models import Ancestor, MovePlan, MoveResult, SessionLocation, SessionRef
+from .organizations import crossing, logins_differ, resume_args
 from .osdirs import os_dirs
 from .references import valid_home_id
 from .sessions import status_for
@@ -126,17 +125,12 @@ def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[MovePlan, Sessi
     if holds == "prefix":
         can_replace(ctx, sv)
     ident = identity(inp, to)
-    from_login = login_of(source.owner.account_uuid, source.owner.organization_uuid) if source.owner is not None else None
-    to_login = login_of(ident.account_uuid, ident.organization_uuid) if ident is not None else None
-    differ: bool | str = "unknown" if from_login is None or to_login is None else from_login != to_login
-    to_org = ident.organization_uuid if ident is not None else None
-    crosses = crossing(ctx, entries[0].transcript, to_org, dst)[0]
-    args = ["--resume", r.session_id]
-    if differ is not False:
-        args.append("--allow-account-switch")
+    differ = logins_differ(source.owner, ident)
+    orgs = crossing(ctx, entries[0].transcript, source.config_dir, ctx.global_config_path(to), dst)
+    resume = resume_args(r.session_id, source.cwd, differ is not False)
     source_status = status_for(ctx, ctx.config_home(r.account), r.session_id)
     target_status = status_for(ctx, dst, r.session_id)
-    plan = MovePlan(source_status, target_status, holds, differ, crosses, Resume(source.cwd, args))
+    plan = MovePlan(source_status, target_status, holds, differ, orgs.crosses, orgs.reason, orgs.from_, orgs.to, resume)
     return plan, r, source, _representative(ctx, to), ident
 
 

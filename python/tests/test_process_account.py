@@ -10,11 +10,19 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from claude_code_multi_account import Inputs, account_of_process, from_process
+from claude_code_multi_account import (
+    EmptyProcessTable,
+    Inputs,
+    ProcessInfo,
+    ProcessTable,
+    account_of_process,
+    from_process,
+)
 from claude_code_multi_account.process import OsProcessTable, parse_proc_environ
 
 linux = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs /proc")
@@ -97,39 +105,107 @@ def test_account_of_a_running_process(start, tmp_path: Path) -> None:  # type: i
     inp = from_process({"HOME": str(home)})
     env = {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(work)}
 
+    def answer(pid: int, **options: bool) -> tuple[str | None, str | None, str | None]:
+        found = account_of_process(inp, pid, **options)
+        return None if found.account is None else found.account.name, found.session_id, found.reason
+
     child = start(env)
+    assert answer(child.pid) == ("work", None, None)
     found = account_of_process(inp, child.pid)
-    assert found is not None and (found.account.name, found.session_id, found.account.overridden_by) == ("work", None, [])
+    assert found.account is not None and (found.account.overridden_by, found.record, found.recorded_in) == ([], None, None)
     path = _record(inp, work, child.pid)
     found = account_of_process(inp, child.pid)
-    assert found is not None and (found.account.name, found.session_id) == ("work", SESSION)
+    assert found.record is not None and found.record["pid"] == child.pid
+    assert answer(child.pid) == ("work", SESSION, None)
     # one of an older process with the same number is no record
     _record(inp, work, child.pid, procStart="1")
-    found = account_of_process(inp, child.pid)
-    assert found is not None and found.session_id is None
+    assert answer(child.pid) == ("work", None, None)
     path.unlink()
     # the record and the environment do not agree
     _record(inp, default, child.pid)
-    assert account_of_process(inp, child.pid) is None
+    found = account_of_process(inp, child.pid)
+    assert (found.account, found.reason, found.session_id) == (None, "switched", SESSION)
+    assert found.recorded_in is not None and found.recorded_in.name == "default"
 
     plain = start({"HOME": str(home)})
-    found = account_of_process(inp, plain.pid)
-    assert found is not None and found.account.name == "default"
+    assert answer(plain.pid) == ("default", None, None)
 
     keyed = start({**env, "ANTHROPIC_API_KEY": "k", "CLAUDE_SECURESTORAGE_CONFIG_DIR": str(default)})
     found = account_of_process(inp, keyed.pid)
-    assert found is not None and found.account.overridden_by == ["ANTHROPIC_API_KEY", "CLAUDE_SECURESTORAGE_CONFIG_DIR"]
-    without = account_of_process(inp, keyed.pid, logins=False)
-    assert without is not None and without.account.login is None and without.account.overridden_by is None
+    assert found.account is not None
+    assert found.account.overridden_by == ["ANTHROPIC_API_KEY", "CLAUDE_SECURESTORAGE_CONFIG_DIR"]
+    without = account_of_process(inp, keyed.pid, logins=False).account
+    assert without is not None and without.login is None and without.overridden_by is None
 
     elsewhere = start({"HOME": str(tmp_path), "CLAUDE_CONFIG_DIR": str(work)})
-    assert account_of_process(inp, elsewhere.pid) is None
+    assert answer(elsewhere.pid) == (None, None, "other_environment")
     empty_home = start({"HOME": "", "CLAUDE_CONFIG_DIR": str(work)})
-    assert account_of_process(inp, empty_home.pid) is None
+    assert answer(empty_home.pid) == (None, None, "other_environment")
 
     child.kill()
     child.wait()
-    assert account_of_process(inp, child.pid) is None
+    assert answer(child.pid) == (None, None, "no_process")
+    assert account_of_process(replace(inp, processes=EmptyProcessTable()), plain.pid).reason == "unreadable"
+
+
+class _Reused:
+    """The real table, which finds another process under the number the second time."""
+
+    def __init__(self, table: ProcessTable) -> None:
+        self.table, self.looks = table, 0
+
+    def lookup(self, pid: int) -> ProcessInfo | None:
+        self.looks += 1
+        info = self.table.lookup(pid)
+        return replace(info, proc_start="1") if info is not None and self.looks > 1 else info
+
+
+@linux
+def test_the_number_was_given_to_another_process(start, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    home = tmp_path.resolve()
+    (home / ".claude").mkdir()
+    (home / ".claude.json").write_text("{}")
+    inp = from_process({"HOME": str(home)})
+    child = start({"HOME": str(home)})
+    found = account_of_process(replace(inp, processes=_Reused(inp.processes)), child.pid)
+    assert (found.account, found.record, found.reason) == (None, None, "no_process")
+
+
+class _Twice(dict[str, str]):
+    """An environment with one more entry for a name that it has, which `Popen` passes on as it is."""
+
+    def __init__(self, env: dict[str, str], name: str, value: str) -> None:
+        super().__init__(env)
+        self.more = (name, value)
+
+    def items(self):  # type: ignore[no-untyped-def]
+        return [*super().items(), self.more]
+
+
+@linux
+@pytest.mark.parametrize("same", [True, False])
+def test_a_variable_that_is_there_twice(same: bool, tmp_path: Path) -> None:
+    """A process can have a variable twice, and with two values nobody knows which one it goes by."""
+    home = tmp_path.resolve()
+    (home / ".claude").mkdir()
+    (home / ".claude.json").write_text("{}")
+    _config(home / ".claude-work")
+    inp = from_process({"HOME": str(home)})
+    work = str(home / ".claude-work")
+    env = _Twice({"HOME": str(home), "CLAUDE_CONFIG_DIR": work}, "CLAUDE_CONFIG_DIR", work if same else str(home))
+    # with `preexec_fn` it is `execve` that gets the list, and not `posix_spawn` that gets a mapping
+    child = subprocess.Popen(["/bin/sleep", "60"], env=env, preexec_fn=lambda: None)
+    try:
+        environ, deadline = Path(f"/proc/{child.pid}/environ"), time.monotonic() + 10
+        while not environ.read_bytes():
+            assert time.monotonic() < deadline
+            time.sleep(0.001)
+        assert environ.read_bytes().count(b"CLAUDE_CONFIG_DIR=") == 2
+        found = account_of_process(inp, child.pid)
+        assert (found.account is not None, found.reason) == ((True, None) if same else (False, "no_record"))
+    finally:
+        child.kill()
+        child.wait()
 
 
 def _in_root(root: str) -> Callable[[], None]:
@@ -166,12 +242,13 @@ def test_a_process_with_another_root(root: str, known: bool, tmp_path: Path) -> 
         table = OsProcessTable("linux")
         assert (table.environ(child.pid) is not None) == known
         # without the environment there is no record to go by, so there is no answer
-        assert (account_of_process(inp, child.pid) is not None) == known
+        assert account_of_process(inp, child.pid).reason == (None if known else "no_record")
     finally:
         child.kill()
         child.wait()
 
 
 @pytest.mark.parametrize("pid", [0, -1, True, "1"])
-def test_no_pid_is_no_account(pid: object, tmp_path: Path) -> None:
-    assert account_of_process(from_process({"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}), pid) is None  # type: ignore[arg-type]
+def test_no_pid_is_no_process(pid: object, tmp_path: Path) -> None:
+    found = account_of_process(from_process({"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}), pid)  # type: ignore[arg-type]
+    assert (found.account, found.reason) == (None, "no_process")

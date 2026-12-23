@@ -78,7 +78,7 @@ def test_example(name: str, machine: str, tmp_path: Path) -> None:
 
     env = {"HOME": str(home), "PATH": str(binaries), "PYTHONPATH": str(PYTHON / "src"), "PYTHONUNBUFFERED": "1"}
     env |= {key: fill(value) for key, value in WANT["env"].get(machine, {}).items()}
-    run = subprocess.run([sys.executable, "-c", RUNNER, str(code)], cwd=project, env=env, input=json.dumps(WANT["stdin"]), capture_output=True, text=True)
+    run = subprocess.run([sys.executable, "-c", RUNNER, str(code)], cwd=project, env=env, input=fill(json.dumps(WANT["stdin"])), capture_output=True, text=True)
     expected = WANT["examples"][name][machine]
     if isinstance(expected, str):
         assert (run.returncode, run.stderr) == (1, expected + "\n")

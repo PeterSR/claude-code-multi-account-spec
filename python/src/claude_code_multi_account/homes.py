@@ -76,7 +76,7 @@ def by_name(ctx: Context, name: str, bind_path: str | None = None) -> Entry:
     if e.state == "conflict":
         raise _failure(E.ALIAS_CONFLICT, path, f"{name!r} is both an alias and another entry in the home directory")
     if e.state != "ok":
-        raise _failure(E.ACCOUNT_UNAVAILABLE, path, f"account {name!r} is {e.state}")
+        raise _failure(E.ACCOUNT_UNAVAILABLE, path, f"account {name!r} is {ctx.shown_state(e)}: {path}")
     return e
 
 
@@ -89,14 +89,14 @@ def by_home(ctx: Context, home: str, bind_path: str | None = None) -> Entry:
         if e.home != home:
             continue
         if e.state != "ok":
-            raise _failure(E.ACCOUNT_UNAVAILABLE, e.dir, f"home {home} is {e.state}")
+            raise _failure(E.ACCOUNT_UNAVAILABLE, e.dir, f"home {home} is {ctx.shown_state(e)}: {e.dir}")
         return e.representative or e
     directory = ctx.P.join(ctx.homes_dir, home)
     state, is_dir = ctx.entry_state(directory)
     if state == "ok" and is_dir:
         return ctx.extra(home, directory)
     if state == "unreadable" or (state == "dangling" and ctx.is_link(directory)):
-        raise _failure(E.ACCOUNT_UNAVAILABLE, directory, f"home {home} is {state}")
+        raise _failure(E.ACCOUNT_UNAVAILABLE, directory, f"home {home} is {ctx.presence(directory)}: {directory}")
     ctx.require_listed(ctx.account_dirs())
     raise _failure(E.ACCOUNT_NOT_FOUND, bind_path or directory, f"home {home} not found")
 
@@ -250,7 +250,7 @@ def homes(inp: Inputs) -> list[Home]:
         if e.state == "ok":
             login = config_login(ctx.read_json(ctx.global_config_path(e.name)))
             expected = expected_login(ctx, e)
-        return Home(e.home, e.kind, e.name, e.dir, e.aliases, login, expected, e.state)
+        return Home(e.home, e.kind, e.name, e.dir, e.aliases, login, expected, ctx.shown_state(e))
 
     named = [describe(e) for e in ctx.all_entries() if e.is_primary and ctx.counts(e)]
     return named + [describe(e) for e in unnamed_homes(ctx)]

@@ -201,7 +201,7 @@ def _detect(ctx: Context) -> tuple[Detected, bool]:
     def add_unavailable(e: Entry, kind: str) -> None:
         nonlocal seen
         name = e.name or None
-        state = ctx.lost_state(e.dir) if e.state == "dangling" else e.state
+        state = ctx.shown_state(e)
         unavailable.append(
             UnavailableAccount(name, e.home, kind, e.dir, state, ctx.key(e.dir), label_of(ctx, name, e.dir))
         )

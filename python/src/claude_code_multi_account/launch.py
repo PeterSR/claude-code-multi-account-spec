@@ -70,7 +70,7 @@ def launch_env(inp: Inputs, options: ResolveOptions | None = None) -> LaunchResu
         for e in ctx.entries():
             if e.state != "ok":
                 path = ctx.config_home(e.name) if e.name == "default" else ctx.entry_path(e.name)
-                warnings.append(SpecWarning(E.ACCOUNT_UNAVAILABLE, path))
+                warnings.append(SpecWarning(E.ACCOUNT_UNAVAILABLE, path, state=ctx.shown_state(e)))
     if ctx.hook_dropped:
         for key in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_MULTI_ACCOUNT", "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE"):
             if key not in set_ and key not in unset:
