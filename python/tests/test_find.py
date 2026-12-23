@@ -18,6 +18,7 @@ from claude_code_multi_account import (
     Inputs,
     MemoryFs,
     MultiAccountError,
+    account_at,
     find_session,
     from_process,
     organizations_of,
@@ -107,6 +108,33 @@ def test_an_organization_that_cannot_be_read_is_never_false() -> None:
     digits = "1" * 5000
     assert _crosses(same, '{"type":"credential_org","n":%s,"organizationUuid":"%s"}\n' % (digits, OTHER)) is True
     assert _crosses(same, '{"type":"credential_org","organizationUuid":"\\ud800"}\n') == "unknown"
+
+
+@pytest.mark.parametrize(
+    "target, state",
+    [
+        ("/data/old", "gone"),
+        ("../../data/old", "gone"),
+        # `link` leads to a drive that is away: the system would look for `/mnt/usb/old`, not `/data/old`
+        ("/data/link/../old", "unreadable"),
+        ("../../data/link/../old", "unreadable"),
+        ("/data/through", "unreadable"),
+    ],
+)
+def test_two_dots_after_a_link_say_nothing_about_gone(target: str, state: str) -> None:
+    fs = MemoryFs(
+        {
+            "/h/.claude": {"type": "dir"},
+            "/data/link": {"type": "symlink", "target": "/mnt/usb/x"},
+            "/data/through": {"type": "symlink", "target": "link/../old"},
+            "/h/.claude-work": {"type": "symlink", "target": target},
+        },
+        platform="linux",
+        case_insensitive=False,
+        now=NOW,
+    )
+    inp = Inputs(env={}, cwd=None, home="/h", platform="linux", fs=fs, reserved=())
+    assert account_at(inp, "/h/.claude-work", logins=False).state == state
 
 
 def test_the_transcript_is_read_again(tmp_path: Path) -> None:

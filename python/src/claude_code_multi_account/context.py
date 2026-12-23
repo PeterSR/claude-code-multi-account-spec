@@ -205,7 +205,7 @@ class Context:
             return "unreadable" if there.type == DIR else "gone"  # a directory has just come back
         at = self.key(path)
         holder = self.P.parent(at)
-        if holder is None or self._holds_drives(holder):
+        if holder is None or self._holds_drives(holder) or self._folded_a_name(path):
             return "unreadable"
         try:
             self.fs.lstat(at)
@@ -219,6 +219,36 @@ class Context:
         except FsError:
             return "unreadable"
         return "gone"
+
+    def _folded_a_name(self, path: str) -> bool:
+        """Whether `..` comes after a name in the target of a link on the way of a path. The key takes such a pair away as
+        text, and when the name is a link to what is not there now, that gives another place than the system would. One
+        in the path as given is text for every part of the library."""
+
+        def folds(text: str) -> bool:
+            names = [n for n in self.P.split(text)[1] if n != "."]
+            return ".." in names[next((i for i, n in enumerate(names) if n != ".."), len(names)) :]
+
+        current = self.P.normalize(path)
+        for _ in range(_MAX_LINKS):
+            root, names = self.P.split(current)
+            at = root or ""
+            for i, name in enumerate(names):
+                at = self.P.join(at, name)
+                try:
+                    if self.fs.lstat(at).type not in LINK_TYPES:
+                        continue
+                    target = self.fs.readlink(at)
+                except FsError:
+                    return False
+                if folds(target):
+                    return True
+                base = target if self.P.is_abs(target) else self.P.join(self.P.dirname(at), target)
+                current = self.P.join(base, *names[i + 1 :])
+                break
+            else:
+                return False
+        return False
 
     def _holds_drives(self, directory: str) -> bool:
         """Whether drives are mounted right in a directory. Their mount points can be removed with them."""
