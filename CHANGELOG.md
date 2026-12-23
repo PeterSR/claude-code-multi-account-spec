@@ -10,13 +10,16 @@ nothing to set up. Names are those of TypeScript. [PARITY.md](PARITY.md) has the
 **Change your code if it compares `state` with `missing` or `dangling`.**
 
 - **Breaking, A2:** `state` of `accountAt` and `accountOfFile` is `gone` or `unreadable` where it was `missing`. Pass over an account that
-  is `gone`, and stop at one that is `unreadable`: it can be on a drive that is not mounted
+  is `gone`, and stop at one that is `unreadable`: it can be on a drive that is not mounted. A directory that is missing right where drives
+  are mounted, such as in `/mnt`, is always `unreadable`
   ([Gone, or not to be read now](docs/REFERENCE.md#gone-or-not-to-be-read-now)).
 - **Breaking, A2:** `state` in `unavailable` of `detect` is one of the same two where it was `dangling`. `list` and `homes` still say
   `dangling`.
-- **Breaking, B8:** `crossesOrg` of `planMove` is `"unknown"` and not `false` when the last owner in the transcript has no organization, or an id
-  is empty.
-- **New, B4:** `findSession` says where a session is and which account goes on with it
+- **Breaking, B8:** `crossesOrg` of `planMove` is `"unknown"` in more cases, where it was `false` or `true`. An organization id that does not fit the
+  grammar for ids, such as an empty one or one with a `_`, is not known, in the transcript and in the login. The same goes for a line in the
+  transcript about an organization that does not say which, and for one at the end that is not finished with a newline. It is still `true` when
+  a known one differs.
+- **New, B4:** `findSession` says where a session is, which account goes on with it, and in which directory
   ([Finding a session to go on with](docs/REFERENCE.md#finding-a-session-to-go-on-with)).
 - **New, B8:** `organizationsOf` says whether a conversation would reach another organization, and has the names to ask with
   ([The organizations of a conversation](docs/REFERENCE.md#the-organizations-of-a-conversation)).
