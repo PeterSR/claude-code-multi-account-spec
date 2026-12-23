@@ -2,6 +2,28 @@
 
 Ids such as A2 and B1 are sections of the [reference](docs/REFERENCE.md). In entries before v0.5.0 they mean the section of that time.
 
+**v0.6.0 (draft)**
+
+Four questions that every program about sessions had to answer with code of its own. Each works on a machine with only `~/.claude`, with
+nothing to set up. Names are those of TypeScript. [PARITY.md](PARITY.md) has the others.
+
+**Change your code if it compares `state` with `missing` or `dangling`.**
+
+- **Breaking, A2:** `state` of `accountAt` and `accountOfFile` is `gone` or `unreadable` where it was `missing`. Pass over an account that
+  is `gone`, and stop at one that is `unreadable`: it can be on a drive that is not mounted
+  ([Gone, or not to be read now](docs/REFERENCE.md#gone-or-not-to-be-read-now)).
+- **Breaking, A2:** `state` in `unavailable` of `detect` is one of the same two where it was `dangling`. `list` and `homes` still say
+  `dangling`.
+- **Breaking, B8:** `crossesOrg` of `planMove` is `"unknown"` and not `false` when the last owner in the transcript has no organization, or an id
+  is empty.
+- **New, B4:** `findSession` says where a session is and which account goes on with it
+  ([Finding a session to go on with](docs/REFERENCE.md#finding-a-session-to-go-on-with)).
+- **New, B8:** `organizationsOf` says whether a conversation would reach another organization, and has the names to ask with
+  ([The organizations of a conversation](docs/REFERENCE.md#the-organizations-of-a-conversation)).
+- **New, B3:** `accountOfProcess` says on which account a running Claude Code works, or `null` when that cannot be told
+  ([The account of a process](docs/REFERENCE.md#the-account-of-a-process)).
+- **New, [SPEC.md, 2](SPEC.md#what-cannot-be-read-is-not-missing):** when a stored directory counts as deleted.
+
 **v0.5.1 (draft)**
 
 **Change your code if you copied the recipe "React to a limit".** In a session that was started with `CLAUDE_SECURESTORAGE_CONFIG_DIR` in

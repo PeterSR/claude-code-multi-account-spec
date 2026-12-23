@@ -21,6 +21,7 @@ Names below record the current library APIs; the libraries must match this table
 | options `{trustRepoMarkers, ignoreHookEnv, ceilingDirs}` | `ResolveOptions` | `ResolveOptions` | `ResolveOptions` |
 | filesystem seam (FORMAT.md 3.3) | `FS` interface | `Fs` interface | `Fs` protocol |
 | process table seam (B3) | `ProcessTable` interface | `ProcessTable` interface | `ProcessTable` protocol |
+| environment of a process, optional (B3) | `ProcessEnvironment` interface | optional `environ` of `ProcessTable` | optional `environ` of `ProcessTable` |
 | clock seam | `Clock` interface | `Clock` interface | `Clock` protocol |
 | real-process convenience wrapper (never used by the core). Must fill `callerPidDomain` and the process table with Claude Code's `pidDomain` and `procStart`/`procStartFt` formulas (B3), `canCreateSymlinks` by probing, and `userName` from the OS user database | `FromProcess()` | `fromProcess()` | `from_process()` |
 | id of a new managed home (tests set it; else random) | `Inputs.HomeID` | `Inputs.homeId` | `Inputs.home_id` |
@@ -38,6 +39,7 @@ Names below record the current library APIs; the libraries must match this table
 | the accounts on this machine and the current one (`logins: false` leaves out the logins) | `detect` | A2 | `Detect(in, DetectOptions{NoLogins})` returns `*Detected` | `detect(in, {logins})` | `detect(inp, logins=True)` |
 | the account of a directory (`logins: false` leaves out the login) | `account_at` | A2 | `AccountAt(in, dir, DetectOptions{NoLogins})` returns `*DetectedAccount` | `accountAt(in, dir, {logins})` | `account_at(inp, dir, logins=True)` |
 | the account that a transcript belongs to, or null (`detected` is an earlier result of `detect`; case arg `detected: true` makes one first) | `account_of_file` | A2 | `AccountOfFile(in, path, AccountOfFileOptions{Detected, NoLogins})` returns `*DetectedAccount`, nil for none | `accountOfFile(in, path, {logins, detected})` returns `Promise` of the account or null | `account_of_file(inp, path, logins=True, detected=None)` |
+| the account that a running Claude Code works on, or null | `account_of_process` | B3 | `AccountOfProcess(in, pid, DetectOptions{NoLogins})` returns `*ProcessAccount` | `accountOfProcess(in, pid, {logins})` | `account_of_process(inp, pid, logins=True)` |
 | how to start Claude Code here | `launch_env` | B1 | `LaunchEnv(in, opts)` returns `*LaunchResult` | `launchEnv(in, opts)` | `launch_env(inp, opts)` |
 | the environment with a change made (pure; case result `{env}`) | `apply_env` | B1 | `ApplyEnv(platform, env, EnvDelta)` takes the `[]string` of `os.Environ()` and returns the one for `exec.Cmd.Env` | `applyEnv(env, change, platform?)` | `apply_env(env, change, platform=None)` |
 | what to store data about a config directory under (case result `{key}`) | `config_dir_key` | A2 | `ConfigDirKey(in, dir)` | `configDirKey(in, dir)` | `config_dir_key(inp, dir)` |
@@ -83,8 +85,10 @@ Names below record the current library APIs; the libraries must match this table
 | parse a session reference `<account>:<id>` (pure; result `{account, sessionId}`; error `INVALID_SESSION_REF`) | `parse_session_ref` | A6 | `ParseSessionRef(s)` returns `SessionRef{Account, SessionID}` | `parseSessionRef(s)` returns `SessionRef` | `parse_session_ref(s)` returns `SessionRef(account, session_id)` |
 | format a session reference (pure; case result `{ref}`) | `format_session_ref` | A6 | `FormatSessionRef(account, sessionID)` | `formatSessionRef(account, sessionId)` | `format_session_ref(account, session_id)` |
 | find a session in every account, or in the given ones (`scan: false` leaves the transcripts closed; case result `{entries}`; the libraries return the list) | `locate_session` | B4 | `LocateSession(in, id, references...)`, `LocateSessionWith(in, id, LocateOptions{References, Accounts, NoScan})` return `[]SessionLocation`; no account given is all | `locateSession(in, id, accounts?, {scan})` returns `SessionLocation[]` | `locate_session(inp, id, accounts=None, scan=True)` returns `list[SessionLocation]` |
+| where a session is and which account goes on with it, or null (`lastOn` is the stored `configDir`) | `find_session` | B4 | `FindSession(in, id, FindSessionOptions{LastOn, NoLogins})` returns `*FoundSession` | `findSession(in, id, {lastOn, logins})` | `find_session(inp, id, last_on=None, logins=True)` |
 | sessions of a project in every account (case result `{sessions}`; the libraries return the list) | `sessions_for_all` | B4 | `SessionsForAll(in, cwd)` returns `[]AccountSession` | `sessionsForAll(in, cwd)` returns `AccountSession[]` | `sessions_for_all(in, cwd)` returns `list[AccountSession]` |
 | the sessions of every project in every account (result `{sessions, unread}`) | `all_sessions` | B4 | `AllSessions(in)` returns `*AllSessionsResult{Sessions []AccountSession, Unread []string}` | `allSessions(in)` | `all_sessions(inp)` |
+| whether a conversation would reach another organization (the account is a reference or an account object) | `organizations_of` | B8 | `OrganizationsOf(in, session, ref)`, `OrganizationsFor(in, session, account)` return `*Organizations` | `organizationsOf(in, session, account)` | `organizations_of(inp, session, account)` |
 | plan a hop of a session to another account (case result: the plan; read only) | `plan_move` | B8 | `PlanMove(in, ref, to)` returns `*MovePlan` (`LoginsDiffer` and `CrossesOrg` are `Tri`, marshalled as `true`, `false` or `"unknown"`) | `planMove(in, ref, to)` returns `MovePlan` | `plan_move(inp, ref, to)` returns `MovePlan` |
 | hop a session: handover with fast-forward, then write a hop record (case result `{hop, copied, skipped, resume}`, and `kept` when not empty) | `move_session` | B8 | `MoveSession(in, ref, to, MoveOptions{Force})` returns `*MoveResult` | `moveSession(in, ref, to, {force})` returns `MoveResult` | `move_session(inp, ref, to, force=False)` returns `MoveResult` |
 | hop records that start or end at a session, each with `file` (case result `{hops}`; the libraries return the list of records as written) | `hops_of` | B8 | `HopsOf(in, ref)` returns `[]map[string]any` | `hopsOf(in, ref)` returns `StoredHop[]` | `hops_of(inp, ref)` returns `list[dict]` |
@@ -142,6 +146,9 @@ Since spec v0.5: `detect`, `account_at`, `launch_env`, `apply_env` and `config_d
 `null`; the operations on the data of one account take `detect` or `at`; `CONFIG_DIR_REDIRECTED` has a `target`; `select_accounts` returns
 the accounts of `detect`. In Go the type `LaunchEnv` is now `EnvDelta`, and `Inputs.Cwd` is empty when
 the working directory is gone.
+Since spec v0.6: `find_session`, `organizations_of` and `account_of_process` are new suite ops; `state` of `account_at`, `account_of_file` and
+`unavailable` of `detect` is `gone` or `unreadable` in place of `missing` and `dangling`; process table entries may carry `env`. **Go has this;
+TypeScript and Python do not yet**, so their columns for the three ops say what the names will be.
 
 ## Rules
 
