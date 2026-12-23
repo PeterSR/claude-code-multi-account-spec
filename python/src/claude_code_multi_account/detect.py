@@ -201,8 +201,9 @@ def _detect(ctx: Context) -> tuple[Detected, bool]:
     def add_unavailable(e: Entry, kind: str) -> None:
         nonlocal seen
         name = e.name or None
+        state = ctx.lost_state(e.dir) if e.state == "dangling" else e.state
         unavailable.append(
-            UnavailableAccount(name, e.home, kind, e.dir, e.state, ctx.key(e.dir), label_of(ctx, name, e.dir))
+            UnavailableAccount(name, e.home, kind, e.dir, state, ctx.key(e.dir), label_of(ctx, name, e.dir))
         )
         seen = seen or e.name != "default" or ctx.is_there(e.dir)
 
@@ -393,10 +394,7 @@ def account_at(inp: Inputs, directory: str | os.PathLike[str], logins: bool = Tr
 
 def stated(ctx: Context, found: DetectedAccount) -> DetectedAccount:
     """With the state of its directory."""
-    state, is_dir = ctx.entry_state(found.config_dir)
-    if state != "unreadable":
-        state = "ok" if state == "ok" and is_dir else "missing"
-    return replace(found, state=state)
+    return replace(found, state=ctx.presence(found.config_dir))
 
 
 def account_in(ctx: Context, path: str, found: Detected) -> DetectedAccount:

@@ -32,7 +32,11 @@ class ProcessInfo:
 
 
 class ProcessTable(Protocol):
-    """Process table seam (B3): look up a pid, or None when no such process exists."""
+    """Process table seam (B3): look up a pid, or None when no such process exists.
+
+    For `account_of_process` a table may also have `environ(pid) -> Mapping[str, str] | None`: the environment that a
+    process was started with, None when it cannot be read, also when the process sees other files than the caller.
+    """
 
     def lookup(self, pid: int) -> ProcessInfo | None: ...
 

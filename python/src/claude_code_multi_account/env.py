@@ -114,8 +114,11 @@ def still_overridden_by(ctx: Context, config_dir: str | None) -> list[str]:
 def login_may_be_replaced(ctx: Context, config_dir: str) -> bool:
     """Whether an account that is started with its `launch_env` may use something else than the login in
     `config_dir`: something overrides it, or `settings.json` is there and cannot be read, so that nobody can tell."""
-    if still_overridden_by(ctx, config_dir):
-        return True
+    return bool(still_overridden_by(ctx, config_dir)) or settings_closed(ctx, config_dir)
+
+
+def settings_closed(ctx: Context, config_dir: str) -> bool:
+    """Whether the `settings.json` of a config home is there, or may be, and cannot be read."""
     path = ctx.P.join(config_dir, "settings.json")
     if ctx.read_regular(path) is not None:
         return False
@@ -124,6 +127,17 @@ def login_may_be_replaced(ctx: Context, config_dir: str) -> bool:
     except FsError as e:
         return e.code not in ("ENOENT", "ENOTDIR")
     return True
+
+
+def process_overridden_by(ctx: Context, config_dir: str) -> list[str]:
+    """What replaces the login in `config_dir` for a process that runs there with the environment of `ctx` as it is.
+    Other than after a start with `launch_env`, the credentials can be those that `CLAUDE_SECURESTORAGE_CONFIG_DIR`
+    names."""
+    moved, said = settings_move_credentials(ctx, config_dir)
+    if not said and MOVES_CREDENTIALS in ctx.env:
+        to = ctx.env[MOVES_CREDENTIALS] or ctx.config_home("default")
+        moved = not ctx.P.is_abs(to) or ctx.key(to) != ctx.key(config_dir)
+    return [k for k in overridden_by(ctx, config_dir) if k != MOVES_CREDENTIALS or moved]
 
 
 @io_errors

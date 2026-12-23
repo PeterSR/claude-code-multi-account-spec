@@ -21,11 +21,12 @@ import claude_code_multi_account as cc
 claude = cc.detect(cc.from_process())  # CLAUDE_NOT_FOUND: Claude Code has not been used here
 for account in claude.accounts:
     print(account.label, account.config_dir)
-for gone in claude.unavailable:
-    print(gone.label, "cannot be read:", gone.state)
+for other in claude.unavailable:
+    print(other.label, "is", other.state)
 ```
 
-Show `label` to people. `unavailable` has accounts that are there but cannot be read, such as one on a drive that is not mounted.
+Show `label` to people. `unavailable` has the others: `unreadable`, such as one on a drive that is not mounted, `gone`, a link that
+is left of a deleted account, or `conflict`.
 `complete` is false when something may be missing. Show both, or the user looks for sessions that you left out.
 
 ### Start Claude Code
@@ -89,7 +90,10 @@ for a directory without a name.
 | Get an account back from a path that you stored | `account_at` |
 | Know which account a transcript belongs to | `account_of_file` |
 | List sessions | `all_sessions`, `sessions_for_all` |
-| Find one session by its id | `locate_session` |
+| Find a session by its id, and go on with it | `find_session` |
+| See every copy of a session, with who had it | `locate_session` |
+| Know whether another organization would get to read it | `organizations_of` |
+| Know which account a running Claude Code works on | `account_of_process` |
 | See how much is used | `usage` |
 | Remember a limit, and pick another account | `mark_limited`, `next_from` |
 | Go on with a session on another account | `plan_move`, `move_session` |
@@ -150,7 +154,42 @@ if stored:
     print(account.label, account.state, account.config_dir)  # start it with account.launch_env
 ```
 
-`state` is `missing` when the directory is not there now. That is no reason to delete what you stored: a drive may not be mounted.
+`state` is `ok`, `gone` or `unreadable`. `gone` is normal for `default` and for an account that has not been used yet. Else the
+directory was deleted, so pass over it. `unreadable` means that nobody can tell now, for example because a drive is not mounted:
+stop, and keep what you stored.
+
+### Go on with a session
+
+`find_session` looks in every account. Give it the `config_dir` that the session last ran on as `last_on` when you stored it.
+
+<!-- example: resume -->
+```python
+session_id = "4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10"
+found = cc.find_session(inp, session_id)  # ACCOUNT_UNAVAILABLE: what it last ran on cannot be read now, take no other
+if found is None:
+    print("no account has it")
+else:
+    print(found.account.label, len(found.others))
+    cwd = found.session.cwd  # Claude Code finds the session only from there
+    if cwd is None:
+        print("nobody knows in which directory it ran")
+    elif not os.path.isdir(cwd):
+        print("its directory is not there any more:", cwd)
+    else:
+        env = cc.apply_env(os.environ, found.account.launch_env)
+        subprocess.run(["claude", "--resume", session_id], cwd=cwd, env=env)
+```
+
+When `found.session.status` is `live`, the session is running already. Ask before you start it a second time.
+
+To go on with it on another account, ask the user first unless `cc.organizations_of(inp, found.session, account).crosses is False`:
+the admins of the other organization can read it then. Test with `is not False`, since `"unknown"` is true in an `if`. `from_` and
+`to` have the names to ask with. Then [move it there](#go-on-with-a-session-on-another-account), since that account does not have
+it yet. That needs an account with a `name`. For one without, there is no move.
+
+`cc.account_of_process(inp, pid)` says on which account a running Claude Code works. It is None when that cannot be told. On macOS
+and Windows it can be wrong after a link was changed
+([What is not seen](https://github.com/PeterSR/claude-code-multi-account-spec/blob/main/docs/REFERENCE.md#what-is-not-seen)).
 
 ### Put files of your own in every account
 

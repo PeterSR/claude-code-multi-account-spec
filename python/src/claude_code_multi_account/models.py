@@ -217,8 +217,9 @@ class DetectedAccount:
     login: Login | None  # who is signed in there; two accounts can have the same one
     launch_env: LaunchEnv
     key: str
-    # about the directory: "ok", "unreadable", or "missing" when nothing is there, or a file, or a link that leads
-    # nowhere. Missing is normal for `default` and a new account. Only `account_at` gives it
+    # about the directory: "ok", "gone" or "unreadable". "gone": it was seen that nothing is there, or that it is no
+    # directory; that is normal for `default` and a new account. "unreadable": nobody can tell now, for example because a
+    # drive is not mounted: do not take another account in its place. Only `account_at` and `account_of_file` give it
     state: str | None = None
     label: str = ""
     projects_dir: str = ""
@@ -228,9 +229,9 @@ class DetectedAccount:
 
 @dataclass(frozen=True)
 class UnavailableAccount:
-    """A directory or link that is there and cannot be looked into, for example because its drive is not mounted.
-    `state` is `dangling`, `unreadable` or `conflict`. A program that deletes data about accounts it no longer
-    finds has to keep that of these."""
+    """A directory or link that is there and cannot be looked into. `state` is `gone` (a link to a deleted directory),
+    `unreadable` (such as one on a drive that is not mounted) or `conflict`. A program that deletes data about accounts
+    it no longer finds has to keep that of these."""
 
     name: str | None
     home: str | None
@@ -423,6 +424,63 @@ class SessionLocation:
     status: str  # "live" | "unknown" | "dead" | "none"
     owner: SessionOwner | None
     orgs_seen: list[str] | None  # None when the transcript was not read (`scan=False`), as `cwd` and `owner` are
+
+
+@dataclass(frozen=True)
+class SessionCopy:
+    """B4: a session in one account. `account` is as `detect` describes it, so its `launch_env` starts Claude Code
+    there. `session` is the newest transcript there; its `owner` and `orgs_seen` are None, which means not read."""
+
+    account: DetectedAccount
+    session: SessionLocation
+
+
+@dataclass(frozen=True)
+class FoundSession:
+    """B4: the result of `find_session`: the account to go on with, and the rest.
+
+    `session.cwd` is where `claude --resume` has to run, None when the transcript names no such directory or cannot be
+    read. `others` are the other accounts with a copy, in the order in which they would be taken; their `cwd` is None,
+    which means not read. `unread` are the paths that may hold a copy and cannot be read now, sorted.
+    """
+
+    account: DetectedAccount
+    session: SessionLocation
+    others: list[SessionCopy]
+    unread: list[str]
+
+
+@dataclass(frozen=True)
+class ProcessAccount:
+    """B3: the account that a running Claude Code works on. `session_id` is what the process last recorded, None when
+    it has no record. Only with a record is it certain that the process is a Claude Code."""
+
+    account: DetectedAccount
+    session_id: str | None
+
+
+@dataclass(frozen=True)
+class Organization:
+    """B8: one side of `Organizations`. `name` is what a login on this machine calls it, None when none does: show
+    `uuid` then."""
+
+    uuid: str
+    name: str | None
+
+
+@dataclass(frozen=True)
+class Organizations:
+    """B8: whether a conversation would reach another organization.
+
+    `crosses` is True, False or "unknown". Unless it is False, ask the user before the account goes on with the
+    conversation or reads it: the admins of that organization can read it then. Test with `is not False`: "unknown" is
+    truthy. `from_` is an organization that has the conversation, one that differs when `crosses` is True, None when the
+    transcript names none. `to` is where the account sends it, None when nobody knows.
+    """
+
+    crosses: bool | str
+    from_: Organization | None
+    to: Organization | None
 
 
 @dataclass(frozen=True)

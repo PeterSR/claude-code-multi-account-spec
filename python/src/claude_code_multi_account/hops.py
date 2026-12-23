@@ -7,10 +7,8 @@ import re
 from typing import Any
 
 from . import errors as E
-from .authvars import redirect_warnings
 from .statedir import mkdir_state
 from .context import Context, Entry
-from .env import login_may_be_replaced
 from .errors import MultiAccountError
 from .fs import FsError
 from .handover import (
@@ -31,8 +29,9 @@ from .loginid import login_of
 from .inputs import Inputs
 from .ioerr import io_errors
 from .jsonio import parse_json
-from .locate import locate_in
+from .locate import Located, locate_in
 from .models import Ancestor, MovePlan, MoveResult, Resume, SessionLocation, SessionRef
+from .organizations import crossing
 from .osdirs import os_dirs
 from .references import valid_home_id
 from .sessions import status_for
@@ -59,7 +58,7 @@ def _home_of_session(ctx: Context, r: SessionRef, move: bool) -> SessionRef:
             entries = locate_in(ctx, r.session_id, only=e.name)
             if entries:
                 holding.append(e)
-            have += [location.transcript_path for location, _ in entries]
+            have += [x.loc.transcript_path for x in entries]
         if len(holding) > 1:
             names = ", ".join(e.name for e in holding)
             raise MultiAccountError(E.REFERENCE_AMBIGUOUS, f"session {r.session_id!r} is in several homes of {r.account}: {names}")
@@ -119,7 +118,7 @@ def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[MovePlan, Sessi
     source_blocked(ctx, r.session_id, r.account, sv.src.root, looks, to, sv.dst.root)
     if not entries:
         raise session_not_found(r.session_id, r.account)
-    source = entries[0][0]
+    source = entries[0].loc
     dst = ctx.config_home(to)
     if unpaired(sv, r.session_id) is None:  # else that comes first, and `target_holds` says it
         target_blocked(ctx, r.session_id, to, sv)
@@ -130,15 +129,8 @@ def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[MovePlan, Sessi
     from_login = login_of(source.owner.account_uuid, source.owner.organization_uuid) if source.owner is not None else None
     to_login = login_of(ident.account_uuid, ident.organization_uuid) if ident is not None else None
     differ: bool | str = "unknown" if from_login is None or to_login is None else from_login != to_login
-    orgs = list(source.orgs_seen or [])
-    if source.owner is not None and source.owner.organization_uuid is not None:
-        orgs.append(source.owner.organization_uuid)
     to_org = ident.organization_uuid if ident is not None else None
-    crosses: bool | str = "unknown" if to_org is None or not orgs else any(o != to_org for o in orgs)
-    # the content goes to the organization of whatever replaces the login, which nobody knows;
-    # settings that send the sessions elsewhere take the credentials from there
-    if crosses is False and (login_may_be_replaced(ctx, dst) or redirect_warnings(ctx, dst)):
-        crosses = "unknown"
+    crosses = crossing(ctx, entries[0].transcript, to_org, dst)[0]
     args = ["--resume", r.session_id]
     if differ is not False:
         args.append("--allow-account-switch")
@@ -280,9 +272,9 @@ def ancestors(inp: Inputs, ref: str) -> list[Ancestor]:
     hops_into: dict[tuple[str, str], list[tuple[str, tuple[str, str]]]] = {}
     for h in _all_hops(ctx, inp):
         hops_into.setdefault(_end_of(ctx, h, "to"), []).append((h["file"], _end_of(ctx, h, "from")))
-    cache: dict[tuple[str, str], list[tuple[SessionLocation, list[object] | None]]] = {}
+    cache: dict[tuple[str, str], list[Located]] = {}
 
-    def lookup(key: tuple[str, str]) -> list[tuple[SessionLocation, list[object] | None]]:
+    def lookup(key: tuple[str, str]) -> list[Located]:
         if key not in cache:
             ok = SESSION_ID_RE.fullmatch(key[1]) is not None
             cache[key] = locate_in(ctx, key[1], only=key[0]) if ok else []
@@ -290,7 +282,7 @@ def ancestors(inp: Inputs, ref: str) -> list[Ancestor]:
 
     def derived_parent(key: tuple[str, str]) -> tuple[str, str | None] | None:
         entries = lookup(key)
-        for item in (entries[0][1] if entries else None) or []:
+        for item in (entries[0].transcript.derived if entries else None) or []:
             if not isinstance(item, dict):
                 continue
             sid = item.get("id")

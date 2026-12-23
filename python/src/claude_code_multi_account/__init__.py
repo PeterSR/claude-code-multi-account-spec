@@ -8,6 +8,8 @@ A program that has to work with one account and with several needs `from_process
 - start it on an account that the user has chosen: the `launch_env` of the account that `select_accounts` gives for its
   name. Not `env`, which takes any name, so that a mistyped one starts Claude Code signed out in a new directory;
 - find the sessions of a project in every account: `sessions_for_all`. All sessions: `all_sessions`;
+- go on with a session that has an id: `find_session`. Before it goes to another account: `organizations_of`;
+- tell which account a running Claude Code works on: `account_of_process`;
 - tell which account a transcript belongs to, for a program with an index of its own: `account_of_file`.
 
 Show an account by its `label`, and check its `overridden_by` before saying that its login is used.
@@ -60,6 +62,7 @@ from .discover import list_accounts, select_accounts
 from .env import credential_locations, env
 from .errors import MultiAccountError
 from .fileof import account_of_file
+from .find import find_session
 from .fs import Fs, FsError, Stat
 from .handover import handover_session
 from .homes import confirm_login, homes, resolve_reference
@@ -103,6 +106,7 @@ from .models import (
     Detected,
     DetectedAccount,
     EnvDelta,
+    FoundSession,
     HandoverResult,
     Home,
     Identity,
@@ -115,11 +119,15 @@ from .models import (
     Marker,
     MovePlan,
     MoveResult,
+    Organization,
+    Organizations,
     OsDirs,
+    ProcessAccount,
     Resolution,
     ResolvedReference,
     Resume,
     Session,
+    SessionCopy,
     SessionLocation,
     SessionOwner,
     SessionRef,
@@ -132,10 +140,12 @@ from .models import (
     UsageReport,
 )
 from .naming import canonical_path
+from .organizations import organizations_of
 from .osdirs import os_dirs
 from .osfs import OsFs
 from .place import AccountArg, AccountPlace
 from .pools import next_from, next_in_pool, pick, pick_from, pool_members
+from .processaccount import account_of_process
 from .projects import all_sessions, project_slug, sessions_for, sessions_for_all
 from .references import valid_home_id, valid_reference
 from .reserved import reserved_names
@@ -150,6 +160,8 @@ from .usage import publish_usage
 
 __all__ = [
     "account_of_file", "all_sessions", "AllSessions",
+    "find_session", "FoundSession", "SessionCopy", "organizations_of", "Organization", "Organizations",
+    "account_of_process", "ProcessAccount",
     "detect", "account_at", "config_dir_key", "launch_env", "apply_env", "Detected", "DetectedAccount",
     "UnavailableAccount", "LaunchResult", "AccountArg", "AccountPlace", "EnvChange",
     "Ancestor", "MovePlan", "MoveResult", "Resume", "ancestors", "move_session", "plan_move", "hops_of",

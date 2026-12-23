@@ -185,6 +185,72 @@ class Context:
         state, is_dir = self.entry_state(directory)
         return "dangling" if state == "ok" and not is_dir else state
 
+    def presence(self, directory: str) -> str:
+        """`ok`, `gone` or `unreadable` (A2). `gone` is only said when it was seen that nothing is there, or that what
+        is there is no directory: everything else can be an account that is only out of reach."""
+        state, is_dir = self.entry_state(directory)
+        if state == "ok":
+            return "ok" if is_dir else "gone"
+        return "unreadable" if state == "unreadable" else self.lost_state(directory)
+
+    def lost_state(self, path: str) -> str:
+        """`presence` of a path that did not lead to a directory: `gone` or `unreadable`. Links are followed as far as
+        they lead. A loop is not gone: nobody deleted anything."""
+        try:
+            there = self.fs.stat(path)
+        except FsError as e:
+            if e.code not in _MISSING:
+                return "unreadable"
+        else:
+            return "unreadable" if there.type == DIR else "gone"  # a directory has just come back
+        at = self.key(path)
+        holder = self.P.parent(at)
+        if holder is None or self._holds_drives(holder):
+            return "unreadable"
+        try:
+            self.fs.lstat(at)
+        except FsError as e:
+            if e.code != "ENOENT":
+                return "unreadable"
+        else:
+            return "unreadable"
+        try:
+            self.fs.readdir(holder)
+        except FsError:
+            return "unreadable"
+        return "gone"
+
+    def _holds_drives(self, directory: str) -> bool:
+        """Whether drives are mounted right in a directory. Their mount points can be removed with them."""
+        if self.P.win:
+            return False
+        up = self.P.parent(directory) or ""
+        if any(self.fold_eq(directory, d) for d in ("/Volumes", "/mnt", "/media")):
+            return True
+        return self.fold_eq(up, "/media") or self.fold_eq(up, "/run/media")  # one for each user
+
+    def can_move(self, path: str) -> bool:
+        """Whether an absolute path leads over the entry `~/.claude` while that is a link, so that it can lead to
+        another account tomorrow."""
+        try:
+            default = self.fs.lstat(self.P.join(self.home, ".claude"))
+        except FsError:
+            return False
+        if default.type not in LINK_TYPES:
+            return False
+        identity = (default.dev, default.ino)
+        at: str | None = self.P.normalize(path)
+        while at is not None:
+            try:
+                st = self.fs.lstat(at)
+            except FsError:
+                pass
+            else:
+                if (st.dev, st.ino) == identity or st.type in LINK_TYPES and self._arrives_at(at, identity):
+                    return True
+            at = self.P.parent(at)
+        return False
+
     def extra(self, home: str, directory: str) -> Entry:
         """The entry of the managed home at `directory` when no name leads to it. It goes by its id."""
         found = self.entry(home)

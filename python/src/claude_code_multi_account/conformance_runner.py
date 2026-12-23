@@ -57,6 +57,9 @@ from . import (
     login_for,
     select_accounts,
     account_of_file,
+    account_of_process,
+    find_session,
+    organizations_of,
     all_sessions,
     publish_usage,
     limits,
@@ -97,8 +100,12 @@ WRITE_OPS = {"add_alias", "rename_alias", "remove_alias", "confirm_login", "publ
 
 
 class _FakeProcessTable:
-    def __init__(self, table: Mapping[str, Mapping[str, str]]) -> None:
+    def __init__(self, table: Mapping[str, Mapping[str, Any]]) -> None:
         self._table = table
+
+    def environ(self, pid: int) -> Mapping[str, str] | None:
+        row = self._table.get(str(pid))
+        return None if row is None else row.get("env")
 
     def lookup(self, pid: int) -> ProcessInfo | None:
         row = self._table.get(str(pid))
@@ -181,6 +188,13 @@ def _accounts(inp: Inputs, items: list[Any] | None) -> list[Any] | None:
     return [_account(inp, x) if isinstance(x, dict) else x for x in items]
 
 
+def _organizations(inp: Inputs, ref: str, account: Any) -> Any:
+    """`organizations_of` for the session that a reference finds."""
+    found = find_session(inp, ref, logins=False)
+    assert found is not None, f"no session {ref}"
+    return organizations_of(inp, found.session, account)
+
+
 def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
     op = case["op"]["name"]
     args = case["op"].get("args", {})
@@ -209,6 +223,7 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
             "session_of_pid": lambda: {"sessionId": session_of_pid(inp, account, args["pid"])},
             "credential_locations": lambda: {"locations": credential_locations(inp, account)},
             "sessions_for": lambda: {"sessions": sessions_for(inp, account, args["cwd"])},
+            "organizations_of": lambda: _organizations(inp, args["ref"], account),
         }
         return on_account[op]()
     ops: dict[str, Callable[[], Any]] = {
@@ -221,6 +236,9 @@ def _run_op(inp: Inputs, case: Mapping[str, Any]) -> Any:
             inp, args["path"], logins, detect(inp, logins=False) if args.get("detected") else None
         )},
         "all_sessions": lambda: all_sessions(inp),
+        "find_session": lambda: find_session(inp, args["id"], args.get("lastOn"), logins),
+        "account_of_process": lambda: account_of_process(inp, args["pid"], logins),
+        "organizations_of": lambda: _organizations(inp, args["ref"], args["to"]),
         "launch_env": lambda: launch_env(inp, options),
         "apply_env": lambda: {"env": apply_env(args["env"], LaunchEnv(args["change"]["set"], args["change"]["unset"]), inp.platform)},
         "config_dir_key": lambda: {"key": config_dir_key(inp, args["dir"])},

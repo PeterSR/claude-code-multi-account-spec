@@ -44,6 +44,11 @@ def _identity_of(data: Any) -> Identity | None:
     )
 
 
+def identity_at(ctx: Context, global_config: str) -> Identity | None:
+    """`oauthAccount` of the global config at a path."""
+    return _identity_of(ctx.read_json(global_config))
+
+
 @io_errors
 def identity(inp: Inputs, name: AccountArg) -> Identity | None:
     """`oauthAccount` from the global config of the account `name`, a reference (account gate applies) or an
