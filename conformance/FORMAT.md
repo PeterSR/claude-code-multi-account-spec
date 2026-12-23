@@ -563,7 +563,7 @@ only when `lstat` of the path succeeds.
 **`account_at`** args `{dir, logins?}` (default true). REFERENCE.md A2. The result is an `Account` as above with one more field, `"state": "ok"|"gone"|"unreadable"`, that of `configDir`.
 For `p = configDir`, and `k = config_dir_key(p)`: `ok` when `stat(p)` gives a directory that can be looked into, `gone` when it gives
 anything else that is no directory, `gone` when it fails with ENOENT or ENOTDIR while `readdir` of the parent of `k` succeeds,
-`lstat(k)` fails with ENOENT, that parent is no directory for drives, and no link that was followed for `k` and does not resolve has `..` after another name than `.` and `..` in its target, and else `unreadable` (also when `k` is a root). Directories for drives,
+`lstat(k)` fails with ENOENT, that parent is no directory for drives, and no link that was followed for `k` and does not resolve itself has `..` after another name than `.` and `..` in its target, and else `unreadable` (also when `k` is a root). Directories for drives,
 not on win32, for `K = config_dir_key`: `K(/Volumes)`, `K(/mnt)`, `K(/media)`, every directory whose parent is `K(/media)` or `K(/run/media)`, and `K(m/<x>)` for
 every name `<x>` that `readdir` of `m` = `/media` or `/run/media` gives (none when it fails). All are compared with `fold` when `caseInsensitive`. In `unavailable` of `detect` an entry whose link leads nowhere has the state of the same rule.
 `INVALID_ENTRY` (path null) when `dir` is not absolute.
@@ -1030,7 +1030,7 @@ the account as in `account_at`. The environment of the caller is `env` of the ca
 
 **`plan_move`** args `{ref, to}`. Read only (no `fs` dump). `ref` is a string `<account>:<session-id>`. Checks in order:
 `INVALID_SESSION_REF` (as `parse_session_ref`); the account gate for the ref's account, then for `to`; `SAME_ACCOUNT`
-(as `handover_session`, step 3); `IO_ERROR` and `DESTINATION_BLOCKED` of its steps 3a and 3b; `SESSION_NOT_FOUND` when `locate_session` has no entry for the id whose `account` is the
+(as `handover_session`, step 3); `CONFIG_DIR_REDIRECTED` (path, and `target` when it is a string) when that warning applies to `to`; `IO_ERROR` and `DESTINATION_BLOCKED` of its steps 3a and 3b; `SESSION_NOT_FOUND` when `locate_session` has no entry for the id whose `account` is the
 representative of the ref's account (the ref may name any member of an alias group), entries behind a link not counted, but first
 `SOURCE_BLOCKED` and `IO_ERROR` of `handover_session`, step 4; then `DESTINATION_BLOCKED` of its step 6, unless its step 5a would give
 `SESSION_EXISTS`; then, with `targetHolds` `prefix`, `IO_ERROR` for the first dir in an existing location that cannot be listed, as in
@@ -1067,8 +1067,11 @@ there (`stat` fails other than with ENOENT or ENOTDIR, or succeeds) and cannot b
 absolute target of which that is so. `source` is `replaced` for `session.configDir`, and false when `same`.
 `crosses` is `"unknown"` when `t` is null or `known` is empty; else `true` when any of `known` differs from `t`; else `"unknown"` when
 `replaced`, `source` or `partial`; else `false`. `reason` is the first that fits: `account_unknown` (`t` is null), `account_login_replaced` (`replaced`), null when `crosses` is `true`,
-`session_login_replaced` (`source`), `session_unknown` (`crosses` is `"unknown"`), null. `ask` is `crosses` other than `false`, but when `same` it is that `t` is not null and `known` is not empty and does not have `t`.
-`resume` is null when the two directories are not one, or `CONFIG_DIR_REDIRECTED` applies to the account, else as in `plan_move`, with the flag only when `ask` or `reason` is null.
+`session_login_replaced` (`source`), `session_unknown` (`crosses` is `"unknown"`), null. `ask` is `crosses` other than `false`, but when `same` it is that `t` is not null and `known` is not empty and does not have `t`, and that `agreed` is false.
+`agreed` (only when `same`): of the records that `hops_of` reads, the last by file name whose `to.sessionId` is the id and whose `to` is the account (`to.home` is its `home`, or there is
+no `to.home` and no `home` and `to.account` is in its `aliases`) has in `to` the pair `accountUuid`, `organizationUuid` that `identity(account)` has, where an id that does not match is null, and
+both of the account are null when `replaced`; and each of `known` is `to.organizationUuid` or `from.organizationUuid` of it. False when there is none, or when listing or reading any record fails.
+`resume` is null when not `same`, or when `CONFIG_DIR_REDIRECTED` applies to the account and its target is not `session.configDir`, else as in `plan_move`, with the flag only when `ask`, or `agreed`, or `reason` is null.
 `from` is `known` without repetitions, those that differ from `t` (when it is not null) first. `to` is `t`, and null when `replaced`. `name` is the first `organizationName` that is not blank among the
 identities with that `organizationUuid`, of the account, then `current`, `default` and `accounts` of `detect`. The transcript is read
 again: `IO_ERROR` (path = the transcript) when that fails.
@@ -1087,7 +1090,8 @@ spaces; Python `separators=(",", ":")`, `ensure_ascii=False`) followed by one `\
 `organizationUuid`, and for a managed home `home`, its id, last. `version` is `1`, `via` is `"switch"`, `at` is `now` as `YYYY-MM-DDTHH:MM:SSZ`. `from.account` is the
 `account` of the source entry (the representative of the ref's alias group), `from.accountUuid` and
 `from.organizationUuid` the source `owner`'s (null when no owner or not a string); `to.account` is the representative of
-`to`'s group, `to.accountUuid` and `to.organizationUuid` are `identity(to).accountUuid` and `.organizationUuid` (null when unknown);
+`to`'s group, `to.accountUuid` and `to.organizationUuid` are `identity(to).accountUuid` and `.organizationUuid` (null when unknown, and both null when `replaced`
+of `organizations_of` is true for `to`);
 both `sessionId` are the ref's id. Result `{"hop": <the record as written>, "copied", "skipped", "resume"}`: `copied` and
 `skipped`, and `kept` when there is one, are the `handover_session` result, `resume` is the plan's. Cases check the hop file through `expectFs`
 (`content` for the exact bytes, `contentJson` for the value) and the directories' `mode`.

@@ -211,13 +211,18 @@ certificate that only the sandbox trusts. It gave the headers for limits and for
 | Begun with a key, resumed with a login | `session-owner` with that login, as if all of it had gone there |
 | Begun with a login, resumed with a key | Nothing about the key |
 
+**In real transcripts** of one machine (2026-12-23; only these lines were counted): 5,662 transcripts of two accounts in two organizations have 40,628 `session-owner` lines and
+not one `credential_org`. `session-owner` is written again and again, and within a file it always names the same owner. The one transcript that had been moved still names the old
+owner. It is not known whether it went on after the move. So `organizationsOf` cannot count on Claude Code to say that a session went on in another organization, and goes by the hop
+record as well.
+
 So the last line about an organization does not say where the session last went, and no line at all says that a key was used.
 
 **Not measured, since it needs a real login.** No `credential_org` was written in any of these runs, and a plain `--resume` was never refused, on
 2.1.357 and with `-p` on 2.1.353. The texts of the refusal are in the program, so it is probably switched on by the servers. It is therefore not
 known whether `credential_org` is written again when a session returns to an earlier organization, and whether the refusal ends once
 messages were sent under the new login. The rules take the safe side: only the set of organizations seen is used on the same account and not
-their order (B8), and the flag for the refusal is given whenever the two logins differ, however late.
+their order (B8), and the flag for the refusal is given after the user was asked or agreed to a move, however late.
 
 ### Known caveats, not relied on
 

@@ -825,7 +825,7 @@ and the warning `ACCOUNT_UNAVAILABLE` of `launchEnv`. The first row that matches
 | It is a directory and can be looked into ([Discovery](#discovery)) | `ok` |
 | It is a directory and cannot be looked into, or looking at it fails with anything but `ENOENT` and `ENOTDIR`. A loop of links is such a failure | `unreadable` |
 | It is a file or anything else that is no directory, or a link to one | `gone` |
-| Nothing is there, and a link on the way has `..` after a name in its target, such as `/data/x/../old` | `unreadable` |
+| Nothing is there, and a link on the way that leads nowhere itself has `..` after a name in its target, such as `/data/x/../old` | `unreadable` |
 | Nothing is there, and the directory that would hold it is one for drives (below) | `unreadable` |
 | Nothing is there, and the directory that would hold it can be listed | `gone` |
 | Any other: that directory is missing, closed, or no directory, or there is none, as for a drive of Windows | `unreadable` |
@@ -837,6 +837,8 @@ and the warning `ACCOUNT_UNAVAILABLE` of `launchEnv`. The first row that matches
 - `list` and `homes` say `ok` for `default` when nothing is there, or a file: it can be used all the same.
 - Where a target with `..` after a name leads depends on that name, which can be a link on a drive that is away. In the path that was given, `..` is
   only text, as everywhere.
+  - The [key](#keys) of such a directory is a guess, and can be that of another account. So `accountAt`, and all that looks for the account of a
+    directory, does not take it for that one: it is the account whose own path it is, or one without a name, and `unreadable`.
 - `gone` is only said when it was seen that nothing is there. Everything else is `unreadable`, since a wrong `gone` makes a program
   go on with another account.
 - **The directories for drives** are `/Volumes`, `/mnt`, `/media`, each directory right in `/media`, and each right in `/run/media`, on
@@ -1661,7 +1663,7 @@ Errors carry `code`, a human `message` and, where relevant, `path`.
 | `NON_CANONICAL_CONFIG_DIR` | warning | none | Step 1 mapping, any `reason` |
 | `NOT_A_DIRECTORY` | warning | the entry | Discovery |
 | `NAME_NOT_USABLE` | warning | the directory | `list`, `detect`: Claude Code has run on it and its name does not match the grammar or is `default` (A2) |
-| `CONFIG_DIR_REDIRECTED` | warning, error of `findSession` | the settings file | The account's settings set `CLAUDE_CONFIG_DIR` (A1), to `target`: `list`, `detect`, `resolve`, `launchEnv`. As an error: the session was looked for in that account, and its sessions are in `target` (B4) |
+| `CONFIG_DIR_REDIRECTED` | warning, error of `findSession`, `planMove` and `moveSession` | the settings file | The account's settings set `CLAUDE_CONFIG_DIR` (A1), to `target`: `list`, `detect`, `resolve`, `launchEnv`. As an error: the session was looked for in that account, and its sessions are in `target` (B4), or it was to be moved to that account (B8) |
 | `CONFIG_DIR_MISSING` | warning | the value as given | `detect`: `CLAUDE_CONFIG_DIR` is relative or names no directory (A2) |
 | `LISTING_FAILED` | warning | the directory | `detect`, `list`: it is there but cannot be listed, so accounts may be missing (A2) |
 | `DEFAULT_UNUSED` | warning | none | `launchEnv`: nothing decides, there are named accounts, and `default` is not used, so Claude Code will ask for a sign-in |
@@ -2023,7 +2025,7 @@ seven_day_opus: ..., limits: [{kind, percent, resets_at, scope, scope_key}]}}`.
 
 ### What a status line gives
 
-A status line MUST give `login`, `identity` and `usage` a resolution or the `current` of `detect` in place of a name (B1), because
+A status line MUST give `login`, `identity` and `usage` the account of [`accountOfHook`](#the-account-of-a-hook) in place of a name (B1), because
 for `CLAUDE_CONFIG_DIR=$HOME/.claude` Claude Code uses `~/.claude/.claude.json` and the name `default` would read
 `~/.claude.json`.
 
@@ -2214,9 +2216,9 @@ parsed JSON that Claude Code gives on standard input. It always returns `{accoun
 |---|---|
 | `no_account` | `transcript_path` is absent, `null` or empty, and there is no `current` |
 | `unknown_path` | `payload` is no object. Or the path is there and is no string or not absolute, `accountOfFile` gives no account for it, or one whose `state` is not `ok`. A hook in WSL gets a path of Windows, for example |
-| `disagree` | There is a path, and the variable names another account, or no directory that is there. An account with the same `projectsDir` is no other one: the answer is then that of the variable |
+| `disagree` | There is a path, and the variable names another account, or none that is there and can be looked into. An account with the same `projectsDir` is no other one: the answer is then that of the variable |
 | `several_accounts` | There is a path and no variable, the path as it is written is inside no account, and several accounts have the `projectsDir` that it is in |
-| `switched` | The path goes over the entry `~/.claude` while that is a link, and the live records of the session are in other accounts only. Without a path, that of `current` counts |
+| `switched` | The live records of the session are in other accounts only: `~/.claude`, or another link that its directory was given by, leads to this one since |
 | `redirected` | The settings of the account [send its sessions elsewhere](#an-account-that-sends-its-sessions-elsewhere). Or those of another account in `detect` send them here, and this directory has no global config of its own |
 | `null` | Else |
 
@@ -2227,7 +2229,7 @@ parsed JSON that Claude Code gives on standard input. It always returns `{accoun
 - Else what `accountAt` gives for the directory that `accountOfFile` finds.
 
 **The live records** are those of `CLAUDE_PID` in the environment of the caller when that is a pid, else those with the `session_id` of the payload, in the accounts
-of `detect`. When there are none, nothing is known of a switch. **Why `switched` is no answer:** the payload can still have the limits of the account before, and
+of `detect` and in the one that was found. When there are none, nothing is known of a switch. **Why `switched` is no answer:** the payload can still have the limits of the account before, and
 they would be recorded for the wrong one.
 
 **`overriddenBy`** is as in [`accountOfProcess`](#the-account-of-a-process) with the environment of the caller, so with `CLAUDE_SECURESTORAGE_CONFIG_DIR`.
@@ -2239,8 +2241,16 @@ It is `null`, which means not known, with `logins: false`, and when that environ
 
 A program MUST NOT record a limit unless `overriddenBy` is an empty list ([B5](#b5-availability-state)).
 
-**What is not seen.** Without `CLAUDE_PID`, which older versions do not give, a switch is not seen after `/clear`, since the record keeps the old session id. A
-session that has no record is never `switched`.
+**What is not seen.** In the first three, a payload can have the limits of somebody else, and they are recorded for the account of the answer:
+
+- A link that was switched away **and back**, with an answer in between: until the next answer the payload has the limits of the other account, and the record is in
+  this one.
+- Somebody signs in to another login in the same directory. That an open session keeps showing the old limits then is assumed from the switch, and was not
+  measured.
+- A switch, when the directory from before has no other name, so that `detect` does not list it.
+- A switch after `/clear`, without `CLAUDE_PID`, which older versions do not give, since the record keeps the old session id. A session that has no record is
+  never `switched`.
+- An account that is mounted at a second place (a bind mount): a path there is `unknown_path`.
 
 ### Limits of this
 
@@ -2556,8 +2566,9 @@ What `lastOn` leads to is found as by `accountAt`:
 there. One that is not absolute is `INVALID_ENTRY` all the same.
 
 - `on` is a reference or an account object ([B1](#accounts-as-arguments)). An empty reference is as not given. No account at all, such as a `current` that is
-  `null`, is `ACCOUNT_NOT_FOUND`. An account in front and `on` together are `INVALID_ENTRY`.
+  `null`, is `ACCOUNT_NOT_FOUND`. An account in front and `on` together are `INVALID_ENTRY`, also when `on` is no account.
 - A reference has to pass the account gate, and need not be one that is listed. A login means the account that has the session.
+- An account object whose `configDir` is not absolute is `INVALID_ENTRY`.
 - For an account object, its directory is looked at as that of `lastOn`: `unreadable` is `ACCOUNT_UNAVAILABLE` (path: its `configDir`), and `gone` is
   `SESSION_NOT_FOUND`.
 - `REFERENCE_AMBIGUOUS` when several accounts with that login have it.
@@ -2577,7 +2588,7 @@ there. One that is not absolute is `INVALID_ENTRY` all the same.
 | `ACCOUNT_UNAVAILABLE` | The `configDir` of an entry in `unavailable` of `detect` |
 | `CONFIG_DIR_MISSING` | That of the warning. A relative `CLAUDE_CONFIG_DIR` is given as it is written, since nobody knows where it leads |
 | `LISTING_FAILED` | That of the warning |
-| `IO_ERROR` | A `projects` that cannot be listed. A project folder in which the transcript cannot be looked for, or in which it was there and could not be looked at a moment later. Or a link instead of one of these when its `state`, by the [rule of A2](#gone-or-not-to-be-read-now), is `unreadable` |
+| `IO_ERROR` | A `projects` that cannot be listed. A project folder in which the transcript cannot be looked for, or that was there, or had it, and could not be looked at a moment later. Or a link instead of one of these when its `state`, by the [rule of A2](#gone-or-not-to-be-read-now), is `unreadable` |
 | `CONFIG_DIR_REDIRECTED` | The `settings.json` of an account that sends its sessions to a directory that is not looked in ([below](#accounts-that-send-their-sessions-elsewhere)) |
 
 A directory, or a link in its place, that is `gone` by that rule is not in it, since nothing is there. So a link that is left of a
@@ -2611,7 +2622,8 @@ shell `findSession` then finds no session at all, and says `CONFIG_DIR_REDIRECTE
 1. Call `findSession(id, {lastOn: target})` with the `target` of the error, when that is absolute. It gives `status` and `session.cwd`.
 2. Start **the account with the settings** in that `cwd`, with its own `launchEnv`, and not the account that was found. Claude Code follows its settings and
    finds the session there ([measured](BACKGROUND.md#hooks-the-status-line-and-who-a-session-belongs-to)). The account of the directory itself would have
-   another global config, and could go through the setup of Claude Code again.
+   another global config, and could go through the setup of Claude Code again. `organizationsOf` with the session that was found and the account with the
+   settings gives `ask` and the `resume` to start it with.
 
 ### Locating a session
 
@@ -3064,11 +3076,32 @@ What is compared:
 - On another account it is `true` unless `crosses` is `false`.
 - On the same account it is `true` when that of the account and at least one of those seen are known, and that of the account is not among them:
   somebody has signed in to another organization there since. That the login may be replaced changes nothing in this.
-  - So nobody is asked again after a move that the user agreed to, though `crosses` stays `true`.
+- On the same account it is `false` all the same when the session was **agreed for this account**, by a move. `crosses` stays `true`, and `planMove` does not look
+  at this.
   - **What it misses:** a session that went to organization A, then to B, and goes on with A signed in again. Whether the transcript shows the order
     [is not known](BACKGROUND.md#hooks-the-status-line-and-who-a-session-belongs-to).
+    The same goes for one that was moved here to B, went on with somebody else signed in, and goes on with B again.
+  - It misses too when two accounts share one `projects` ([SPEC.md, 10](../SPEC.md#10-what-a-tool-must-never-do) forbids to make such a link) and the transcript names no
+    organization: the session is in both, so both are the same account.
+  - **Somebody who changed organization in the same directory** is asked for every older session, each time, since nothing records the answer. A program can remember it, by
+    the session and `to.uuid`.
   - A library cannot tell a key that was always there from one that was set since. `reason` says `account_login_replaced` on the same account too, and a
     program can show it.
+
+**Agreed for this account.** A tool asks before it moves a session to another organization, so a [hop record](#the-hop-record) shows that the user agreed to the login in it. The last
+record (by file name) with this session in `to` and this account counts, and no earlier one. It holds when both are so:
+
+- `accountUuid` and `organizationUuid` in its `to` are those of the login that the account uses now. One that is not known, or does not fit the grammar, is
+  equal only to one that is not known either. When the login may be replaced, neither is known.
+- Every organization seen that is known is that of its `to` or its `from`. Another one shows that the session has been elsewhere since.
+
+Whatever is in doubt asks once more. So a record that cannot be read, or a directory that cannot be listed, is as no record at all.
+
+- **This account:** `home` in `to` is the id of the account. Or neither has one, and `account` in `to` is a name of the directory. So a managed account keeps it
+  through a rename, and another one does not. An account without a name has no records.
+- For another account it says nothing: not for one that shares the login, and not for one whose settings lead here.
+- A record of 0.5 names the login also when a key replaced it at the time of the move. When the key is gone since, nobody is asked, though the question was not about that
+  login.
 
 The rest:
 
@@ -3078,18 +3111,20 @@ The rest:
 - Each is `{uuid, name}`. `name` is the `organizationName` in the `identity` of an account on this machine with that organization:
   first that of `account`, then those of `current`, `default` and `accounts` of `detect`. It is `null` when none has one that is not
   [blank](#reading-settingsjson). Show the `uuid` then.
-- `resume` is `{cwd, args}`, to run `claude` with `args` in `cwd` on this account. It is `null` when `session.configDir` is not its directory: use that of `moveSession`
-  for another account. It is `null` too when its settings send its sessions elsewhere.
+- `resume` is `{cwd, args}`, to run `claude` with `args` in `cwd` on this account. It is `null` when Claude Code would not find the session with it.
+  - So it is `null` when the session is in another account: use that of `moveSession`. And when it is in the directory of the account, and the settings of the account send
+    its sessions elsewhere. It is not when they lead to `session.configDir`.
   - `cwd` is that of `locateSession`, `null` when no line has it.
   - `args` are `--resume <id>`, and `--allow-account-switch` when the `owner` and the login of the account differ or are not both known (`loginsDiffer`
-    below), and either `ask` is `true` or `reason` is `null`.
+    below), and `ask` is `true`, or `reason` is `null`, or the session was agreed for this account. So a session that was moved keeps the flag that `moveSession` gave.
   - **Use it only after the question of `ask`.** The flag takes away the check of Claude Code. So it is left out where something is not known and nobody is
     asked, for example when the user is signed out: if Claude Code then refuses, that refusal is the question, and a program shows it.
 
 ### Planning a move
 
 - `planMove(ref, to)` describes a hop without changing anything. `ref` is parsed (A6), then the account gate for its account and
-  for `to`, then `SAME_ACCOUNT`.
+  for `to`, then `SAME_ACCOUNT`, then `CONFIG_DIR_REDIRECTED` (path: the `settings.json` of `to`, `target` as in the warning) when `to`
+  [sends its sessions elsewhere](#an-account-that-sends-its-sessions-elsewhere): Claude Code would not find the session there.
 
 From there on a plan gives each error that `moveSession` would give before it writes something.
 
@@ -3139,7 +3174,7 @@ Result:
   next `n`), written and synced; directories are created as B1 says. [SPEC.md, 7](../SPEC.md#7-the-formats) shows the content.
 
 `from` carries the source `owner`, `to` carries `identity(to)`, with `null` for what is unknown, and account names are group
-representatives.
+representatives. When the login of `to` [may be replaced](#the-organizations-of-a-conversation), both ids in `to` are `null`: nobody knows then where the content goes.
 
 - For a managed home `from` or `to` also has `home`, its id, as the last key.
 - `at` is `now` in UTC with whole seconds.

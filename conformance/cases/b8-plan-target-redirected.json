@@ -1,6 +1,6 @@
 {
-  "id": "b8-plan-crosses-true-redirected",
-  "description": "true stays true when the sessions are elsewhere",
+  "id": "b8-plan-target-redirected",
+  "description": "the settings of the target send its sessions elsewhere, so nothing would find the session there",
   "spec": [
     "B8"
   ],
@@ -17,7 +17,7 @@
     },
     "/home/p/.claude-a/projects/-home-p-proj/sess-1.jsonl": {
       "type": "file",
-      "content": "{\"type\": \"user\", \"cwd\": \"/home/p/proj\"}\n{\"type\": \"session-owner\", \"accountUuid\": \"acc-a\", \"organizationUuid\": \"org-a\"}\n",
+      "content": "{\"type\": \"user\", \"cwd\": \"/home/p/proj\"}\n{\"type\": \"session-owner\", \"accountUuid\": \"acc-a\", \"organizationUuid\": \"org-b\"}\n",
       "mtime": "2026-10-01T10:00:00Z"
     },
     "/home/p/.claude-b/.claude.json": {
@@ -37,28 +37,10 @@
     }
   },
   "expect": {
-    "result": {
-      "sourceStatus": "none",
-      "targetStatus": "none",
-      "targetHolds": "none",
-      "loginsDiffer": true,
-      "crossesOrg": true,
-      "resume": {
-        "cwd": "/home/p/proj",
-        "args": [
-          "--resume",
-          "sess-1",
-          "--allow-account-switch"
-        ]
-      },
-      "reason": "account_login_replaced",
-      "from": [
-        {
-          "uuid": "org-a",
-          "name": null
-        }
-      ],
-      "to": null
+    "error": {
+      "code": "CONFIG_DIR_REDIRECTED",
+      "path": "/home/p/.claude-b/settings.json",
+      "target": "/home/p/.claude-c"
     }
   }
 }

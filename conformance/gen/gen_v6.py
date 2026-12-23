@@ -356,7 +356,7 @@ def holds_drives(c, dir):
     return lower(dir) in map(lower, [lead(c, d) for d in ('/Volumes', '/mnt', '/media')] + links) or posixpath.dirname(lower(dir)) in users
 
 
-def state_of(c, path):
+def state_of(c, path, plain=False):
     """The state of a directory for accountAt: ok, gone or unreadable (A2 "Gone, or not to be read now")."""
     w, fs = W(c['platform']), c['fs']
     spelled = {k.lower(): k for k in fs} if c['caseInsensitive'] else {}
@@ -379,7 +379,7 @@ def state_of(c, path):
                 hops += 1
                 if hops > 40:
                     return 'unreadable'
-                dots = dots or re.search(r'(^|[\\/])(?!\.{1,2}[\\/])[^\\/]+[\\/]+(\.[\\/]+)*\.\.([\\/]|$)', e['target']) is not None  # .. after a name
+                dots = dots or not plain and re.search(r'(^|[\\/])(?!\.{1,2}[\\/])[^\\/]+[\\/]+(\.[\\/]+)*\.\.([\\/]|$)', e['target']) is not None and state_of(c, p, True) != 'ok'  # .. after a name, in a link that leads nowhere
                 parts, done = link_target(w, p, e['target']).split(w.sep) + parts[1:], ''
                 continue
             if e and e['type'] != 'dir':
