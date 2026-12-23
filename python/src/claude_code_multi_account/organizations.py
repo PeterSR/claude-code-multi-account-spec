@@ -134,9 +134,8 @@ def organizations_of(inp: Inputs, session: SessionLocation, account: AccountArg)
 
 def _agreed(ctx: Context, session_id: str, content: Transcript, global_config: str, config_dir: str) -> bool:
     """Whether the user agreed to what an account does with a session by moving it there (B8): the last hop record of
-    the session into this account names the login that is used now, or none and nobody knows it now either, and the
-    transcript names no organization that the record does not. Whatever is odd means no, since that only asks once
-    more."""
+    the session into this account names an organization and the login that is used now, and the transcript names no
+    organization that the record does not. Whatever is odd means no, since that only asks once more."""
     try:
         hops = all_hops(ctx)
     except (FsError, MultiAccountError):
@@ -158,7 +157,7 @@ def _agreed(ctx: Context, session_id: str, content: Transcript, global_config: s
         if ident is not None and not may_be_elsewhere(ctx, config_dir):
             used = (_known(ident.account_uuid), _known(ident.organization_uuid))
         named = (then[1], _known(source.get("organizationUuid")))
-        return then == used and all(o in named for o in _organizations(content))
+        return then[1] is not None and then == used and all(o in named for o in _organizations(content))
     return False
 
 

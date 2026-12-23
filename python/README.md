@@ -182,7 +182,7 @@ else:
         if orgs.ask:
             print("another organization is signed in there now: ask the user first", orgs.from_, orgs.to)
         elif orgs.resume is None or orgs.resume.cwd is None:
-            print("nobody knows in which directory it ran")
+            print("Claude Code would not find it from here, or nobody knows in which directory it ran")
         else:
             env = cc.apply_env(os.environ, found.account.launch_env)
             # Claude Code finds the session only from there
