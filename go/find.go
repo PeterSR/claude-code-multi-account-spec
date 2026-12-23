@@ -118,6 +118,9 @@ func FindSession(in Inputs, id string, opts FindSessionOptions) (res *FoundSessi
 		if err != nil {
 			return nil, err
 		}
+		if err := w.checkAbs(p.configDir); err != nil {
+			return nil, err
+		}
 		a := w.stated(w.accountAt(p.configDir, d))
 		front = a.Label
 		switch a.State {
@@ -152,7 +155,7 @@ func FindSession(in Inputs, id string, opts FindSessionOptions) (res *FoundSessi
 	// lookedIn says whether a directory, as settings name it, is that of an account that is searched
 	lookedIn := func(dir string) bool {
 		return w.p.isAbs(dir) && slices.ContainsFunc(accounts, func(a DetectedAccount) bool {
-			return w.redirectWarnings(a.ConfigDir) == nil && (w.key(dir) == a.Key || w.sameDir(dir, a.ConfigDir))
+			return w.redirectWarnings(a.ConfigDir) == nil && w.oneDir(dir, a.ConfigDir)
 		})
 	}
 	var hits []found

@@ -524,6 +524,11 @@ when they are equal. Nothing of the other stays. Then drop the entries that are 
 - The account's own `settings.json`: record it in the file in the account's directory, never in that of the login. Do not
   record there what a usage report says.
 
+**A status line or a hook** learns which account its session runs on from `transcript_path` in its input, since Claude Code can take `CLAUDE_CONFIG_DIR` out of its
+environment: it is the config directory as it was given, and then `/projects/`. It MUST NOT record a limit when variables may have been taken out, so when
+`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` is set or the path is not in the directory that the variable names, or in `~/.claude` without one, and not when the session was registered (`sessions/<pid>.json`) in another
+account than the path leads to: a link was changed then, and the limit can be that of the account before.
+
 ### Usage reports
 
 This is how a tool tells the others how much a login has used.
@@ -557,7 +562,8 @@ A hop is a session that was copied from one account to another to go on there. T
 - The file is `<state>/hops/20261221T031407Z-1.json`: `at` without punctuation, and the smallest number from 1 that is free. It is
   one line with `\n` at the end.
 - `account` is the main name. A managed account also has `"home": "h.<id>"`, which then says which account it is. In `from` the
-  ids are those of the owner that the session itself names, in `to` those of who is signed in there. `null` means not known.
+  ids are those of the owner that the session itself names, in `to` those of who is signed in there. `null` means not known, in `to`
+  also when something may replace that login.
 - Never change a record. Ignore files with other names.
 
 ## 8. Writing shared files
@@ -663,7 +669,8 @@ Turning a real `~/.claude` into a managed slot moves the user's data. Follow B7 
   rule that out. The admins there can read it. The same goes for a new session on such an account that is told to read the
   conversation, since its content is sent there too.
 - Before a session goes on in the account that it is in, it MUST ask when it is known which organizations the session has
-  gone to, and the one that is signed in there now is not among them.
+  gone to, and the one that is signed in there now is not among them. A session that was moved there with the user's choice, with the same
+  login as now, needs no second question.
 - It copies a session and leaves the original, and not while the session runs.
 
 ## 11. Conforming

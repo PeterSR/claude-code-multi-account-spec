@@ -37,7 +37,8 @@ const (
 // Organizations says whether to ask before an account goes on with a conversation (B8).
 type Organizations struct {
 	// Ask says whether the user MUST be asked first. On another account than the one the session is in it is Crosses other
-	// than TriFalse. On the same account it is only true when somebody has signed in to another organization there since.
+	// than TriFalse. On the same account it is only true when somebody has signed in to another organization there since, and the
+	// session was not moved there with that login.
 	Ask bool `json:"ask"`
 	// Crosses says whether the conversation would reach an organization that does not have it: its admins can read it then.
 	Crosses Tri `json:"crosses"`
@@ -48,7 +49,7 @@ type Organizations struct {
 	// To is the organization that the account sends it to, nil when nobody knows: nobody is signed in, or something may
 	// replace the login.
 	To *Organization `json:"to"`
-	// Resume is how to go on, nil when the session is not in this account: take that of [MoveSession] then. Use it only
+	// Resume is how to go on, nil when this account does not look where the session is: take that of [MoveSession] then. Use it only
 	// after the question of Ask, since --allow-account-switch in it takes away the check of Claude Code.
 	Resume *Resume `json:"resume"`
 }
@@ -95,15 +96,75 @@ func (w *world) organizations(session SessionLocation, globalConfig, configDir s
 	if err != nil {
 		return nil, err
 	}
-	o := w.crossing(t, session.ConfigDir, globalConfig, configDir)
-	// on an account whose sessions are elsewhere, claude --resume does not find it
-	if w.oneDir(session.ConfigDir, configDir) && w.redirectWarnings(configDir) == nil {
+	id := w.sessionOf(session)
+	o, same := w.crossing(t, session.ConfigDir, globalConfig, configDir)
+	if !same {
+		return o, nil
+	}
+	agreed := w.agreed(id, t, globalConfig, configDir)
+	if agreed {
+		o.Ask = false
+	}
+	// claude --resume looks where the settings of the account lead, and not in its own directory then
+	if w.redirectWarnings(configDir) == nil || w.leadsTo(configDir, session.ConfigDir) {
 		differ := loginsDiffer(t.owner, w.identityAt(globalConfig))
-		// where nobody is asked although something is not known, the refusal of Claude Code is the question
-		r := resumeArgs(w.sessionOf(session), t.cwd, differ != TriFalse && (o.Ask || o.Reason == ""))
+		// where nobody was asked although something is not known, the refusal of Claude Code is the question
+		r := resumeArgs(id, t.cwd, differ != TriFalse && (agreed || o.Ask || o.Reason == ""))
 		o.Resume = &r
 	}
 	return o, nil
+}
+
+// agreed says whether the user agreed to what an account does with a session by moving it there (B8): the last hop
+// record of the session into this account names the login that is used now, or none and nobody knows it now either, and the
+// transcript names no organization that the record does not. Whatever is odd means no, since that only asks once more.
+func (w *world) agreed(id string, t *transcript, globalConfig, configDir string) bool {
+	hops, err := w.allHops()
+	if err != nil {
+		return false
+	}
+	a := w.accountAt(configDir, w.detectQuick())
+	for i := len(hops) - 1; i >= 0; i-- {
+		from, to := hops[i]["from"].(map[string]any), hops[i]["to"].(map[string]any)
+		here := to["home"] == nil && a.Home == "" && slices.Contains(a.Aliases, to["account"].(string)) || a.Home != "" && to["home"] == a.Home
+		if to["sessionId"] != id || !here {
+			continue
+		}
+		then := [2]string{knownID(to["accountUuid"]), knownID(to["organizationUuid"])}
+		if then != w.usedLogin(globalConfig, configDir) {
+			return false
+		}
+		return !slices.ContainsFunc(t.organizations(), func(o string) bool { return o != then[1] && o != knownID(from["organizationUuid"]) })
+	}
+	return false
+}
+
+// usedLogin is the account and the organization that an account sends to, empty for what is not known.
+func (w *world) usedLogin(globalConfig, configDir string) [2]string {
+	i := w.identityAt(globalConfig)
+	if i == nil || w.mayBeElsewhere(configDir) {
+		return [2]string{}
+	}
+	return [2]string{knownID(deref(i.AccountUUID)), knownID(deref(i.OrganizationUUID))}
+}
+
+// knownID is an id of a login, empty when it is none.
+func knownID(v any) string {
+	if s, ok := v.(string); ok && loginIDRe.MatchString(s) {
+		return s
+	}
+	return ""
+}
+
+// organizations are those that a transcript names, the last owner's first.
+func (t *transcript) organizations() []string {
+	var seen []string
+	for _, o := range append([]string{ownerOrg(t.owner)}, t.orgsSeen...) {
+		if knownID(o) != "" && !slices.Contains(seen, o) {
+			seen = append(seen, o)
+		}
+	}
+	return seen
 }
 
 // sessionOf is the id of a session by its transcript.
@@ -111,9 +172,6 @@ func (w *world) sessionOf(s SessionLocation) string {
 	_, name := w.p.splitLast(s.TranscriptPath)
 	return strings.TrimSuffix(name, ".jsonl")
 }
-
-// oneDir says whether two paths are one config directory.
-func (w *world) oneDir(a, b string) bool { return w.key(a) == w.key(b) || w.sameDir(a, b) }
 
 // leadsTo says whether the settings of an account send its sessions to dir.
 func (w *world) leadsTo(configDir, dir string) bool {
@@ -128,23 +186,18 @@ func (w *world) mayBeElsewhere(configDir string) bool {
 }
 
 // crossing compares the organizations that a conversation in sessionDir has been sent to with that of the account in configDir
-// (B8). It leaves Resume out.
-func (w *world) crossing(content *transcript, sessionDir, globalConfig, configDir string) *Organizations {
-	var seen []string
-	for _, o := range append([]string{ownerOrg(content.owner)}, content.orgsSeen...) {
-		if loginIDRe.MatchString(o) && !slices.Contains(seen, o) {
-			seen = append(seen, o)
-		}
-	}
+// (B8), and says whether that is the account that the session is in. It leaves out Resume and what the user agreed to.
+func (w *world) crossing(content *transcript, sessionDir, globalConfig, configDir string) (o *Organizations, same bool) {
+	seen := content.organizations()
 	to := ""
-	if ident := w.identityAt(globalConfig); ident != nil && loginIDRe.MatchString(deref(ident.OrganizationUUID)) {
-		to = *ident.OrganizationUUID
+	if ident := w.identityAt(globalConfig); ident != nil {
+		to = knownID(deref(ident.OrganizationUUID))
 	}
-	same := w.oneDir(sessionDir, configDir) || w.leadsTo(configDir, sessionDir)
+	same = w.oneDir(sessionDir, configDir) || w.leadsTo(configDir, sessionDir)
 	replaced := w.mayBeElsewhere(configDir)
 	differs := func(o string) bool { return to != "" && o != to }
 
-	o := &Organizations{From: []Organization{}}
+	o = &Organizations{From: []Organization{}}
 	switch {
 	case to == "":
 		o.Reason = ReasonAccountUnknown
@@ -173,7 +226,7 @@ func (w *world) crossing(content *transcript, sessionDir, globalConfig, configDi
 	if !replaced {
 		o.To = w.organization(to, globalConfig)
 	}
-	return o
+	return o, same
 }
 
 func ownerOrg(o *SessionOwner) string {

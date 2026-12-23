@@ -62,6 +62,13 @@ func (w *world) follow(dir string) (at string, sure bool) {
 	return at, sure
 }
 
+// oneDir says whether two paths are one directory now. A key that is not sure proves nothing: only device and inode do then.
+func (w *world) oneDir(a, b string) bool {
+	x, sureX := w.follow(a)
+	y, sureY := w.follow(b)
+	return x == y && sureX && sureY || w.sameDir(a, b)
+}
+
 // dotsAfterName says whether a path goes up again after it went into a directory.
 func dotsAfterName(p pathFlavor, path string) bool {
 	named := false

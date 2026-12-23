@@ -1,6 +1,6 @@
 {
   "id": "b8-orgs-sends-here",
-  "description": "the settings of the account lead to where the session is, so it is the same account, and nothing here can start it",
+  "description": "the settings of the account lead to where the session is, so it is the same account, and it finds the session",
   "spec": [
     "B8 organizationsOf"
   ],
@@ -62,7 +62,13 @@
         }
       ],
       "to": null,
-      "resume": null
+      "resume": {
+        "cwd": "/home/p",
+        "args": [
+          "--resume",
+          "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b"
+        ]
+      }
     }
   }
 }

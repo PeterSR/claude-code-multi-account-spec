@@ -746,10 +746,12 @@ for i, text, desc, crosses in (
     fp('b8-plan-crosses-%s' % i, desc, {**SAME_ORG, SETB: F(text)}, plan_of(crosses=crosses))
 # with CONFIG_DIR_REDIRECTED the credentials are read from the other directory
 ELSEWHERE = F(jd({'env': {'CLAUDE_CONFIG_DIR': cfgdir('c')}}))
-fp('b8-plan-crosses-redirected', 'the settings of the target send its sessions elsewhere: unknown', {**SAME_ORG, SETB: ELSEWHERE}, plan_of(crosses='unknown'))
+AWAY_B = {'error': {'code': 'CONFIG_DIR_REDIRECTED', 'path': SETB, 'target': cfgdir('c')}}
+fp('b8-plan-target-redirected', 'the settings of the target send its sessions elsewhere, so nothing would find the session there', {**SAME_ORG, SETB: ELSEWHERE}, AWAY_B)
+fp('b8-plan-target-redirected-first', 'it goes before what is wrong with the session', {**TGT, cfgdir('a'): DIRE(), SETB: ELSEWHERE}, AWAY_B)
+fp('b8-plan-target-redirected-same', 'and after the same account', {**SRC, cfgdir('a') + '/settings.json': ELSEWHERE}, err('SAME_ACCOUNT'), to='a')
 fp('b8-plan-crosses-redirected-own', 'the settings of the target name its own directory: false',
    {**SAME_ORG, SETB: F(jd({'env': {'CLAUDE_CONFIG_DIR': cfgdir('b')}}))}, plan_of(crosses=False))
-fp('b8-plan-crosses-true-redirected', 'true stays true when the sessions are elsewhere', {**SRC, **TGT, SETB: ELSEWHERE}, plan_of())
 fp('b8-plan-crosses-settings-unreadable', 'the settings of the target cannot be read, so what replaces its login is not known: unknown',
    {**SAME_ORG, SETB: {**F('{}'), 'unreadable': True}}, plan_of(crosses='unknown'))
 fp('b8-plan-crosses-variable', 'a variable that launchEnv leaves replaces the login: unknown', SAME_ORG, plan_of(crosses='unknown'),
@@ -832,6 +834,9 @@ def move_ok(hop, copied=None, skipped=None, resume=None, **plan_kw):
 
 
 HOP_AB = hrec('a', SID, 'b', SID, 'acc-a', 'org-a', 'acc-b', 'org-b')
+move_case('b8-move-target-redirected', 'the settings of the target send its sessions elsewhere: nothing is copied', {**SRC, **TGT, SETB: ELSEWHERE}, AWAY_B, force=True, expectFs={tpath('b'): None, HOPS: None})
+for i, more, kw in (('key', {SETB: F('{"env": {"ANTHROPIC_API_KEY": "k"}}')}, {}), ('variable', {}, {'env': {'ANTHROPIC_API_KEY': 'k'}}), ('settings-closed', {SETB: {**F('{}'), 'unreadable': True}}, {})):
+    move_case('b8-move-login-replaced-' + i, 'the record names no login that may not be the one that is used', {**SRC, **TGT, **more}, move_ok(hrec('a', SID, 'b', SID, 'acc-a', 'org-a')), expectFs={HOPS + '/' + H1: {'contentJson': hrec('a', SID, 'b', SID, 'acc-a', 'org-a')}}, **kw)
 DIRS_0700 = {HOMEP + '/.local': {'type': 'dir', 'mode': '0700'}, HOMEP + '/.local/state': {'type': 'dir', 'mode': '0700'},
              STATE: {'type': 'dir', 'mode': '0700'}, HOPS: {'type': 'dir', 'mode': '0700'}}
 move_case('b8-move-first-hop', 'the first hop copies the session and writes the record, creating the state directories with mode 0700',

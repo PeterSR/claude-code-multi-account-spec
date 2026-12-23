@@ -4,6 +4,7 @@ package multiaccount
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -137,6 +138,92 @@ func TestAccountOfHookAfterASwitch(t *testing.T) {
 		}
 		if name != c.want || got.Reason != c.reason {
 			t.Errorf("recorded in %s: %q, %q", c.in, name, got.Reason)
+		}
+	}
+}
+
+// moving runs something before a look at a path: at the given call to Stat or Lstat of it.
+type moving struct {
+	FS
+	path  string
+	at    int
+	looks int
+	do    func()
+}
+
+func (m *moving) look(p string) {
+	if p == m.path {
+		if m.looks++; m.looks == m.at {
+			m.do()
+		}
+	}
+}
+func (m *moving) Lstat(p string) (FileInfo, error) { m.look(p); return m.FS.Lstat(p) }
+func (m *moving) Stat(p string) (FileInfo, error)  { m.look(p); return m.FS.Stat(p) }
+
+// A project folder, or all of projects, that goes away between two looks may be back in a moment.
+func TestProjectsThatVanish(t *testing.T) {
+	for _, gone := range []string{".claude/projects", ".claude/projects/-p"} {
+		in := machine(t, ".claude.json", "{}", ".claude/projects/-p/s-1.jsonl", "{}\n")
+		path := filepath.Join(in.Home, gone)
+		seen := false
+		for at := 1; at < 9 && !seen; at++ { // which look it is does not matter: one of them is after the transcript was seen
+			aside := path + ".aside"
+			in.FS = &moving{FS: OSFS{}, path: path, at: at, do: func() { _ = os.Rename(path, aside) }}
+			found, err := FindSession(in, "s-1", FindSessionOptions{})
+			if _, statErr := os.Stat(aside); statErr != nil {
+				break // no look so late
+			}
+			var e *Error
+			seen = asError(err, &e) && e.Code == CodeIOError && e.Path == path
+			if err == nil && found == nil {
+				t.Errorf("%s goes away at look %d: no session, and nothing says that it was not looked for", gone, at)
+			}
+			if err := os.Rename(aside, path); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !seen {
+			t.Errorf("%s is never the reason", gone)
+		}
+	}
+}
+
+func TestFindSessionOnRelativePath(t *testing.T) {
+	in := machine(t, ".claude.json", "{}", ".claude/projects/-p/s-1.jsonl", "{}\n")
+	d, err := Detect(in, DetectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := *d.Current
+	a.ConfigDir = ".claude"
+	_, err = FindSession(in, "s-1", FindSessionOptions{OnAccount: a})
+	wantCode(t, err, CodeInvalidEntry, "")
+}
+
+// An account whose settings lead elsewhere does not resume what is still in its own directory.
+func TestNoResumeWhereNobodyLooks(t *testing.T) {
+	in := machine(t, ".claude.json", "{}", ".claude/projects/-p/s-1.jsonl", "{}\n", "s/.claude.json", "{}")
+	found, err := FindSession(in, "s-1", FindSessionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(in.Home, ".claude/settings.json"), `{"env":{"CLAUDE_CONFIG_DIR":"`+filepath.Join(in.Home, "s")+`"}}`)
+	if o, err := OrganizationsFor(in, found.Session, found.Account); err != nil || o.Resume != nil {
+		t.Errorf("%+v, %v", o, err)
+	}
+}
+
+func TestTextsForPeople(t *testing.T) {
+	for want, v := range map[string]Tri{"false": TriFalse, "true": TriTrue, "unknown": TriUnknown} {
+		if got := fmt.Sprint(v); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	for _, ref := range []string{"work", "work:a/b", ":s-1"} {
+		_, err := ParseSessionRef(ref)
+		if e, ok := err.(*Error); !ok || e.Code != CodeInvalidSessionRef || !strings.Contains(e.Message, strconv.Quote(ref)) || !strings.Contains(e.Message, "<account>:<session-id>") {
+			t.Errorf("%s: %v", ref, err)
 		}
 	}
 }

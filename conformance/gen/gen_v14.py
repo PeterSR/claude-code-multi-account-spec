@@ -15,8 +15,8 @@ PLANS = {
     'crosses-unknown-no-owner-no-orgs': ('session_unknown', [], 'org-b'), 'crosses-unknown-source-shows-no-org': ('session_unknown', [], 'org-b'),
     'crosses-unknown-target-org-null': ('account_unknown', ['org-a'], None), 'folder-case': ('account_unknown', [], None), 'folder-case-ahead': ('account_unknown', [], None),
     'newest-entry-other-slug': (None, ['org-b'], 'org-b'), 'source-linked-other-home': ('session_unknown', [], O2), 'to-default': (None, ['org-a'], 'org-d'),
-    **{'crosses-' + i: ('account_login_replaced', ['org-b'], None) for i in ('api-key', 'credentials-elsewhere', 'helper', 'redirected', 'settings-unreadable', 'variable')},
-    **{'crosses-true-' + i: ('account_login_replaced', ['org-a'], None) for i in ('redirected', 'with-key')}}
+    **{'crosses-' + i: ('account_login_replaced', ['org-b'], None) for i in ('api-key', 'credentials-elsewhere', 'helper', 'settings-unreadable', 'variable')},
+    **{'crosses-true-' + i: ('account_login_replaced', ['org-a'], None) for i in ('with-key',)}}
 for k, c in CASES.items():
     x = c['expect'].get('result')
     if x and c['op']['name'] == 'plan_move' and 'reason' not in x:
@@ -122,12 +122,12 @@ alone('half-new-login', 'which changes nothing when none is that of the account'
 alone('no-cwd', 'no line says where', SAYS({'type': 'session-owner', 'accountUuid': A1, 'organizationUuid': ORG1}), False, ONE, ONE, resume=RES(cwd=None))
 orgs('same-by-path', 'the account of the session by another path', mine_(ORG1), False, ONE, ONE, {'/srv/d': L(DFLT)}, target={'at': '/srv/d'}, resume=RES())
 orgs('same-by-inode', 'or by device and inode', mine_(ORG1), False, ONE, ONE, {DFLT: D(inode=7), '/srv/d': D(inode=7)}, target={'at': '/srv/d'}, resume=RES())
-def sends_here(id, desc, text, ask, crosses, from_):
+def sends_here(id, desc, text, ask, crosses, from_, **kw):
     """~/.claude sends its sessions to /srv/s, where this one is."""
-    orgs(id, desc, 'x', crosses, from_, None, {**AWAY(DFLT, '/srv/s'), **tx('/srv/s', text=text)}, ref=SID, target=SELF, ask=ask, env={'CLAUDE_CONFIG_DIR': '/srv/s'})
+    orgs(id, desc, 'x', crosses, from_, None, {**AWAY(DFLT, '/srv/s'), **tx('/srv/s', text=text)}, ref=SID, target=SELF, ask=ask, resume=RES(ask), env={'CLAUDE_CONFIG_DIR': '/srv/s'}, **kw)
 
 
-sends_here('sends-here', 'the settings of the account lead to where the session is, so it is the same account, and nothing here can start it', mine_(ORG1), False, 'unknown', ONE)
+sends_here('sends-here', 'the settings of the account lead to where the session is, so it is the same account, and it finds the session', mine_(ORG1), False, 'unknown', ONE)
 sends_here('sends-here-new-login', 'and a new login asks there too', mine_(ORG3), True, True, side(ORG3))
 for i, more, kw in (('helper', HELP(DFLT), {}), ('settings-closed', {SET_(DFLT): F('{}', unreadable=True)}, {}), ('settings-key', {SET_(DFLT): F(jd({'env': KEY_}))}, {})):
     orgs('session-replaced-' + i, 'what was said on this account may have gone to somebody else', mine_(ORG2), 'unknown', TWO__, TWO__, more, reason='session_login_replaced', **kw)

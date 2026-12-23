@@ -71,9 +71,6 @@ func (w *world) hookAccount(payload any, d *Detected) (a *DetectedAccount, reaso
 			return nil, ReasonNoAccount, false
 		}
 		a = w.stated(*d.Current)
-		if path = variable; path == "" {
-			path = def
-		}
 	case !w.p.isAbs(path):
 		return nil, ReasonUnknownPath, false
 	default:
@@ -89,7 +86,9 @@ func (w *world) hookAccount(payload any, d *Detected) (a *DetectedAccount, reaso
 			if d.Current == nil || !isCurrent && d.Current.ProjectsDir != a.ProjectsDir {
 				return nil, ReasonDisagree, false
 			}
-			a = w.stated(*d.Current)
+			if a = w.stated(*d.Current); a.State != StateOK {
+				return nil, ReasonDisagree, false
+			}
 			break
 		}
 		// Claude Code writes the path as its config directory is given, so one inside an account is certain
@@ -102,7 +101,7 @@ func (w *world) hookAccount(payload any, d *Detected) (a *DetectedAccount, reaso
 			a = w.stated(*d.Current)
 		}
 	}
-	if w.canMove(path) && w.recordedElsewhere(p, a, d) {
+	if w.recordedElsewhere(p, a, d) {
 		return nil, ReasonSwitched, false
 	}
 	if w.redirectWarnings(a.ConfigDir) != nil || !w.hasOwnConfig(a.ConfigDir) && slices.ContainsFunc(d.Accounts, func(b DetectedAccount) bool { return w.leadsTo(b.ConfigDir, a.ConfigDir) }) {
@@ -111,21 +110,25 @@ func (w *world) hookAccount(payload any, d *Detected) (a *DetectedAccount, reaso
 	return a, "", known && w.env["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] == ""
 }
 
-// recordedElsewhere says whether the session of a payload has its live records in other accounts than a only, as after a switch of
-// ~/.claude. It goes by the pid of Claude Code, else by the session id.
+// recordedElsewhere says whether the session of a payload has its live records in other accounts than a only, as after a link was
+// changed. It goes by the pid of Claude Code, else by the session id.
 func (w *world) recordedElsewhere(payload map[string]any, a *DetectedAccount, d *Detected) bool {
 	here, elsewhere := false, false
 	see := func(b DetectedAccount) {
 		here = here || b.Key == a.Key
 		elsewhere = elsewhere || b.Key != a.Key
 	}
+	accounts := d.Accounts
+	if !slices.ContainsFunc(accounts, func(b DetectedAccount) bool { return b.Key == a.Key }) { // a directory without a name
+		accounts = append(slices.Clone(accounts), *a)
+	}
 	if pid, ok := canonicalPidFile(w.env["CLAUDE_PID"] + ".json"); ok {
-		live, _ := w.recordsOf(pid, d)
+		live, _ := w.recordsOf(pid, accounts)
 		for _, r := range live {
 			see(*r.account)
 		}
 	} else if id, ok := payload["session_id"].(string); ok {
-		for _, b := range d.Accounts {
+		for _, b := range accounts {
 			if w.statusOf(w.sessions(b.ConfigDir), id) == SessionLive {
 				see(b)
 			}
