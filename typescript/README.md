@@ -183,7 +183,7 @@ async function resume(): Promise<void> {
   if (orgs.ask) return console.log("another organization is signed in there now: ask the user first", orgs.from, orgs.to);
   const dir = orgs.resume?.cwd; // Claude Code finds the session only from there
   if (!orgs.resume || !dir || !(await stat(dir).then((info) => info.isDirectory(), () => false))) {
-    return console.log("its directory is not known or not there any more:", dir);
+    return console.log("Claude Code would not find it from here, or its directory is not known or not there any more:", dir);
   }
   spawn("claude", orgs.resume.args, { cwd: dir, env: applyEnv(process.env, found.account.launchEnv), stdio: "inherit" });
 }

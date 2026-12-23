@@ -101,8 +101,8 @@ const knownId = (x: unknown): string | null => (isLoginId(x) ? x : null);
 
 /**
  * Whether the user agreed to what an account does with a session by moving it there (B8): the last hop record of the
- * session into this account names the login that is used now, or none and nobody knows it now either, and the transcript
- * names no organization that the record does not. Whatever is odd means no, since that only asks once more.
+ * session into this account names an organization and the login that is used now, and the transcript names no
+ * organization that the record does not. Whatever is odd means no, since that only asks once more.
  */
 async function agreed(
   ctx: Ctx,
@@ -119,9 +119,11 @@ async function agreed(
     const home = to["home"] ?? null;
     const here = home === a.home && (a.home !== null || a.aliases.includes(to["account"] as string));
     if (to["sessionId"] !== id || !here) continue;
-    const i2 = (await mayBeElsewhere(ctx, place.configDir)) ? null : await identityFor(ctx.inputs, place);
-    if (knownId(to["accountUuid"]) !== knownId(i2?.accountUuid) || knownId(to["organizationUuid"]) !== knownId(i2?.organizationUuid)) return false;
-    const named = [knownId(to["organizationUuid"]), knownId(from["organizationUuid"])];
+    const organization = knownId(to["organizationUuid"]);
+    if (organization === null) return false; // it shows no agreement to any organization
+    const used = (await mayBeElsewhere(ctx, place.configDir)) ? null : await identityFor(ctx.inputs, place);
+    if (knownId(to["accountUuid"]) !== knownId(used?.accountUuid) || organization !== knownId(used?.organizationUuid)) return false;
+    const named = [organization, knownId(from["organizationUuid"])];
     return organizationsIn(content).every((o) => named.includes(o));
   }
   return false;
