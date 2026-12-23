@@ -3,8 +3,6 @@ import { mkdirState } from "./atomic.js";
 import { byteCompare, decodeUtf8, encodeUtf8 } from "./bytes.js";
 import { Ctx, isObject, MAX_JSON_BYTES, validHomeId } from "./ctx.js";
 import type { Entry } from "./ctx.js";
-import { redirectWarnings } from "./detect.js";
-import { loginMayBeReplaced } from "./env.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { fsCode } from "./fs.js";
 import { canReplace, fastForwardState, handoverSession, looksAt, sessionNotFound, sourceBlocked, surveyHandover, targetBlocked, transcriptPaths, unpaired } from "./handover.js";
@@ -14,6 +12,7 @@ import { identity } from "./identity.js";
 import { loginOf, sameLogin } from "./login.js";
 import { locateIn } from "./locate.js";
 import type { LocatedSession, ScannedLocation } from "./locate.js";
+import { crossing } from "./organizations.js";
 import { osDirs } from "./osdirs.js";
 import { parseSessionRef, SESSION_ID } from "./sessionref.js";
 import type { SessionRef } from "./sessionref.js";
@@ -171,16 +170,8 @@ async function checkMove(ctx: Ctx, inputs: Inputs, ref: string, to: string): Pro
   const ident = await identity(inputs, to);
   const [fromLogin, toLogin] = [loginOf(source.owner), loginOf(ident)];
   const loginsDiffer: boolean | "unknown" = fromLogin && toLogin ? !sameLogin(fromLogin, toLogin) : "unknown";
-  const orgs = [...source.orgsSeen];
-  if (source.owner?.organizationUuid != null) orgs.push(source.owner.organizationUuid);
-  const toOrg = ident?.organizationUuid ?? null;
-  let crossesOrg: boolean | "unknown" = toOrg === null || orgs.length === 0 ? "unknown" : orgs.some((o) => o !== toOrg);
-  // the content goes to the organization of whatever replaces the login, which nobody knows;
-  // settings that send the sessions elsewhere take the credentials from there
-  if (crossesOrg === false) {
-    const dir = await ctx.configHome(to);
-    if ((await loginMayBeReplaced(ctx, dir)) || (await redirectWarnings(ctx, dir)).length > 0) crossesOrg = "unknown";
-  }
+  const content = { ...source, orgUnknown: first.orgUnknown };
+  const { crosses: crossesOrg } = await crossing(ctx, content, ident?.organizationUuid ?? null, await ctx.configHome(to));
   const args = ["--resume", sessionId];
   if (loginsDiffer !== false) args.push("--allow-account-switch");
   return {

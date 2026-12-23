@@ -4,12 +4,14 @@ import type { AccountArg, Inputs, Login, ResolveResult } from "./types.js";
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 
+/** Whether a value has the form of an id of a login (SPEC 1). */
+export const isLoginId = (x: unknown): x is string => typeof x === "string" && ID.test(x);
+
 /** The login of two ids as read, or null when either is missing or not usable (B2). */
 export function loginOf(ids: unknown): Login | null {
   if (!isObject(ids)) return null;
   const { accountUuid, organizationUuid } = ids;
-  if (typeof accountUuid !== "string" || !ID.test(accountUuid)) return null;
-  if (typeof organizationUuid !== "string" || !ID.test(organizationUuid)) return null;
+  if (!isLoginId(accountUuid) || !isLoginId(organizationUuid)) return null;
   return { accountUuid, organizationUuid };
 }
 

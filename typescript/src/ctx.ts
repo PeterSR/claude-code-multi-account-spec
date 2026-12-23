@@ -11,7 +11,7 @@ import { pathOps } from "./paths.js";
 import type { PathOps } from "./paths.js";
 import { slotState } from "./slot.js";
 import { RESERVED_NAMES } from "./reserved-data.js";
-import type { AccountKind, AccountState, Clock, Env, Inputs, Login } from "./types.js";
+import type { AccountKind, AccountState, Clock, DirectoryState, Env, Inputs, Login } from "./types.js";
 
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const HOME_ID_RE = /^h\.[0-9a-f]{12}$/;
@@ -200,6 +200,68 @@ export class Ctx {
     }
     if (type !== "dir") return { state: "ok", isDir: false };
     return { state: (await this.closed(path)) ? "unreadable" : "ok", isDir: true };
+  }
+
+  /** The state of a directory that may or may not be there (A2 Gone, or not to be read now). */
+  async directoryState(path: string): Promise<DirectoryState> {
+    const { state, isDir } = await this.entryState(path);
+    if (state === "ok") return isDir ? "ok" : "gone"; // a file has its place
+    return state === "dangling" ? this.lostState(path) : "unreadable";
+  }
+
+  /**
+   * Of a path that leads to no directory: whether what it leads to is gone, or may be somewhere that cannot be looked
+   * at now. With nothing there it is gone only when the directory that would hold it can be listed and is not one for
+   * drives. Links are followed as far as they lead. A loop is not gone: nobody deleted anything.
+   */
+  async lostState(path: string): Promise<"gone" | "unreadable"> {
+    try {
+      return (await this.fs.stat(path)).type === "dir" ? "unreadable" : "gone";
+    } catch (e) {
+      if (!isAbsent(e)) return "unreadable";
+    }
+    const at = await this.key(path);
+    const holder = this.P.parent(at);
+    if (holder === null || this.holdsDrives(holder)) return "unreadable";
+    try {
+      await this.fs.lstat(at);
+      return "unreadable"; // it has just come back
+    } catch (e) {
+      if (fsCode(e) !== "ENOENT") return "unreadable";
+    }
+    return this.fs.readdir(holder).then(
+      () => "gone" as const,
+      () => "unreadable" as const,
+    );
+  }
+
+  /** Whether drives are mounted right in a directory. Their mount points can be removed with them. */
+  private holdsDrives(dir: string): boolean {
+    if (this.inputs.platform === "win32") return false;
+    const up = this.P.parent(dir);
+    const is = (a: string, b: string): boolean => this.samePath(a, b);
+    return ["/Volumes", "/mnt", "/media"].some((p) => is(dir, p)) || (up !== null && (is(up, "/media") || is(up, "/run/media")));
+  }
+
+  /** Whether a path leads over the entry `~/.claude` while that is a link, so that it can lead to another account tomorrow. */
+  async canMove(path: string): Promise<boolean> {
+    let def: FsStat;
+    try {
+      def = await this.fs.lstat(this.P.join(this.home, ".claude"));
+    } catch {
+      return false;
+    }
+    if (!isLink(def.type)) return false;
+    const ident = identityKey(def);
+    for (let p: string | null = this.P.normalize(path); p !== null; p = this.P.parent(p)) {
+      try {
+        const st = await this.fs.lstat(p);
+        if (identityKey(st) === ident || (isLink(st.type) && (await this.arrivesAt(p, ident)))) return true;
+      } catch {
+        /* nothing to see at this level */
+      }
+    }
+    return false;
   }
 
   /** Whether a directory cannot be looked into: looking for a file in it fails, and not because it is missing. */

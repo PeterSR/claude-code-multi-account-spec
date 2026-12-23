@@ -171,11 +171,29 @@ export async function stillOverriddenBy(ctx: Ctx, configDir: string | null): Pro
 }
 
 /**
+ * What replaces the login in `configDir` for a process that runs there with this environment as it is. Other than for a
+ * start with `launchEnv`, the credentials can be those that `CLAUDE_SECURESTORAGE_CONFIG_DIR` names.
+ */
+export async function processOverriddenBy(ctx: Ctx, configDir: string): Promise<string[]> {
+  let moved = await settingsMoveCredentials(ctx, configDir);
+  let to = ctx.env["CLAUDE_SECURESTORAGE_CONFIG_DIR"];
+  if (moved === null && to !== undefined) {
+    if (to === "") to = ctx.defaultHome();
+    moved = !ctx.P.isAbsolute(to) || (await ctx.key(to)) !== (await ctx.key(configDir));
+  }
+  return (await overriddenBy(ctx, configDir)).filter((k) => k !== "CLAUDE_SECURESTORAGE_CONFIG_DIR" || moved === true);
+}
+
+/**
  * Whether an account that is started with its `launchEnv` may use something else than the login in `configDir`:
  * something overrides it, or `settings.json` is there and cannot be read, so that nobody can tell.
  */
 export async function loginMayBeReplaced(ctx: Ctx, configDir: string): Promise<boolean> {
-  if ((await stillOverriddenBy(ctx, configDir)).length > 0) return true;
+  return (await stillOverriddenBy(ctx, configDir)).length > 0 || settingsClosed(ctx, configDir);
+}
+
+/** Whether the `settings.json` of the config home `configDir` is there, or may be, and cannot be read. */
+export async function settingsClosed(ctx: Ctx, configDir: string): Promise<boolean> {
   const path = ctx.P.join(configDir, "settings.json");
   try {
     if ((await ctx.fs.stat(path)).type !== "file") return true;

@@ -20,10 +20,11 @@ import { detect, fromProcess } from "claude-code-multi-account-core";
 
 const { accounts, unavailable } = await detect(fromProcess()); // CLAUDE_NOT_FOUND: Claude Code has not been used here
 for (const account of accounts) console.log(account.label, account.configDir);
-for (const gone of unavailable) console.log(gone.label, "cannot be read:", gone.state);
+for (const other of unavailable) console.log(other.label, "is", other.state);
 ```
 
-Show `label` to people. `unavailable` has accounts that are there but cannot be read, such as one on a drive that is not mounted.
+Show `label` to people. `unavailable` has the others: `unreadable`, such as one on a drive that is not mounted, `gone`, a link that
+is left of a deleted account, or `conflict`.
 `complete` is false when something may be missing. Show both, or the user looks for sessions that you left out.
 
 ### Start Claude Code
@@ -86,7 +87,10 @@ null for a directory without a name.
 | Get an account back from a path that you stored | `accountAt` |
 | Know which account a transcript belongs to | `accountOfFile` |
 | List sessions | `allSessions`, `sessionsForAll` |
-| Find one session by its id | `locateSession` |
+| Find a session by its id, and go on with it | `findSession` |
+| See every copy of a session, with who had it | `locateSession` |
+| Know whether another organization would get to read it | `organizationsOf` |
+| Know which account a running Claude Code works on | `accountOfProcess` |
 | See how much is used | `usage` |
 | Remember a limit, and pick another account | `markLimited`, `nextFrom` |
 | Go on with a session on another account | `planMove`, `moveSession` |
@@ -146,7 +150,42 @@ if (stored) {
 }
 ```
 
-`state` is `missing` when the directory is not there now. That is no reason to delete what you stored: a drive may not be mounted.
+`state` is `ok`, `gone` or `unreadable`. `gone` is normal for `default` and for an account that has not been used yet. Else the directory was
+deleted, so pass over it. `unreadable` means that nobody can tell now, for example because a drive is not mounted: stop, and keep what
+you stored.
+
+### Go on with a session
+
+`findSession` looks in every account. Give it the `configDir` that the session last ran on as `lastOn` when you stored it.
+
+<!-- example: resume -->
+```ts
+import { spawn } from "node:child_process";
+import { stat } from "node:fs/promises";
+import { applyEnv, findSession, fromProcess } from "claude-code-multi-account-core";
+
+const id = "4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10";
+// an error also when the account that it last ran on cannot be read now: do not take another one
+const found = await findSession(fromProcess(), id);
+if (found) {
+  console.log(found.account.label, found.others.length);
+  const dir = found.session.cwd; // Claude Code finds the session only from there
+  if (dir !== null && (await stat(dir).then((info) => info.isDirectory(), () => false))) {
+    spawn("claude", ["--resume", id], { cwd: dir, env: applyEnv(process.env, found.account.launchEnv), stdio: "inherit" });
+  } else console.log("its directory is not known or not there any more:", dir);
+} else console.log("no account has it");
+```
+
+When `found.session.status` is `live`, the session is running already. Ask before you start it a second time.
+
+To go on with it on another account, ask the user first unless `organizationsOf(inputs, found.session, account)` has `crosses` false: the
+admins of the other organization can read it then. `from` and `to` have the names to ask with. Then
+[move it there](#go-on-with-a-session-on-another-account), since that account does not have it yet. That needs an account with a `name`. For
+one without, there is no move.
+
+`accountOfProcess(inputs, pid)` says on which account a running Claude Code works. It is null when that cannot be told. On macOS and
+Windows it can be wrong after a link was changed
+([What is not seen](https://github.com/PeterSR/claude-code-multi-account-spec/blob/main/docs/REFERENCE.md#what-is-not-seen)).
 
 ### Put files of your own in every account
 

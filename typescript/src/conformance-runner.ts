@@ -5,6 +5,9 @@ import { join } from "node:path";
 import {
   accountAt,
   accountOfFile,
+  accountOfProcess,
+  findSession,
+  organizationsOf,
   allSessions,
   applyEnv,
   canonicalPath,
@@ -83,7 +86,7 @@ interface Case {
   now: string;
   reserved?: string[] | null;
   fs: Record<string, FakeEntry>;
-  processes?: Record<string, { procStart?: string; procStartFt?: string; pidDomain?: string; lookupError?: boolean }>;
+  processes?: Record<string, { procStart?: string; procStartFt?: string; pidDomain?: string; lookupError?: boolean; env?: Record<string, string> }>;
   callerPidDomain?: string;
   op: { name: string; args?: Record<string, unknown> };
 }
@@ -244,6 +247,16 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
       return { availableAt: await availableAt(inputs, await accountArg(inputs, a), new Date(c.now), { model: (a["model"] as string | undefined) ?? null }) };
     case "pool_members":
       return { members: await poolMembers(inputs, a["pool"] as string) };
+    case "find_session":
+      return findSession(inputs, a["id"] as string, { ...logins, lastOn: (a["lastOn"] as string | undefined) ?? null });
+    case "organizations_of": {
+      const found = await findSession(inputs, a["ref"] as string, { logins: false });
+      if (!found) throw new Error("no account has the session");
+      const account = a["to"] !== undefined ? (a["to"] as string) : await accountArg(inputs, a);
+      return organizationsOf(inputs, found.session, account);
+    }
+    case "account_of_process":
+      return accountOfProcess(inputs, a["pid"] as number, logins);
     case "session_of_pid":
       return { sessionId: await sessionOfPid(inputs, await accountArg(inputs, a), a["pid"] as number) };
     case "os_dirs":
@@ -292,6 +305,7 @@ async function main(): Promise<void> {
       if (p.procStartFt !== undefined) info.procStartFt = p.procStartFt;
       return info;
     },
+    environ: async (pid) => procs[String(pid)]?.env ?? null,
   };
   const inputs: Inputs = {
     env: c.env,

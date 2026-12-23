@@ -214,7 +214,7 @@ export class Describer {
     let seen = false;
     const isThere = (p: string): Promise<boolean> => ctx.fs.lstat(p).then(() => true, () => false);
     const cannot = async (e: Entry, kind: UnavailableAccount["kind"], name: string | null): Promise<void> => {
-      const state = e.state as UnavailableAccount["state"];
+      const state = e.state === "dangling" ? await ctx.lostState(e.dir) : (e.state as "unreadable" | "conflict");
       unavailable.push({ name, label: this.label(name, e.dir), home: e.home, kind, configDir: e.dir, state, key: await ctx.key(e.dir) });
       seen ||= e.name !== "default" || (await isThere(e.dir));
     };
@@ -324,8 +324,7 @@ export class Describer {
 
   /** Fills in the state of the directory. */
   async stated(account: DetectedAccount): Promise<AccountOfDirectory> {
-    const { state, isDir } = await this.ctx.entryState(account.configDir);
-    return { ...account, state: state === "unreadable" ? state : state === "ok" && isDir ? "ok" : "missing" };
+    return { ...account, state: await this.ctx.directoryState(account.configDir) };
   }
 
   /** The account of a directory (A2 `accountAt`), given what `detect` says. */

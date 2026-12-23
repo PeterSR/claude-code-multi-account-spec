@@ -1,0 +1,232 @@
+// What the suite cannot show with its file system in memory: a real process and its environment, the errors of a real
+// disk, and transcripts that are read in pieces.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, test } from "node:test";
+import { accountAt, accountOfProcess, findSession, fromProcess, NodeFs, NodeProcessTable, organizationsOf, projectSlug } from "../src/index.js";
+import type { Fs, FsHandle, Inputs, MultiAccountError, OpenFlag } from "../src/index.js";
+import { parseEnviron } from "../src/process.js";
+
+const linux = { skip: process.platform !== "linux" && "needs /proc" };
+const posix = { skip: process.platform === "win32" && "needs links and modes of POSIX" };
+const unprivileged = { skip: (process.platform === "win32" || process.getuid?.() === 0) && "needs modes that hold for this user" };
+
+const ORG = "99999999-9999-4999-8999-999999999999";
+const OTHER = "88888888-8888-4888-8888-888888888888";
+
+let home: string;
+let project: string;
+const children: ChildProcess[] = [];
+
+beforeEach(async () => {
+  home = await realpath(await mkdtemp(join(tmpdir(), "ccma-sessions-")));
+  project = join(home, "blåbær");
+  await mkdir(project);
+  await mkdir(join(home, ".claude"));
+  await mkdir(join(home, ".claude-work"));
+  await writeFile(join(home, ".claude-work", ".claude.json"), JSON.stringify({ oauthAccount: { organizationUuid: ORG, organizationName: "Blåbær" } }));
+});
+
+afterEach(async () => {
+  for (const child of children.splice(0)) await stop(child);
+  await chmod(join(home, "closed"), 0o700).catch(() => {});
+  await rm(home, { recursive: true, force: true });
+});
+
+const inputsOf = (more: Partial<Inputs> = {}): Inputs => fromProcess({ home, cwd: home, env: { HOME: home }, ...more });
+
+/** A process of its own with exactly this environment, as a tool sees a Claude Code that somebody started. */
+async function start(env: Record<string, string>): Promise<ChildProcess> {
+  const child = spawn("/bin/sleep", ["60"], { env, stdio: "ignore" });
+  children.push(child);
+  await new Promise((resolve, reject) => child.once("spawn", resolve).once("error", reject));
+  return child;
+}
+
+async function stop(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const gone = new Promise((resolve) => child.once("exit", resolve));
+  child.kill("SIGKILL");
+  await gone;
+}
+
+async function record(configDir: string, pid: number, sessionId: string, procStart?: string): Promise<void> {
+  const marker = procStart ?? (await new NodeProcessTable().lookup(pid))?.procStart;
+  await mkdir(join(configDir, "sessions"), { recursive: true });
+  await writeFile(join(configDir, "sessions", `${pid}.json`), JSON.stringify({ sessionId, procStart: marker, pidDomain: inputsOf().pidDomain }));
+}
+
+async function transcript(configDir: string, id: string, lines: unknown[], end = "\n"): Promise<string> {
+  const folder = join(configDir, "projects", projectSlug(project));
+  await mkdir(folder, { recursive: true });
+  const path = join(folder, `${id}.jsonl`);
+  await writeFile(path, lines.map((line) => (typeof line === "string" ? line : JSON.stringify(line))).join("\n") + end);
+  return path;
+}
+
+/** `NodeFs`, with reads in pieces of at most `size` bytes, a count of them, and what `before` says of each open. */
+function pieces(size: number, before: (path: string) => Promise<void> = async () => {}): { fs: Fs; read: () => number } {
+  const real = new NodeFs();
+  let total = 0;
+  const fs: Fs = Object.assign(new NodeFs(), {
+    open: async (path: string, flags: readonly OpenFlag[], mode?: number): Promise<FsHandle> => {
+      await before(path);
+      const h = await real.open(path, flags, mode);
+      return {
+        read: async (cap: number) => {
+          const piece = await h.read(Math.min(cap, size));
+          total += piece.length;
+          return piece;
+        },
+        write: (data: Uint8Array) => h.write(data),
+        sync: () => h.sync(),
+        close: () => h.close(),
+      };
+    },
+  });
+  return { fs, read: () => total };
+}
+
+const code = (want: string, path?: string) => (e: MultiAccountError) => {
+  assert.equal(e.code, want, e.message);
+  if (path !== undefined) assert.equal(e.path, path);
+  return true;
+};
+
+describe("parseEnviron", () => {
+  test("takes what has a name, and nothing when a name has two values", () => {
+    assert.deepEqual(parseEnviron("A=1\0B=x=y\0A=1\0junk\0=x\0C=\0"), { A: "1", B: "x=y", C: "" });
+    assert.equal(parseEnviron("A=1\0A=2\0"), null);
+    assert.equal(parseEnviron(""), null);
+    assert.equal(Object.hasOwn(parseEnviron("__proto__=1\0") ?? {}, "__proto__"), true);
+  });
+});
+
+describe("accountOfProcess with a real process", linux, () => {
+  test("its environment says which account, until it ends", async () => {
+    const work = join(home, ".claude-work");
+    for (const [env, want] of [
+      [{ HOME: home }, "default"],
+      [{ HOME: home, CLAUDE_CONFIG_DIR: work }, "work"],
+      [{ HOME: "/" }, null],
+      [{}, null],
+    ] as const) {
+      const child = await start({ ...env });
+      const found = await accountOfProcess(inputsOf(), child.pid as number);
+      assert.equal(found && found.account.name, want, JSON.stringify(env));
+      assert.equal(found?.sessionId ?? null, null);
+      await stop(child);
+      assert.equal(await accountOfProcess(inputsOf(), child.pid as number), null);
+    }
+  });
+
+  test("the record has to agree with the environment, and counts without one", async () => {
+    const work = join(home, ".claude-work");
+    const plain = await start({ HOME: home });
+    await record(work, plain.pid as number, "s1");
+    assert.equal(await accountOfProcess(inputsOf(), plain.pid as number), null);
+
+    const bare = await start({});
+    await record(work, bare.pid as number, "s2");
+    const found = await accountOfProcess(inputsOf(), bare.pid as number);
+    assert.deepEqual([found?.account.name, found?.sessionId], ["work", "s2"]);
+
+    // a record of an older process with the same number is no record
+    await record(work, bare.pid as number, "s3", "1");
+    assert.equal(await accountOfProcess(inputsOf(), bare.pid as number), null);
+  });
+
+  test("overriddenBy is about the process", async () => {
+    const env = { HOME: home, CLAUDE_SECURESTORAGE_CONFIG_DIR: join(home, ".claude-work"), ANTHROPIC_API_KEY: "k" };
+    const child = await start(env);
+    const found = await accountOfProcess(inputsOf(), child.pid as number);
+    assert.deepEqual(found?.account.overriddenBy, ["ANTHROPIC_API_KEY", "CLAUDE_SECURESTORAGE_CONFIG_DIR"]);
+    assert.equal((await accountOfProcess(inputsOf(), child.pid as number, { logins: false }))?.account.overriddenBy, null);
+  });
+
+  test("another process with the number at the end gives nothing", async () => {
+    const child = await start({ HOME: home });
+    const real = new NodeProcessTable();
+    let looks = 0;
+    const processTable = {
+      lookup: async () => ({ procStart: String(++looks) }),
+      environ: (pid: number) => real.environ(pid),
+    };
+    assert.equal(await accountOfProcess(inputsOf({ processTable }), child.pid as number), null);
+    assert.equal(looks, 2);
+  });
+});
+
+describe("findSession on a real disk", () => {
+  test("lines and characters that are split between two pieces are read whole", async () => {
+    const long = JSON.stringify({ type: "credential_org", organizationUuid: OTHER, pad: "x".repeat(65536) });
+    await transcript(join(home, ".claude"), "s1", [
+      long,
+      { type: "user", cwd: project },
+      { type: "session-owner", organizationUuid: ORG },
+    ]);
+    for (const size of [1, 7, 65536]) {
+      const { fs } = pieces(size);
+      const found = await findSession(inputsOf({ fs }), "s1");
+      assert.ok(found);
+      assert.equal(found.session.cwd, project, String(size));
+      const orgs = await organizationsOf(inputsOf({ fs }), found.session, "work");
+      assert.deepEqual(orgs, { crosses: false, from: { uuid: ORG, name: "Blåbær" }, to: { uuid: ORG, name: "Blåbær" } });
+    }
+  });
+
+  test("a last line without a newline counts only against false", async () => {
+    await transcript(join(home, ".claude"), "s1", [{ type: "session-owner", organizationUuid: ORG }, { type: "credential_org" }], "");
+    const found = await findSession(inputsOf(), "s1");
+    assert.ok(found);
+    assert.equal((await organizationsOf(inputsOf(), found.session, "work")).crosses, "unknown");
+  });
+
+  test("the transcript is read no further than the line that names the directory", async () => {
+    await transcript(join(home, ".claude"), "s1", [{ cwd: project }, ...Array.from({ length: 4000 }, () => ({ pad: "x".repeat(1000) }))]);
+    const { fs, read } = pieces(65536);
+    assert.equal((await findSession(inputsOf({ fs }), "s1"))?.session.cwd, project);
+    assert.ok(read() <= 128 * 1024, String(read()));
+  });
+
+  test("a transcript that goes away meanwhile has no directory, and is an error for the organizations", async () => {
+    const path = await transcript(join(home, ".claude"), "s1", [{ cwd: project }]);
+    const before = async (opened: string): Promise<void> => {
+      if (opened === path) await rm(path, { force: true });
+    };
+    const found = await findSession(inputsOf({ fs: pieces(65536, before).fs }), "s1");
+    assert.ok(found);
+    assert.equal(found.session.cwd, null);
+    await assert.rejects(organizationsOf(inputsOf(), found.session, "work"), code("IO_ERROR", path));
+  });
+
+  test("gone, a loop and a closed parent", posix, async () => {
+    await symlink(join(home, "deleted"), join(home, ".claude-old"));
+    await symlink(join(home, ".claude-loop"), join(home, ".claude-loop"));
+    await symlink("/mnt/ccma-no-such-drive", join(home, ".claude-usb"));
+    for (const [name, state] of [
+      ["old", "gone"],
+      ["loop", "unreadable"],
+      ["usb", "unreadable"],
+    ] as const) {
+      assert.equal((await accountAt(inputsOf(), join(home, `.claude-${name}`))).state, state, name);
+    }
+  });
+
+  test("what cannot be read is not taken for missing", unprivileged, async () => {
+    const closed = join(home, "closed");
+    await transcript(join(home, ".claude"), "s1", [{ cwd: project }]);
+    await mkdir(closed);
+    await symlink(join(closed, "projects"), join(home, ".claude-work", "projects"));
+    await chmod(closed, 0o000);
+    const projects = join(home, ".claude-work", "projects");
+    assert.deepEqual((await findSession(inputsOf(), "s1"))?.unread, [projects]);
+    await assert.rejects(findSession(inputsOf(), "s2"), code("IO_ERROR", projects));
+    await assert.rejects(findSession(inputsOf(), "s1", { lastOn: join(home, ".claude-work") }), code("ACCOUNT_UNAVAILABLE", projects));
+    await assert.rejects(findSession(inputsOf(), "s1", { lastOn: closed + "/account" }), code("ACCOUNT_UNAVAILABLE", closed + "/account"));
+  });
+});
