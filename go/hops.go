@@ -2,6 +2,7 @@ package multiaccount
 
 import (
 	"cmp"
+	"encoding/json"
 	"regexp"
 	"sort"
 	"strconv"
@@ -46,7 +47,20 @@ type MovePlan struct {
 	TargetHolds  string `json:"targetHolds"`
 	LoginsDiffer Tri    `json:"loginsDiffer"`
 	CrossesOrg   Tri    `json:"crossesOrg"`
-	Resume       Resume `json:"resume"`
+	// Reason, From and To are those of [Organizations], to ask the user with.
+	Reason string         `json:"reason"`
+	From   []Organization `json:"from"`
+	To     *Organization  `json:"to"`
+	Resume Resume         `json:"resume"`
+}
+
+// MarshalJSON writes an empty reason as null.
+func (p MovePlan) MarshalJSON() ([]byte, error) {
+	type plain MovePlan
+	return json.Marshal(struct {
+		plain
+		Reason any `json:"reason"`
+	}{plain(p), nullable(p.Reason)})
 }
 
 // HopEnd is one side of a hop record. A uuid is nil when unknown.
@@ -160,30 +174,38 @@ func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 		}
 	}
 	sourceStatus, targetStatus := w.statusFor(w.configHome(r.Account), r.SessionID), w.statusFor(w.configHome(to), r.SessionID)
-	ident := w.identityAt(w.globalConfigPath(to))
-	var fromUUID, fromOrg, toUUID, toOrg *string
-	if source.Owner != nil {
-		fromUUID, fromOrg = source.Owner.AccountUUID, source.Owner.OrganizationUUID
-	}
-	if ident != nil {
-		toUUID, toOrg = ident.AccountUUID, ident.OrganizationUUID
-	}
-	differ := TriUnknown
-	if from, to := loginOf(fromUUID, fromOrg), loginOf(toUUID, toOrg); from != nil && to != nil {
-		differ = boolTri(*from != *to)
-	}
-	crosses, _, _ := w.crossing(&entries[0].transcript, toOrg, w.configHome(to))
-	args := []string{"--resume", r.SessionID}
-	if differ != TriFalse {
-		args = append(args, "--allow-account-switch")
-	}
+	config := w.globalConfigPath(to)
+	ident := w.identityAt(config)
+	differ := loginsDiffer(source.Owner, ident)
+	orgs := w.crossing(&entries[0].transcript, source.ConfigDir, config, w.configHome(to))
 	return &checkedMove{
-		plan:   MovePlan{SourceStatus: sourceStatus, TargetStatus: targetStatus, TargetHolds: holds, LoginsDiffer: differ, CrossesOrg: crosses, Resume: Resume{Cwd: source.Cwd, Args: args}},
+		plan: MovePlan{SourceStatus: sourceStatus, TargetStatus: targetStatus, TargetHolds: holds, LoginsDiffer: differ, CrossesOrg: orgs.Crosses,
+			Reason: orgs.Reason, From: orgs.From, To: orgs.To, Resume: resumeArgs(r.SessionID, source.Cwd, differ != TriFalse)},
 		ref:    r,
 		source: source,
 		toRep:  w.representative(to),
 		ident:  ident,
 	}, nil
+}
+
+// loginsDiffer compares the owner of a transcript with who is signed in (B8).
+func loginsDiffer(owner *SessionOwner, ident *IdentityInfo) Tri {
+	if owner == nil || ident == nil {
+		return TriUnknown
+	}
+	from, to := loginOf(owner.AccountUUID, owner.OrganizationUUID), loginOf(ident.AccountUUID, ident.OrganizationUUID)
+	if from == nil || to == nil {
+		return TriUnknown
+	}
+	return boolTri(*from != *to)
+}
+
+func resumeArgs(id string, cwd *string, allowSwitch bool) Resume {
+	args := []string{"--resume", id}
+	if allowSwitch {
+		args = append(args, "--allow-account-switch")
+	}
+	return Resume{Cwd: cwd, Args: args}
 }
 
 // homeOfSession turns the account of a session reference into a name. An account that is signed in at several

@@ -37,14 +37,25 @@
   },
   "expect": {
     "result": {
+      "ask": false,
       "crosses": false,
-      "from": {
-        "uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-        "name": null
-      },
+      "reason": null,
+      "from": [
+        {
+          "uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "name": null
+        }
+      ],
       "to": {
         "uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         "name": null
+      },
+      "resume": {
+        "cwd": "/home/p",
+        "args": [
+          "--resume",
+          "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b"
+        ]
       }
     }
   }

@@ -1,5 +1,7 @@
 package multiaccount
 
+import "strings"
+
 // ConfigDirKey gives the key to store data about a config directory under (A2): its real path, with links and
 // junctions followed. It is the Key of an account from [Detect], for a directory that comes from somewhere else,
 // such as a setting of your own. The directory can be missing. A path that is not absolute is INVALID_ENTRY.
@@ -24,7 +26,15 @@ const maxLinks = 40
 // key is the real path of dir. Links are followed as far as they lead, so that a directory on a drive that is not
 // there now keeps its key. What cannot be resolved is added to the real path of its parent as it is.
 func (w *world) key(dir string) string {
+	at, _ := w.follow(dir)
+	return at
+}
+
+// follow is key, and whether that is sure: a target with .. after a name is folded as text when nothing is there, and
+// that name can be a link on a drive that is not mounted.
+func (w *world) follow(dir string) (at string, sure bool) {
 	hops := 0
+	sure = true
 	var real func(p string) string
 	real = func(p string) string {
 		r, err := w.fs.Realpath(p)
@@ -40,6 +50,7 @@ func (w *world) key(dir string) string {
 		p = w.p.join(par, comps[len(comps)-1])
 		if t, lerr := w.fs.Readlink(p); lerr == nil && isErrno(err, ENOENT, ENOTDIR) && hops < maxLinks {
 			hops++
+			sure = sure && !dotsAfterName(w.p, t)
 			if !w.p.isAbs(t) {
 				t = w.p.join(par, t)
 			}
@@ -47,5 +58,18 @@ func (w *world) key(dir string) string {
 		}
 		return p
 	}
-	return real(w.p.normalize(dir))
+	at = real(w.p.normalize(dir))
+	return at, sure
+}
+
+// dotsAfterName says whether a path goes up again after it went into a directory.
+func dotsAfterName(p pathFlavor, path string) bool {
+	named := false
+	for _, c := range strings.FieldsFunc(path, func(r rune) bool { return r == '/' || p.win && r == '\\' }) {
+		if c == ".." && named {
+			return true
+		}
+		named = named || c != ".." && c != "."
+	}
+	return false
 }

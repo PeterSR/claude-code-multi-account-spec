@@ -40,6 +40,12 @@
     }
   },
   "expect": {
-    "result": null
+    "result": {
+      "account": null,
+      "sessionId": null,
+      "record": null,
+      "recordedIn": null,
+      "reason": "no_record"
+    }
   }
 }

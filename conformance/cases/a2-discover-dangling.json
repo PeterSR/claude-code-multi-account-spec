@@ -44,7 +44,7 @@
         {
           "name": "gone",
           "configDir": "/home/p/.claude-gone",
-          "state": "dangling",
+          "state": "unreadable",
           "hasSpecFile": false,
           "hasGlobalConfig": false,
           "aliasOf": null,

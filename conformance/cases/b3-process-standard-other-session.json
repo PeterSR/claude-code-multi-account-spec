@@ -72,7 +72,15 @@
         "projectsDir": "/home/p/.claude/projects",
         "overriddenBy": []
       },
-      "sessionId": null
+      "sessionId": null,
+      "record": {
+        "pid": 7,
+        "sessionId": "../x",
+        "procStart": "T1",
+        "pidDomain": "host-1"
+      },
+      "recordedIn": null,
+      "reason": null
     }
   }
 }

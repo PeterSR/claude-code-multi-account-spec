@@ -45,6 +45,17 @@
           "--resume",
           "sess-1"
         ]
+      },
+      "reason": null,
+      "from": [
+        {
+          "uuid": "org-a",
+          "name": null
+        }
+      ],
+      "to": {
+        "uuid": "org-a",
+        "name": null
       }
     }
   }

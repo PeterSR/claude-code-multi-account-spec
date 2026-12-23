@@ -68,7 +68,10 @@
         "projectsDir": "/home/p/.claude/projects",
         "overriddenBy": []
       },
-      "sessionId": null
+      "sessionId": null,
+      "record": null,
+      "recordedIn": null,
+      "reason": null
     }
   }
 }

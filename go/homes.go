@@ -94,7 +94,7 @@ func (w *world) aliasFiles() []*acct {
 func (w *world) dirState(dir string) string {
 	st, isDir := w.entryState(dir)
 	if !isDir && st == StateOK {
-		return StateDangling
+		return stateDangling
 	}
 	return st
 }
@@ -159,7 +159,7 @@ func (w *world) byHome(id, bindPath string) (*acct, error) {
 			continue
 		}
 		if a.state != StateOK {
-			return nil, newError(CodeAccountUnavailable, a.dir, "home %s is %s", id, a.state)
+			return nil, newError(CodeAccountUnavailable, a.dir, "home %s is %s: %s", id, w.shownState(a), a.dir)
 		}
 		return a.representative(), nil
 	}
@@ -167,8 +167,8 @@ func (w *world) byHome(id, bindPath string) (*acct, error) {
 	switch st, isDir := w.entryState(dir); {
 	case st == StateOK && isDir:
 		return w.extra(id, dir), nil
-	case st == StateUnreadable || st == StateDangling && w.isLink(dir):
-		return nil, newError(CodeAccountUnavailable, dir, "home %s is %s", id, st)
+	case st == StateUnreadable || st == stateDangling && w.isLink(dir):
+		return nil, newError(CodeAccountUnavailable, dir, "home %s is %s: %s", id, w.stated(DetectedAccount{ConfigDir: dir}).State, dir)
 	}
 	if err := w.unlisted(w.accountDirs()...); err != nil {
 		return nil, err
@@ -222,7 +222,7 @@ func (w *world) isHomeEntry(dir string) bool {
 	switch st {
 	case StateOK:
 		return isDir
-	case StateDangling:
+	case stateDangling:
 		return w.isLink(dir)
 	}
 	return true
@@ -302,7 +302,7 @@ func (w *world) byName(name, bindPath string) (*acct, error) {
 	case a.state == StateConflict:
 		return nil, newError(CodeAliasConflict, p, "%q is both an alias and another entry in the home directory", name)
 	case a.state != StateOK:
-		return nil, newError(CodeAccountUnavailable, p, "account %q is %s", name, a.state)
+		return nil, newError(CodeAccountUnavailable, p, "account %q is %s: %s", name, w.shownState(a), p)
 	}
 	return a, nil
 }
@@ -395,7 +395,7 @@ func Homes(in Inputs) (res []Home, err error) {
 	}
 	out := []Home{}
 	add := func(a *acct) {
-		h := Home{ID: optStr(a.home), Kind: a.kind(), Name: a.name, ConfigDir: a.dir, Aliases: a.aliases(), State: a.state}
+		h := Home{ID: optStr(a.home), Kind: a.kind(), Name: a.name, ConfigDir: a.dir, Aliases: a.aliases(), State: w.shownState(a)}
 		if a.state == StateOK {
 			h.Login, h.ExpectedLogin = w.loginAt(w.globalConfigPath(a.name)), specLogin(w.spec(a).data)
 		}

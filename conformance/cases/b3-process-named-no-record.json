@@ -83,7 +83,10 @@
         "projectsDir": "/home/p/.claude-work/projects",
         "overriddenBy": []
       },
-      "sessionId": null
+      "sessionId": null,
+      "record": null,
+      "recordedIn": null,
+      "reason": null
     }
   }
 }

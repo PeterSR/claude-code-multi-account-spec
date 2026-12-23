@@ -133,7 +133,7 @@ func (w *world) listAccounts() []*acct {
 			if st == StateOK && n != MarkerFileName { // ours, in the home directory
 				w.warns = append(w.warns, warn(WarnNotADirectory, path))
 			}
-			if st == StateUnreadable || st == StateDangling && l.Type.IsLink() {
+			if st == StateUnreadable || st == stateDangling && l.Type.IsLink() {
 				w.accts = append(w.accts, &acct{name: nm, home: home, dir: dir, state: st})
 			}
 			continue
@@ -253,7 +253,7 @@ func (w *world) nameFollowers() {
 	def := w.accts[0]
 	for _, a := range w.followers {
 		if w.noDefault { // it leads nowhere, so no account has it as a name
-			a.state = StateDangling
+			a.state = stateDangling
 			continue
 		}
 		a.state = def.state
@@ -310,7 +310,7 @@ func (w *world) entryState(path string) (state string, isDir bool) {
 	s, err := w.fs.Stat(path)
 	switch {
 	case isErrno(err, ENOENT, ENOTDIR, ELOOP):
-		return StateDangling, false
+		return stateDangling, false
 	case err != nil:
 		return StateUnreadable, false
 	case s.Type != TypeDir:
@@ -563,7 +563,7 @@ func List(in Inputs) (res *ListResult, err error) {
 		if !w.counts(a) {
 			continue
 		}
-		acc := Account{Name: a.name, Home: optStr(a.home), ConfigDir: a.dir, State: a.state, AliasOf: optStr(a.aliasOf()), Warnings: []Warning{}}
+		acc := Account{Name: a.name, Home: optStr(a.home), ConfigDir: a.dir, State: w.shownState(a), AliasOf: optStr(a.aliasOf()), Warnings: []Warning{}}
 		if a.state == StateOK {
 			acc.HasSpecFile = w.isRegular(w.p.join(a.dir, SpecFileName))
 			config := a.name
@@ -762,7 +762,7 @@ func (w *world) chosen(refs []string) ([]*acct, error) {
 		}
 		for _, a := range homes {
 			if a.state != StateOK { // only default gets this far
-				return nil, newError(CodeAccountUnavailable, a.dir, "account %q is %s", a.name, a.state)
+				return nil, newError(CodeAccountUnavailable, a.dir, "account %q is %s: %s", a.name, w.shownState(a), a.dir)
 			}
 			if a = a.representative(); !slices.Contains(out, a) {
 				out = append(out, a)

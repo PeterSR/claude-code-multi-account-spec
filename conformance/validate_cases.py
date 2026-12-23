@@ -50,7 +50,7 @@ OPS = {
     'activate': {'name', 'force', 'exemptPids'},
     'detect': {'logins'}, 'launch_env': set(), 'apply_env': {'env', 'change'}, 'config_dir_key': {'dir'}, 'account_at': {'dir', 'logins'},
     'account_of_file': {'path', 'logins', 'detected'}, 'all_sessions': set(),
-    'find_session': {'id', 'lastOn', 'logins'}, 'organizations_of': {'ref', 'to'}, 'account_of_process': {'pid', 'logins'},
+    'find_session': {'id', 'lastOn', 'on', 'logins'}, 'account_of_hook': {'payload', 'logins'}, 'organizations_of': {'ref', 'to'}, 'account_of_process': {'pid', 'logins'},
 }
 # these also take an account in place of a name: detect ('current' or a key) or at (a directory for accountAt)
 TAKES_ACCOUNT = {'login', 'identity', 'usage', 'credentials', 'limits', 'available', 'available_at', 'mark_limited', 'clear_limited', 'live_sessions', 'sessions_for', 'session_of_pid', 'credential_locations', 'organizations_of'}
@@ -68,14 +68,14 @@ OP_REQUIRED = {
     'limit_from_usage': {'usage'}, 'select_accounts': set(), 'publish_usage': {'login', 'report'}, 'resolve_reference': {'ref'},
     'add_alias': {'ref', 'alias'}, 'rename_alias': {'alias', 'to'}, 'remove_alias': {'alias'}, 'confirm_login': {'ref'},
     'apply_env': {'env', 'change'}, 'config_dir_key': {'dir'}, 'account_at': {'dir'}, 'account_of_file': {'path'}, 'all_sessions': set(),
-    'find_session': {'id'}, 'organizations_of': {'ref'}, 'account_of_process': {'pid'},
+    'find_session': {'id'}, 'organizations_of': {'ref'}, 'account_of_process': {'pid'}, 'account_of_hook': {'payload'},
 }
 WRITE_OPS = {'add_alias', 'rename_alias', 'remove_alias', 'confirm_login', 'create', 'publish_usage', 'move_session', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim'}
 OPTIONS_KEYS = {'trustRepoMarkers', 'ignoreHookEnv', 'ceilingDirs', 'canCreateSymlinks', 'userName'}
 ERROR_CODES = {'CLAUDE_NOT_FOUND', 'CWD_UNAVAILABLE', 'ALIAS_CONFLICT', 'LAST_ALIAS', 'ALIAS_IN_USE', 'REFERENCE_AMBIGUOUS', 'HOME_NOT_MANAGED', 'LOGIN_MISMATCH', 'LOGIN_UNKNOWN', 'DESTINATION_BLOCKED', 'INVALID_SESSION_ID', 'SAME_ACCOUNT', 'SLOT_CONFLICT', 'SLOT_TARGET_INVALID', 'STATE_FILE_INVALID', 'INVALID_ENTRY', 'IO_ERROR',
     'INVALID_NAME', 'RESERVED_NAME', 'ACCOUNT_NOT_FOUND', 'ACCOUNT_UNAVAILABLE', 'ACCOUNT_EXISTS', 'ENV_CONFLICT',
     'MARKER_INVALID', 'CLAIM_CONFLICT', 'SPEC_FILE_INVALID', 'SESSION_LIVE', 'SESSION_EXISTS', 'SLOT_UNSUPPORTED',
-    'SESSION_NOT_FOUND', 'SOURCE_BLOCKED', 'SLOT_STATE', 'LOCK_BUSY', 'SESSION_DIVERGED', 'INVALID_SESSION_REF',
+    'SESSION_NOT_FOUND', 'SOURCE_BLOCKED', 'SLOT_STATE', 'LOCK_BUSY', 'SESSION_DIVERGED', 'INVALID_SESSION_REF', 'CONFIG_DIR_REDIRECTED',
 }
 WARNING_CODES = {'LISTING_FAILED', 'CONFIG_DIR_MISSING', 'NAME_NOT_USABLE', 'CONFIG_DIR_REDIRECTED', 'ACCOUNT_UNAVAILABLE', 'DEFAULT_UNUSED', 'CWD_UNAVAILABLE', 'MARKER_UNKNOWN', 'LOGIN_MISMATCH', 'LOGIN_UNKNOWN', 'CANDIDATE_UNAVAILABLE', 'ENV_NOT_APPLIED', 'EMPTY_ENV', 'NON_CANONICAL_CONFIG_DIR', 'NOT_A_DIRECTORY', 'MARKER_IGNORED_IN_REPO', 'RESERVED_NAME'}
 ENTRY_TYPES = {'dir', 'file', 'symlink', 'junction', 'fifo', 'device'}
@@ -271,6 +271,9 @@ def check_case(path, problems):
             for x in a.get('accounts', []) if n == 'locate_session' else []:
                 if not (isinstance(x, str) or isinstance(x, dict) and len(x) == 1 and next(iter(x)) in ('detect', 'at') and isinstance(next(iter(x.values())), str)):
                     bad('accounts holds references and {detect} or {at}: %r' % (x,))
+            on = a.get('on') if n == 'find_session' else None
+            if 'on' in a and not (isinstance(on, str) or isinstance(on, dict) and len(on) == 1 and next(iter(on)) in ('detect', 'at')):
+                bad('on is a reference, or {detect} or {at}: %r' % (on,))
             for k in ('fastForward', 'overwrite', 'force', 'scan', 'records'):
                 if k in a and not isinstance(a[k], bool):
                     bad('%s must be a bool' % k)
@@ -283,8 +286,8 @@ def check_case(path, problems):
         bad('expect must be exactly one of {result} or {error}')
     elif 'error' in ex:
         e = ex['error']
-        if not (isinstance(e, dict) and set(e) <= {'code', 'path'} and 'code' in e):
-            bad('expect.error must be {code, path?}')
+        if not (isinstance(e, dict) and set(e) <= {'code', 'path', 'target'} and 'code' in e and ('target' not in e or e['code'] == 'CONFIG_DIR_REDIRECTED')):
+            bad('expect.error must be {code, path?}, and with a target only for CONFIG_DIR_REDIRECTED')
         elif e['code'] not in ERROR_CODES:
             bad('unknown error code %r' % e['code'])
         elif e.get('path') is not None and not isinstance(e['path'], str):
@@ -300,8 +303,9 @@ def check_case(path, problems):
                         code = w.get('code') if isinstance(w, dict) else w
                         if code not in WARNING_CODES:
                             bad('unknown warning code %r' % (code,))
-                        if isinstance(w, dict) and (code != 'CONFIG_DIR_REDIRECTED' or set(w) != {'code', 'target'}):
-                            bad('only CONFIG_DIR_REDIRECTED is written {code, target}, and only with a target: %r' % (w,))
+                        more = {'CONFIG_DIR_REDIRECTED': 'target', 'ACCOUNT_UNAVAILABLE': 'state'}.get(code)
+                        if isinstance(w, dict) and set(w) != {'code', more} or not isinstance(w, dict) and more == 'state':
+                            bad('CONFIG_DIR_REDIRECTED with a target is written {code, target}, ACCOUNT_UNAVAILABLE {code, state}, and all others as a code: %r' % (w,))
                 for v in x:
                     walk(v)
         walk(ex['result'])

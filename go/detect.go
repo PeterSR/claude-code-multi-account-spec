@@ -172,10 +172,7 @@ func AccountAt(in Inputs, dir string, opts DetectOptions) (res *DetectedAccount,
 // stated fills in the state of the directory.
 func (w *world) stated(a DetectedAccount) *DetectedAccount {
 	st, isDir := w.entryState(a.ConfigDir)
-	switch {
-	case st == StateOK && !isDir: // a file has its place
-		st = StateGone
-	case st == StateDangling:
+	if st == stateDangling || !isDir && st == StateOK {
 		st = w.lostState(a.ConfigDir)
 	}
 	a.State = st
@@ -208,14 +205,20 @@ func (w *world) holdsDrives(dir string) bool {
 // lostState says of a path that leads nowhere whether what it leads to is gone, or may be somewhere that cannot be looked
 // at now. It is gone only when the directory that would hold it can be listed and is not one for drives. Links are followed as far as they lead. A
 // loop is not gone: nobody deleted anything.
+//
+// Nor is it gone when a link on the way has .. after a name in its target: where that leads depends on a directory that is not there.
 func (w *world) lostState(path string) string {
-	if _, err := w.fs.Stat(path); !isErrno(err, ENOENT, ENOTDIR) {
+	fi, err := w.fs.Stat(path)
+	if err == nil && fi.Type != TypeDir {
+		return StateGone // a file has its place
+	}
+	if !isErrno(err, ENOENT, ENOTDIR) {
 		return StateUnreadable
 	}
-	at := w.key(path)
+	at, sure := w.follow(path)
 	holder, ok := w.p.parent(at)
-	if !ok {
-		return StateUnreadable // a drive
+	if !ok || !sure {
+		return StateUnreadable // without a parent it is a drive
 	}
 	if _, err := w.fs.Lstat(at); !isErrno(err, ENOENT) || w.holdsDrives(holder) {
 		return StateUnreadable
@@ -224,6 +227,14 @@ func (w *world) lostState(path string) string {
 		return StateUnreadable
 	}
 	return StateGone
+}
+
+// shownState is the state of an entry as it is reported.
+func (w *world) shownState(a *acct) string {
+	if a.state == stateDangling {
+		return w.lostState(a.dir)
+	}
+	return a.state
 }
 
 // detectQuick is detect without logins.
@@ -300,11 +311,7 @@ func (w *world) accountDirs() []string { return append(w.nameDirs(), w.homesDir(
 func (w *world) detect() (d *Detected, seen bool) {
 	d = &Detected{Accounts: []DetectedAccount{}, Unavailable: []UnavailableAccount{}}
 	unavailable := func(a *acct, kind, name string) {
-		state := a.state
-		if state == StateDangling {
-			state = w.lostState(a.dir)
-		}
-		d.Unavailable = append(d.Unavailable, UnavailableAccount{Name: name, Label: w.label(name, a.dir), Home: a.home, Kind: kind, ConfigDir: a.dir, Key: w.key(a.dir), State: state})
+		d.Unavailable = append(d.Unavailable, UnavailableAccount{Name: name, Label: w.label(name, a.dir), Home: a.home, Kind: kind, ConfigDir: a.dir, Key: w.key(a.dir), State: w.shownState(a)})
 		seen = seen || a.name != DefaultName || w.isThere(a.dir)
 	}
 	for _, a := range w.counted() {
@@ -474,7 +481,7 @@ func (w *world) loginUnlessLeftOut(gc string) *Login {
 
 // plainDefault is plainClaude, nil when default is not used.
 func (w *world) plainDefault() *DetectedAccount {
-	if def := w.listAccounts()[0]; !w.counts(def) || def.state == StateDangling && !w.hasHomeConfig() {
+	if def := w.listAccounts()[0]; !w.counts(def) || def.state == stateDangling && !w.hasHomeConfig() {
 		return nil
 	}
 	c := w.plainClaude()

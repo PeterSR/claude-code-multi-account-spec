@@ -79,7 +79,9 @@ func LaunchEnv(in Inputs, opts ResolveOptions) (res *LaunchResult, err error) {
 	if r.Source == SourceDefault {
 		for _, a := range w.listAccounts() {
 			if a.state != StateOK {
-				res.Warnings = append(res.Warnings, warn(WarnAccountUnavailable, w.entryOf(a.name)))
+				x := warn(WarnAccountUnavailable, w.entryOf(a.name))
+				x.State = w.shownState(a)
+				res.Warnings = append(res.Warnings, x)
 			}
 		}
 	}

@@ -41,12 +41,17 @@
   },
   "expect": {
     "result": {
+      "ask": true,
       "crosses": "unknown",
-      "from": {
-        "uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-        "name": "One"
-      },
-      "to": null
+      "reason": "account_unknown",
+      "from": [
+        {
+          "uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "name": "One"
+        }
+      ],
+      "to": null,
+      "resume": null
     }
   }
 }

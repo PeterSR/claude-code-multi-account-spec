@@ -120,7 +120,7 @@ Version 0.6.0 is a draft. Names and behaviour can still change between minor ver
 12](SPEC.md#12-versioning) says how.
 
 It is used for real on Linux. The tests also run on macOS and Windows machines, but nobody has signed in to Claude Code there with
-these libraries. The three libraries pass the same 3,326 test cases. Some functions read files of Claude Code
+these libraries. The three libraries pass the same 3,491 test cases. Some functions read files of Claude Code
 that are not documented, so a new version of it can break them.
 [BACKGROUND.md](docs/BACKGROUND.md#claude-code-behaviour-the-spec-relies-on) lists which, and the versions that were checked.
 

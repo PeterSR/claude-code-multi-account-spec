@@ -44,6 +44,8 @@ const (
 	CodeLoginUnknown       = "LOGIN_UNKNOWN"
 	CodeClaudeNotFound     = "CLAUDE_NOT_FOUND"
 	CodeCwdUnavailable     = "CWD_UNAVAILABLE"
+	// CodeConfigDirRedirected is only given by [FindSession]. The sessions of the account are in Target of the error.
+	CodeConfigDirRedirected = "CONFIG_DIR_REDIRECTED"
 
 	WarnEmptyEnv              = "EMPTY_ENV"
 	WarnEnvNotApplied         = "ENV_NOT_APPLIED"
@@ -57,7 +59,7 @@ const (
 	WarnCwdUnavailable        = CodeCwdUnavailable
 	WarnAccountUnavailable    = CodeAccountUnavailable
 	WarnNameNotUsable         = "NAME_NOT_USABLE"
-	WarnConfigDirRedirected   = "CONFIG_DIR_REDIRECTED"
+	WarnConfigDirRedirected   = CodeConfigDirRedirected
 	WarnDefaultUnused         = "DEFAULT_UNUSED"
 	WarnListingFailed         = "LISTING_FAILED"
 	WarnConfigDirMissing      = "CONFIG_DIR_MISSING"
@@ -69,14 +71,17 @@ type Error struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 	Path    string `json:"path,omitempty"`
-	cause   error
+	// Target is where the sessions of the account are, for CONFIG_DIR_REDIRECTED: the value in its settings, empty when that is
+	// no string.
+	Target string `json:"target,omitempty"`
+	cause  error
 }
 
 // Unwrap returns the underlying filesystem error of an IO_ERROR, if any.
 func (e *Error) Unwrap() error { return e.cause }
 
 func (e *Error) Error() string {
-	if e.Path != "" {
+	if e.Path != "" && !strings.Contains(e.Message, e.Path) {
 		return fmt.Sprintf("%s: %s (%s)", e.Code, e.Message, e.Path)
 	}
 	return fmt.Sprintf("%s: %s", e.Code, e.Message)
@@ -86,7 +91,7 @@ func newError(code, path, format string, args ...any) *Error {
 	return &Error{Code: code, Path: path, Message: fmt.Sprintf(format, args...)}
 }
 
-// Warning is a non-fatal finding: {code, message, path?, target?}. Path is empty when not relevant.
+// Warning is a non-fatal finding: {code, message, path?, target?, state?}. Path is empty when not relevant.
 type Warning struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -94,6 +99,8 @@ type Warning struct {
 	// Target is where the sessions of the account are, for CONFIG_DIR_REDIRECTED: the value in its settings,
 	// empty when that is no string.
 	Target string `json:"target,omitempty"`
+	// State is that of the account, for ACCOUNT_UNAVAILABLE: gone, unreadable or conflict. For gone a program need not stop.
+	State string `json:"state,omitempty"`
 }
 
 var warningMessages = map[string]string{

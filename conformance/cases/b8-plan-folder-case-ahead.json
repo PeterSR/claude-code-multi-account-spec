@@ -53,7 +53,10 @@
           "sess-1",
           "--allow-account-switch"
         ]
-      }
+      },
+      "reason": "account_unknown",
+      "from": [],
+      "to": null
     }
   }
 }

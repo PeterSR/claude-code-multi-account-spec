@@ -121,7 +121,7 @@ def norm(x, key=None):
         return {k: norm(v, k) for k, v in x.items()}
     if isinstance(x, list):
         if key == 'warnings':
-            return sorted(' '.join(w[k] for k in ('code', 'target') if w.get(k)) if isinstance(w, dict) else w for w in x)
+            return sorted(' '.join(w[k] for k in ('code', 'target', 'state') if w.get(k)) if isinstance(w, dict) else w for w in x)
         return [norm(v) for v in x]
     return num(x)
 
@@ -178,6 +178,8 @@ def check(case, out):
                 bad.append('error code: expected %s, got %s' % (ee['code'], ae.get('code')))
             elif 'path' in ee and (ae.get('path') or None) != (ee['path'] or None):
                 bad.append('error path: expected %r, got %r' % (ee['path'], ae.get('path')))
+            elif (ae.get('target') or None) != ee.get('target'):
+                bad.append('error target: expected %r, got %r' % (ee.get('target'), ae.get('target')))
     if case['op']['name'] in WRITE_OPS:
         fs = out.get('fs')
         if not isinstance(fs, dict):
@@ -237,7 +239,7 @@ def signature(case, out):
         s['result'] = norm(out['result'])
     if 'error' in out:
         e = out['error']
-        s['error'] = {'code': e.get('code'), 'path': e.get('path') or None}
+        s['error'] = {'code': e.get('code'), 'path': e.get('path') or None, 'target': e.get('target') or None}
     if case['op']['name'] in WRITE_OPS and isinstance(out.get('fs'), dict):
         s['fs'] = fs_form(out['fs'])
     return dumps(s)

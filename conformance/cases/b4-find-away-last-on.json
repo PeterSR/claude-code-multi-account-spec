@@ -60,8 +60,9 @@
   },
   "expect": {
     "error": {
-      "code": "ACCOUNT_UNAVAILABLE",
-      "path": "/home/p/.claude-work/settings.json"
+      "code": "CONFIG_DIR_REDIRECTED",
+      "path": "/home/p/.claude-work/settings.json",
+      "target": "/srv/s"
     }
   }
 }

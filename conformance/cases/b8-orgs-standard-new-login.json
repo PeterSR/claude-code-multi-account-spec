@@ -37,14 +37,26 @@
   },
   "expect": {
     "result": {
+      "ask": true,
       "crosses": true,
-      "from": {
-        "uuid": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-        "name": null
-      },
+      "reason": null,
+      "from": [
+        {
+          "uuid": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          "name": null
+        }
+      ],
       "to": {
         "uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         "name": "One"
+      },
+      "resume": {
+        "cwd": "/home/p",
+        "args": [
+          "--resume",
+          "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b",
+          "--allow-account-switch"
+        ]
       }
     }
   }

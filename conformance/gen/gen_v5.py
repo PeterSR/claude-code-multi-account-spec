@@ -397,8 +397,8 @@ start('nothing-empty-variables', 'empty variables are unset', 'default', 'defaul
 start('nothing-default-unused', 'there are only named accounts', 'default', 'default', NONE, plain('work', LG2), warnings=['DEFAULT_UNUSED'])
 start('nothing-other-tools', 'other tools do not make it so', 'default', 'default', NONE, {wl('.claude-mem'): D()})
 start('nothing-missing-drive', 'the drive of an account that claims the directory is missing', 'default', 'default', NONE, {**DEF, wl('.claude-work'): L('/mnt/work'), CW: D()}, cwd=CW,
-      warnings=['ACCOUNT_UNAVAILABLE'])
-start('nothing-closed-directory', 'a directory of another tool without permissions stops nothing', 'default', 'default', NONE, {**DEF, wl('.claude-mem'): D(unreadable=True)}, warnings=['ACCOUNT_UNAVAILABLE'])
+      warnings=[{'code': 'ACCOUNT_UNAVAILABLE', 'state': 'unreadable'}])
+start('nothing-closed-directory', 'a directory of another tool without permissions stops nothing', 'default', 'default', NONE, {**DEF, wl('.claude-mem'): D(unreadable=True)}, warnings=[{'code': 'ACCOUNT_UNAVAILABLE', 'state': 'unreadable'}])
 start('name-missing-drive', 'no warning when the environment decides', 'default', 'env', go_plain(), {**DEF, wl('.claude-work'): L('/mnt/work')}, env=env(name='default'))
 start('overridden', 'what still replaces the login', 'default', 'default', NONE, DEF, env=env(ANTHROPIC_API_KEY='k', CLAUDE_SECURESTORAGE_CONFIG_DIR='/x'), over=['ANTHROPIC_API_KEY'])
 start('redirected', 'the settings of the account send its sessions elsewhere', 'work', 'env', GO_WORK, {**DOCS, **redirect('/srv/s', '.claude-work')}, env=env(name='work'), warnings=[REDIRECT])

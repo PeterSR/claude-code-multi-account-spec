@@ -48,7 +48,7 @@
         {
           "name": "loop",
           "configDir": "/home/p/.claude-loop",
-          "state": "dangling",
+          "state": "unreadable",
           "hasSpecFile": false,
           "hasGlobalConfig": false,
           "aliasOf": null,
@@ -59,7 +59,7 @@
         {
           "name": "loop2",
           "configDir": "/home/p/.claude-loop2",
-          "state": "dangling",
+          "state": "unreadable",
           "hasSpecFile": false,
           "hasGlobalConfig": false,
           "aliasOf": null,
