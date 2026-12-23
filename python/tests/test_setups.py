@@ -146,7 +146,8 @@ def test_dangling_links(tmp_path: Path) -> None:
     inp = machine(tmp_path, ".claude", "->gone/default", ".claude-work", "->gone/work", ".claude-loop", "->.claude-loop")
     d = detect(inp)
     assert d.accounts == [] and d.current is None
-    assert [(a.name, a.state) for a in d.unavailable] == [("default", "dangling"), ("loop", "dangling"), ("work", "dangling")]
+    # `gone` is missing, so nobody can tell whether the accounts in it were deleted or are out of reach
+    assert [(a.name, a.state) for a in d.unavailable] == [("default", "unreadable"), ("loop", "unreadable"), ("work", "unreadable")]
     assert d.unavailable[2].key == str(Path(inp.home, "gone", "work"))
 
 

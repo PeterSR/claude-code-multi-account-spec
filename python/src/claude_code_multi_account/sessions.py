@@ -21,7 +21,7 @@ def blocks(status: str, force: bool) -> bool:
     return status == "live" or (status == "unknown" and not force)
 
 
-def _read_sessions(ctx: Context, config_dir: str, records: bool = False) -> tuple[list[Session], list[tuple[int, str]]]:
+def read_sessions(ctx: Context, config_dir: str, records: bool = False) -> tuple[list[Session], list[tuple[int, str]]]:
     """The session records under `<config dir>/sessions`, sorted by pid, and the pid and file of each record that is
     there and cannot be read. A directory that is there and cannot be listed is an `FsError`."""
     inp = ctx.inp
@@ -65,7 +65,7 @@ def live_sessions_in(ctx: Context, config_dir: str, records: bool = False) -> li
     """Sessions registered under `<config dir>/sessions`, sorted by pid (no account gate). What cannot be read is no
     session."""
     try:
-        return _read_sessions(ctx, config_dir, records)[0]
+        return read_sessions(ctx, config_dir, records)[0]
     except FsError:
         return []
 
@@ -76,7 +76,7 @@ def not_in_use(
     """Refuses to change the files of a config home that a session uses (B3): the one with that id, or any without
     one. A record that cannot be read counts as `unknown` and as that session. A directory with the records that
     cannot be listed is an `FsError`."""
-    found, unread = _read_sessions(ctx, config_dir)
+    found, unread = read_sessions(ctx, config_dir)
     for s in found:
         if s.pid in exempt or (session_id is not None and s.session_id != session_id):
             continue
@@ -100,7 +100,7 @@ def status_for(ctx: Context, config_dir: str, session_id: str) -> str:
     """`status_of` for somebody who wants to change the files of the session: at least `unknown` when a record, or
     the list of them, cannot be read."""
     try:
-        found, unread = _read_sessions(ctx, config_dir)
+        found, unread = read_sessions(ctx, config_dir)
     except FsError:
         return "unknown"
     status = status_of(found, session_id)

@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import json
-import re
 from typing import Any
 
 from . import errors as E
-from .authvars import redirect_warnings
 from .statedir import mkdir_state
 from .context import Context, Entry
-from .env import login_may_be_replaced
 from .errors import MultiAccountError
 from .fs import FsError
+from .find import stays_here
+from .detect import detected
+from .hoprecords import all_hops
 from .handover import (
     can_replace,
     fast_forward_state,
@@ -27,19 +27,17 @@ from .handover import (
 )
 from .homes import names_of_home
 from .identity import identity
-from .loginid import login_of
 from .inputs import Inputs
 from .ioerr import io_errors
-from .jsonio import parse_json
-from .locate import locate_in
-from .models import Ancestor, MovePlan, MoveResult, Resume, SessionLocation, SessionRef
+from .locate import Located, locate_in
+from .models import Ancestor, MovePlan, MoveResult, SessionLocation, SessionRef
+from .organizations import crossing, logins_differ, may_be_elsewhere, resume_args
 from .osdirs import os_dirs
 from .references import valid_home_id
 from .sessions import status_for
 from .sessionref import SESSION_ID_RE, parse_session_ref
 from .timeutil import format_time
 
-HOP_FILE_RE = re.compile(r"[0-9]{8}T[0-9]{6}Z-[1-9][0-9]*\.json")
 MAX_STEPS = 1000
 
 
@@ -59,7 +57,7 @@ def _home_of_session(ctx: Context, r: SessionRef, move: bool) -> SessionRef:
             entries = locate_in(ctx, r.session_id, only=e.name)
             if entries:
                 holding.append(e)
-            have += [location.transcript_path for location, _ in entries]
+            have += [x.loc.transcript_path for x in entries]
         if len(holding) > 1:
             names = ", ".join(e.name for e in holding)
             raise MultiAccountError(E.REFERENCE_AMBIGUOUS, f"session {r.session_id!r} is in several homes of {r.account}: {names}")
@@ -110,16 +108,18 @@ def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[MovePlan, Sessi
     """The checks shared by `plan_move` and `move_session`: (plan, the reference with its account as a name, source
     entry, representative of `to`, identity of `to`)."""
     r = _home_of_session(ctx, parse_session_ref(ref), True)
-    to = ctx.gate(to).name
+    target = ctx.gate(to)
+    to = target.name
     if ctx.same_account(r.account, to):
         raise MultiAccountError(E.SAME_ACCOUNT, f"{r.account!r} and {to!r} are the same account")
+    stays_here(ctx, detected(ctx, target))  # `claude --resume` would not find it
     sv = survey(ctx, r.session_id, ctx.config_home(r.account), ctx.config_home(to))
     entries = locate_in(ctx, r.session_id, only=_representative(ctx, r.account))
     looks = looks_at(ctx, transcript_paths(ctx, sv.src, r.session_id))
     source_blocked(ctx, r.session_id, r.account, sv.src.root, looks, to, sv.dst.root)
     if not entries:
         raise session_not_found(r.session_id, r.account)
-    source = entries[0][0]
+    source = entries[0].loc
     dst = ctx.config_home(to)
     if unpaired(sv, r.session_id) is None:  # else that comes first, and `target_holds` says it
         target_blocked(ctx, r.session_id, to, sv)
@@ -127,24 +127,12 @@ def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[MovePlan, Sessi
     if holds == "prefix":
         can_replace(ctx, sv)
     ident = identity(inp, to)
-    from_login = login_of(source.owner.account_uuid, source.owner.organization_uuid) if source.owner is not None else None
-    to_login = login_of(ident.account_uuid, ident.organization_uuid) if ident is not None else None
-    differ: bool | str = "unknown" if from_login is None or to_login is None else from_login != to_login
-    orgs = list(source.orgs_seen or [])
-    if source.owner is not None and source.owner.organization_uuid is not None:
-        orgs.append(source.owner.organization_uuid)
-    to_org = ident.organization_uuid if ident is not None else None
-    crosses: bool | str = "unknown" if to_org is None or not orgs else any(o != to_org for o in orgs)
-    # the content goes to the organization of whatever replaces the login, which nobody knows;
-    # settings that send the sessions elsewhere take the credentials from there
-    if crosses is False and (login_may_be_replaced(ctx, dst) or redirect_warnings(ctx, dst)):
-        crosses = "unknown"
-    args = ["--resume", r.session_id]
-    if differ is not False:
-        args.append("--allow-account-switch")
+    differ = logins_differ(source.owner, ident)
+    orgs, _ = crossing(ctx, entries[0].transcript, source.config_dir, ctx.global_config_path(to), dst)
+    resume = resume_args(r.session_id, source.cwd, differ is not False)
     source_status = status_for(ctx, ctx.config_home(r.account), r.session_id)
     target_status = status_for(ctx, dst, r.session_id)
-    plan = MovePlan(source_status, target_status, holds, differ, crosses, Resume(source.cwd, args))
+    plan = MovePlan(source_status, target_status, holds, differ, orgs.crosses, orgs.reason, orgs.from_, orgs.to, resume)
     return plan, r, source, _representative(ctx, to), ident
 
 
@@ -170,7 +158,7 @@ def plan_move(inp: Inputs, ref: str, to: str) -> MovePlan:
     """Describe a hop of `ref` to account `to` without changing anything (B8).
 
     Errors in order: `INVALID_SESSION_REF`, the account gate for the ref's account then `to`,
-    `SAME_ACCOUNT`, then every error that `move_session` would give before it writes. Only what the plan can say itself
+    `SAME_ACCOUNT`, `CONFIG_DIR_REDIRECTED` when the settings of `to` send its sessions elsewhere, then every error that `move_session` would give before it writes. Only what the plan can say itself
     is no error: `SESSION_LIVE` is in `source_status` and `target_status`, `SESSION_DIVERGED` and `SESSION_EXISTS` are
     in `target_holds`.
     """
@@ -189,6 +177,8 @@ def move_session(inp: Inputs, ref: str, to: str, force: bool = False) -> MoveRes
     at = format_time(ctx.now())  # before the copy: no clock must not leave a copy without a record
     result = handover_session(inp, session_id, parsed.account, to_rep, force=force, fast_forward=True)
     owner = source.owner
+    if may_be_elsewhere(ctx, ctx.config_home(to_rep)):  # nobody knows where the content goes then
+        ident = None
     hop: dict[str, Any] = {
         "version": 1,
         "via": "switch",
@@ -213,42 +203,6 @@ def move_session(inp: Inputs, ref: str, to: str, force: bool = False) -> MoveRes
     return MoveResult(hop, result.copied, result.skipped, plan.resume, result.kept)
 
 
-def _is_end(x: object) -> bool:
-    return isinstance(x, dict) and isinstance(x.get("account"), str) and isinstance(x.get("sessionId"), str)
-
-
-def _all_hops(ctx: Context, inp: Inputs) -> list[dict[str, Any]]:
-    """Every valid hop record, each with `file`, sorted by file name bytewise."""
-    directory = ctx.P.join(os_dirs(inp).state, "hops")
-    try:
-        names = ctx.fs.readdir(directory)
-    except FsError as e:
-        if e.code in ("ENOENT", "ENOTDIR"):
-            return []
-        raise
-    out: list[dict[str, Any]] = []
-    for name in sorted(n for n in names if HOP_FILE_RE.fullmatch(n)):
-        try:
-            data = ctx.read_capped(ctx.P.join(directory, name))
-        except FsError as e:
-            if e.code == "ENOENT":
-                continue
-            raise
-        if data is None:
-            continue
-        try:
-            rec = parse_json(data)
-        except ValueError:
-            continue
-        version = rec.get("version") if isinstance(rec, dict) else None
-        if not isinstance(rec, dict) or isinstance(version, bool) or not isinstance(version, (int, float)) or version != 1:
-            continue
-        if not _is_end(rec.get("from")) or not _is_end(rec.get("to")):
-            continue
-        out.append({**rec, "file": name})
-    return out
-
-
 def _end_of(ctx: Context, hop: dict[str, Any], side: str) -> tuple[str, str]:
     """The session of one side of a record. A recorded home finds the account under its present name, so that a
     rename loses nothing."""
@@ -265,7 +219,7 @@ def hops_of(inp: Inputs, ref: str) -> list[dict[str, Any]]:
     """The hop records that start or end at `ref`, sorted by file name, each with `file` added (B8)."""
     ctx = Context(inp)
     r = _record_ref(ctx, parse_session_ref(ref))
-    return [h for h in _all_hops(ctx, inp) if any(_end_of(ctx, h, k) == (r.account, r.session_id) for k in ("from", "to"))]
+    return [h for h in all_hops(ctx) if any(_end_of(ctx, h, k) == (r.account, r.session_id) for k in ("from", "to"))]
 
 
 @io_errors
@@ -278,11 +232,11 @@ def ancestors(inp: Inputs, ref: str) -> list[Ancestor]:
     r = _record_ref(ctx, parse_session_ref(ref))
     # per session, (hop file name, from) of every hop that ends at it, in file name order
     hops_into: dict[tuple[str, str], list[tuple[str, tuple[str, str]]]] = {}
-    for h in _all_hops(ctx, inp):
+    for h in all_hops(ctx):
         hops_into.setdefault(_end_of(ctx, h, "to"), []).append((h["file"], _end_of(ctx, h, "from")))
-    cache: dict[tuple[str, str], list[tuple[SessionLocation, list[object] | None]]] = {}
+    cache: dict[tuple[str, str], list[Located]] = {}
 
-    def lookup(key: tuple[str, str]) -> list[tuple[SessionLocation, list[object] | None]]:
+    def lookup(key: tuple[str, str]) -> list[Located]:
         if key not in cache:
             ok = SESSION_ID_RE.fullmatch(key[1]) is not None
             cache[key] = locate_in(ctx, key[1], only=key[0]) if ok else []
@@ -290,7 +244,7 @@ def ancestors(inp: Inputs, ref: str) -> list[Ancestor]:
 
     def derived_parent(key: tuple[str, str]) -> tuple[str, str | None] | None:
         entries = lookup(key)
-        for item in (entries[0][1] if entries else None) or []:
+        for item in (entries[0].transcript.derived if entries else None) or []:
             if not isinstance(item, dict):
                 continue
             sid = item.get("id")

@@ -10,10 +10,15 @@ from .models import Login
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}")
 
 
+def is_id(value: object) -> bool:
+    """Whether a value fits the grammar for the ids of a login (SPEC 1)."""
+    return isinstance(value, str) and _ID.fullmatch(value) is not None
+
+
 def login_of(account_uuid: object, organization_uuid: object) -> Login | None:
     """The login of two ids as read, None when either is missing or not usable."""
     for v in (account_uuid, organization_uuid):
-        if not isinstance(v, str) or not _ID.fullmatch(v):
+        if not is_id(v):
             return None
     return Login(account_uuid, organization_uuid)  # type: ignore[arg-type]
 

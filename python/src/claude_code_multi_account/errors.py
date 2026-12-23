@@ -53,13 +53,15 @@ MARKER_UNKNOWN = "MARKER_UNKNOWN"
 
 
 class MultiAccountError(Exception):
-    """A spec error: a stable `code`, a human `message` and, where relevant, a `path`."""
+    """A spec error: a stable `code`, a human `message` and, where relevant, a `path`. `target` is only given with
+    `CONFIG_DIR_REDIRECTED`, by `find_session`, `plan_move` and `move_session`: where the sessions of the account are, as its settings say."""
 
-    def __init__(self, code: str, message: str | None = None, path: str | None = None) -> None:
+    def __init__(self, code: str, message: str | None = None, path: str | None = None, target: str | None = None) -> None:
         super().__init__(message or code)
         self.code = code
         self.message = message or code
         self.path = path
+        self.target = target
 
     def __repr__(self) -> str:
         return f"MultiAccountError({self.code!r}, path={self.path!r})"

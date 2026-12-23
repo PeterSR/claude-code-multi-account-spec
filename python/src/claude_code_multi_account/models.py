@@ -27,8 +27,9 @@ _WARNING_MESSAGES = {
 
 @dataclass(frozen=True)
 class SpecWarning:
-    """A non-fatal finding `{code, message, path?, target?}`. Only `CONFIG_DIR_REDIRECTED` has a `target`: where the
-    sessions of the account are, as its settings say."""
+    """A non-fatal finding `{code, message, path?, target?, state?}`. Only `CONFIG_DIR_REDIRECTED` has a `target`: where
+    the sessions of the account are, as its settings say. Only `ACCOUNT_UNAVAILABLE` has a `state`: "gone",
+    "unreadable" or "conflict". For "gone" a program need not stop."""
 
     _omit_none: ClassVar[bool] = True
 
@@ -36,6 +37,7 @@ class SpecWarning:
     path: str | None = None
     message: str | None = None
     target: str | None = None
+    state: str | None = None
 
     def __post_init__(self) -> None:
         if self.message is None:
@@ -67,7 +69,7 @@ class Account:
     name: str
     home: str | None
     config_dir: str
-    state: str  # "ok" | "dangling" | "unreadable" | "conflict"
+    state: str  # "ok" | "gone" | "unreadable" | "conflict"
     has_spec_file: bool
     has_global_config: bool
     alias_of: str | None
@@ -217,8 +219,10 @@ class DetectedAccount:
     login: Login | None  # who is signed in there; two accounts can have the same one
     launch_env: LaunchEnv
     key: str
-    # about the directory: "ok", "unreadable", or "missing" when nothing is there, or a file, or a link that leads
-    # nowhere. Missing is normal for `default` and a new account. Only `account_at` gives it
+    # about the directory: "ok", "gone" or "unreadable". "gone": nothing is there now, or what is there is no directory;
+    # that is normal for `default` and a new account. Keep what you stored about it. "unreadable": nobody can tell now,
+    # for example because a drive is not mounted: do not take another account in its place. Only `account_at`,
+    # `account_of_file` and `account_of_hook` give it
     state: str | None = None
     label: str = ""
     projects_dir: str = ""
@@ -228,9 +232,9 @@ class DetectedAccount:
 
 @dataclass(frozen=True)
 class UnavailableAccount:
-    """A directory or link that is there and cannot be looked into, for example because its drive is not mounted.
-    `state` is `dangling`, `unreadable` or `conflict`. A program that deletes data about accounts it no longer
-    finds has to keep that of these."""
+    """A directory or link that is there and cannot be looked into. `state` is `gone` (nothing is there now, mostly a
+    link to a deleted directory), `unreadable` (such as one on a drive that is not mounted) or `conflict`. A program
+    that deletes data about accounts it no longer finds has to keep that of these."""
 
     name: str | None
     home: str | None
@@ -426,6 +430,108 @@ class SessionLocation:
 
 
 @dataclass(frozen=True)
+class SessionCopy:
+    """B4: a session in one account. `account` is as `detect` describes it, so its `launch_env` starts Claude Code
+    there. `session` is the newest transcript there; its `owner` and `orgs_seen` are None, which means not read."""
+
+    account: DetectedAccount
+    session: SessionLocation
+
+
+@dataclass(frozen=True)
+class UnreadPath:
+    """B4: a path in `unread` of `FoundSession`. `code` says why: `ACCOUNT_UNAVAILABLE`, `CONFIG_DIR_MISSING`,
+    `LISTING_FAILED` or `IO_ERROR` for what cannot be read now, and `CONFIG_DIR_REDIRECTED` for the settings of an
+    account that keeps its sessions elsewhere."""
+
+    path: str
+    code: str
+
+
+@dataclass(frozen=True)
+class FoundSession:
+    """B4: the result of `find_session`: the account to go on with, and the rest.
+
+    `session.cwd` is where `claude --resume` has to run, None when the transcript names no such directory or cannot be
+    read. `others` are the other accounts with a copy, in the order in which they would be taken; their `cwd` is None,
+    which means not read. `unread` are the paths that may hold a copy and were not looked into, sorted by path.
+    `id` is the session id, without an account in front.
+
+    `status` says whether the session runs, here or in any account of `others`: "live", else "unknown", also when the
+    records of one of them cannot be read, else "dead", else "none". Ask the user before you resume one that is live or
+    unknown. That of `session` is about this account only.
+    """
+
+    id: str
+    account: DetectedAccount
+    session: SessionLocation
+    status: str
+    others: list[SessionCopy]
+    unread: list[UnreadPath]
+
+
+@dataclass(frozen=True)
+class ProcessAccount:
+    """B3: the account that a running Claude Code works on.
+
+    `account` is None when it cannot be told, and `reason` says why: "no_process", "unreadable", "other_environment",
+    "no_account", "redirected", "several_records", "switched", "not_certain" or "no_record". `record` is what the
+    process last recorded, as Claude Code wrote it, None when it has no record that is live, or several and nothing
+    decides; its fields are Claude Code's and may change or be missing. `session_id` is the one in it. Only with a
+    record is it certain that the process is a Claude Code. `recorded_in` is the account with `record` when `account`
+    is None.
+    """
+
+    account: DetectedAccount | None
+    session_id: str | None
+    record: dict[str, Any] | None
+    recorded_in: DetectedAccount | None
+    reason: str | None
+
+
+@dataclass(frozen=True)
+class HookAccount:
+    """B3: the account of the session that called a program as a hook or a status line. `account` is None when it
+    cannot be told, and `reason` says why: "no_account", "unknown_path", "disagree", "several_accounts", "switched" or
+    "redirected". Then record nothing about an account. `overridden_by` of the account is None when nobody knows
+    whether a key replaces the login."""
+
+    account: DetectedAccount | None
+    reason: str | None
+
+
+@dataclass(frozen=True)
+class Organization:
+    """B8: an organization of a login. `name` is what a login on this machine calls it, None when none does: show
+    `uuid` then."""
+
+    uuid: str
+    name: str | None
+
+
+@dataclass(frozen=True)
+class Organizations:
+    """B8: whether to ask before an account goes on with a conversation, and how it is resumed.
+
+    When `ask` is True, the user MUST be asked before the account goes on. `crosses` says whether the conversation
+    would reach an organization that does not have it, whose admins can read it then: True, False or "unknown" (which
+    is truthy, so test `ask`, or `crosses is not False`). `reason` says why `crosses` is "unknown" or `to` is None:
+    "account_unknown", "account_login_replaced", "session_login_replaced" or "session_unknown", else None. `from_` are
+    the organizations that have the conversation, those that differ from that of the account first. `to` is where the
+    account sends it, None when nobody knows. `resume` is None when this account does not look where the session is: take that of
+    `move_session` for another account. Use it only after the question of `ask`, since `--allow-account-switch` in it takes away the
+    check of Claude Code.
+    """
+
+    ask: bool
+    crosses: bool | str
+    reason: str | None
+    from_: list[Organization]
+    to: Organization | None
+    resume: Resume | None
+
+
+@dataclass(frozen=True)
 class AccountSession:
     """B4: one entry of `sessions_for_all` and `all_sessions`."""
 
@@ -467,6 +573,9 @@ class MovePlan:
     target_holds: str  # "none" | "prefix" | "diverged" | "other"
     logins_differ: bool | str
     crosses_org: bool | str
+    reason: str | None  # this, `from_` and `to` are those of `Organizations`, to ask the user with
+    from_: list[Organization]
+    to: Organization | None
     resume: Resume
 
 

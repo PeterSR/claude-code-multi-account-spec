@@ -45,7 +45,7 @@ def list_accounts(inp: Inputs) -> AccountList:
         if e.name != "default" and e.name in ctx.reserved:
             own.append(SpecWarning(E.RESERVED_NAME))
         accounts.append(
-            Account(e.name, e.home, e.dir, e.state, has_spec, has_global, e.alias_of, spec_error, sort_warnings(own))
+            Account(e.name, e.home, e.dir, ctx.shown_state(e), has_spec, has_global, e.alias_of, spec_error, sort_warnings(own))
         )
     custom, unusable = other_entries(ctx)
     warnings += [SpecWarning(E.NAME_NOT_USABLE, e.dir) for e in custom if e.state == "ok"] + unusable
@@ -67,7 +67,7 @@ def chosen(ctx: Context, refs: Sequence[str]) -> list[Entry]:
     for ref in refs:
         for e in lookup(ctx, ref, login_of=shown_login):
             if e.state != "ok":  # only default gets this far
-                raise MultiAccountError(E.ACCOUNT_UNAVAILABLE, f"account {e.name!r} is {e.state}", e.dir)
+                raise MultiAccountError(E.ACCOUNT_UNAVAILABLE, f"account {e.name!r} is {ctx.shown_state(e)}: {e.dir}", e.dir)
             if e.rep not in out:
                 out.append(e.rep)
     return out

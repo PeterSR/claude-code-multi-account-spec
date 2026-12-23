@@ -26,6 +26,17 @@ def parse_proc_stat_start(text: str) -> str | None:
     return rest[19] if len(rest) > 19 else None
 
 
+def parse_proc_environ(data: bytes) -> dict[str, str] | None:
+    """The variables of a `/proc/<pid>/environ`, None when there are none (a process that has ended and is not yet
+    collected) or when one is there twice with two values."""
+    env: dict[str, str] = {}
+    for entry in data.split(b"\0"):
+        key, equals, value = os.fsdecode(entry).partition("=")
+        if key and equals and env.setdefault(key, value) != value:
+            return None
+    return env or None
+
+
 def linux_pid_domain(
     read_text: Callable[[str], str] | None = None, readlink: Callable[[str], str] | None = None
 ) -> str:
@@ -133,6 +144,28 @@ class OsProcessTable:
             return ProcessInfo(self._domain, proc_start=start) if start else None
         except LookupFailed:
             return self._failed()
+
+    def environ(self, pid: int) -> dict[str, str] | None:
+        """The environment that a process was started with, on Linux only. None when it cannot be read, as that of
+        another user, when a variable is there twice with two values, and when the process sees other files than this
+        one, in another mount or pid namespace, such as a container, or with another root directory: its paths mean
+        something else."""
+        if self.platform != "linux":
+            return None
+        proc = f"/proc/{pid}"
+        try:
+            for ns in ("mnt", "pid"):
+                if os.readlink(f"/proc/self/ns/{ns}") != os.readlink(f"{proc}/ns/{ns}"):
+                    return None
+            # the text is not enough: from inside a chroot, that of a process outside of it is the same
+            if os.readlink("/proc/self/root") != os.readlink(f"{proc}/root"):
+                return None
+            if not os.path.samestat(os.stat("/proc/self/root/"), os.stat(f"{proc}/root/")):
+                return None
+            with open(f"{proc}/environ", "rb") as fh:
+                return parse_proc_environ(fh.read())
+        except OSError:
+            return None
 
     def _failed(self) -> ProcessInfo:
         return ProcessInfo(self._domain, lookup_error=True)
