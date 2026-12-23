@@ -1,6 +1,6 @@
 {
   "id": "b8-orgs-unfinished-half",
-  "description": "a last line that is no JSON yet says nothing",
+  "description": "nor one that is no JSON yet",
   "spec": [
     "B8 organizationsOf"
   ],
@@ -41,7 +41,7 @@
   },
   "expect": {
     "result": {
-      "crosses": false,
+      "crosses": "unknown",
       "from": {
         "uuid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
         "name": "Two"

@@ -101,6 +101,7 @@
         "owner": null,
         "orgsSeen": null
       },
+      "status": "none",
       "others": [
         {
           "account": {

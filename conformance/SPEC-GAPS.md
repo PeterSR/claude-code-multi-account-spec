@@ -75,10 +75,17 @@ Section ids are those of the reference. What is left:
 
 ## Added in v0.6.0
 
-- What the library reads of the environment of a real process (`/proc/<pid>/environ`, the namespaces) is not expressible in a case, and neither is a
+- What the library reads of the environment of a real process (`/proc/<pid>/environ`, the namespaces, the root directory) is not expressible in a case, and neither is a
   number that another process gets during the call. Each library needs its own tests.
 - A switch of `~/.claude` under a running session was measured on Linux with made-up logins only ([BACKGROUND.md](../docs/BACKGROUND.md#a-switch-under-a-running-session)).
 - `state` through a drive letter that is not there, or a mapped network drive, has only run in cases, not on Windows.
+- That `/mnt` and `/media` are links on image-based Fedora is known, and was only run in cases.
+- `moveSession` does not see a session that runs in a third account: it looks in the source and the target. `status` of `findSession` shows it.
+- The key of a path with `..` behind a link that leads nowhere is worked out as text, since nobody can look where the link leads. With `/data/l`
+  as a link to a drive that is away, `/data/l/../acc` counts as `/data/acc`, so `state` can say `gone` of the wrong place.
+- A half-written line about an organization is only known by its word `session-owner` or `credential_org`. One that was cut before the end of that
+  word, or that became longer than 65,536 bytes with what was written after it, is not seen, and `crosses` can then be `false`.
+- An account whose settings send its sessions to a directory that is `gone` is still in `unread` of `findSession`. That nothing is there could be said.
 
 ## Added in v0.5.0
 
@@ -139,7 +146,6 @@ From the first dashboard that uses the TypeScript library:
 - The type of `globalConfig` in `AccountPlace` allows `null`, and `locateSession` then says `ACCOUNT_NOT_FOUND`. To check: it does not need it.
 - `detect` and `accountAt` without the account of the process itself, for a server that starts sessions of others. Now it has to take
   the variables out of its own environment.
-- "Deleted" and "cannot be read now" for a link that leads nowhere: `accountAt` says `missing`, and `detect` lists it as `unavailable`.
 - An empty list instead of `CLAUDE_NOT_FOUND`, as an option. Every tool with a page of its own catches that.
 - The README does not show how to start Claude Code where plain `claude` was never used.
 
@@ -159,8 +165,6 @@ From three command line tools on the Go library:
 - `selectAccounts` with a name fails with `IO_ERROR` when the home directory cannot be listed, also when `~/.claude-<name>` is there and
   can be read. It could look at that path.
 - The claims of an account that cannot be read are not known, since they are stored in it. A launcher can only stop everywhere or warn.
-- Whether a conversation would reach another organization is worked out by each program that does not move a session. See
-  [design/v0.6-four-questions.md](../design/v0.6-four-questions.md).
 - `loginsDiffer` of `planMove` compares with the login in `.claude.json`, also when an API key or a helper replaces it. `resume` can then lack
   `--allow-account-switch`. Not checked: what Claude Code does there. The hop record names that login too.
 - `overriddenBy` does not look at the settings of a project or at managed settings, which can replace the login as well.
