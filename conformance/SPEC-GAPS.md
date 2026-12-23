@@ -73,20 +73,6 @@ Section ids are those of the reference. What is left:
     `"1"` are not).
 21. `moveSession` needs a clock and reads it before copying, so a missing clock leaves nothing behind.
 
-## Added in v0.6.0
-
-- What the library reads of the environment of a real process (`/proc/<pid>/environ`, the namespaces, the root directory) is not expressible in a case, and neither is a
-  number that another process gets during the call. Each library needs its own tests.
-- A switch of `~/.claude` under a running session was measured on Linux with made-up logins only ([BACKGROUND.md](../docs/BACKGROUND.md#a-switch-under-a-running-session)).
-- `state` through a drive letter that is not there, or a mapped network drive, has only run in cases, not on Windows.
-- That `/mnt` and `/media` are links on image-based Fedora is known, and was only run in cases.
-- `moveSession` does not see a session that runs in a third account: it looks in the source and the target. `status` of `findSession` shows it.
-- The key of a path with `..` behind a link that leads nowhere is worked out as text, since nobody can look where the link leads. With `/data/l`
-  as a link to a drive that is away, `/data/l/../acc` counts as `/data/acc`. `state` says `unreadable` when such a text is the target of a link.
-- A half-written line about an organization is only known by its word `session-owner` or `credential_org`. One that was cut before the end of that
-  word, or that became longer than 65,536 bytes with what was written after it, is not seen, and `crosses` can then be `false`.
-- An account whose settings send its sessions to a directory that is `gone` is still in `unread` of `findSession`. That nothing is there could be said.
-
 ## Added in v0.5.0
 
 - Not run on Windows or macOS yet: `configDirKey` through a junction (`go/osfs_windows_test.go`), and the stored spelling of a path on
@@ -131,10 +117,34 @@ What was left for later:
 - `findSession` does not look in the directory that the settings of an account name. It says where that is, and the caller asks again.
 - `detected`, an earlier result of `detect`, as an option of every call that a program makes in a loop. Only `accountOfFile` takes it.
 - On the same account, a session that went to organization A, then to B, and goes on with A signed in again is not asked about.
+- The answer to a question about a session that stays in its account, when somebody changed organization there, is recorded nowhere. A move is, in its hop record.
+- A hop record does not say whether something replaced the login at the time. 0.6 writes no login then. A record of 0.5 has one, and is taken at its word.
+- A text for each `reason`, and what replaces the login beside `account_login_replaced`. A `name` in the warning `ACCOUNT_UNAVAILABLE`.
+- One shape for `planMove` and `organizationsOf`: `crossesOrg` is `crosses`, and a plan has no `ask`.
+- Whether the session of a hook follows `~/.claude`: `accountOfHook` does not say.
+- `from` does not say which organizations differ. With `to` `null` a question names too many.
+- `accountOfProcess` with `detected`, and with the account that the environment leads to beside `no_record`.
+- `environ` of the process table is useful by itself, and only the types show it. `record` of `liveSessions` is optional in the types with `records: true` too.
+- "Is unreadable", "cannot be read now" and "the session last ran on ..., which cannot be read now" are three wordings for one thing.
 
 What only a real login can show, or no case can express:
 
-- When Claude Code writes `credential_org`, and when it refuses `--resume` (BACKGROUND.md). `resume` of `organizationsOf` has the flag whenever the logins differ.
+- What the library reads of the environment of a real process (`/proc/<pid>/environ`, the namespaces, the root directory) is not expressible in a case, and neither is a
+  number that another process gets during the call. Each library needs its own tests.
+- A switch of `~/.claude` under a running session was measured on Linux with made-up logins only ([BACKGROUND.md](../docs/BACKGROUND.md#a-switch-under-a-running-session)).
+- `state` through a drive letter that is not there, or a mapped network drive, has only run in cases, not on Windows.
+- That `/mnt` and `/media` are links on image-based Fedora is known, and was only run in cases.
+- `moveSession` does not see a session that runs in a third account: it looks in the source and the target. `status` of `findSession` shows it.
+- The key of a path with `..` behind a link that leads nowhere is worked out as text, since nobody can look where the link leads. With `/data/l`
+  as a link to a drive that is away, `/data/l/../acc` counts as `/data/acc`. `state` says `unreadable` when such a text is the target of a link.
+- A half-written line about an organization is only known by its word `session-owner` or `credential_org`. One that was cut before the end of that
+  word, or that became longer than 65,536 bytes with what was written after it, is not seen, and `crosses` can then be `false`.
+- An account whose settings send its sessions to a directory that is `gone` is still in `unread` of `findSession`. That nothing is there could be said.
+- Whether a status line keeps the limits of the old login after somebody signs in as somebody else in the same directory. `accountOfHook` does not see that, nor a link that was switched away and
+  back. A copy of the session in another account that is newer than the one here would show the second.
+- That `accountOfHook` looks at the state of the account that the variable names when another one shares its `projects`, and `findSession` at a `projects` that is gone
+  a moment later. `resume` of `organizationsOf` for a session that is still in the directory of an account that sends its sessions elsewhere: the operation cannot ask for it.
+- When Claude Code writes `credential_org`, and when it refuses `--resume` (BACKGROUND.md). `resume` of `organizationsOf` has the flag when the user was asked or agreed to a move.
 - A transcript that vanishes or closes between two looks (`unread` of `findSession`), and a process that is replaced while it is looked at. Each library has
   its own test.
 - An owner line that is nested deeper than the parser of the language goes. The depth differs, and at each the answer is "not known".
@@ -183,7 +193,7 @@ From three command line tools on the Go library:
   can be read. It could look at that path.
 - The claims of an account that cannot be read are not known, since they are stored in it. A launcher can only stop everywhere or warn.
 - `loginsDiffer` of `planMove` compares with the login in `.claude.json`, also when an API key or a helper replaces it. `resume` can then lack
-  `--allow-account-switch`. Not checked: what Claude Code does there. The hop record names that login too.
+  `--allow-account-switch`. Not checked: what Claude Code does there.
 - `overriddenBy` does not look at the settings of a project or at managed settings, which can replace the login as well.
 - `planMove` answers with an error where a tool only wants to know whether another organization may read the session.
 - `accountAt` of `~/.claude` gives the named account that the link leads to, not what plain `claude` uses, which is `default` of `detect`. The

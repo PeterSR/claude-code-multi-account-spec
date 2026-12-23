@@ -15,12 +15,16 @@ running Claude Code or your own hook works. Each works on a machine with only `~
   that is missing right where drives are mounted, such as in `/mnt`, is always `unreadable`
   ([Gone, or not to be read now](docs/REFERENCE.md#gone-or-not-to-be-read-now)). The old constants are gone in Go.
 - **Breaking, B8:** `crossesOrg` of `planMove` is `"unknown"` in more cases, where it was `false` or `true`: when an organization id does not fit the
-  grammar for ids, and when a line in the transcript about an organization does not say which, or is not finished. It is still `true` when a known one
+  grammar for ids, when a line in the transcript about an organization does not say which, or is not finished, and when something such as an API key replaces the login of
+  the account that the session is in. It is still `true` when a known one
   differs ([The organizations of a conversation](docs/REFERENCE.md#the-organizations-of-a-conversation)).
+- **Breaking, B8:** `planMove` and `moveSession` give the error `CONFIG_DIR_REDIRECTED`, before anything is copied, when the settings of the target send its sessions elsewhere: Claude Code would not find
+  the session there ([Planning a move](docs/REFERENCE.md#planning-a-move)).
+- **Breaking, B8:** a hop record names no login in `to` when something may replace it, such as an API key ([The hop record](docs/REFERENCE.md#the-hop-record)).
 - **New, B4:** `findSession` says where a session is, which account goes on with it, in which directory, and whether it runs in any account
   that has it ([Finding a session to go on with](docs/REFERENCE.md#finding-a-session-to-go-on-with)).
 - **New, B8:** `organizationsOf` says whether to ask the user before an account goes on with a session, with the names to ask with, and gives the arguments to resume it
-  ([The organizations of a conversation](docs/REFERENCE.md#the-organizations-of-a-conversation)).
+  ([The organizations of a conversation](docs/REFERENCE.md#the-organizations-of-a-conversation)). After a move that the user agreed to it does not ask again.
 - **New, B8:** `planMove` has `reason`, `from` and `to`, to ask with.
 - **New, B3:** `accountOfHook` says on which account the session runs that called your hook or status line. `current` of `detect` can be wrong there
   ([The account of a hook](docs/REFERENCE.md#the-account-of-a-hook)). Copy the recipes "A status line or a hook" and "React to a limit" again.
@@ -28,10 +32,13 @@ running Claude Code or your own hook works. Each works on a machine with only `~
   ([The account of a process](docs/REFERENCE.md#the-account-of-a-process)).
 - **New, B1:** the warning `ACCOUNT_UNAVAILABLE` of `launchEnv` has a `state`. For `gone` there is nothing to tell the user at every start.
 - **New, B4:** `CONFIG_DIR_REDIRECTED` is also an error of `findSession`, with the directory in `target`.
-- **Fix, A4:** the message of `ACCOUNT_UNAVAILABLE` has the path.
+- **Fix, A2:** a link to a drive that is away, with `..` in its target, is not taken for another account whose directory reads the same
+  ([Gone, or not to be read now](docs/REFERENCE.md#gone-or-not-to-be-read-now)).
+- **Fix, A4:** the message of `ACCOUNT_UNAVAILABLE` has the path, and that of `INVALID_SESSION_REF` the text that was given.
 - **New, [SPEC.md, 2](SPEC.md#what-cannot-be-read-is-not-missing):** when a stored directory counts as deleted.
 - **New, [SPEC.md, 2](SPEC.md#references):** an account whose settings send its sessions elsewhere is not taken for a session that is asked for by
   its id, and a tool looks whether the session runs in any account that has it before it resumes it.
+- **New, [SPEC.md, 7](SPEC.md#limits):** how a status line or a hook knows its account, and when it must not record a limit.
 - **New, [SPEC.md, 10](SPEC.md#10-what-a-tool-must-never-do):** a tool asks before a session goes on in its own account when somebody has signed in to another
   organization there since.
 
