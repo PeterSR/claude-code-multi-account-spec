@@ -267,8 +267,7 @@ def _searched_in(ctx: Context, accounts: Sequence[str | AccountPlace | None]) ->
         if isinstance(account, str):
             continue
         place = require_place(account)
-        key = ctx.key(place.config_dir)
-        if not any(ctx.same_dir(d, place.config_dir) or ctx.key(d) == key for _, _, d in out):
+        if not any(ctx.one_dir(d, place.config_dir) for _, _, d in out):
             out.append((place.name, place.home, place.config_dir))
     return out
 

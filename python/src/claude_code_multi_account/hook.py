@@ -19,15 +19,18 @@ from .sessions import _SESSION_FILE, live_sessions_in, status_of
 
 
 def _recorded_elsewhere(ctx: Context, payload: Mapping[str, object], account: DetectedAccount, found: Detected) -> bool:
-    """Whether the session of a payload has its live records in other accounts than `account` only, as after a switch of
-    `~/.claude`. It goes by the pid of Claude Code, else by the session id."""
+    """Whether the session of a payload has its live records in other accounts than `account` only, as after a link was
+    changed. It goes by the pid of Claude Code, else by the session id."""
+    accounts = list(found.accounts)
+    if all(a.key != account.key for a in accounts):  # a directory without a name
+        accounts.append(account)
     where: list[str] = []
     pid = _SESSION_FILE.fullmatch(ctx.env.get("CLAUDE_PID", "") + ".json")
     session_id = payload.get("session_id")
     if pid is not None:
-        where = [a.key for a, _ in records_of(ctx, int(pid.group(1)), found)[0]]
+        where = [a.key for a, _ in records_of(ctx, int(pid.group(1)), accounts)[0]]
     elif isinstance(session_id, str):
-        where = [a.key for a in found.accounts if status_of(live_sessions_in(ctx, a.config_dir), session_id) == "live"]
+        where = [a.key for a in accounts if status_of(live_sessions_in(ctx, a.config_dir), session_id) == "live"]
     return bool(where) and account.key not in where
 
 
@@ -43,7 +46,6 @@ def _decide(ctx: Context, payload: object, found: Detected) -> tuple[DetectedAcc
         if found.current is None:
             return None, "no_account", False
         account = stated(ctx, found.current)
-        path = variable or default
     elif not isinstance(path, str) or not ctx.P.is_abs(path):
         return None, "unknown_path", False
     else:
@@ -61,6 +63,8 @@ def _decide(ctx: Context, payload: object, found: Detected) -> tuple[DetectedAcc
             if current is None or not is_current and current.projects_dir != account.projects_dir:
                 return None, "disagree", False
             account = stated(ctx, current)
+            if account.state != "ok":
+                return None, "disagree", False
         else:
             # Claude Code writes the path as its config directory is given, so one inside an account is certain
             shared = any(a.projects_dir == account.projects_dir and a.key != account.key for a in found.accounts)
@@ -70,7 +74,7 @@ def _decide(ctx: Context, payload: object, found: Detected) -> tuple[DetectedAcc
             known = is_current and (not ctx.is_link(default) or ctx.can_move(path))
             if known and current is not None:
                 account = stated(ctx, current)
-    if ctx.can_move(path) and _recorded_elsewhere(ctx, payload, account, found):
+    if _recorded_elsewhere(ctx, payload, account, found):
         return None, "switched", False
     here = account.config_dir
     if redirect_warnings(ctx, here) or not ctx.has_own_config(here) and any(

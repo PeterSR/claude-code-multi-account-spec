@@ -164,7 +164,7 @@ def other_entries(ctx: Context) -> tuple[list[Entry], list[SpecWarning]]:
 
 
 def _unavailable_at(
-    ctx: Context, unavailable: list[UnavailableAccount], key: str
+    ctx: Context, unavailable: list[UnavailableAccount], key: str, sure: bool
 ) -> tuple[UnavailableAccount | None, list[str]]:
     """What is known about a directory that cannot be looked into, with all its names. `default` represents it only
     when there is no other, and a name that follows `~/.claude` never does."""
@@ -172,7 +172,7 @@ def _unavailable_at(
     aliases: list[str] = []
     best = 0
     for a in unavailable:
-        if a.key != key:
+        if a.key != key or ctx.follow(a.config_dir)[1] != sure:  # a key that is not sure can be that of another one
             continue
         if ctx.is_follower(a.name):
             rank = 0
@@ -283,12 +283,12 @@ def _current(
         if mapped is None:
             current = replace(current, name=a.name, home=a.home, kind=a.kind, aliases=a.aliases)
         return current
-    found, aliases = _unavailable_at(ctx, unavailable, current.key)
+    found, aliases = _unavailable_at(ctx, unavailable, current.key, True)
     if found is None:
-        found, aliases = _unavailable_at(ctx, unavailable, key)
+        found, aliases = _unavailable_at(ctx, unavailable, key, True)
     # one that is not ok is not mapped to, so it is looked for under the NFC form, which Claude Code reads
     if found is None and mapped is None:
-        other, other_aliases = _unavailable_at(ctx, unavailable, ctx.key(nfc(ctx.P.normalize(value))))
+        other, other_aliases = _unavailable_at(ctx, unavailable, ctx.key(nfc(ctx.P.normalize(value))), True)
         if other is not None and other.name is not None:
             found, aliases = other, other_aliases
     if found is not None:
@@ -399,9 +399,9 @@ def stated(ctx: Context, found: DetectedAccount) -> DetectedAccount:
 
 def account_in(ctx: Context, path: str, found: Detected) -> DetectedAccount:
     """The account of a directory, given what `detect` found. Logins are read unless `ctx.no_logins`."""
-    key = ctx.key(path)
+    key, sure = ctx.follow(path)  # when it is not sure, another account can have the same key
     for a in found.accounts:
-        if a.key == key or ctx.same_dir(a.config_dir, path):  # what was found can have been made without logins
+        if sure and a.key == key or ctx.same_dir(a.config_dir, path):  # what was found can have been made without logins
             return replace(a, login=_login(ctx, a.global_config), overridden_by=_still_overridden_by(ctx, a.config_dir))
     # an account that is not listed: it has not been used yet, or cannot be looked into
     mapped = map_config_dir_in(ctx, path)[0]
@@ -409,13 +409,13 @@ def account_in(ctx: Context, path: str, found: Detected) -> DetectedAccount:
         e = ctx.entry(mapped)
         assert e is not None
         return detected(ctx, e.rep)
-    there, aliases = _unavailable_at(ctx, found.unavailable, key)
-    default = ctx.key(ctx.config_home("default"))
+    there, aliases = _unavailable_at(ctx, found.unavailable, key, sure)
+    default, sure_default = ctx.follow(ctx.config_home("default"))
     if there is not None and there.name != "default":
         return replace(
             _custom(ctx, there.config_dir), name=there.name, home=there.home, kind=there.kind, aliases=aliases, label=there.label
         )
-    if there is not None or ctx.fold_eq(key, default):
+    if there is not None or sure == sure_default and ctx.fold_eq(key, default):
         e = ctx.entry("default")
         assert e is not None
         return detected(ctx, e)

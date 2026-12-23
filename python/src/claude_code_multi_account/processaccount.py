@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -19,12 +20,12 @@ from .sessions import _status
 Recorded = tuple[DetectedAccount, dict[str, Any]]
 
 
-def records_of(ctx: Context, pid: int, found: Detected) -> tuple[list[Recorded], bool]:
-    """The live records of a process in the accounts of `found`, each directory once, and whether there are some of
-    another pid domain."""
+def records_of(ctx: Context, pid: int, accounts: Sequence[DetectedAccount]) -> tuple[list[Recorded], bool]:
+    """The live records of a process in `accounts`, each directory once, and whether there are some of another pid
+    domain."""
     live: list[Recorded] = []
     foreign = False
-    for a in found.accounts:
+    for a in accounts:
         data = ctx.read_json(ctx.P.join(a.config_dir, "sessions", f"{pid}.json"))
         if not isinstance(data, dict):
             continue
@@ -38,7 +39,7 @@ def records_of(ctx: Context, pid: int, found: Detected) -> tuple[list[Recorded],
 def _decide(ctx: Context, pid: int, found: Detected, env_known: bool) -> ProcessAccount:
     """Decides between the records of the process and its environment, whose account is the current one of `found` when
     it is known."""
-    live, foreign = records_of(ctx, pid, found)
+    live, foreign = records_of(ctx, pid, found.accounts)
     default = ctx.config_home("default")
     # an account that ~/.claude leads to can be another one tomorrow, so it takes the only record to know that it was
     # not switched
@@ -65,7 +66,7 @@ def _decide(ctx: Context, pid: int, found: Detected, env_known: bool) -> Process
         reason = "several_records"
     elif env_known and only is not None and own is None:
         reason = "switched"
-    elif not env_known and only is not None and ctx.can_move(default) and ctx.key(default) != only[0].key:
+    elif not env_known and only is not None and ctx.can_move(default) and not ctx.one_dir(default, only[0].config_dir):
         reason = "not_certain"
     elif not live and (not env_known or moves):
         reason = "no_record"

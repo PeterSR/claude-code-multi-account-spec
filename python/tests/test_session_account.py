@@ -27,6 +27,7 @@ from claude_code_multi_account import (
     from_process,
     launch_env,
     organizations_of,
+    parse_session_ref,
     select_accounts,
 )
 
@@ -169,3 +170,73 @@ def test_an_odd_payload(payload: object, tmp_path: Path) -> None:
     inp = _machine(tmp_path, {".claude.json": "{}", ".claude/projects": None})
     hook = account_of_hook(inp, payload)
     assert (hook.account, hook.reason) == (None, "unknown_path")
+
+
+class _Moving(OsFs):
+    """Moves something aside before one look at a path, at the given call to `stat` or `lstat` of it."""
+
+    def __init__(self, path: str, at: int) -> None:
+        super().__init__()
+        self.path, self.at, self.looks = path, at, 0
+
+    def _look(self, path: str) -> None:
+        if path == self.path:
+            self.looks += 1
+            if self.looks == self.at:
+                os.rename(path, path + ".aside")
+
+    def lstat(self, path: str):  # type: ignore[no-untyped-def]
+        self._look(path)
+        return super().lstat(path)
+
+    def stat(self, path: str):  # type: ignore[no-untyped-def]
+        self._look(path)
+        return super().stat(path)
+
+
+@pytest.mark.parametrize("gone", [("projects",), ("projects", "-p")])
+def test_projects_that_vanish(gone: tuple[str, ...], tmp_path: Path) -> None:
+    """A project folder, or all of `projects`, that goes away between two looks may be back in a moment."""
+    inp = _machine(tmp_path, {".claude.json": "{}", ".claude/projects/-p/s-1.jsonl": "{}\n"})
+    path = os.path.join(inp.home, ".claude", *gone)
+    seen = False
+    for at in range(1, 9):  # which look it is does not matter: one of them is after the transcript was seen
+        code = found = None
+        try:
+            found = find_session(replace(inp, fs=_Moving(path, at)), "s-1")
+        except MultiAccountError as error:
+            code = (error.code, error.path)
+        if not os.path.exists(path + ".aside"):
+            break  # no look so late
+        os.rename(path + ".aside", path)
+        # no session, and nothing says that it was not looked for, would be wrong
+        assert found is not None or code is not None, f"at look {at}"
+        seen = seen or code == ("IO_ERROR", path)
+    assert seen
+
+
+def test_on_with_a_relative_path(tmp_path: Path) -> None:
+    inp = _machine(tmp_path, {".claude.json": "{}", ".claude/projects/-p/s-1.jsonl": "{}\n"})
+    current = detect(inp).current
+    assert current is not None
+    with pytest.raises(MultiAccountError) as raised:
+        find_session(inp, "s-1", on=replace(current, config_dir=".claude"))
+    assert raised.value.code == "INVALID_ENTRY"
+
+
+def test_no_resume_where_nobody_looks(tmp_path: Path) -> None:
+    """An account whose settings lead elsewhere does not resume what is still in its own directory."""
+    inp = _machine(tmp_path, {".claude.json": "{}", ".claude/projects/-p/s-1.jsonl": "{}\n", "s/.claude.json": "{}"})
+    found = find_session(inp, "s-1")
+    assert found is not None
+    settings = {"env": {"CLAUDE_CONFIG_DIR": os.path.join(inp.home, "s")}}
+    Path(inp.home, ".claude", "settings.json").write_text(json.dumps(settings), "utf-8")
+    assert organizations_of(inp, found.session, found.account).resume is None
+
+
+@pytest.mark.parametrize("ref", ["work", "work:a/b", ":s-1"])
+def test_a_bad_reference_is_named(ref: str) -> None:
+    with pytest.raises(MultiAccountError) as raised:
+        parse_session_ref(ref)
+    assert raised.value.code == "INVALID_SESSION_REF"
+    assert repr(ref) in str(raised.value) and "<account>:<session-id>" in str(raised.value)

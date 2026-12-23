@@ -57,7 +57,7 @@ def _sent_away(ctx: Context, account: DetectedAccount) -> SpecWarning | None:
     return next(iter(redirect_warnings(ctx, account.config_dir)), None)
 
 
-def _stays_here(ctx: Context, account: DetectedAccount) -> None:
+def stays_here(ctx: Context, account: DetectedAccount) -> None:
     """An error for an account whose settings send its sessions elsewhere: `claude --resume` does not look in it."""
     if (away := _sent_away(ctx, account)) is not None:
         where = "another directory" if away.target is None else away.target
@@ -146,17 +146,14 @@ def find_session(
         # a path over ~/.claude that is a link says nothing about an account that has a path of its own
         moved = ctx.can_move(stored) and (account.home is not None or not ctx.can_move(account.config_dir))
         if account.state == "ok" and not moved:
-            _stays_here(ctx, account)
+            stays_here(ctx, account)
             last = index(replace(account, state=None))
 
     def looked_in(directory: str | None) -> bool:
         """Whether a directory, as settings name it, is that of an account that is searched."""
         if directory is None or not ctx.P.is_abs(directory):
             return False
-        key = ctx.key(directory)
-        return any(
-            _sent_away(ctx, a) is None and (key == a.key or ctx.same_dir(directory, a.config_dir)) for a in accounts
-        )
+        return any(_sent_away(ctx, a) is None and ctx.one_dir(directory, a.config_dir) for a in accounts)
 
     hits: list[tuple[int, Located]] = []
     unread: list[list[str]] = []
@@ -190,7 +187,7 @@ def find_session(
         if not has:
             homes = sorted(set(bound))  # the order of `accounts` of detect, and then of those that are not in it
             for i in homes:
-                _stays_here(ctx, accounts[i])
+                stays_here(ctx, accounts[i])
             for i in homes:
                 if unread[i]:
                     raise _not_seen(session_id, min(unread[i], key=_bytes_of))
@@ -208,7 +205,7 @@ def find_session(
                 raise _not_seen(session_id, u.path)
         for a in accounts if everything else []:
             if (away := _sent_away(ctx, a)) is not None and away.path == everything[0].path:
-                _stays_here(ctx, a)
+                stays_here(ctx, a)
         return None
 
     ctx.no_logins = not logins

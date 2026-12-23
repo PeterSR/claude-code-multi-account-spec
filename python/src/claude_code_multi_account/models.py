@@ -518,8 +518,8 @@ class Organizations:
     is truthy, so test `ask`, or `crosses is not False`). `reason` says why `crosses` is "unknown" or `to` is None:
     "account_unknown", "account_login_replaced", "session_login_replaced" or "session_unknown", else None. `from_` are
     the organizations that have the conversation, those that differ from that of the account first. `to` is where the
-    account sends it, None when nobody knows. `resume` is None when the session is not in this account: take that of
-    `move_session` then. Use it only after the question of `ask`, since `--allow-account-switch` in it takes away the
+    account sends it, None when nobody knows. `resume` is None when this account does not look where the session is: take that of
+    `move_session` for another account. Use it only after the question of `ask`, since `--allow-account-switch` in it takes away the
     check of Claude Code.
     """
 

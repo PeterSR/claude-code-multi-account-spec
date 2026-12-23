@@ -93,7 +93,8 @@ for a directory without a name.
 | Find a session by its id, and go on with it | `find_session` |
 | See every copy of a session, with who had it | `locate_session` |
 | Know whether to ask before an account goes on with it, and how to resume it | `organizations_of` |
-| Know which account a running Claude Code works on | `account_of_process` |
+| Show the sessions that run, and what they are doing | `live_sessions`, with `records` |
+| Know which account one running Claude Code works on | `account_of_process` |
 | Know which account called your hook or status line | `account_of_hook` |
 | See how much is used | `usage` |
 | Remember a limit, and pick another account | `mark_limited`, `next_from` |
@@ -198,7 +199,9 @@ else:
   [the way on](https://github.com/PeterSR/claude-code-multi-account-spec/blob/main/docs/REFERENCE.md#accounts-that-send-their-sessions-elsewhere).
 - To go on with it on another account, [move it there](#go-on-with-a-session-on-another-account).
 
-`cc.account_of_process(inp, pid)` says on which account a running Claude Code works. When `account` is None, `reason` says why.
+`cc.account_of_process(inp, pid)` says on which account a running Claude Code works. It looks at every account, which takes a
+few milliseconds, so do not call it for each process in a loop: `cc.live_sessions(inp, account, records=True)` gives all of one
+account at once. When `account` is None, `reason` says why.
 For `"switched"`, `recorded_in` is the account that it began on. On macOS and Windows it can be wrong after a link was changed,
 and while `~/.claude` is a link it answers only for sessions on the account that the link leads to now
 ([What is not seen](https://github.com/PeterSR/claude-code-multi-account-spec/blob/main/docs/REFERENCE.md#what-is-not-seen)).
@@ -259,14 +262,15 @@ session = "default:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10"
 plan = cc.plan_move(inp, session, "work")  # changes nothing
 if plan.crosses_org is not False:  # "unknown" is true in an `if`
     raise SystemExit(f"ask the user: the admins of {plan.to} can read it then ({plan.reason})")
-resume = cc.move_session(inp, session, "work").resume  # SESSION_LIVE: it still runs
+resume = cc.move_session(inp, session, "work").resume  # SESSION_LIVE: it still runs in one of the two
 account = cc.select_accounts(inp, ["work"])[0]
 subprocess.run(["claude", *resume.args], cwd=resume.cwd, env=cc.apply_env(os.environ, account.launch_env))
 ```
 
 `resume` has `--allow-account-switch` when Claude Code would refuse without it. The original stays where it was. A move needs
 accounts with a `name`. `find_session` gives the account and the id for `session`:
-`cc.format_session_ref(found.account.name, found.id)`.
+`cc.format_session_ref(found.account.name, found.id)`. Look at `found.status` first: a move refuses a session that runs in one of
+the two accounts, and does not see one that runs in a third.
 
 ## Only in Python
 

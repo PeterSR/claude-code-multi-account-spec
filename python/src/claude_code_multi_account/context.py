@@ -208,9 +208,9 @@ class Context:
                 return "unreadable"
         else:
             return "unreadable" if there.type == DIR else "gone"  # a directory has just come back
-        at = self.key(path)
+        at, sure = self.follow(path)
         holder = self.P.parent(at)
-        if holder is None or self._holds_drives(holder) or self._folded_a_name(path):
+        if holder is None or not sure or self._holds_drives(holder):
             return "unreadable"
         try:
             self.fs.lstat(at)
@@ -224,36 +224,6 @@ class Context:
         except FsError:
             return "unreadable"
         return "gone"
-
-    def _folded_a_name(self, path: str) -> bool:
-        """Whether `..` comes after a name in the target of a link on the way of a path. The key takes such a pair away as
-        text, and when the name is a link to what is not there now, that gives another place than the system would. One
-        in the path as given is text for every part of the library."""
-
-        def folds(text: str) -> bool:
-            names = [n for n in self.P.split(text)[1] if n != "."]
-            return ".." in names[next((i for i, n in enumerate(names) if n != ".."), len(names)) :]
-
-        current = self.P.normalize(path)
-        for _ in range(_MAX_LINKS):
-            root, names = self.P.split(current)
-            at = root or ""
-            for i, name in enumerate(names):
-                at = self.P.join(at, name)
-                try:
-                    if self.fs.lstat(at).type not in LINK_TYPES:
-                        continue
-                    target = self.fs.readlink(at)
-                except FsError:
-                    return False
-                if folds(target):
-                    return True
-                base = target if self.P.is_abs(target) else self.P.join(self.P.dirname(at), target)
-                current = self.P.join(base, *names[i + 1 :])
-                break
-            else:
-                return False
-        return False
 
     def _holds_drives(self, directory: str) -> bool:
         """Whether drives are mounted right in a directory, given by its key. Their mount points can be removed with
@@ -512,11 +482,29 @@ class Context:
             return False
         return True
 
+    def _folds_a_name(self, target: str) -> bool:
+        """Whether `..` comes after a name in the target of a link."""
+        names = [n for n in self.P.split(target)[1] if n != "."]
+        return ".." in names[next((i for i, n in enumerate(names) if n != ".."), len(names)) :]
+
+    def one_dir(self, a: str, b: str) -> bool:
+        """Whether two paths are one directory now. A key that is not sure proves nothing: only device and inode do then,
+        and the paths themselves."""
+        (x, sure_x), (y, sure_y) = self.follow(a), self.follow(b)
+        return sure_x and sure_y and x == y or self.same_dir(a, b)
+
     def key(self, directory: str) -> str:
         """The key of an absolute config directory (A2): its real path. Links are followed as far as they lead, so
         that a directory on a drive that is not there keeps its key; what cannot be resolved is added to the real
-        path of its parent as it is. Iterative, since a path can have any depth."""
+        path of its parent as it is."""
+        return self.follow(directory)[0]
+
+    def follow(self, directory: str) -> tuple[str, bool]:
+        """`key`, and whether that is sure. A link that leads nowhere can have `..` after a name in its target. That is
+        taken away as text, and the name can be a link on a drive that is not mounted: the key is a guess then, and can
+        be that of another account. Iterative, since a path can have any depth."""
         P = self.P
+        sure = True
         current = P.normalize(directory)
         pending: list[tuple[str, str]] = []  # (last component, why the path with it did not resolve)
         hops = 0
@@ -540,11 +528,12 @@ class Context:
                         pass
                     else:  # a link to something missing has the key of what it points to
                         hops += 1
+                        sure = sure and not self._folds_a_name(target)
                         current = P.normalize(target) if P.is_abs(target) else P.join(real, target)
                         break
                 real = joined
             else:
-                return real
+                return real, sure
 
     # ----- listing
 
