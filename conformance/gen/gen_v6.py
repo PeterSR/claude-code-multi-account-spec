@@ -338,6 +338,8 @@ def state_of(c, path):
     there = {k[:i] for k in fs for i in [*(i for i, x in enumerate(k) if x == w.sep), len(k)]}  # with the parents that fs implies
     there = {k.lower() for k in there} if spelled else there
     path = ntpath.normpath(path) if w.win else posixpath.normpath(path)
+    if w.win and path[:2].lower() not in {k[:2].lower() for k in fs}:
+        return 'unreadable'  # no such drive
     done = ''
     parts, hops = path.rstrip(w.sep).split(w.sep), 0
     while parts:
@@ -347,7 +349,8 @@ def state_of(c, path):
         if parts[0] and not (w.win and len(p) == 2):
             if e is None and (p.lower() if spelled else p) not in there:
                 drive = w.win and len(done) == 2 and done.lower() not in there
-                return 'unreadable' if parts[1:] or drive or fs.get(done, {}).get('unlistable') else 'gone'
+                drives = re.fullmatch('/Volumes|/mnt|/media(/[^/]+)?|/run/media/[^/]+', done, re.I if c['caseInsensitive'] else 0)
+                return 'unreadable' if parts[1:] or drive or drives or fs.get(done, {}).get('unlistable') else 'gone'
             if e and 'target' in e:
                 hops += 1
                 if hops > 40:

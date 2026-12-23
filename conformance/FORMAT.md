@@ -561,8 +561,9 @@ only when `lstat` of the path succeeds.
 
 **`account_at`** args `{dir, logins?}` (default true). REFERENCE.md A2. The result is an `Account` as above with one more field, `"state": "ok"|"gone"|"unreadable"`, that of `configDir`.
 For `p = configDir`, and `k = config_dir_key(p)`: `ok` when `stat(p)` gives a directory that can be looked into, `gone` when it gives
-anything else that is no directory, `gone` when it fails with ENOENT or ENOTDIR while `readdir` of the parent of `k` succeeds and
-`lstat(k)` fails with ENOENT, and else `unreadable`. In `unavailable` of `detect` an entry whose link leads nowhere has the state of the same rule.
+anything else that is no directory, `gone` when it fails with ENOENT or ENOTDIR while `readdir` of the parent of `k` succeeds,
+`lstat(k)` fails with ENOENT and that parent is no directory for drives, and else `unreadable` (also when `k` is a root). Directories for drives,
+not on win32: `/Volumes`, `/mnt`, `/media`, `/media/<x>` and `/run/media/<x>`, compared with `fold` when `caseInsensitive`. In `unavailable` of `detect` an entry whose link leads nowhere has the state of the same rule.
 `INVALID_ENTRY` (path null) when `dir` is not absolute.
 
 **`account_of_file`** args `{path, logins?, detected?}` (`logins` default true, `detected` default false). REFERENCE.md A2. Result `{"account": Account|null}`, with
@@ -999,14 +1000,18 @@ dirs, `lstat` of every `<id>.jsonl` with a valid id: a regular file is an entry,
 
 **`find_session`** args `{id, lastOn?, logins?}` (`logins` default true). REFERENCE.md B4. Result null, or `{"account": Account, "session": Entry,
 "others": [{"account", "session"}...], "unread": [str...]}`, with `Account` as in `detect` and `Entry` as `locate_session` with `scan` false
-gives it. `INVALID_ENTRY` (path null) when `lastOn` is not absolute. `unread` has, sorted bytewise and once each: the paths of the
+gives it, except that `session.cwd` of the result itself (not in `others`) is that of `scan` true, and null when the transcript cannot be read.
+`INVALID_ENTRY` (path null) when `lastOn` is not empty and not absolute, also with an account in front of the id. `unread` has, sorted bytewise and once each: the paths of the
 warnings `LISTING_FAILED` and `CONFIG_DIR_MISSING` of `detect` (the latter not when the state of that directory is `gone`), `configDir` of the entries of
 `unavailable` that are not `gone`, `<configDir>/projects` when `readdir` of it fails with anything but ENOENT and ENOTDIR, and
 `<configDir>/projects/<slug>` when `lstat` of `<slug>/<id>.jsonl` in it does. A link in place of one of the last two that leads nowhere
 is in it unless the rule for `state` of `account_at` says `gone`. `REFERENCE_AMBIGUOUS` and `SESSION_NOT_FOUND` have path null.
 
 **`account_of_process`** args `{pid, logins?}` (default true). REFERENCE.md B3. Result null or `{"account": Account, "sessionId": str|null}`.
-The environment of the process is `processes[pid].env`.
+The environment of the process is `processes[pid].env`. With it, `overriddenBy` has `CLAUDE_SECURESTORAGE_CONFIG_DIR` (in its place in the order of
+`env`) when the settings have that variable and it applies, or when they do not and the process has it with a value that is not absolute or
+whose `config_dir_key` differs from that of `configDir`, empty meaning `join(home, ".claude")`. Null when `CONFIG_DIR_REDIRECTED` applies to the
+account, or its `settings.json` is there (`stat` fails other than with ENOENT or ENOTDIR, or succeeds) and cannot be read, whatever `logins` is.
 
 **`plan_move`** args `{ref, to}`. Read only (no `fs` dump). `ref` is a string `<account>:<session-id>`. Checks in order:
 `INVALID_SESSION_REF` (as `parse_session_ref`); the account gate for the ref's account, then for `to`; `SAME_ACCOUNT`
@@ -1037,12 +1042,13 @@ representative of the ref's account (the ref may name any member of an alias gro
 **`organizations_of`** args `{ref, to}`, or `{ref, detect}` or `{ref, at}` for an account object (section 5, as for the ops that take
 `name`). REFERENCE.md B8. The runner calls `find_session` with `id` = `ref` and without logins, and gives its `session` to the library
 with the account. Result `{"crosses": true|false|"unknown", "from": Org|null, "to": Org|null}`, `Org`: `{"uuid": str, "name": str|null}`.
-With `seen` = `owner.organizationUuid` when there is an `owner` (null counts as an entry that is not known), then `orgsSeen`; `known` =
-those of `seen` that match `^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`; `t` = `identity(account).organizationUuid` when it matches; and `replaced`
+With `known` = `owner.organizationUuid` when there is an `owner`, then `orgsSeen`, of these only the ones
+that match `^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`; `partial` when a scanned line of type `session-owner` or `credential_org` has no `organizationUuid` that
+matches, or when the last segment, without a newline and of at most 65536 bytes, is an object of one of these types; `t` = `identity(account).organizationUuid` when it matches; and `replaced`
 when `overriddenBy` of the account, as the account object of `detect` has it, is not empty, or `settings.json` in its `configDir` is
 there (`stat` fails other than with ENOENT or ENOTDIR, or succeeds) and cannot be read, or `CONFIG_DIR_REDIRECTED` applies to it:
 `crosses` is `"unknown"` when `t` is null or `known` is empty; else `true` when any of `known` differs from `t`; else `"unknown"` when
-`replaced` or `known` is shorter than `seen`; else `false`. `from` is the first of `known` that differs from `t` when `crosses` is `true`,
+`replaced` or `partial`; else `false`. `from` is the first of `known` that differs from `t` when `crosses` is `true`,
 else the first of `known`. `to` is `t`, and null when `replaced`. `name` is the first `organizationName` that is not blank among the
 identities with that `organizationUuid`, of the account, then `current`, `default` and `accounts` of `detect`. The transcript is read
 again: `IO_ERROR` (path = the transcript) when that fails.

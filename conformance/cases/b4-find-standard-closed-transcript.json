@@ -1,6 +1,6 @@
 {
   "id": "b4-find-standard-closed-transcript",
-  "description": "no transcript is opened",
+  "description": "the transcript cannot be read, and there is still an answer",
   "spec": [
     "B4 findSession"
   ],

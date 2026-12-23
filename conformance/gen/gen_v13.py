@@ -38,6 +38,17 @@ state('parent-closed', 'nor can it be looked into', 'unreadable', {'/srv': D(unr
 state('parent-file', 'nor is it a directory', 'unreadable', {'/srv': F('')})
 state('mount-point-empty', 'below an empty mount point it looks deleted', 'gone', {'/mnt/usb': D()}, '/mnt/usb/cc')
 state('mount-point-itself', 'and the mount point itself is an empty directory', 'ok', {'/mnt/usb': D()}, '/mnt/usb')
+for i, d, plat in (('mnt', '/mnt', 'linux'), ('media', '/media', 'linux'), ('media-user', '/media/p', 'linux'), ('run-media-user', '/run/media/p', 'linux'), ('volumes', '/Volumes', 'darwin'),
+                   ('mnt-darwin', '/mnt', 'darwin'), ('volumes-linux', '/Volumes', 'linux')):
+    state('drive-' + i, 'a drive is mounted right there, and its mount point can go when it does', 'unreadable', {d: D()}, d + '/DISK', plat=plat)
+state('drive-link', 'the same for what a link leads to', 'unreadable', {'/srv/cc': L('/run/media/p/DISK'), '/run/media/p': D()}, x=entry(None, dir='/srv/cc', key='/run/media/p/DISK'))
+state('drive-link-in', 'and for a path that leads there through a link', 'unreadable', {'/srv': L('/media/p'), '/media/p': D()}, x=entry(None, dir='/srv/cc', key='/media/p/cc'))
+state('drive-other-case', 'in another spelling where case does not matter', 'unreadable', {'/Volumes': D()}, '/volumes/DISK', entry(None, plat='darwin', dir='/volumes/DISK', key='/Volumes/DISK'), plat='darwin')
+state('drive-other-case-linux', 'and not where it does', 'gone', {'/volumes': D()}, '/volumes/DISK')
+state('drive-below', 'a directory on a drive was deleted when the drive is there', 'gone', {'/run/media/p/DISK': D()}, '/run/media/p/DISK/cc')
+state('drive-below-media', 'also one level deeper than the drive of a user', 'gone', {'/media/p/DISK': D()}, '/media/p/DISK/cc')
+state('drive-near', 'other directories below /run hold no drives', 'gone', {'/run/x/p': D()}, '/run/x/p/cc')
+state('drive-file', 'a file there is still seen', 'gone', {'/mnt/cc': F('')}, '/mnt/cc')
 state('file', 'a file has its place', 'gone', {'/srv/cc': F('')})
 state('fifo', 'or anything else that is no directory', 'gone', {'/srv/cc': X()})
 state('link-to-file', 'or a link to one', 'gone', {'/srv/cc': L('/srv/f'), '/srv/f': F('')}, x=entry(None, dir='/srv/cc', key='/srv/f'))
@@ -54,6 +65,9 @@ state('loop-two', 'nor in one of two links', 'unreadable', {'/srv/cc': L('/srv/b
 state('win32-deleted', 'the same on Windows', 'gone', {'D:\\x': D()}, 'D:\\x\\cc', plat='win32')
 state('win32-junction-drive', 'a junction to a folder that is not there', 'unreadable', {ww('.claude-work'): J('D:\\x\\cc')}, ww('.claude-work'),
       entry('work', plat='win32', key='D:\\x\\cc', launchEnv=go_dir(ww('.claude-work'))), plat='win32')
+
+state('win32-no-drive', 'a drive has no directory that would hold it', 'unreadable', {}, 'D:\\', entry(None, plat='win32', dir='D:\\', globalConfig='D:\\.claude.json'), plat='win32')
+state('win32-mnt', 'on Windows no directory is one for drives', 'gone', {'C:\\mnt': D()}, 'C:\\mnt\\cc', plat='win32')
 
 LEFT = lambda st, key: gone('work', st, key=key, label='work')
 for i, st, key, fs in (('deleted', 'gone', '/data/work', {'/data': D()}), ('drive', 'unreadable', OFFDISK, {})):
@@ -85,6 +99,7 @@ def find(id, desc, fs, *found, sid=SID, unread=(), expect=None, last=None, args=
         c['expect'] = ok({**full[0], 'others': full[1:], 'unread': sorted(unread)})
 
 
+TWO_X = DOCS
 W2, P3 = entry('work', LG2), entry('personal', LG3)
 TWO_ = {**DOCS, **plain('personal', LG3)}
 # a machine with ~/.claude only
@@ -96,13 +111,31 @@ find('standard-nothing', 'before Claude Code has been used at all', {})
 find('standard-folders', 'the newest of several project folders', {**DEF, **tx(DFLT), **tx(DFLT, NEW_, '-home-p-b')}, at(E, NEW_, '-home-p-b'))
 find('standard-live', 'the status is that of locateSession', {**DEF, **tx(DFLT), DFLT + '/sessions/7.json': F(jd({'pid': 7, 'sessionId': SID, 'procStart': 'T1', 'pidDomain': 'host-1'}))},
      at(E, status='live'), processes={'7': {'procStart': 'T1', 'pidDomain': 'host-1'}})
-find('standard-closed-transcript', 'no transcript is opened', {**DEF, **tx(DFLT, unreadable=True)}, at(E))
+find('standard-closed-transcript', 'the transcript cannot be read, and there is still an answer', {**DEF, **tx(DFLT, unreadable=True)}, at(E))
 find('standard-darwin', 'on macOS', {**plain('default', LG1, 'darwin'), **tx(wd('.claude'))}, at(entry('default', LG1, 'darwin')), plat='darwin')
 find('standard-win32', 'on Windows', {**plain('default', LG1, 'win32'), ww('.claude') + '\\projects\\C--r\\' + SID + '.jsonl': F('x\n', mtime=OLD_ + 'Z')},
      at(entry('default', LG1, 'win32'), slug='C--r', sep='\\'), plat='win32')
 find('standard-front', 'with the account in front', {**DEF, **tx(DFLT)}, at(E), sid='default:' + SID)
 find('standard-no-logins', 'without the login', {**DEF, **tx(DFLT)}, at(entry('default')), args={'logins': False})
 find('standard-config-dir', 'CLAUDE_CONFIG_DIR is a directory that has no name', {'/srv/cc/.claude.json': gconf(LG2), **tx('/srv/cc')}, at(entry(None, LG2, dir='/srv/cc')), env={'CLAUDE_CONFIG_DIR': '/srv/cc'})
+# cwd: where claude --resume has to run
+SAYS = lambda *lines: ''.join(l if isinstance(l, str) else jd(l) + '\n' for l in lines)
+HERE_ = {'cwd': wl()}
+def where_(id, desc, text, cwd, **kw):
+    find('cwd-' + id, desc, {**DEF, **tx(DFLT, text=text)}, at(E, session={'cwd': cwd}), **kw)
+
+
+where_('first', 'the directory of the session', SAYS({**HERE_, 'type': 'user'}), wl())
+where_('later', 'it is not on the first line', SAYS({'type': 'mode'}, {'message': {'cwd': '/x'}}, {**HERE_, 'type': 'user'}, {'cwd': wl('.')}), wl())
+where_('other-project', 'the first is that of another project', SAYS({'cwd': '/srv/other'}, {'cwd': 5}, HERE_), wl())
+where_('after-long-line', 'a line of 65537 bytes is passed over, and reading goes on after it', SAYS({**HERE_, 'x': ''}).replace('"x": ""', '"x": "' + 'y' * (65537 - len(jd({**HERE_, 'x': ''}))) + '"').replace(wl(), '/home.p') + SAYS(HERE_), wl())
+where_('long-line', 'one of 65536 bytes is read', SAYS({**HERE_, 'x': 'y' * (65536 - len(jd({**HERE_, 'x': ''})))}), wl())
+where_('far', 'however far down it is', SAYS({'x': 'y' * 60000}) * 4 + SAYS(HERE_), wl())
+where_('unfinished', 'a last line without a newline does not count', SAYS({'type': 'mode'}) + jd(HERE_), None)
+where_('none', 'no line names it', SAYS({'type': 'mode'}), None)
+where_('escaped', 'the key can be written with an escape', '{"\\u0063wd": "' + wl() + '"}\n', wl())
+find('cwd-others', 'only that of the answer is read', {**TWO_X, **tx(WORK, NEW_, text=SAYS(HERE_)), **tx(DFLT, text=SAYS(HERE_))}, at(entry('work', LG2), NEW_, session={'cwd': wl()}), at(E))
+find('cwd-last-on', 'also when an account is chosen that is not the newest', {**TWO_X, **tx(WORK, NEW_, text=SAYS(HERE_)), **tx(DFLT, text=SAYS({'cwd': '/home.p'}))}, at(E, session={'cwd': '/home.p'}), at(entry('work', LG2), NEW_), last=DFLT)
 # several accounts: the order
 BOTH_ = {**TWO_, **tx(WORK, NEW_), **tx(DFLT, OLD_)}
 SAME_AGE = {**TWO_, **tx(WORK), **tx(DFLT), **tx(PERS)}
@@ -170,6 +203,11 @@ find('folder-link-drive', 'and one to a drive that is not there', {**TWO_, PERS 
 find('front', 'the account in front, though another copy is newer', BOTH_, at(E), at(W2, NEW_), sid='default:' + SID)
 find('front-last-on', 'it goes before lastOn', BOTH_, at(E), at(W2, NEW_), sid='default:' + SID, last=WORK)
 find('front-last-on-drive', 'which is not looked at', BOTH_, at(E), at(W2, NEW_), sid='default:' + SID, last=OFFDISK)
+find('front-last-on-relative', 'a relative one is refused all the same', BOTH_, sid='default:' + SID, last='cc', expect=err('INVALID_ENTRY', None))
+find('front-last-on-relative-first', 'before the account is looked at', BOTH_, sid='nobody:' + SID, last='cc', expect=err('INVALID_ENTRY', None))
+find('last-on-empty', 'an empty one is as not given', BOTH_, at(W2, NEW_), at(E), args={'lastOn': ''})
+find('last-on-drive-removed', 'its drive was mounted right there and is gone with its mount point', {**BOTH_, wl('.claude-usb'): L('/run/media/p/DISK'), '/run/media/p': D()}, last=wl('.claude-usb'), expect=STOP(wl('.claude-usb')))
+find('name-not-usable', 'a directory that detect does not list is not searched', {**DEF, **tx(wl('.claude-work copy')), wl('.claude-work copy', '.claude.json'): gconf(LG2)})
 find('front-not-there', 'without the session there no other account is tried', BOTH_, sid='personal:' + SID, expect=err('SESSION_NOT_FOUND', None))
 find('front-unknown', 'an account that does not exist', BOTH_, sid='nobody:' + SID, expect=err('ACCOUNT_NOT_FOUND', wl('.claude-nobody')))
 find('front-drive', 'an account that cannot be read', {**BOTH_, wl('.claude-usb'): L(OFFDISK)}, sid='usb:' + SID, expect=STOP(wl('.claude-usb')))
@@ -234,6 +272,24 @@ orgs('transcript-closed', 'the transcript cannot be read', 'x', None, None, None
 orgs('account-unknown', 'the account does not exist', mine_(ORG1), None, None, None, target={'to': 'nobody'}, expect=err('ACCOUNT_NOT_FOUND', wl('.claude-nobody')))
 orgs('custom', 'an account without a name', mine_(ORG1), True, ONE, side(ORG3, 'Three'), {'/srv/cc/.claude.json': who(A2, ORG3, 'Three')}, target={'at': '/srv/cc'})
 orgs('current', 'this account', mine_(ORG1), True, ONE, TWO__, target={'detect': 'current'}, env={'CLAUDE_CONFIG_DIR': WORK})
+LAST = lambda **o: jd({'type': 'session-owner', **o})
+for i, desc, text in (('credential-without', 'a line that the content went somewhere, without where', mine_(ORG2) + SAYS({'type': 'credential_org'})),
+                      ('credential-number', 'or with something that is no id', mine_(ORG2) + SAYS({'type': 'credential_org', 'organizationUuid': 5})),
+                      ('credential-odd', 'or with one that does not fit', mine_(ORG2) + SAYS({'type': 'credential_org', 'organizationUuid': 'a_b'})),
+                      ('earlier-owner-without', 'an earlier owner without an organization', SAYS({'type': 'session-owner', 'accountUuid': A1}) + mine_(ORG2)),
+                      ('unfinished-owner', 'a last owner without a newline was not read, so nobody knows', mine_(ORG2) + LAST(accountUuid=A1, organizationUuid=ORG1)),
+                      ('unfinished-credential', 'nor was this', mine_(ORG2) + jd({'type': 'credential_org', 'organizationUuid': ORG1})),
+                      ('unfinished-same', 'also when it is the same one', mine_(ORG2) + LAST(accountUuid=A2, organizationUuid=ORG2))):
+    orgs(i, desc, text, 'unknown', TWO__, TWO__)
+orgs('unfinished-half', 'a last line that is no JSON yet says nothing', mine_(ORG2) + '{"type": "session-owner", "organ', False, TWO__, TWO__)
+orgs('unfinished-other', 'and one of another kind neither', mine_(ORG2) + jd({'type': 'user', 'organizationUuid': ORG1}), False, TWO__, TWO__)
+orgs('unfinished-differs', 'one that differs before it still does', mine_(ORG1) + LAST(accountUuid=A2, organizationUuid=ORG2), True, ONE, TWO__)
+orgs('unfinished-alone', 'it is the only one', LAST(accountUuid=A2, organizationUuid=ORG2), 'unknown', None, TWO__)
+for i, text in (('credential-without', mine_(ORG2) + SAYS({'type': 'credential_org'})), ('unfinished', mine_(ORG2) + LAST(accountUuid=A1, organizationUuid=ORG1))):
+    mk('b8-plan-crosses-' + i, 'planMove says the same, and the rest of the plan is as before', 'B8', op('plan_move', ref='default:' + SID, to='work'),
+       ok({'sourceStatus': 'none', 'targetStatus': 'none', 'targetHolds': 'none', 'loginsDiffer': True, 'crossesOrg': 'unknown',
+           'resume': {'cwd': wl(), 'args': ['--resume', SID, '--allow-account-switch']}}),
+       fs={DFLT: D(), wl('.claude.json'): who(A1, ORG1), WORK + '/.claude.json': who(A2, ORG2), **tx(DFLT, text=text)})
 mk('b8-plan-crosses-owner-without', 'planMove says the same', 'B8', op('plan_move', ref='default:' + SID, to='work'),
    ok({'sourceStatus': 'none', 'targetStatus': 'none', 'targetHolds': 'none', 'loginsDiffer': 'unknown', 'crossesOrg': 'unknown',
        'resume': {'cwd': wl(), 'args': ['--resume', SID, '--allow-account-switch']}}),
@@ -245,14 +301,14 @@ LIVE, HOME_ = {'procStart': 'T1', 'pidDomain': 'host-1'}, {'HOME': wl()}
 record = lambda dir, sid=SID, start='T1', dom='host-1': {dir + '/sessions/7.json': F(jd({'pid': 7, 'sessionId': sid, 'procStart': start, 'pidDomain': dom}))}
 
 
-def proc(id, desc, fs, acc, sid=SID, env=None, entry_=LIVE, own=None, args=None, pid=7, **kw):
+def proc(id, desc, fs, acc, sid=SID, env=None, entry_=LIVE, own=None, args=None, pid=7, over=None, **kw):
     """env: that of the process, None when it cannot be read. own: that of the caller."""
     table = {} if entry_ is None else {'7': {**entry_, **({} if env is None else {'env': env})}}
     mk('b3-process-' + id, desc, 'B3 accountOfProcess', op('account_of_process', pid=pid, **(args or {})), ok(None), fs=fs, processes=table, env=own, **kw)
     c = CASES['b3-process-' + id]
     if acc:
         seen = {**c, 'env': env if env is not None else c['env']}
-        c['expect'] = ok({'account': described(seen, acc), 'sessionId': sid})
+        c['expect'] = ok({'account': {**described(seen, acc), **({} if over is None else {'overriddenBy': over})}, 'sessionId': sid})
 
 
 on = lambda dir: {**HOME_, 'CLAUDE_CONFIG_DIR': dir}
@@ -283,6 +339,34 @@ proc('two-records', 'two records: the environment decides', {**TWO_, **record(WO
 proc('two-records-no-env', 'and without it nobody knows', {**TWO_, **record(WORK), **record(PERS, SID2)}, None)
 proc('two-records-one-old', 'an old record does not count', {**TWO_, **record(WORK), **record(PERS, SID2, 'T0')}, W2)
 proc('own-key', 'a key that only the process has replaces its login', TWO_, W2, None, env={**on(WORK), 'ANTHROPIC_API_KEY': 'k'})
+SEC, KEY1 = 'CLAUDE_SECURESTORAGE_CONFIG_DIR', 'ANTHROPIC_API_KEY'
+ELSE_ = {**TWO_, **record(WORK)}
+proc('credentials-other', 'it has the credentials of another directory, as a child of Claude Code can have', ELSE_, W2, env={**on(WORK), SEC: PERS}, over=[SEC])
+proc('credentials-own', 'and here its own', ELSE_, W2, env={**on(WORK), SEC: WORK + '/'}, over=[])
+proc('credentials-empty', 'empty means ~/.claude', ELSE_, W2, env={**on(WORK), SEC: ''}, over=[SEC])
+proc('credentials-empty-default', 'which is that of default', {**DEF, **record(DFLT)}, E, env={**HOME_, SEC: ''}, over=[])
+proc('credentials-relative', 'a relative path is always another one', ELSE_, W2, env={**on(WORK), SEC: 'x'}, over=[SEC])
+proc('credentials-order', 'in the order of overriddenBy', {**ELSE_, WORK + '/settings.json': F(jd({'apiKeyHelper': 'x'}))}, W2, env={**on(WORK), SEC: PERS, KEY1: 'k'}, over=[KEY1, SEC, 'apiKeyHelper'])
+proc('credentials-settings', 'the settings go before the environment', {**ELSE_, WORK + '/settings.json': F(jd({'env': {SEC: WORK}}))}, W2, env={**on(WORK), SEC: PERS}, over=[])
+proc('credentials-settings-other', 'here too', {**ELSE_, WORK + '/settings.json': F(jd({'env': {SEC: PERS}}))}, W2, env={**on(WORK), SEC: WORK}, over=[SEC])
+proc('credentials-caller', 'that of the caller is not that of the process', ELSE_, W2, env=on(WORK), own={SEC: PERS}, over=[])
+proc('credentials-no-logins', 'not looked at without logins', ELSE_, entry('work'), env={**on(WORK), SEC: PERS}, args={'logins': False})
+AWAY = lambda dir, to: {dir + '/settings.json': F(jd({'env': {'CLAUDE_CONFIG_DIR': to}}))}
+proc('redirected', 'the settings of the account send its sessions elsewhere', {**DEF, **AWAY(DFLT, '/srv/s')}, None, env=HOME_)
+proc('redirected-record', 'also with a record', {**DEF, **record(DFLT), **AWAY(DFLT, '/srv/s')}, None, env=HOME_)
+proc('redirected-no-env', 'and where no environment can be read', {**DEF, **record(DFLT), **AWAY(DFLT, '/srv/s')}, None)
+proc('redirected-to-other', 'the record is in the account that they lead to', {**TWO_, **record(WORK), **AWAY(DFLT, WORK)}, None, env=HOME_)
+proc('redirected-to-other-no-env', 'without the environment nothing shows that it was not started there', {**TWO_, **record(WORK), **AWAY(DFLT, WORK)}, W2)
+proc('redirected-to-itself', 'settings that name the directory itself change nothing', {**TWO_, **record(WORK), **AWAY(WORK, WORK)}, W2, env=on(WORK))
+proc('redirected-no-logins', 'also without logins', {**DEF, **record(DFLT), **AWAY(DFLT, '/srv/s')}, None, env=HOME_, args={'logins': False})
+SHUT = F('{}', unreadable=True)
+proc('settings-closed', 'the settings cannot be read, so nobody knows', {**DEF, **record(DFLT), DFLT + '/settings.json': SHUT}, None, env=HOME_)
+proc('settings-closed-no-env', 'nor here', {**DEF, **record(DFLT), DFLT + '/settings.json': SHUT}, None)
+proc('settings-invalid', 'settings that Claude Code does not use change nothing', {**DEF, **record(DFLT), DFLT + '/settings.json': F('{')}, E, env=HOME_)
+proc('settings-closed-elsewhere', 'those of another account do not matter', {**TWO_, **record(WORK), PERS + '/settings.json': SHUT}, W2, env=on(WORK))
+# without the environment the record is all there is
+proc('no-env-link-now-directory', '~/.claude was a link to this account and is a directory again', {**TWO_, **record(WORK)}, W2)
+proc('no-env-link-now-gone', 'or is not there', {**plain('work', LG2), **record(WORK)}, W2)
 CUST = {**DEF, '/srv/cc/.claude.json': gconf(LG2)}
 proc('custom', 'a directory without a name, that only the environment gives', {**CUST, **record('/srv/cc')}, entry(None, LG2, dir='/srv/cc'), env=on('/srv/cc'))
 proc('relative', 'a relative path is seen from a directory that is not known', DEF, None, env=on('cc'))

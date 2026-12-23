@@ -1,0 +1,61 @@
+{
+  "id": "a2-state-drive-below",
+  "description": "a directory on a drive was deleted when the drive is there",
+  "spec": [
+    "A2 state"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/run/media/p/DISK": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "account_at",
+    "args": {
+      "dir": "/run/media/p/DISK/cc"
+    }
+  },
+  "expect": {
+    "result": {
+      "name": null,
+      "home": null,
+      "kind": "custom",
+      "aliases": [],
+      "configDir": "/run/media/p/DISK/cc",
+      "globalConfig": "/run/media/p/DISK/cc/.claude.json",
+      "login": null,
+      "key": "/run/media/p/DISK/cc",
+      "launchEnv": {
+        "set": {
+          "CLAUDE_CONFIG_DIR": "/run/media/p/DISK/cc"
+        },
+        "unset": [
+          "CLAUDE_CODE_MULTI_ACCOUNT",
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+        ]
+      },
+      "label": "/run/media/p/DISK/cc",
+      "projectsDir": "/run/media/p/DISK/cc/projects",
+      "overriddenBy": [],
+      "state": "gone"
+    }
+  }
+}

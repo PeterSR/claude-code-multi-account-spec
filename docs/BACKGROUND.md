@@ -166,8 +166,9 @@ So a live record shows where a session was when it started, not where it is now.
 each with a part.
 
 **Not measured,** since it needs a real login: whether the servers accept the next message of a session under the other login, and what a
-token that is refreshed during a switch does. Remote sessions and macOS, where the login is in the keychain, were not tried either. The
-answer of `accountOfProcess` is `null` in all of these.
+token that is refreshed during a switch does. Remote sessions and macOS, where the login is in the keychain, were not tried either.
+`accountOfProcess` does not know of any of these. It answers for them as for any other process, and on macOS by the record alone
+([What is not seen](REFERENCE.md#what-is-not-seen)).
 
 ### Known caveats, not relied on
 

@@ -245,6 +245,8 @@ look, and not that the account does not exist. A reference by login is an error,
 
 A stored directory that is not there was deleted only when the directory that held it can be listed. When it is a link, that is the one
 that held its target. Otherwise it may be on a drive that is not mounted, and a tool stops and does not take another account in its place.
+Right in `/Volumes`, `/mnt`, `/media`, `/media/<user>` or `/run/media/<user>`, where drives are mounted, a directory that is not there never
+counts as deleted.
 
 ## 3. Starting Claude Code as an account
 

@@ -1,0 +1,48 @@
+{
+  "id": "b3-process-redirected",
+  "description": "the settings of the account send its sessions elsewhere",
+  "spec": [
+    "B3 accountOfProcess"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude/settings.json": {
+      "type": "file",
+      "content": "{\"env\": {\"CLAUDE_CONFIG_DIR\": \"/srv/s\"}}"
+    }
+  },
+  "processes": {
+    "7": {
+      "procStart": "T1",
+      "pidDomain": "host-1",
+      "env": {
+        "HOME": "/home/p"
+      }
+    }
+  },
+  "op": {
+    "name": "account_of_process",
+    "args": {
+      "pid": 7
+    }
+  },
+  "expect": {
+    "result": null
+  }
+}
