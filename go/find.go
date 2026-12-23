@@ -18,6 +18,9 @@ type SessionCopy struct {
 type FoundSession struct {
 	// Session.Cwd is where claude --resume has to run. It is nil when the transcript names no such directory or cannot be read.
 	SessionCopy
+	// Status says whether the session runs, here or in any account of Others: live, else unknown, also when the records of one
+	// of them cannot be read, else dead, else none. Ask the user before you resume one that is live or unknown.
+	Status string `json:"status"`
 	// Others are the accounts that have the session too, in the order in which they would have been taken.
 	Others []SessionCopy `json:"others"`
 	// Unread are the paths that may hold a copy but cannot be read now, sorted.
@@ -36,6 +39,9 @@ type FindSessionOptions struct {
 // FindSession says where a session is and which account goes on with it (B4). id is a session id, or <account>:<id>, where the
 // account is binding: without the session there it is SESSION_NOT_FOUND. For an id alone it is the account of LastOn, then
 // the one with the newest copy, and of equally new ones the account of this process and then default.
+//
+// An account whose settings send its sessions elsewhere is never the answer, since claude --resume does not look there. For the
+// account in front, or that of LastOn, it is ACCOUNT_UNAVAILABLE.
 //
 // It is nil when no account that [Detect] lists has the session. When LastOn cannot be read it is ACCOUNT_UNAVAILABLE, since the copies that can be
 // may be older. A LastOn that is gone, or that does not have the session any more, is passed over. When the session is not
@@ -89,24 +95,40 @@ func FindSession(in Inputs, id string, opts FindSessionOptions) (res *FoundSessi
 		moved := w.canMove(opts.LastOn) && (a.Home != "" || !w.canMove(a.ConfigDir))
 		if a.State == StateOK && !moved {
 			a.State = "" // as in the accounts of detect
+			if err := w.staysHere(*a); err != nil {
+				return nil, err
+			}
 			last = index(*a)
 		}
 	}
 	type found struct {
 		SessionCopy
-		at int
-		ms int64
+		at            int
+		ms            int64
+		recordsUnread bool
+	}
+	// lookedIn says whether a directory, as settings name it, is that of an account that is searched
+	lookedIn := func(dir string) bool {
+		return w.p.isAbs(dir) && slices.ContainsFunc(accounts, func(a DetectedAccount) bool {
+			return w.redirectWarnings(a.ConfigDir) == nil && (w.key(dir) == a.Key || w.sameDir(dir, a.ConfigDir))
+		})
 	}
 	var hits []found
 	unread := make([][]string, len(accounts))
 	for i, a := range accounts {
+		if away := w.redirectWarnings(a.ConfigDir); away != nil {
+			if !lookedIn(away[0].Target) {
+				unread[i] = []string{away[0].Path}
+			}
+			continue
+		}
 		entries, closed, err := w.locateUnread(id, searchedAt([]DetectedAccount{a}), true, true)
 		if err != nil {
 			return nil, err
 		}
 		unread[i] = closed
 		if len(entries) > 0 {
-			hits = append(hits, found{SessionCopy{a, entries[0].loc}, i, entries[0].ms})
+			hits = append(hits, found{SessionCopy{a, entries[0].loc}, i, entries[0].ms, entries[0].recordsUnread})
 		}
 	}
 	taken := func(h found) bool { return h.at == last || slices.Contains(bound, h.at) }
@@ -118,6 +140,11 @@ func FindSession(in Inputs, id string, opts FindSessionOptions) (res *FoundSessi
 	has := len(hits) > 0 && taken(hits[0])
 	switch {
 	case front != "" && !has:
+		for _, i := range bound {
+			if err := w.staysHere(accounts[i]); err != nil {
+				return nil, err
+			}
+		}
 		for _, i := range bound {
 			if len(unread[i]) > 0 {
 				return nil, notSeen(id, unread[i][0])
@@ -143,15 +170,32 @@ func FindSession(in Inputs, id string, opts FindSessionOptions) (res *FoundSessi
 		a := &hits[i].Account
 		a.Login, a.OverriddenBy = w.loginUnlessLeftOut(a.GlobalConfig), w.stillOverriddenBy(a.ConfigDir)
 	}
-	res = &FoundSession{SessionCopy: hits[0].SessionCopy, Others: []SessionCopy{}, Unread: append([]string{}, all...)}
+	res = &FoundSession{SessionCopy: hits[0].SessionCopy, Status: SessionNone, Others: []SessionCopy{}, Unread: append([]string{}, all...)}
 	res.Session.Cwd = w.transcriptCwd(res.Session.TranscriptPath, res.Session.Slug)
 	for _, h := range hits[1:] {
 		res.Others = append(res.Others, h.SessionCopy)
 	}
+	for _, s := range []string{SessionLive, SessionUnknown, SessionDead} {
+		if slices.ContainsFunc(hits, func(h found) bool { return h.Session.Status == s || s == SessionUnknown && h.recordsUnread }) {
+			res.Status = s
+			break
+		}
+	}
 	return res, nil
 }
 
+// staysHere is an error for an account whose settings send its sessions elsewhere.
+func (w *world) staysHere(a DetectedAccount) error {
+	if away := w.redirectWarnings(a.ConfigDir); away != nil {
+		return newError(CodeAccountUnavailable, away[0].Path, "%s: %s", a.Label, away[0].Message)
+	}
+	return nil
+}
+
 func notSeen(id, path string) error {
+	if strings.HasSuffix(path, "settings.json") {
+		return newError(CodeIOError, path, "session %q was not found, and these settings send the sessions of their account elsewhere", id)
+	}
 	return newError(CodeIOError, path, "session %q was not found, and this cannot be read", id)
 }
 
