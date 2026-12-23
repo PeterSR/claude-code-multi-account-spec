@@ -11,21 +11,23 @@ nothing to set up. Names are those of TypeScript. [PARITY.md](PARITY.md) has the
 
 - **Breaking, A2:** `state` of `accountAt` and `accountOfFile` is `gone` or `unreadable` where it was `missing`. Pass over an account that
   is `gone`, and stop at one that is `unreadable`: it can be on a drive that is not mounted. A directory that is missing right where drives
-  are mounted, such as in `/mnt`, is always `unreadable`
+  are mounted, such as in `/mnt`, is always `unreadable`, also where `/mnt` or `/media` is a link
   ([Gone, or not to be read now](docs/REFERENCE.md#gone-or-not-to-be-read-now)).
 - **Breaking, A2:** `state` in `unavailable` of `detect` is one of the same two where it was `dangling`. `list` and `homes` still say
   `dangling`.
 - **Breaking, B8:** `crossesOrg` of `planMove` is `"unknown"` in more cases, where it was `false` or `true`. An organization id that does not fit the
   grammar for ids, such as an empty one or one with a `_`, is not known, in the transcript and in the login. The same goes for a line in the
-  transcript about an organization that does not say which, and for one at the end that is not finished with a newline. It is still `true` when
-  a known one differs.
-- **New, B4:** `findSession` says where a session is, which account goes on with it, and in which directory
-  ([Finding a session to go on with](docs/REFERENCE.md#finding-a-session-to-go-on-with)).
+  transcript about an organization that does not say which, for one at the end that is not finished with a newline, and for one that is only
+  half there. It is still `true` when a known one differs.
+- **New, B4:** `findSession` says where a session is, which account goes on with it, in which directory, and whether it runs in any account
+  that has it ([Finding a session to go on with](docs/REFERENCE.md#finding-a-session-to-go-on-with)).
 - **New, B8:** `organizationsOf` says whether a conversation would reach another organization, and has the names to ask with
   ([The organizations of a conversation](docs/REFERENCE.md#the-organizations-of-a-conversation)).
 - **New, B3:** `accountOfProcess` says on which account a running Claude Code works, or `null` when that cannot be told
   ([The account of a process](docs/REFERENCE.md#the-account-of-a-process)).
 - **New, [SPEC.md, 2](SPEC.md#what-cannot-be-read-is-not-missing):** when a stored directory counts as deleted.
+- **New, [SPEC.md, 2](SPEC.md#references):** an account whose settings send its sessions elsewhere is not taken for a session that is asked for by
+  its id, and a tool looks whether the session runs in any account that has it before it resumes it.
 
 **v0.5.1 (draft)**
 

@@ -1,0 +1,65 @@
+{
+  "id": "a2-state-drive-linked-run",
+  "description": "or the directory above it",
+  "spec": [
+    "A2 state"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/run": {
+      "type": "symlink",
+      "target": "/var/run"
+    },
+    "/var/run/media/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "account_at",
+    "args": {
+      "dir": "/var/run/media/p/DISK"
+    }
+  },
+  "expect": {
+    "result": {
+      "name": null,
+      "home": null,
+      "kind": "custom",
+      "aliases": [],
+      "configDir": "/var/run/media/p/DISK",
+      "globalConfig": "/var/run/media/p/DISK/.claude.json",
+      "login": null,
+      "key": "/var/run/media/p/DISK",
+      "launchEnv": {
+        "set": {
+          "CLAUDE_CONFIG_DIR": "/var/run/media/p/DISK"
+        },
+        "unset": [
+          "CLAUDE_CODE_MULTI_ACCOUNT",
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+        ]
+      },
+      "label": "/var/run/media/p/DISK",
+      "projectsDir": "/var/run/media/p/DISK/projects",
+      "overriddenBy": [],
+      "state": "unreadable"
+    }
+  }
+}

@@ -247,6 +247,8 @@ directory, and its global config where it was.
 - A value that is no string counts as [Reading `settings.json`](#reading-settingsjson) says, and then there is no `target`.
 - The credentials are read from that other directory too (seen on Linux, 2.1.356), so the login of such an account can be another
   than the one that is billed.
+- `claude --resume` looks only in that other directory, so [`findSession`](#accounts-that-send-their-sessions-elsewhere) never answers with
+  such an account.
 
 #### What replaces the login
 
@@ -828,9 +830,13 @@ decides:
 - `gone` is only said when it was seen that nothing is there. Everything else is `unreadable`, since a wrong `gone` makes a program
   go on with another account.
 - **The directories for drives** are `/Volumes`, `/mnt`, `/media`, each directory right in `/media`, and each right in `/run/media`, on
-  every system but Windows. Drives are mounted right in them, and many systems remove the mount point when a drive is unmounted. The
-  paths are compared with the parent of the key, so this is also for the target of a link, and without regard to case where the file system
-  has none.
+  every system but Windows. Drives are mounted right in them, and many systems remove the mount point when a drive is unmounted.
+  - Each of them can be a link: some systems have `/mnt` as a link to `/var/mnt`, and `/media` as one to `/run/media`. So their
+    [keys](#keys) are compared with the parent of the key, without regard to case where the file system has none. "Right in" goes by the key of
+    `/media` and `/run/media` too, and an entry there that is a link counts with its own key. One of these two that cannot be listed shows no such
+    links.
+  - It does not matter by which path the directory was given, or whether a link led to it. What one of them leads to is a directory for drives,
+    whatever else is in it.
   - The cost: a directory that was really deleted right there, such as `/mnt/old`, stays `unreadable`. A program then stops for it until
     the user removes the link or the stored path.
   - One further down, such as `/media/p/DISK/claude`, is `gone` when `DISK` is there, and `unreadable` when it is not.
@@ -1607,7 +1613,7 @@ Errors carry `code`, a human `message` and, where relevant, `path`.
 | `INVALID_NAME` | error | none | Not a reference, or not a name where only a name will do, or `default` where only a named account is allowed (B7) |
 | `RESERVED_NAME` | error on create, warning on discovery and resolve | none | A2 |
 | `ACCOUNT_NOT_FOUND` | error | The marker file for a marker binding, the claimed directory for a claim. Else `$HOME/.claude-<name>` for a name, the directory in the homes directory for a home id, none for a login or an account object without a directory | Env or binding names an undiscovered account, or a pool of which no member can be used (B1 `launchEnv`) |
-| `ACCOUNT_UNAVAILABLE` | error, warning from `launchEnv` | The account entry. For a home id, where its aliases lead, or its entry in the homes directory | Account entry, or for a home id without a name its entry in the homes directory, is dangling or unreadable. As a warning also for `conflict`: its claims could not be read (B1). `findSession`: `lastOn` cannot be read (B4), with the path that cannot |
+| `ACCOUNT_UNAVAILABLE` | error, warning from `launchEnv` | The account entry. For a home id, where its aliases lead, or its entry in the homes directory | Account entry, or for a home id without a name its entry in the homes directory, is dangling or unreadable. As a warning also for `conflict`: its claims could not be read (B1). `findSession` (B4): `lastOn` cannot be read, with the path that cannot, or the settings of `lastOn` or of the account in front send its sessions elsewhere, with the path of its `settings.json` |
 | `CLAUDE_NOT_FOUND` | error | `~/.claude` | `detect`: Claude Code has not been used here (A2) |
 | `CWD_UNAVAILABLE` | error or warning | none | The working directory is gone or cannot be looked at. An error when more than one account could apply (step 2) |
 | `ACCOUNT_EXISTS` | error | the entry or alias file that has the name | `create` or `adopt` on an existing entry, `addAlias` or `renameAlias` to a name in use |
@@ -2132,8 +2138,10 @@ The first row that matches decides:
 More about it:
 
 - The environment is not known on other systems than Linux, and when it cannot be read, has no `HOME`, or has a variable twice
-  with two values. Neither is that of a process in another mount or pid namespace, such as a container, since its paths are not
-  those of the caller.
+  with two values. Neither is that of a process that sees other files than the caller, since its paths mean something else: one in
+  another mount or pid namespace, such as a container, and one with another root directory (`chroot`). For the last, `/proc/<pid>/root` is
+  compared with `/proc/self/root`, both the text of the link and the device and inode of what it leads to. When one of these
+  cannot be read, the environment is not known.
 - `detect` in that environment is `detect` with all variables of the process and the home directory of the caller.
 - **`overriddenBy` is about the process as it runs**, not about a new start, when the environment is known. So it has an API key that
   only the process has. It also has `CLAUDE_SECURESTORAGE_CONFIG_DIR` when the process has that variable and it leads to another directory
@@ -2154,6 +2162,10 @@ More about it:
 - The start marker is read once more at the end, and when it has changed, the result is `null`: another process has the number.
 
 #### What is not seen
+
+**Without the environment, and with `~/.claude` as a link, only sessions on the account that it leads to now give an answer.** For every other
+account it is `null`, also for a process that was started on the directory of that account and never used `~/.claude`: nothing shows how it was
+started. On macOS and Windows that is the daily case for somebody who switches `~/.claude` between accounts.
 
 Without the environment the answer is the account of the record in these cases too, though the process works on another one:
 
@@ -2409,7 +2421,7 @@ UTC with three fractional digits, ties broken by id bytewise.
 ### Finding a session to go on with
 
 `findSession(id, {lastOn, logins})` says where a session is and which account goes on with it. It returns
-`{account, session, others, unread}`, or `null` when no account has it.
+`{account, session, status, others, unread}`, or `null` when no account has it.
 
 - `id` is a session id, or `<account>:<session id>` (A6).
 - `account` is an object of `detect` (A2), so its `launchEnv` starts it. With `logins: false`, `login` and `overriddenBy` are
@@ -2422,6 +2434,15 @@ UTC with three fractional digits, ties broken by id bytewise.
   - `null` means that no line has it, or that the transcript cannot be read. That is no error here.
   - The directory need not exist any more. Claude Code does not find the session from another one, so a program says so and does not start it
     elsewhere.
+- **`status` says whether the session runs**, in `account` or in any account of `others`. Look at this one and not only at that of `session`: a
+  session that was started before `~/.claude` was switched has its newest transcript in one account and its record in the other
+  ([measured](BACKGROUND.md#a-switch-under-a-running-session)). The first that matches:
+  - `live` when the `status` of one of these entries is `live`;
+  - `unknown` when that of one is `unknown`, or when `sessions` of one of these accounts cannot be listed or a record in it cannot be read, by the
+    rules of [B3](#before-something-is-changed). The `status` in the entry passes over that, as in `locateSession`;
+  - `dead` when that of one is `dead`, else `none`.
+
+  An account without a copy is not looked at, and nothing is known of those in `unread`.
 - `others` has `{account, session}` for each other account with a copy, in the order in which they would be taken. No transcript of these is
   opened, so `cwd` is `null` too, and means not read. For one that the user picks, `locateSession(id, [account])` gives it.
 - `unread` has the paths that may hold a copy and cannot be read now, sorted bytewise, each once.
@@ -2429,13 +2450,18 @@ UTC with three fractional digits, ties broken by id bytewise.
 ```
 found = findSession(id, {lastOn: stored.configDir})
 if found is null: say that no account has it
-if found.session.status is live: ask, since it is running
+if found.status is live or unknown: ask, since it is running, or may be
 if found.session.cwd is null or no directory: say so, and do not start it
 run "claude --resume <id>" in found.session.cwd with applyEnv(env, found.account.launchEnv)
 ```
 
 To go on with it on another account, `organizationsOf` ([B8](#the-organizations-of-a-conversation)) says whether to ask first, and
 `moveSession` takes it there.
+
+**After a move, the first start needs `--allow-account-switch`.** The transcript still names the old login as its `owner` until the first
+message on the new account, and Claude Code refuses a plain `--resume` until then. It changes nothing when it refuses. So start with the
+`resume.args` of `moveSession`, which have the flag when it is needed. A program that finds such a session later adds the flag
+after the user agreed to go on with it on this account.
 
 **For an id alone**, the first of these that has the session:
 
@@ -2452,6 +2478,7 @@ What `lastOn` leads to is found as by `accountAt`:
 | `unreadable` ([A2](#gone-or-not-to-be-read-now)) | `ACCOUNT_UNAVAILABLE` (path: its `configDir`). The copies that can be read may be older |
 | `gone` | Passed over |
 | Goes over the entry `~/.claude` while that is a link, and the account is managed or has a path that does not | Passed over. The link can lead to another account than it did when the path was stored |
+| Is an account whose settings [send its sessions elsewhere](#accounts-that-send-their-sessions-elsewhere) | `ACCOUNT_UNAVAILABLE` (path: its `settings.json`), whether it has a copy or not |
 | Has the session | It is taken, also when another copy is newer. `others` shows that one |
 | Does not have it, and something in it cannot be read | `ACCOUNT_UNAVAILABLE` (path: that) |
 | Does not have it | Passed over |
@@ -2467,27 +2494,53 @@ there. One that is not absolute is `INVALID_ENTRY` all the same.
 
 - It has to pass the account gate, and need not be one that is listed. A login means the account that has the session.
 - `REFERENCE_AMBIGUOUS` when several accounts with that login have it.
-- When it does not have the session: `IO_ERROR` (path: the first) when something in it cannot be read, else `SESSION_NOT_FOUND`.
+- When it does not have the session, the first that matches:
+  - `ACCOUNT_UNAVAILABLE` (path: its `settings.json`) when its settings
+    [send its sessions elsewhere](#accounts-that-send-their-sessions-elsewhere). A copy that is there all the same does not count;
+  - `IO_ERROR` when something in it cannot be read. The path is the first one in it, bytewise;
+  - `SESSION_NOT_FOUND`.
+- A login can mean several accounts. When one of them has the session, that is the answer, also when another one cannot be read or sends its
+  sessions elsewhere: that is then in `unread`. When none has it, each row above is about any of them, and the path is that of the first
+  such account, in the order of `accounts` of `detect`.
 
 **What cannot be read.** In `unread` are:
 
 - the paths of the warnings `LISTING_FAILED` and `CONFIG_DIR_MISSING` of `detect`, and the `configDir` of each entry in
-  `unavailable`;
+  `unavailable`. A relative `CLAUDE_CONFIG_DIR` is one of these, as it is written, since nobody knows where it leads;
 - a `projects` that cannot be listed, and a project folder in which the transcript cannot be looked for;
-- links instead of one of these that lead nowhere.
+- a link instead of one of these when its `state`, by the [rule of A2](#gone-or-not-to-be-read-now), is `unreadable`;
+- the `settings.json` of an account that sends its sessions to a directory that is not looked in ([below](#accounts-that-send-their-sessions-elsewhere)).
 
-What is `gone` by the [rule of A2](#gone-or-not-to-be-read-now) is not in it, since nothing is there. So a link that is left of a
-deleted account does no harm. When no account has the session and `unread` would not be empty, the result is not `null` but
-`IO_ERROR` (path: the first of them): the session may be there.
+A directory, or a link in its place, that is `gone` by that rule is not in it, since nothing is there. So a link that is left of a
+deleted account does no harm, and neither does a link to a file. A link through a file (`/data/file/sub`) is not `gone`. When no account
+has the session and `unread` would not be empty, the result is not `null` but `IO_ERROR` (path: the first of them): the session may be
+there.
 
 Errors, in this order: `INVALID_SESSION_REF` for an `id` with a `:`, `INVALID_SESSION_ID` for another, `INVALID_ENTRY`, those of the
 account in front or of `lastOn`, and `IO_ERROR`. A machine where Claude Code has not been used gives `null`.
 
 `null` means that no account that `detect` lists has the session, nor that of `lastOn`. It can still be in a directory that is not listed, such as
-`~/.claude-work copy`, whose name cannot be used (`NAME_NOT_USABLE`, A2), or in the one that the settings of an account lead to.
+`~/.claude-work copy`, whose name cannot be used (`NAME_NOT_USABLE`, A2).
 
-As in `locateSession`, links to `projects` and to project folders are followed, a folder that two accounts share counts for both, and
-the sessions of an account whose settings send them elsewhere are not found ([A1](#an-account-that-sends-its-sessions-elsewhere)).
+As in `locateSession`, links to `projects` and to project folders are followed, and a folder that two accounts share counts for both.
+
+#### Accounts that send their sessions elsewhere
+
+An account with [`CONFIG_DIR_REDIRECTED`](#an-account-that-sends-its-sessions-elsewhere) is never the answer and never in `others`, since
+`claude --resume` does not look there. A copy in it is from before the setting, and nothing in it is looked at. That holds
+with `logins: false` too.
+
+- As `lastOn`, or in front, it is `ACCOUNT_UNAVAILABLE` (path: its `settings.json`), wherever its settings lead.
+- Else it is passed over, and `unread` has its `settings.json`. It has not when the settings name the directory of an account that is looked
+  in anyway: one in `accounts` of `detect`, or that of `lastOn` or in front, that does not send its own sessions elsewhere. The two are compared
+  as in `accountAt`, so by any path. A value that is not absolute, or is no string, names no such directory.
+- An account whose `settings.json` cannot be read is looked in like any other: Claude Code runs as the same user and cannot read it either.
+
+**With one account, whose `~/.claude/settings.json` has such a setting,** the sessions are in a directory that `detect` does not list. In a plain
+shell `findSession` then finds no session at all. It says `IO_ERROR` with the path of that file, and not `null`, for every id. A program
+shows that path, and `target` of the warning says where the sessions are. With that directory as `lastOn`, or with `CLAUDE_CONFIG_DIR` set to it,
+they are found. The answer is then the account of that directory, whose `launchEnv` starts Claude Code right on it. It has a global config
+of its own, so a first start there can go through the setup of Claude Code again.
 
 ### Locating a session
 
@@ -2890,11 +2943,15 @@ What is compared:
 - **One of those seen is not known** when the transcript has one of these. It can be another organization, so the answer is then never
   `false`:
   - a line with `type` `session-owner` or `credential_org`, anywhere, whose `organizationUuid` is absent, no string, or does not fit;
-  - such a line, whatever it has, as the last one without a newline, when it is a whole JSON object. A process that was killed can leave
-    that. It is not among the organizations seen, as in B4. One that is no JSON yet says nothing.
+  - such a line, whatever it has, as the last one without a newline, when it is a whole JSON object. It is not among the organizations
+    seen, as in B4;
+  - a line that is not strict UTF-8 JSON and has the text `session-owner` or `credential_org` in it, with or without a newline. A process
+    that was killed while it wrote can leave half a line, and the next one goes on in the same line.
 
   Only `crosses` looks at that. The `owner` and `orgsSeen` of `locateSession` stay as they are, and so does `loginsDiffer` of `planMove`. A line that
-  B4 skips, such as one that is too long, is skipped here too.
+  is too long for B4 is skipped here too, whatever it is.
+- **Only lines that name an organization count.** What was said before the first of them, by an older Claude Code for example, went to an
+  organization that nobody wrote down, and `crosses` does not show that: it is `false` when all that are named are that of the account.
 - **The login may be replaced** when what is looked at shows one of these, and then nobody knows where the content goes:
   - `overriddenBy` of the account, as the account object of `detect` has it (A2), is not empty;
   - its `settings.json` sets `CLAUDE_CONFIG_DIR` to another directory (`CONFIG_DIR_REDIRECTED`, A1), since the credentials are then
@@ -2967,6 +3024,8 @@ Result:
   - It makes the same checks as `planMove`, then `handoverSession(id, from, to, {fastForward: true, force})` (so a live source is
     `SESSION_LIVE` and a diverged target is `SESSION_DIVERGED`), then writes a hop record.
   - It returns `{hop, copied, skipped, resume}`, and `kept` when the handover has it.
+  - Whether the session runs is looked at in the source and in `to` only. One that runs in a third account, as after a switch of `~/.claude`,
+    does not stop the move: `status` of [`findSession`](#finding-a-session-to-go-on-with) shows it, so look at that first.
 
 ### The hop record
 

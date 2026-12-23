@@ -225,6 +225,10 @@ copy. Unless the user chooses, a tool SHOULD take:
 2. Else the account with the newest copy.
 3. When several copies are equally new, of their accounts the one of the tool itself, then `default`, then any.
 
+An account whose `settings.json` sets `CLAUDE_CONFIG_DIR` to another directory is not taken, since `claude --resume` does not look in it. When it is
+the one in front or the one of 1, stop and say so. Before a session is resumed, look whether it runs in any of the accounts that have a copy, and
+ask the user when it does or when that cannot be told.
+
 ### Making an account
 
 Make a directory `~/.claude-<name>`, or a managed directory and then a name for it, with mode 0700. Claude Code asks for the login
@@ -246,7 +250,7 @@ look, and not that the account does not exist. A reference by login is an error,
 A stored directory that is not there was deleted only when the directory that held it can be listed. When it is a link, that is the one
 that held its target. Otherwise it may be on a drive that is not mounted, and a tool stops and does not take another account in its place.
 Right in `/Volumes`, `/mnt`, `/media`, `/media/<user>` or `/run/media/<user>`, where drives are mounted, a directory that is not there never
-counts as deleted.
+counts as deleted. One of these can be a link, such as `/mnt` to `/var/mnt`. Then that holds for what it leads to.
 
 ## 3. Starting Claude Code as an account
 

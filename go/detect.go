@@ -182,18 +182,27 @@ func (w *world) stated(a DetectedAccount) *DetectedAccount {
 	return &a
 }
 
-// holdsDrives says whether drives are mounted right below a directory. Their mount points can be removed with them.
+// holdsDrives says whether drives are mounted right below a directory, given by its key. Their mount points can be removed
+// with them. Each of the directories for drives can be a link, such as /mnt to /var/mnt, so their keys are compared.
 func (w *world) holdsDrives(dir string) bool {
 	if w.p.win {
 		return false
 	}
+	is := func(p string) bool { return w.samePath(dir, w.key(p)) }
+	if is("/Volumes") || is("/mnt") || is("/media") {
+		return true
+	}
 	up, _ := w.p.parent(dir)
-	for _, p := range []string{"/Volumes", "/mnt", "/media"} {
-		if w.samePath(dir, p) {
+	for _, users := range []string{"/media", "/run/media"} { // these have a directory for each user
+		if w.samePath(up, w.key(users)) {
+			return true
+		}
+		names, _ := w.fs.ReadDir(users)
+		if slices.ContainsFunc(names, func(n string) bool { return is(w.p.join(users, n)) }) {
 			return true
 		}
 	}
-	return w.samePath(up, "/media") || w.samePath(up, "/run/media") // one for each user
+	return false
 }
 
 // lostState says of a path that leads nowhere whether what it leads to is gone, or may be somewhere that cannot be looked

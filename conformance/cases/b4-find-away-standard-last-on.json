@@ -1,0 +1,96 @@
+{
+  "id": "b4-find-away-standard-last-on",
+  "description": "the directory itself as lastOn",
+  "spec": [
+    "B4 findSession"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude/settings.json": {
+      "type": "file",
+      "content": "{\"env\": {\"CLAUDE_CONFIG_DIR\": \"/srv/s\"}}"
+    },
+    "/srv/s/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"22222222-2222-4222-8222-222222222222\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/srv/s/projects/-home-p/0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude/projects/-home-p/0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b.jsonl": {
+      "type": "file",
+      "content": "x\n",
+      "mtime": "2026-10-03T10:00:00Z"
+    }
+  },
+  "op": {
+    "name": "find_session",
+    "args": {
+      "id": "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b",
+      "lastOn": "/srv/s"
+    }
+  },
+  "expect": {
+    "result": {
+      "account": {
+        "name": null,
+        "home": null,
+        "kind": "custom",
+        "aliases": [],
+        "configDir": "/srv/s",
+        "globalConfig": "/srv/s/.claude.json",
+        "login": {
+          "accountUuid": "22222222-2222-4222-8222-222222222222",
+          "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        },
+        "key": "/srv/s",
+        "launchEnv": {
+          "set": {
+            "CLAUDE_CONFIG_DIR": "/srv/s"
+          },
+          "unset": [
+            "CLAUDE_CODE_MULTI_ACCOUNT",
+            "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+            "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+          ]
+        },
+        "label": "/srv/s",
+        "projectsDir": "/srv/s/projects",
+        "overriddenBy": []
+      },
+      "session": {
+        "account": null,
+        "home": null,
+        "configDir": "/srv/s",
+        "slug": "-home-p",
+        "transcriptPath": "/srv/s/projects/-home-p/0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b.jsonl",
+        "mtime": "2026-10-01T10:00:00.000Z",
+        "cwd": null,
+        "status": "none",
+        "owner": null,
+        "orgsSeen": null
+      },
+      "status": "none",
+      "others": [],
+      "unread": []
+    }
+  }
+}
