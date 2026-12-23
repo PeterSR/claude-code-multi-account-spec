@@ -172,8 +172,8 @@ func (OSProcessTable) Lookup(pid int) (ProcessInfo, LookupState) {
 	return ProcessInfo{Start: &s}, ProcFound
 }
 
-// Environ implements [ProcessEnvironment], on Linux only. A process in another mount or pid namespace is not read, nor is
-// one of another user. A variable that is there twice with two values makes the whole unknown.
+// Environ implements [ProcessEnvironment], on Linux only. A process in another mount or pid namespace, or with another root
+// directory, is not read, nor is one of another user. A variable that is there twice with two values makes the whole unknown.
 func (OSProcessTable) Environ(pid int) (map[string]string, bool) {
 	if runtime.GOOS != "linux" {
 		return nil, false
@@ -184,6 +184,9 @@ func (OSProcessTable) Environ(pid int) (map[string]string, bool) {
 		if its, err2 := os.Readlink(proc + ns); err != nil || err2 != nil || its != own {
 			return nil, false
 		}
+	}
+	if !sameRoot(proc) {
+		return nil, false
 	}
 	b, err := os.ReadFile(proc + "/environ")
 	if err != nil {
@@ -201,6 +204,19 @@ func (OSProcessTable) Environ(pid int) (map[string]string, bool) {
 		env[k] = v
 	}
 	return env, len(env) > 0
+}
+
+// sameRoot says whether a process has the root directory of this one. The text of the link is not enough: from inside a chroot, that
+// of a process outside of it is the same.
+func sameRoot(proc string) bool {
+	own, err := os.Readlink("/proc/self/root")
+	its, err2 := os.Readlink(proc + "/root")
+	if err != nil || err2 != nil || its != own {
+		return false
+	}
+	ownDir, err := os.Stat("/proc/self/root/")
+	itsDir, err2 := os.Stat(proc + "/root/")
+	return err == nil && err2 == nil && os.SameFile(ownDir, itsDir)
 }
 
 // procStatStartTime returns field 22 (starttime) of a /proc/<pid>/stat line. The command name is

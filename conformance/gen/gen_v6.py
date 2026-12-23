@@ -331,6 +331,31 @@ DEFAULTS = {
 }
 
 
+def lead(c, path):
+    """Where a path leads, as far as links can be followed. Not for Windows."""
+    lower = (lambda p: p.lower()) if c['caseInsensitive'] else (lambda p: p)
+    entries = {lower(k): e for k, e in c['fs'].items()}
+    done, parts, hops = '', path.strip('/').split('/'), 0
+    while parts:
+        e = entries.get(lower(done + '/' + parts[0]), {})
+        if 'target' in e and hops < 40:
+            hops += 1
+            parts, done = posixpath.normpath(posixpath.join(done + '/', e['target'])).strip('/').split('/') + parts[1:], ''
+        else:
+            done, parts = done + '/' + parts[0], parts[1:]
+    return done
+
+
+def holds_drives(c, dir):
+    """Whether drives are mounted right in a real directory: in /Volumes, /mnt, /media, or one right in /media or /run/media, all of which can be links."""
+    if c['platform'] == 'win32':
+        return False
+    lower = (lambda p: p.lower()) if c['caseInsensitive'] else (lambda p: p)
+    users = [lower(lead(c, d)) for d in ('/media', '/run/media')]
+    links = [lead(c, k) for k in c['fs'] if posixpath.dirname(lower(k)) in users]
+    return lower(dir) in map(lower, [lead(c, d) for d in ('/Volumes', '/mnt', '/media')] + links) or posixpath.dirname(lower(dir)) in users
+
+
 def state_of(c, path):
     """The state of a directory for accountAt: ok, gone or unreadable (A2 "Gone, or not to be read now")."""
     w, fs = W(c['platform']), c['fs']
@@ -349,8 +374,7 @@ def state_of(c, path):
         if parts[0] and not (w.win and len(p) == 2):
             if e is None and (p.lower() if spelled else p) not in there:
                 drive = w.win and len(done) == 2 and done.lower() not in there
-                drives = re.fullmatch('/Volumes|/mnt|/media(/[^/]+)?|/run/media/[^/]+', done, re.I if c['caseInsensitive'] else 0)
-                return 'unreadable' if parts[1:] or drive or drives or fs.get(done, {}).get('unlistable') else 'gone'
+                return 'unreadable' if parts[1:] or drive or holds_drives(c, done) or fs.get(done, {}).get('unlistable') else 'gone'
             if e and 'target' in e:
                 hops += 1
                 if hops > 40:

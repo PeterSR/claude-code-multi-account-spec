@@ -1,0 +1,65 @@
+{
+  "id": "a2-state-drive-linked-media-child",
+  "description": "the directory of a user is a link",
+  "spec": [
+    "A2 state"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/media/p": {
+      "type": "symlink",
+      "target": "/srv/drives"
+    },
+    "/srv/drives": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "account_at",
+    "args": {
+      "dir": "/srv/drives/DISK"
+    }
+  },
+  "expect": {
+    "result": {
+      "name": null,
+      "home": null,
+      "kind": "custom",
+      "aliases": [],
+      "configDir": "/srv/drives/DISK",
+      "globalConfig": "/srv/drives/DISK/.claude.json",
+      "login": null,
+      "key": "/srv/drives/DISK",
+      "launchEnv": {
+        "set": {
+          "CLAUDE_CONFIG_DIR": "/srv/drives/DISK"
+        },
+        "unset": [
+          "CLAUDE_CODE_MULTI_ACCOUNT",
+          "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+          "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+        ]
+      },
+      "label": "/srv/drives/DISK",
+      "projectsDir": "/srv/drives/DISK/projects",
+      "overriddenBy": [],
+      "state": "unreadable"
+    }
+  }
+}

@@ -59,8 +59,8 @@ type transcript struct {
 	cwd      *string       // the first of this project
 	owner    *SessionOwner // the last one
 	orgsSeen []string
-	// orgUnknown says that a line about an organization does not say which, or may not be finished. Only what compares
-	// organizations asks (B8).
+	// orgUnknown says that a line about an organization does not say which, may not be finished, or is broken. Only what
+	// compares organizations asks (B8).
 	orgUnknown bool
 	// derived are the sessions of the first derived-from line, empty when that has no list, and hasDerived whether there is
 	// such a line (B8).
@@ -98,10 +98,10 @@ func (w *world) transcriptLines(path string, line func(text []byte, ended bool) 
 	}
 }
 
-func transcriptObject(text []byte) map[string]any {
-	v, _ := decodeJSON(text)
-	obj, _ := v.(map[string]any)
-	return obj
+func transcriptObject(text []byte) (obj map[string]any, isJSON bool) {
+	v, isJSON := decodeJSON(text)
+	obj, _ = v.(map[string]any)
+	return obj, isJSON
 }
 
 // cwdOf is the first cwd in a line whose project folder is slug, nil for none.
@@ -118,7 +118,8 @@ func (w *world) transcriptCwd(path, slug string) (cwd *string) {
 	_ = w.transcriptLines(path, func(text []byte, ended bool) bool {
 		// only an escape can write that key in another way
 		if ended && (bytes.Contains(text, []byte(`"cwd"`)) || bytes.Contains(text, []byte(`\u`))) {
-			cwd = cwdOf(transcriptObject(text), slug)
+			obj, _ := transcriptObject(text)
+			cwd = cwdOf(obj, slug)
 		}
 		return cwd == nil
 	})
@@ -128,7 +129,11 @@ func (w *world) transcriptCwd(path, slug string) (cwd *string) {
 func (w *world) scanTranscript(path, slug string) (*transcript, error) {
 	t := &transcript{orgsSeen: []string{}}
 	err := w.transcriptLines(path, func(text []byte, ended bool) bool {
-		obj := transcriptObject(text)
+		obj, isJSON := transcriptObject(text)
+		if !isJSON { // a process that was killed can leave half a line, and the next one goes on in it
+			t.orgUnknown = t.orgUnknown || bytes.Contains(text, []byte("session-owner")) || bytes.Contains(text, []byte("credential_org"))
+			return true
+		}
 		kind, _ := obj["type"].(string)
 		aboutOrg := kind == "session-owner" || kind == "credential_org"
 		if !ended {
@@ -269,6 +274,8 @@ func compareNames(a, b string) int {
 type located struct {
 	loc SessionLocation
 	ms  int64 // the mtime
+	// recordsUnread says that not every session record of the account could be read, so that Status may be too low.
+	recordsUnread bool
 	transcript
 }
 
@@ -298,7 +305,10 @@ func (w *world) isPlainDir(path string) bool {
 // foldersWith are the entries of a projects directory in which the transcript of a session can be seen, and those in which
 // it may be but that cannot be told. It takes one look for each folder, since there can be thousands.
 func (w *world) foldersWith(projects, id string) (slugs, unread []string) {
-	lost := func(path string) bool { return w.isLink(path) && !w.leadsToDir(path) && w.lostState(path) != StateGone }
+	// a link that may lead to something, while a file or a link to one holds nothing
+	lost := func(path string) bool {
+		return w.isLink(path) && w.stated(DetectedAccount{ConfigDir: path}).State == StateUnreadable
+	}
 	names, err := w.fs.ReadDir(projects)
 	if err != nil {
 		if !isErrno(err, ENOENT, ENOTDIR) || lost(projects) {
@@ -311,8 +321,7 @@ func (w *world) foldersWith(projects, id string) (slugs, unread []string) {
 		switch _, err := w.fs.Lstat(w.p.join(folder, id+".jsonl")); {
 		case err == nil:
 			slugs = append(slugs, slug)
-		case isErrno(err, ENOTDIR): // a file
-		case !isErrno(err, ENOENT), lost(folder):
+		case !isErrno(err, ENOENT, ENOTDIR), lost(folder):
 			unread = append(unread, folder)
 		}
 	}
@@ -362,9 +371,10 @@ func (w *world) locateUnread(id string, search []searched, noScan, links bool) (
 		if len(hits) == 0 {
 			continue
 		}
-		status := w.statusOf(w.sessions(a.dir), id)
+		records, closedRecords, listErr := w.readSessions(a.dir)
+		status := w.statusOf(records, id)
 		for _, h := range hits {
-			l := located{ms: h.fi.Mtime.UnixMilli(), loc: SessionLocation{
+			l := located{ms: h.fi.Mtime.UnixMilli(), recordsUnread: listErr != nil || closedRecords != nil, loc: SessionLocation{
 				Account: a.name, Home: optStr(a.home), ConfigDir: a.dir, Slug: h.slug, TranscriptPath: h.path, Mtime: formatMtime(h.fi.Mtime), Status: status,
 			}}
 			if !noScan {

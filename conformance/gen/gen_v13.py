@@ -89,14 +89,15 @@ def at(acc, when=OLD_, slug='-home-p', id=SID, status='none', sep='/', session=N
                                         'mtime': when + '.000Z', 'cwd': None, 'status': status, 'owner': None, 'orgsSeen': None, **(session or {})}}
 
 
-def find(id, desc, fs, *found, sid=SID, unread=(), expect=None, last=None, args=None, **kw):
-    """found: the copies in order, the first is the one to go on with. None of them: null."""
+def find(id, desc, fs, *found, sid=SID, unread=(), expect=None, last=None, args=None, status=None, **kw):
+    """found: the copies in order, the first is the one to go on with. None of them: null. status: over all of them, when it is not what theirs say."""
     a = {'id': sid, **({'lastOn': last} if last else {}), **(args or {})}
     mk('b4-find-' + id, desc, 'B4 findSession', op('find_session', **a), expect or ok(None), fs=fs, **kw)
     c = CASES['b4-find-' + id]
     if found:
         full = [{**f, 'account': described(c, f['account'])} for f in found]
-        c['expect'] = ok({**full[0], 'others': full[1:], 'unread': sorted(unread)})
+        theirs = {f['session']['status'] for f in full}
+        c['expect'] = ok({**full[0], 'status': status or next(x for x in ('live', 'unknown', 'dead', 'none') if x in theirs), 'others': full[1:], 'unread': sorted(unread)})
 
 
 TWO_X = DOCS
@@ -273,6 +274,7 @@ orgs('account-unknown', 'the account does not exist', mine_(ORG1), None, None, N
 orgs('custom', 'an account without a name', mine_(ORG1), True, ONE, side(ORG3, 'Three'), {'/srv/cc/.claude.json': who(A2, ORG3, 'Three')}, target={'at': '/srv/cc'})
 orgs('current', 'this account', mine_(ORG1), True, ONE, TWO__, target={'detect': 'current'}, env={'CLAUDE_CONFIG_DIR': WORK})
 LAST = lambda **o: jd({'type': 'session-owner', **o})
+HALF_ = '{"type": "session-owner", "organ'
 for i, desc, text in (('credential-without', 'a line that the content went somewhere, without where', mine_(ORG2) + SAYS({'type': 'credential_org'})),
                       ('credential-number', 'or with something that is no id', mine_(ORG2) + SAYS({'type': 'credential_org', 'organizationUuid': 5})),
                       ('credential-odd', 'or with one that does not fit', mine_(ORG2) + SAYS({'type': 'credential_org', 'organizationUuid': 'a_b'})),
@@ -281,7 +283,8 @@ for i, desc, text in (('credential-without', 'a line that the content went somew
                       ('unfinished-credential', 'nor was this', mine_(ORG2) + jd({'type': 'credential_org', 'organizationUuid': ORG1})),
                       ('unfinished-same', 'also when it is the same one', mine_(ORG2) + LAST(accountUuid=A2, organizationUuid=ORG2))):
     orgs(i, desc, text, 'unknown', TWO__, TWO__)
-orgs('unfinished-half', 'a last line that is no JSON yet says nothing', mine_(ORG2) + '{"type": "session-owner", "organ', False, TWO__, TWO__)
+orgs('unfinished-half', 'nor one that is no JSON yet', mine_(ORG2) + HALF_, 'unknown', TWO__, TWO__)
+orgs('unfinished-half-other', 'one that is not about an organization says nothing', mine_(ORG2) + '{"type": "user", "mess', False, TWO__, TWO__)
 orgs('unfinished-other', 'and one of another kind neither', mine_(ORG2) + jd({'type': 'user', 'organizationUuid': ORG1}), False, TWO__, TWO__)
 orgs('unfinished-differs', 'one that differs before it still does', mine_(ORG1) + LAST(accountUuid=A2, organizationUuid=ORG2), True, ONE, TWO__)
 orgs('unfinished-alone', 'it is the only one', LAST(accountUuid=A2, organizationUuid=ORG2), 'unknown', None, TWO__)
@@ -385,3 +388,114 @@ proc('switch-two-records', 'nor with one in each', {**SW, **record(hdir(ID1)), *
 proc('switch-own-path', 'one that was started on the directory itself does not follow', {**SW, **record(hdir(ID2))}, entry('personal', LG3, id=ID2), env=on(hdir(ID2)))
 proc('switch-own-path-no-record', 'also without a record', SW, entry('personal', LG3, id=ID2), None, env=on(hdir(ID2)))
 proc('switch-by-variable', 'CLAUDE_CONFIG_DIR can lead over ~/.claude too', SW, None, env=on(DFLT))
+
+
+# ----- after the second audit
+# directories for drives that are links themselves (A2)
+for i, desc, want, dir, key, fs in (
+        ('mnt', '/mnt can be a link, as on Fedora Silverblue', 'unreadable', '/mnt/usb', '/var/mnt/usb', {'/mnt': L('var/mnt'), '/var/mnt': D()}),
+        ('mnt-target', 'the same directory by its own path', 'unreadable', '/var/mnt/usb', '/var/mnt/usb', {'/mnt': L('/var/mnt'), '/var/mnt': D()}),
+        ('mnt-below', 'below a drive that is there it was deleted', 'gone', '/mnt/usb/cc', '/var/mnt/usb/cc', {'/mnt': L('/var/mnt'), '/var/mnt/usb': D()}),
+        ('mnt-none', 'without the link that directory is like any other', 'gone', '/var/mnt/usb', '/var/mnt/usb', {'/mnt': D(), '/var/mnt': D()}),
+        ('mnt-chain', 'over two links', 'unreadable', '/mnt/usb', '/srv/m/usb', {'/mnt': L('/var/mnt'), '/var/mnt': L('/srv/m'), '/srv/m': D()}),
+        ('mnt-account', 'what an account leads to', 'unreadable', '/srv/cc', '/var/mnt/usb', {'/srv/cc': L('/mnt/usb'), '/mnt': L('/var/mnt'), '/var/mnt': D()}),
+        ('media', '/media is a link to /run/media', 'unreadable', '/media/usb', '/run/media/usb', {'/media': L('run/media'), '/run/media': D()}),
+        ('media-user', 'and holds a directory for each user', 'unreadable', '/media/p/DISK', '/run/media/p/DISK', {'/media': L('run/media'), '/run/media/p': D()}),
+        ('media-other', 'here it leads elsewhere', 'unreadable', '/srv/m/p/DISK', '/srv/m/p/DISK', {'/media': L('/srv/m'), '/srv/m/p': D()}),
+        ('run-media', '/run/media is the link', 'unreadable', '/run/media/p/DISK', '/srv/m/p/DISK', {'/run/media': L('/srv/m'), '/srv/m/p': D()}),
+        ('run', 'or the directory above it', 'unreadable', '/var/run/media/p/DISK', '/var/run/media/p/DISK', {'/run': L('/var/run'), '/var/run/media/p': D()}),
+        ('media-child', 'the directory of a user is a link', 'unreadable', '/srv/drives/DISK', '/srv/drives/DISK', {'/media/p': L('/srv/drives'), '/srv/drives': D()}),
+        ('run-media-child', 'the same in /run/media', 'unreadable', '/run/media/p/DISK', '/srv/drives/DISK', {'/run/media/p': L('/srv/drives'), '/srv/drives': D()}),
+        ('mnt-child', 'one in /mnt is a drive, and not a directory for them', 'gone', '/mnt/p/DISK', '/srv/drives/DISK', {'/mnt/p': L('/srv/drives'), '/srv/drives': D()})):
+    state('drive-linked-' + i, desc, want, fs, dir, entry(None, dir=dir, key=key))
+state('drive-linked-other-case', 'the target in another spelling where case does not matter', 'unreadable', {'/Volumes': L('/srv/v'), '/SRV/V': D()}, '/srv/v/DISK',
+      entry(None, plat='darwin', dir='/srv/v/DISK', key='/SRV/V/DISK'), plat='darwin')
+find('last-on-drive-linked', 'its drive was mounted in /mnt, which is a link', {**BOTH_, wl('.claude-usb'): L('/mnt/usb'), '/mnt': L('var/mnt'), '/var/mnt': D()}, last=wl('.claude-usb'), expect=STOP(wl('.claude-usb')))
+
+# the status over every copy (B4)
+RUN = {'7': LIVE}
+run = lambda dir, dom='host-1', start='T1', n='7': {dir + '/sessions/' + n + '.json': F(jd({'pid': int(n), 'sessionId': SID, 'procStart': start, 'pidDomain': dom}))}
+SEVEN = {'processes': RUN}
+find('status-other', 'it runs in the account that has the older part, as after a switch', {**BOTH_, **run(DFLT)}, at(W2, NEW_), at(E, status='live'), status='live', **SEVEN)
+find('status-other-last-on', 'also when lastOn decides', {**BOTH_, **run(WORK)}, at(E), at(W2, NEW_, status='live'), last=DFLT, status='live', **SEVEN)
+find('status-other-front', 'and with the account in front', {**BOTH_, **run(WORK)}, at(E), at(W2, NEW_, status='live'), sid='default:' + SID, status='live', **SEVEN)
+find('status-other-unknown', 'nobody knows whether it runs there', {**BOTH_, **run(DFLT, 'host-2')}, at(W2, NEW_), at(E, status='unknown'), status='unknown', **SEVEN)
+find('status-other-dead', 'it ran there', {**BOTH_, **run(DFLT, start='T0')}, at(W2, NEW_), at(E, status='dead'), status='dead', **SEVEN)
+find('status-live-first', 'live goes before unknown', {**BOTH_, **run(DFLT), **run(WORK, 'host-2')}, at(W2, NEW_, status='unknown'), at(E, status='live'), status='live', **SEVEN)
+find('status-without-copy', 'a record in an account without a copy is not looked at', {**BOTH_, **run(PERS)}, at(W2, NEW_), at(E), status='none', **SEVEN)
+for i, closed in (('unlistable', D(unlistable=True)), ('closed', D(unreadable=True)), ('loop', L(DFLT + '/sessions'))):
+    find('status-' + i, 'the records of the account cannot be listed, so nobody knows, and the entry is that of locateSession', {**DEF, **tx(DFLT), DFLT + '/sessions': closed}, at(E), status='unknown')
+find('status-unlistable-other', 'nor those of another one that has a copy', {**BOTH_, DFLT + '/sessions': D(unlistable=True)}, at(W2, NEW_), at(E), status='unknown')
+find('status-unlistable-dead', 'unknown goes before dead', {**BOTH_, DFLT + '/sessions': D(unlistable=True), **run(WORK, start='T0')}, at(W2, NEW_, status='dead'), at(E), status='unknown', **SEVEN)
+find('status-unlistable-live', 'and live before it', {**BOTH_, DFLT + '/sessions': D(unlistable=True), **run(WORK)}, at(W2, NEW_, status='live'), at(E), status='live', **SEVEN)
+find('status-unlistable-elsewhere', 'an account without a copy does not matter', {**BOTH_, PERS + '/sessions': D(unlistable=True)}, at(W2, NEW_), at(E), status='none')
+find('status-record-closed', 'a record that cannot be read can be that of this session', {**DEF, **tx(DFLT), DFLT + '/sessions/7.json': F('{}', unreadable=True)}, at(E), status='unknown')
+find('status-record-invalid', 'one that is no JSON is none', {**DEF, **tx(DFLT), DFLT + '/sessions/7.json': F('{')}, at(E), status='none')
+find('status-sessions-file', 'nor is there one where sessions is a file', {**DEF, **tx(DFLT), DFLT + '/sessions': F('')}, at(E), status='none')
+
+# an account whose settings send its sessions elsewhere (A1, B4)
+SET_ = lambda dir: dir + '/settings.json'
+S_ = entry(None, LG3, dir='/srv/s')
+AT_S = {'/srv/s/.claude.json': gconf(LG3), **tx('/srv/s')}
+find('away-standard', 'one account whose sessions are in a directory that nobody looks in', {**DEF, **AWAY(DFLT, '/srv/s'), **AT_S}, expect=err('IO_ERROR', SET_(DFLT)))
+find('away-standard-old-copy', 'a copy from before is not the answer, since claude does not look there', {**DEF, **AWAY(DFLT, '/srv/s'), **tx(DFLT)}, expect=err('IO_ERROR', SET_(DFLT)))
+find('away-standard-last-on', 'the directory itself as lastOn', {**DEF, **AWAY(DFLT, '/srv/s'), **AT_S, **tx(DFLT, NEW_)}, at(S_), last='/srv/s')
+find('away-standard-inside', 'or where this process runs on it', {**DEF, **AWAY(DFLT, '/srv/s'), **AT_S, **tx(DFLT, NEW_)}, at(S_), env={'CLAUDE_CONFIG_DIR': '/srv/s'})
+find('away-standard-inside-none', 'then everything was looked at', {**DEF, **AWAY(DFLT, '/srv/s'), **AT_S}, sid=SID2, env={'CLAUDE_CONFIG_DIR': '/srv/s'})
+find('away-newest', 'it is passed over with the newest copy, and named', {**BOTH_, **AWAY(WORK, '/srv/s')}, at(E), unread=[SET_(WORK)])
+find('away-to-other', 'it leads to another account, which is looked in anyway', {**BOTH_, **AWAY(WORK, DFLT)}, at(E))
+find('away-to-other-spelling', 'by whatever path', {**BOTH_, **AWAY(WORK, '/srv/d/'), '/srv/d': L(DFLT)}, at(E))
+find('away-to-other-inode', 'also by device and inode', {**BOTH_, **AWAY(WORK, '/srv/d'), DFLT: D(inode=7), '/srv/d': D(inode=7)}, at(E))
+find('away-to-other-none', 'then nothing is left to look at', {**TWO_, **AWAY(WORK, DFLT)})
+find('away-chain', 'that account sends its sessions on, and is not looked in either', {**TWO_, **AWAY(WORK, DFLT), **AWAY(DFLT, PERS), **tx(DFLT, NEW_), **tx(PERS)}, at(P3), unread=[SET_(WORK)])
+find('away-to-closed', 'it leads to one that cannot be read', {**DEF, **plain('work', LG2), **AWAY(WORK, PERS), PERS: D(unreadable=True), **tx(DFLT)}, at(E), unread=[SET_(WORK), PERS])
+find('away-to-itself', 'it leads to itself, so nowhere else', {**BOTH_, **AWAY(WORK, WORK + '/')}, at(W2, NEW_), at(E))
+for i, desc, to in (('relative', 'a relative path is another directory in each working directory', 'cc'), ('blank', 'so is a blank', ' '), ('number', 'and what is no text', 5), ('null', 'null is the text null', None)):
+    find('away-' + i, desc, {**BOTH_, **AWAY(WORK, to)}, at(E), unread=[SET_(WORK)])
+find('away-empty', 'an empty value is none', {**BOTH_, **AWAY(WORK, '')}, at(W2, NEW_), at(E))
+find('away-invalid', 'nor do settings count that Claude Code does not use', {**BOTH_, SET_(WORK): F('{')}, at(W2, NEW_), at(E))
+find('away-settings-closed', 'and Claude Code cannot read these either', {**BOTH_, SET_(WORK): F('{}', unreadable=True)}, at(W2, NEW_), at(E))
+find('away-folder-closed', 'what cannot be read in it is not named, since nothing in it counts', {**BOTH_, **AWAY(WORK, '/srv/s'), WORK + '/projects/-q': D(unreadable=True)}, at(E), unread=[SET_(WORK)])
+find('away-no-logins', 'also without logins', {**DEF, **plain('work', LG2), **tx(WORK, NEW_), **tx(DFLT), **AWAY(WORK, '/srv/s')}, at(entry('default')), unread=[SET_(WORK)], args={'logins': False})
+find('away-last-on', 'as lastOn it stops', {**BOTH_, **AWAY(WORK, '/srv/s')}, last=WORK, expect=STOP(SET_(WORK)))
+find('away-last-on-to-other', 'also when the other directory is looked in', {**BOTH_, **AWAY(WORK, DFLT)}, last=WORK, expect=STOP(SET_(WORK)))
+find('away-last-on-without', 'also when it has no copy', {**TWO_, **tx(DFLT), **AWAY(WORK, '/srv/s')}, last=WORK, expect=STOP(SET_(WORK)))
+find('away-last-on-custom', 'also one that is not listed', {**BOTH_, **AT_S, **AWAY('/srv/s', '/srv/t')}, last='/srv/s', expect=STOP(SET_('/srv/s')))
+find('away-last-on-switched', 'a stored ~/.claude that is a link says nothing, so it does not stop', {**TWO_HOMES, **AWAY(hdir(ID1), '/srv/s')}, at(H2_, NEW_), last=DFLT, unread=[SET_(hdir(ID1))])
+find('away-front', 'and in front too', {**BOTH_, **AWAY(WORK, '/srv/s')}, sid='work:' + SID, expect=STOP(SET_(WORK)))
+find('away-front-to-other', 'wherever it leads', {**BOTH_, **AWAY(WORK, DFLT)}, sid='work:' + SID, expect=STOP(SET_(WORK)))
+find('away-front-other', 'with another account in front it is only named', {**BOTH_, **AWAY(WORK, '/srv/s')}, at(E), sid='default:' + SID, unread=[SET_(WORK)])
+find('away-front-login', 'of two accounts with a login the other one', {**SAME_LOGIN, **tx(WORK), **tx(wl('.claude-job')), **AWAY(WORK, '/srv/s')}, at(entry('job', LG2)), sid=F2 + ':' + SID, unread=[SET_(WORK)])
+find('away-front-login-none', 'when that one does not have it', {**SAME_LOGIN, **tx(WORK), **AWAY(WORK, '/srv/s')}, sid=F2 + ':' + SID, expect=STOP(SET_(WORK)))
+find('away-front-login-closed', 'also when something in the other one cannot be read', {**SAME_LOGIN, **tx(WORK), **AWAY(WORK, '/srv/s'), wl('.claude-job') + '/projects': D(unlistable=True)}, sid=F2 + ':' + SID, expect=STOP(SET_(WORK)))
+
+# links in place of projects and of project folders (B4)
+NOTDIR = {'/data/file': F('')}
+find('projects-link-file', 'projects is a link to a file, so nothing is there', {**TWO_, PERS + '/projects': L('/data/file'), **NOTDIR, **tx(WORK)}, at(W2))
+find('projects-link-file-none', 'and nothing is left to look at', {**TWO_, PERS + '/projects': L('/data/file'), **NOTDIR})
+find('projects-link-fifo', 'the same for anything else that is no directory', {**TWO_, PERS + '/projects': L('/data/f'), '/data/f': X(), **tx(WORK)}, at(W2))
+find('projects-link-deleted', 'or to what was deleted', {**TWO_, PERS + '/projects': L('/data/q'), '/data': D(), **tx(WORK)}, at(W2))
+find('projects-link-through-file', 'a link through a file leads nowhere, and nobody saw that nothing is there', {**TWO_, PERS + '/projects': L('/data/file/sub'), **NOTDIR, **tx(WORK)}, at(W2), unread=[PERS + '/projects'])
+find('folder-link-file', 'a link to a file in place of a folder', {**TWO_, PERS + '/projects/-q': L('/data/file'), **NOTDIR, **tx(WORK)}, at(W2))
+find('folder-link-through-file', 'and one through a file', {**TWO_, PERS + '/projects/-q': L('/data/file/sub'), **NOTDIR, **tx(WORK)}, at(W2), unread=[PERS + '/projects/-q'])
+find('folder-link-through-file-none', 'the session can be there', {**TWO_, PERS + '/projects/-q': L('/data/file/sub'), **NOTDIR}, expect=err('IO_ERROR', PERS + '/projects/-q'))
+find('folder-link-through-file-last-on', 'so lastOn stops', {**BOTH_, PERS + '/projects/-q': L('/data/file/sub'), **NOTDIR}, last=PERS, expect=STOP(PERS + '/projects/-q'))
+find('folder-link-loop', 'as with a loop', {**TWO_, PERS + '/projects/-q': L(PERS + '/projects/-q'), **tx(WORK)}, at(W2), unread=[PERS + '/projects/-q'])
+
+# lines about an organization that are no JSON (B8)
+NEXT = SAYS({'type': 'user', 'cwd': wl()})
+for i, desc, text in (('half-continued', 'half a line, which a later process went on with', HALF_ + NEXT),
+                      ('half-credential', 'the same of the other kind', '{"type": "credential_org", "organizationUuid": "' + NEXT),
+                      ('half-in-half', 'the later line is the one about an organization', '{"type": "us' + SAYS({'type': 'credential_org', 'organizationUuid': ORG1})),
+                      ('half-ended', 'or it only got a newline', HALF_ + '\n' + NEXT)):
+    orgs(i, desc, mine_(ORG2) + text, 'unknown', TWO__, TWO__)
+orgs('half-differs', 'one that differs still does', mine_(ORG1) + HALF_ + NEXT, True, ONE, TWO__)
+orgs('half-only', 'it is the only one', HALF_ + NEXT, 'unknown', None, TWO__)
+orgs('half-other', 'a broken line without either word says nothing', mine_(ORG2) + '{"type": "us' + NEXT, False, TWO__, TWO__)
+orgs('half-in-text', 'nor does a whole line that only mentions them', mine_(ORG2) + SAYS({'type': 'user', 'message': '{"type": "session-owner" credential_org'}), False, TWO__, TWO__)
+orgs('half-no-object', 'also when it is no object', mine_(ORG2) + '"session-owner"\n["credential_org"]\n', False, TWO__, TWO__)
+orgs('late', 'what was said before the first line about an organization does not count', NEXT + mine_(ORG2), False, TWO__, TWO__)
+mk('b8-plan-crosses-half', 'planMove says the same, and the owner is still the last whole one', 'B8', op('plan_move', ref='default:' + SID, to='work'),
+   ok({'sourceStatus': 'none', 'targetStatus': 'none', 'targetHolds': 'none', 'loginsDiffer': False, 'crossesOrg': 'unknown', 'resume': {'cwd': wl(), 'args': ['--resume', SID]}}),
+   fs={DFLT: D(), wl('.claude.json'): who(A1, ORG1), WORK + '/.claude.json': who(A2, ORG2),
+       **tx(DFLT, text=SAYS({'type': 'session-owner', 'accountUuid': A2, 'organizationUuid': ORG2, 'cwd': wl()}) + HALF_ + NEXT)})

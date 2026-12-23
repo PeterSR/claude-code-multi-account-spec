@@ -222,6 +222,10 @@ if found == nil {
 	return nil
 }
 fmt.Println(found.Account.Label, len(found.Others))
+if found.Status == multiaccount.SessionLive || found.Status == multiaccount.SessionUnknown {
+	fmt.Println("it is running already, or may be: ask the user first")
+	return nil
+}
 dir := found.Session.Cwd // Claude Code finds the session only from there
 if dir == nil {
 	fmt.Println("nobody knows in which directory it ran")
@@ -238,16 +242,21 @@ cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 return cmd.Run()
 ```
 
-When `found.Session.Status` is `live`, the session is running already. Ask before you start it a second time.
+`found.Status` is about every account that has the session. That of `found.Session` is about this one only, and a session that was started
+before `~/.claude` was switched can run in another one.
+
+An account whose settings send its sessions elsewhere is never the answer
+([Accounts that send their sessions elsewhere](../docs/REFERENCE.md#accounts-that-send-their-sessions-elsewhere)).
 
 To go on with it on another account, ask the user first unless `OrganizationsFor(in, found.Session, account)` has `Crosses` false: the
 admins of the other organization can read it then. `From` and `To` have the names to ask with. Then
 [move it there](#go-on-with-a-session-on-another-account), since that account does not have it yet. That needs an account with a `Name`. For
-one without, there is no move.
+one without, there is no move. Until the first message there, Claude Code refuses to resume it without `--allow-account-switch`. `Resume.Args` of
+the move has that.
 
 `AccountOfProcess(in, pid, multiaccount.DetectOptions{})` says on which account a running Claude Code works. It is nil when that cannot be
-told. On macOS and Windows it can be wrong after a link was changed
-([What is not seen](../docs/REFERENCE.md#what-is-not-seen)).
+told. On macOS and Windows it can be wrong after a link was changed, and while `~/.claude` is a link it answers only for sessions on the account
+that the link leads to now ([What is not seen](../docs/REFERENCE.md#what-is-not-seen)).
 
 ### Put files of your own in every account
 
