@@ -214,7 +214,8 @@ export class Describer {
     let seen = false;
     const isThere = (p: string): Promise<boolean> => ctx.fs.lstat(p).then(() => true, () => false);
     const cannot = async (e: Entry, kind: UnavailableAccount["kind"], name: string | null): Promise<void> => {
-      const state = e.state === "dangling" ? await ctx.lostState(e.dir) : (e.state as "unreadable" | "conflict");
+      // never `ok`: what is dangling is not there
+      const state = (await ctx.shownState(e)) as UnavailableAccount["state"];
       unavailable.push({ name, label: this.label(name, e.dir), home: e.home, kind, configDir: e.dir, state, key: await ctx.key(e.dir) });
       seen ||= e.name !== "default" || (await isThere(e.dir));
     };
@@ -468,7 +469,7 @@ export async function chosen(ctx: Ctx, refs: readonly string[]): Promise<Entry[]
   for (const ref of refs) {
     for (const e of await ctx.lookup(ref, null, shown)) {
       // only default gets this far
-      if (e.state !== "ok") throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `account ${e.name} is ${e.state}`, e.dir);
+      if (e.state !== "ok") throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `account ${e.name} is ${await ctx.shownState(e)}: ${e.dir}`, e.dir);
       out.add(e.rep ?? e);
     }
   }

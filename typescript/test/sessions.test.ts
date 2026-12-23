@@ -7,7 +7,20 @@ import { chmod, mkdir, mkdtemp, readFile, readlink, realpath, rm, symlink, write
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { accountAt, accountOfProcess, findSession, fromProcess, NodeFs, NodeProcessTable, organizationsOf, projectSlug } from "../src/index.js";
+import {
+  accountAt,
+  accountOfHook,
+  accountOfProcess,
+  detect,
+  findSession,
+  fromProcess,
+  launchEnv,
+  NodeFs,
+  NodeProcessTable,
+  organizationsOf,
+  projectSlug,
+  selectAccounts,
+} from "../src/index.js";
 import type { Fs, FsHandle, Inputs, MultiAccountError, OpenFlag } from "../src/index.js";
 import { parseEnviron } from "../src/process.js";
 
@@ -112,15 +125,16 @@ describe("accountOfProcess with a real process", linux, () => {
     for (const [env, want] of [
       [{ HOME: home }, "default"],
       [{ HOME: home, CLAUDE_CONFIG_DIR: work }, "work"],
-      [{ HOME: "/" }, null],
-      [{}, null],
+      [{ HOME: "/" }, "other_environment"],
+      [{ HOME: "" }, "other_environment"],
+      [{}, "no_record"],
     ] as const) {
       const child = await start({ ...env });
       const found = await accountOfProcess(inputsOf(), child.pid as number);
-      assert.equal(found && found.account.name, want, JSON.stringify(env));
-      assert.equal(found?.sessionId ?? null, null);
+      assert.equal(found.account?.name ?? found.reason, want, JSON.stringify(env));
+      assert.equal(found.sessionId, null);
       await stop(child);
-      assert.equal(await accountOfProcess(inputsOf(), child.pid as number), null);
+      assert.equal((await accountOfProcess(inputsOf(), child.pid as number)).reason, "no_process");
     }
   });
 
@@ -128,27 +142,28 @@ describe("accountOfProcess with a real process", linux, () => {
     const work = join(home, ".claude-work");
     const plain = await start({ HOME: home });
     await record(work, plain.pid as number, "s1");
-    assert.equal(await accountOfProcess(inputsOf(), plain.pid as number), null);
+    const elsewhere = await accountOfProcess(inputsOf(), plain.pid as number);
+    assert.deepEqual([elsewhere.account, elsewhere.reason, elsewhere.recordedIn?.name, elsewhere.sessionId], [null, "switched", "work", "s1"]);
 
     const bare = await start({});
     await record(work, bare.pid as number, "s2");
     const found = await accountOfProcess(inputsOf(), bare.pid as number);
-    assert.deepEqual([found?.account.name, found?.sessionId], ["work", "s2"]);
+    assert.deepEqual([found.account?.name, found.sessionId, found.record?.["sessionId"], found.recordedIn], ["work", "s2", "s2", null]);
 
     // a record of an older process with the same number is no record
     await record(work, bare.pid as number, "s3", "1");
-    assert.equal(await accountOfProcess(inputsOf(), bare.pid as number), null);
+    assert.equal((await accountOfProcess(inputsOf(), bare.pid as number)).reason, "no_record");
   });
 
   test("overriddenBy is about the process", async () => {
     const env = { HOME: home, CLAUDE_SECURESTORAGE_CONFIG_DIR: join(home, ".claude-work"), ANTHROPIC_API_KEY: "k" };
     const child = await start(env);
     const found = await accountOfProcess(inputsOf(), child.pid as number);
-    assert.deepEqual(found?.account.overriddenBy, ["ANTHROPIC_API_KEY", "CLAUDE_SECURESTORAGE_CONFIG_DIR"]);
-    assert.equal((await accountOfProcess(inputsOf(), child.pid as number, { logins: false }))?.account.overriddenBy, null);
+    assert.deepEqual(found.account?.overriddenBy, ["ANTHROPIC_API_KEY", "CLAUDE_SECURESTORAGE_CONFIG_DIR"]);
+    assert.equal((await accountOfProcess(inputsOf(), child.pid as number, { logins: false })).account?.overriddenBy, null);
   });
 
-  test("another process with the number at the end gives nothing", async () => {
+  test("another process with the number at the end is no process", async () => {
     const child = await start({ HOME: home });
     const real = new NodeProcessTable();
     let looks = 0;
@@ -156,8 +171,22 @@ describe("accountOfProcess with a real process", linux, () => {
       lookup: async () => ({ procStart: String(++looks) }),
       environ: (pid: number) => real.environ(pid),
     };
-    assert.equal(await accountOfProcess(inputsOf({ processTable }), child.pid as number), null);
+    assert.equal((await accountOfProcess(inputsOf({ processTable }), child.pid as number)).reason, "no_process");
     assert.equal(looks, 2);
+  });
+
+  test("a variable that is there twice with two values is not gone by", async () => {
+    const work = join(home, ".claude-work");
+    for (const [second, want] of [
+      [work, "work"],
+      [home, "no_record"],
+    ] as const) {
+      // a key with `=` in it is how one variable gets into the environment a second time
+      const twice = second === work ? {} : { [`CLAUDE_CONFIG_DIR=${second.slice(0, 1)}`]: second.slice(1) };
+      const child = await start({ HOME: home, CLAUDE_CONFIG_DIR: work, ...twice });
+      const found = await accountOfProcess(inputsOf(), child.pid as number);
+      assert.equal(found.account?.name ?? found.reason, want, second);
+    }
   });
 });
 
@@ -166,7 +195,7 @@ describe("accountOfProcess with a process in a chroot", linux, () => {
   // `/usr` has a bin and libraries of its own on most systems
   for (const [root, want] of [
     ["/", "default"],
-    ["/usr", null],
+    ["/usr", "no_record"],
   ] as const) {
     test(`with the root ${root}`, async (t) => {
       const args = ["--user", "--map-root-user", `--root=${root}`, "/bin/sleep", "60"];
@@ -180,7 +209,8 @@ describe("accountOfProcess with a process in a chroot", linux, () => {
         if (!ready) await new Promise((resolve) => setTimeout(resolve, 10));
       }
       if (!ready) return t.skip(`no program runs with the root ${root} here`);
-      assert.equal((await accountOfProcess(inputsOf(), child.pid as number))?.account.name ?? null, want);
+      const found = await accountOfProcess(inputsOf(), child.pid as number);
+      assert.equal(found.account?.name ?? found.reason, want);
     });
   }
 });
@@ -199,7 +229,9 @@ describe("findSession on a real disk", () => {
       assert.ok(found);
       assert.equal(found.session.cwd, project, String(size));
       const orgs = await organizationsOf(inputsOf({ fs }), found.session, "work");
-      assert.deepEqual(orgs, { crosses: false, from: { uuid: ORG, name: "Blåbær" }, to: { uuid: ORG, name: "Blåbær" } });
+      const named = { uuid: ORG, name: "Blåbær" };
+      // the session is in `default`, so another account has no way to resume it
+      assert.deepEqual(orgs, { ask: false, crosses: false, reason: null, from: [named], to: named, resume: null });
     }
   });
 
@@ -248,9 +280,110 @@ describe("findSession on a real disk", () => {
     await symlink(join(closed, "projects"), join(home, ".claude-work", "projects"));
     await chmod(closed, 0o000);
     const projects = join(home, ".claude-work", "projects");
-    assert.deepEqual((await findSession(inputsOf(), "s1"))?.unread, [projects]);
+    assert.deepEqual((await findSession(inputsOf(), "s1"))?.unread, [{ path: projects, code: "IO_ERROR" }]);
     await assert.rejects(findSession(inputsOf(), "s2"), code("IO_ERROR", projects));
     await assert.rejects(findSession(inputsOf(), "s1", { lastOn: join(home, ".claude-work") }), code("ACCOUNT_UNAVAILABLE", projects));
     await assert.rejects(findSession(inputsOf(), "s1", { lastOn: closed + "/account" }), code("ACCOUNT_UNAVAILABLE", closed + "/account"));
+  });
+});
+
+describe("findSession and organizationsOf, what no shared case shows", () => {
+  // it may still be somewhere, so nobody says that there is no such session
+  test("a transcript that vanishes between two looks leaves its folder unread", async () => {
+    const path = await transcript(join(home, ".claude"), "s1", [{}]);
+    await transcript(join(home, ".claude-work"), "s1", [{}]);
+    const folder = join(home, ".claude", "projects", projectSlug(project));
+    let looks = 0;
+    const real = new NodeFs();
+    const fs: Fs = Object.assign(new NodeFs(), {
+      lstat: async (p: string) => {
+        if (p === path && ++looks === 2) await rm(p);
+        return real.lstat(p);
+      },
+    });
+    const found = await findSession(inputsOf({ fs }), "s1");
+    assert.deepEqual([found?.account.name, found?.unread], ["work", [{ path: folder, code: "IO_ERROR" }]]);
+  });
+
+  // the parser here has no limit of depth, so such a line is just read
+  test("an owner line that is nested very deep is read", async () => {
+    for (const depth of [100, 20000]) {
+      const deep = `{"type":"session-owner","organizationUuid":"${ORG}","x":${"[".repeat(depth)}${"]".repeat(depth)}}`;
+      await transcript(join(home, ".claude"), "s1", [{ type: "session-owner", organizationUuid: ORG }, deep]);
+      const found = await findSession(inputsOf(), "s1");
+      assert.ok(found);
+      const orgs = await organizationsOf(inputsOf(), found.session, "work");
+      assert.deepEqual([orgs.crosses, orgs.ask], [false, false], String(depth));
+    }
+  });
+
+  test("an account that is not there is not the same as none given", async () => {
+    await transcript(join(home, ".claude"), "s1", [{}]);
+    await assert.rejects(findSession(inputsOf(), "s1", { on: null }), code("ACCOUNT_NOT_FOUND"));
+    const { current } = await detect(inputsOf());
+    assert.equal((await findSession(inputsOf(), "s1", { on: current }))?.account.name, "default");
+    assert.equal((await findSession(inputsOf(), "s1", { on: "" }))?.id, "s1");
+    await assert.rejects(findSession(inputsOf(), "default:s1", { on: current }), code("INVALID_ENTRY"));
+    await assert.rejects(findSession(inputsOf(), "default:s1", { on: null }), code("INVALID_ENTRY"));
+    const relative = { configDir: "claude", globalConfig: "claude.json" };
+    await assert.rejects(findSession(inputsOf(), "s1", { on: relative }), code("INVALID_ENTRY"));
+  });
+
+  // what a program prints is only the message
+  test("messages name the path, and a warning has the state", posix, async () => {
+    const [old, work] = [join(home, ".claude-old"), join(home, ".claude-work")];
+    await symlink(join(home, "nowhere", "old"), old);
+    await writeFile(join(work, "settings.json"), JSON.stringify({ env: { CLAUDE_CONFIG_DIR: "/elsewhere" } }));
+    const named = (want: string, path: string) => (e: MultiAccountError) => code(want, path)(e) && e.message.includes(path);
+    await assert.rejects(selectAccounts(inputsOf(), ["old"]), named("ACCOUNT_UNAVAILABLE", old));
+    const settings = join(work, "settings.json");
+    await assert.rejects(findSession(inputsOf(), "work:s1"), (e: MultiAccountError) => {
+      assert.equal(e.target, "/elsewhere");
+      assert.ok(e.message.includes("/elsewhere"), e.message);
+      return named("CONFIG_DIR_REDIRECTED", settings)(e);
+    });
+    // the directory that held it is missing too
+    const warnings = (await launchEnv(inputsOf())).warnings.filter((w) => w.code === "ACCOUNT_UNAVAILABLE");
+    assert.deepEqual(warnings.map((w) => [w.path, w.state]), [[old, "unreadable"]]);
+  });
+});
+
+// A child stands for Claude Code, and its record says where it was started.
+describe("accountOfHook", posix, () => {
+  const payload = () => ({ transcript_path: join(home, ".claude", "projects", "-p", "s1.jsonl"), session_id: "s1" });
+  beforeEach(async () => {
+    await rm(join(home, ".claude"), { recursive: true });
+    for (const name of ["a", "b"]) {
+      await mkdir(join(home, name, "sessions"), { recursive: true });
+      await writeFile(join(home, name, ".claude.json"), "{}");
+      await symlink(join(home, name), join(home, `.claude-${name}`));
+    }
+    await symlink(join(home, "b"), join(home, ".claude"));
+  });
+
+  test("without a process table nothing is known of a switch", async () => {
+    const { processTable: _, ...inputs } = inputsOf();
+    const found = await accountOfHook(inputs, payload());
+    assert.deepEqual([found.account?.name, found.reason], ["b", null]);
+  });
+
+  test("a payload that no path can be made of is no error", async () => {
+    for (const transcript_path of [`${home}/\0/s1.jsonl`, `${home}/${"x".repeat(5000)}/s1.jsonl`, 5, "s1.jsonl"]) {
+      assert.equal((await accountOfHook(inputsOf(), { transcript_path })).reason, "unknown_path", String(transcript_path).slice(0, 80));
+    }
+  });
+
+  test("after a switch there is no account, by the record of the process", { skip: process.platform !== "linux" && "needs /proc" }, async () => {
+    const child = await start({ HOME: home });
+    const pid = child.pid as number;
+    for (const [recorded, want] of [
+      ["a", "switched"],
+      ["b", "b"],
+    ] as const) {
+      await record(join(home, recorded), pid, "s1");
+      const found = await accountOfHook(inputsOf({ env: { HOME: home, CLAUDE_PID: String(pid) } }), payload());
+      assert.equal(found.account?.name ?? found.reason, want, recorded);
+      await rm(join(home, recorded, "sessions", `${pid}.json`));
+    }
   });
 });

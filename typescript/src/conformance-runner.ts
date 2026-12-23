@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   accountAt,
   accountOfFile,
+  accountOfHook,
   accountOfProcess,
   findSession,
   organizationsOf,
@@ -247,8 +248,13 @@ async function run(c: Case, inputs: Inputs): Promise<unknown> {
       return { availableAt: await availableAt(inputs, await accountArg(inputs, a), new Date(c.now), { model: (a["model"] as string | undefined) ?? null }) };
     case "pool_members":
       return { members: await poolMembers(inputs, a["pool"] as string) };
-    case "find_session":
-      return findSession(inputs, a["id"] as string, { ...logins, lastOn: (a["lastOn"] as string | undefined) ?? null });
+    case "find_session": {
+      const on = a["on"] as string | Record<string, unknown> | undefined;
+      const account = on === undefined ? {} : { on: typeof on === "string" ? on : await accountArg(inputs, on) };
+      return findSession(inputs, a["id"] as string, { ...logins, ...account, lastOn: (a["lastOn"] as string | undefined) ?? null });
+    }
+    case "account_of_hook":
+      return accountOfHook(inputs, a["payload"], logins);
     case "organizations_of": {
       const found = await findSession(inputs, a["ref"] as string, { logins: false });
       if (!found) throw new Error("no account has the session");
@@ -327,7 +333,7 @@ async function main(): Promise<void> {
   try {
     out["result"] = await run(c, inputs);
   } catch (e) {
-    if (e instanceof MultiAccountError) out["error"] = { code: e.code, path: e.path, message: e.message };
+    if (e instanceof MultiAccountError) out["error"] = { code: e.code, path: e.path, target: e.target, message: e.message };
     else throw e;
   }
   if (WRITE_OPS.has(c.op.name)) out["fs"] = fs.dump();

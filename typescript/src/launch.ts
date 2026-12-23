@@ -87,7 +87,8 @@ export function launchEnv(inputs: Inputs, opts: ResolveOptions = {}): Promise<La
       for (const e of (await ctx.accounts()).entries) {
         if (e.state === "ok") continue;
         const path = e.name === "default" ? ctx.defaultHome() : ctx.entryPath(e.name);
-        res.warnings.push({ code: "ACCOUNT_UNAVAILABLE", message: "this account cannot be looked into, so whether it claims the working directory is not known", path });
+        const state = (await ctx.shownState(e)) as "gone" | "unreadable" | "conflict";
+        res.warnings.push({ code: "ACCOUNT_UNAVAILABLE", message: "this account cannot be looked into, so whether it claims the working directory is not known", path, state });
       }
     }
     if (ctx.hookDropped) {

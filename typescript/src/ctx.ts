@@ -53,12 +53,18 @@ export function reservedNames(): readonly string[] {
   return RESERVED_NAMES;
 }
 
+/**
+ * `dangling` is a link, or an alias file, that leads nowhere. The rules are about that, and what is reported is `gone` or
+ * `unreadable` (`Ctx.shownState`).
+ */
+export type EntryState = "ok" | "dangling" | "unreadable" | "conflict";
+
 /** One account directory found by discovery, plus the facts every operation needs. */
 export interface Entry {
   name: string;
   /** Config dir: canonical path, `$HOME/.claude` for default, the path of a managed home. */
   dir: string;
-  state: AccountState;
+  state: EntryState;
   /** Id of a managed home. */
   home: string | null;
   /** The alias is a file (macOS). */
@@ -190,7 +196,7 @@ export class Ctx {
   }
 
   /** The state of an entry that exists, and whether it leads to a directory (A2 Discovery). */
-  async entryState(path: string): Promise<{ state: AccountState; isDir: boolean }> {
+  async entryState(path: string): Promise<{ state: EntryState; isDir: boolean }> {
     let type;
     try {
       type = (await this.fs.stat(path)).type;
@@ -205,14 +211,20 @@ export class Ctx {
   /** The state of a directory that may or may not be there (A2 Gone, or not to be read now). */
   async directoryState(path: string): Promise<DirectoryState> {
     const { state, isDir } = await this.entryState(path);
-    if (state === "ok") return isDir ? "ok" : "gone"; // a file has its place
-    return state === "dangling" ? this.lostState(path) : "unreadable";
+    if (state === "dangling" || (state === "ok" && !isDir)) return this.lostState(path);
+    return state === "ok" ? "ok" : "unreadable";
+  }
+
+  /** The state of an entry as it is reported. */
+  async shownState(e: Entry): Promise<AccountState> {
+    return e.state === "dangling" ? this.lostState(e.dir) : e.state;
   }
 
   /**
    * Of a path that leads to no directory: whether what it leads to is gone, or may be somewhere that cannot be looked
    * at now. With nothing there it is gone only when the directory that would hold it can be listed and is not one for
-   * drives. Links are followed as far as they lead. A loop is not gone: nobody deleted anything.
+   * drives. Links are followed as far as they lead. A loop is not gone: nobody deleted anything. Nor is it gone when a
+   * link on the way has `..` after a name in its target: where that leads depends on a directory that is not there.
    */
   async lostState(path: string): Promise<"gone" | "unreadable"> {
     try {
@@ -220,9 +232,9 @@ export class Ctx {
     } catch (e) {
       if (!isAbsent(e)) return "unreadable";
     }
-    const at = await this.key(path);
+    const { at, sure } = await this.follow(path);
     const holder = this.P.parent(at);
-    if (holder === null || (await this.holdsDrives(holder))) return "unreadable";
+    if (!sure || holder === null || (await this.holdsDrives(holder))) return "unreadable";
     try {
       await this.fs.lstat(at);
       return "unreadable"; // it has just come back
@@ -298,7 +310,7 @@ export class Ctx {
   }
 
   /** `entryState` of a managed home, which has to be a directory. */
-  async dirState(dir: string): Promise<AccountState> {
+  async dirState(dir: string): Promise<EntryState> {
     const { state, isDir } = await this.entryState(dir);
     return !isDir && state === "ok" ? "dangling" : state;
   }
@@ -507,7 +519,16 @@ export class Ctx {
    * not there now keeps its key.
    */
   async key(dir: string): Promise<string> {
+    return (await this.follow(dir)).at;
+  }
+
+  /**
+   * `key`, and whether that is sure: a target with `..` after a name is folded as text when nothing is there, and that
+   * name can be a link on a drive that is not mounted.
+   */
+  private async follow(dir: string): Promise<{ at: string; sure: boolean }> {
     let hops = 0;
+    let sure = true;
     const real = async (p: string): Promise<string> => {
       let failure: string | undefined;
       try {
@@ -523,16 +544,27 @@ export class Ctx {
         const t = await this.fs.readlink(q).catch(() => null);
         if (t !== null) {
           hops++;
+          sure &&= !this.goesUpAfterName(t);
           return real(this.P.isAbsolute(t) ? this.P.normalize(t) : this.P.join(up, t));
         }
       }
       return q;
     };
-    return real(this.P.normalize(dir));
+    return { at: await real(this.P.normalize(dir)), sure };
+  }
+
+  /** Whether a path goes up again after it went into a directory. */
+  private goesUpAfterName(path: string): boolean {
+    let named = false;
+    for (const c of path.split(this.inputs.platform === "win32" ? /[\\/]+/ : /\/+/)) {
+      if (c === ".." && named) return true;
+      named ||= c !== "" && c !== ".." && c !== ".";
+    }
+    return false;
   }
 
   /** A new entry, before groups are known. */
-  private newEntry(name: string, dir: string, state: AccountState, home: string | null = null): Entry {
+  private newEntry(name: string, dir: string, state: EntryState, home: string | null = null): Entry {
     return { name, dir, state, home, file: false, ident: null, aliasOf: null, group: null, rep: null };
   }
 
@@ -955,14 +987,14 @@ export class Ctx {
     if (have?.state === "ok") return have;
     for (const a of (await this.accounts()).entries) {
       if (a.home !== id || a.name === "default") continue;
-      if (a.state !== "ok") throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `home ${id} is ${a.state}`, a.dir);
+      if (a.state !== "ok") throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `home ${id} is ${await this.shownState(a)}: ${a.dir}`, a.dir);
       return a.rep ?? a;
     }
     const dir = this.P.join(this.homesDir(), id);
     const { state, isDir } = await this.entryState(dir);
     if (state === "ok" && isDir) return this.extra(id, dir);
     if (state === "unreadable" || (state === "dangling" && (await this.isLinkAt(dir)))) {
-      throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `home ${id} is ${state}`, dir);
+      throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `home ${id} is ${await this.directoryState(dir)}: ${dir}`, dir);
     }
     await this.requireListed(this.accountDirs());
     throw new MultiAccountError("ACCOUNT_NOT_FOUND", `home ${id} not found`, bindPath ?? dir);
@@ -976,7 +1008,7 @@ export class Ctx {
     if (!a) await this.requireListed(this.nameDirs());
     if (!a) throw new MultiAccountError("ACCOUNT_NOT_FOUND", `account not found: ${name}`, bindPath ?? p);
     if (a.state === "conflict") throw new MultiAccountError("ALIAS_CONFLICT", `${name} is both an alias and another entry in the home directory`, p);
-    if (a.state !== "ok") throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `account is ${a.state}: ${name}`, p);
+    if (a.state !== "ok") throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `account ${name} is ${await this.shownState(a)}: ${p}`, p);
     return a;
   }
 

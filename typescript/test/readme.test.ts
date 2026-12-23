@@ -94,7 +94,7 @@ test("the examples of the READMEs", { skip: process.platform === "win32" && "nee
           const run = spawnSync(process.execPath, [join(compiled, `${name}.js`)], {
             cwd: project,
             env: { HOME: home, PATH: bin, ...Object.fromEntries(Object.entries(want.env[machine] ?? {}).map(([key, value]) => [key, fill(value)])) },
-            input: JSON.stringify(want.stdin),
+            input: fill(JSON.stringify(want.stdin)),
             encoding: "utf8",
           });
           if (typeof expected === "string") {

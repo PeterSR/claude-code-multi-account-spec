@@ -76,14 +76,14 @@ export interface ResolveOptions {
   ceilingDirs?: readonly string[];
 }
 
-/** `conflict` is a name that means two different directories (macOS, A2). */
-export type AccountState = "ok" | "dangling" | "unreadable" | "conflict";
+/** The state of an account entry: that of its directory, or `conflict`, a name that means two different directories (macOS, A2). */
+export type AccountState = DirectoryState | "conflict";
 
 /**
- * About a directory (A2). `gone` means that it is not there, while the directory that would hold it can be listed, or
- * that something else than a directory has its place. `unreadable` means that nobody can tell now: it cannot be looked
- * into, or it may be on a drive that is not mounted. Pass over an account that is gone, and stop at one that is
- * unreadable.
+ * About a directory (A2). `gone` means that nothing is there now, while the directory that would hold it can be listed,
+ * or that something else than a directory has its place. `unreadable` means that nobody can tell now: it cannot be looked
+ * into, or it may be on a drive that is not mounted. Pass over an account that is gone, for a start or a search, and keep
+ * what you have recorded about it. Stop at one that is unreadable.
  */
 export type DirectoryState = "ok" | "gone" | "unreadable";
 

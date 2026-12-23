@@ -8,11 +8,11 @@ import { fsCode } from "./fs.js";
 import { canReplace, fastForwardState, handoverSession, looksAt, sessionNotFound, sourceBlocked, surveyHandover, targetBlocked, transcriptPaths, unpaired } from "./handover.js";
 import type { TargetHolds } from "./handover.js";
 import { statusFor } from "./sessions.js";
-import { identity } from "./identity.js";
-import { loginOf, sameLogin } from "./login.js";
+import { identityFor } from "./identity.js";
 import { locateIn } from "./locate.js";
 import type { LocatedSession, ScannedLocation } from "./locate.js";
-import { crossing } from "./organizations.js";
+import { crossing, loginsDiffer, resumeArgs } from "./organizations.js";
+import type { Organizations } from "./organizations.js";
 import { osDirs } from "./osdirs.js";
 import { parseSessionRef, SESSION_ID } from "./sessionref.js";
 import type { SessionRef } from "./sessionref.js";
@@ -30,7 +30,11 @@ export interface MovePlan {
   targetStatus: "live" | "unknown" | "dead" | "none";
   targetHolds: TargetHolds;
   loginsDiffer: boolean | "unknown";
-  crossesOrg: boolean | "unknown";
+  crossesOrg: Organizations["crosses"];
+  /** `reason`, `from` and `to` are those of {@link Organizations}, to ask the user with. */
+  reason: Organizations["reason"];
+  from: Organizations["from"];
+  to: Organizations["to"];
   resume: Resume;
 }
 
@@ -167,15 +171,14 @@ async function checkMove(ctx: Ctx, inputs: Inputs, ref: string, to: string): Pro
   if (holds === "prefix") await canReplace(ctx, sv.dst);
   const sourceStatus = await statusFor(ctx, await ctx.configHome(account), sessionId);
   const targetStatus = await statusFor(ctx, await ctx.configHome(to), sessionId);
-  const ident = await identity(inputs, to);
-  const [fromLogin, toLogin] = [loginOf(source.owner), loginOf(ident)];
-  const loginsDiffer: boolean | "unknown" = fromLogin && toLogin ? !sameLogin(fromLogin, toLogin) : "unknown";
+  const globalConfig = await ctx.globalConfigPath(to);
+  const ident = await identityFor(inputs, { globalConfig });
+  const differ = loginsDiffer(source.owner, ident);
   const content = { ...source, orgUnknown: first.orgUnknown };
-  const { crosses: crossesOrg } = await crossing(ctx, content, ident?.organizationUuid ?? null, await ctx.configHome(to));
-  const args = ["--resume", sessionId];
-  if (loginsDiffer !== false) args.push("--allow-account-switch");
+  const { crosses: crossesOrg, reason, from, to: target } = await crossing(ctx, content, source.configDir, globalConfig, await ctx.configHome(to));
+  const resume = resumeArgs(sessionId, source.cwd, differ !== false);
   return {
-    plan: { sourceStatus, targetStatus, targetHolds: holds, loginsDiffer, crossesOrg, resume: { cwd: source.cwd, args } },
+    plan: { sourceStatus, targetStatus, targetHolds: holds, loginsDiffer: differ, crossesOrg, reason, from, to: target, resume },
     account,
     sessionId,
     source,

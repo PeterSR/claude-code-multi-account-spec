@@ -54,7 +54,7 @@ async function listImpl(inputs: Inputs): Promise<ListResult> {
       name: e.name,
       home: e.home,
       configDir: e.dir,
-      state: e.state,
+      state: await ctx.shownState(e),
       hasSpecFile,
       hasGlobalConfig,
       aliasOf: e.aliasOf,

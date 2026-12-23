@@ -23,8 +23,8 @@ for (const account of accounts) console.log(account.label, account.configDir);
 for (const other of unavailable) console.log(other.label, "is", other.state);
 ```
 
-Show `label` to people. `unavailable` has the others: `unreadable`, such as one on a drive that is not mounted, `gone`, a link that
-is left of a deleted account, or `conflict`.
+Show `label` to people. `unavailable` has the others: `unreadable`, such as one on a drive that is not mounted, `gone`, mostly a link that
+is left of a deleted account, or `conflict`. Pass over one that is `gone`.
 `complete` is false when something may be missing. Show both, or the user looks for sessions that you left out.
 
 ### Start Claude Code
@@ -41,7 +41,7 @@ spawn("claude", { env: applyEnv(process.env, launch), stdio: "inherit" });
 ```
 
 Show `launch.warnings` to the user. One can say, for example, that an account could not be read and may
-have claimed this directory.
+have claimed this directory. Leave out those whose `state` is `gone`.
 
 As the account that the user chose:
 
@@ -89,8 +89,9 @@ null for a directory without a name.
 | List sessions | `allSessions`, `sessionsForAll` |
 | Find a session by its id, and go on with it | `findSession` |
 | See every copy of a session, with who had it | `locateSession` |
-| Know whether another organization would get to read it | `organizationsOf` |
+| Know whether to ask before an account goes on with it, and how to resume it | `organizationsOf` |
 | Know which account a running Claude Code works on | `accountOfProcess` |
+| Know which account called your hook or status line | `accountOfHook` |
 | See how much is used | `usage` |
 | Remember a limit, and pick another account | `markLimited`, `nextFrom` |
 | Go on with a session on another account | `planMove`, `moveSession` |
@@ -126,9 +127,13 @@ limit, so do not add them up.
 
 <!-- example: status-line -->
 ```ts
-const { current } = await detect(inputs, { logins: false });
-if (current) console.log(current.label);
+const payload: unknown = JSON.parse(await text(process.stdin)); // text is from node:stream/consumers
+const { account } = await accountOfHook(inputs, payload, { logins: false });
+if (account) console.log(account.label);
 ```
+
+`account` is null when it cannot be told, and `reason` says why. Do not use `current` of `detect` there: Claude Code can take the
+variable for the account out of the environment of a hook.
 
 `logins: false` skips the files that say who is signed in. Use it for whatever runs often. `login` and `overriddenBy` are null then.
 
@@ -150,8 +155,8 @@ if (stored) {
 }
 ```
 
-`state` is `ok`, `gone` or `unreadable`. `gone` is normal for `default` and for an account that has not been used yet. Else the directory was
-deleted, so pass over it. `unreadable` means that nobody can tell now, for example because a drive is not mounted: stop, and keep what
+`state` is `ok`, `gone` or `unreadable`. `gone` means that nothing is there now, which is normal for `default` and for an account that has not been
+used yet. Pass over it, and keep what you stored. `unreadable` means that nobody can tell now, for example because a drive is not mounted: stop, and keep what
 you stored.
 
 ### Go on with a session
@@ -162,37 +167,41 @@ you stored.
 ```ts
 import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
-import { applyEnv, findSession, fromProcess } from "claude-code-multi-account-core";
+import { applyEnv, findSession, fromProcess, organizationsOf } from "claude-code-multi-account-core";
 
 const id = "4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10";
-// an error also when the account that it last ran on cannot be read now: do not take another one
-const found = await findSession(fromProcess(), id);
-if (found) {
+const inputs = fromProcess();
+
+async function resume(): Promise<void> {
+  // an error also when the account that it last ran on cannot be read now: do not take another one
+  const found = await findSession(inputs, id);
+  if (!found) return console.log("no account has it");
   console.log(found.account.label, found.others.length);
-  const dir = found.session.cwd; // Claude Code finds the session only from there
-  if (found.status === "live" || found.status === "unknown") {
-    console.log("it is running already, or may be: ask the user first");
-  } else if (dir !== null && (await stat(dir).then((info) => info.isDirectory(), () => false))) {
-    spawn("claude", ["--resume", id], { cwd: dir, env: applyEnv(process.env, found.account.launchEnv), stdio: "inherit" });
-  } else console.log("its directory is not known or not there any more:", dir);
-} else console.log("no account has it");
+  if (found.status === "live" || found.status === "unknown") return console.log("it is running already, or may be: ask the user first");
+  const orgs = await organizationsOf(inputs, found.session, found.account);
+  if (orgs.ask) return console.log("another organization is signed in there now: ask the user first", orgs.from, orgs.to);
+  const dir = orgs.resume?.cwd; // Claude Code finds the session only from there
+  if (!orgs.resume || !dir || !(await stat(dir).then((info) => info.isDirectory(), () => false))) {
+    return console.log("its directory is not known or not there any more:", dir);
+  }
+  spawn("claude", orgs.resume.args, { cwd: dir, env: applyEnv(process.env, found.account.launchEnv), stdio: "inherit" });
+}
+await resume();
 ```
 
-`found.status` is about every account that has the session. That of `found.session` is about this one only, and a session that was started
-before `~/.claude` was switched can run in another one.
+- When the user has agreed, go on with the same `orgs.resume`.
+- `found.status` is about every account that has the session. That of `found.session` is about this one only, and a session that was started
+  before `~/.claude` was switched can run in another one.
+- When the user chose the account, give it as `on`, a reference or an account object. Then no other one is taken. A `current` that is null is
+  `ACCOUNT_NOT_FOUND`, not the same as leaving `on` out.
+- The error `CONFIG_DIR_REDIRECTED` means that the settings of an account keep its sessions in another directory. `target` of the error says where, and
+  the reference has
+  [the way on](https://github.com/PeterSR/claude-code-multi-account-spec/blob/main/docs/REFERENCE.md#accounts-that-send-their-sessions-elsewhere).
+- To go on with it on another account, [move it there](#go-on-with-a-session-on-another-account).
 
-An account whose settings send its sessions elsewhere is never the answer
-([Accounts that send their sessions elsewhere](https://github.com/PeterSR/claude-code-multi-account-spec/blob/main/docs/REFERENCE.md#accounts-that-send-their-sessions-elsewhere)).
-
-To go on with it on another account, ask the user first unless `organizationsOf(inputs, found.session, account)` has `crosses` false: the
-admins of the other organization can read it then. `from` and `to` have the names to ask with. Then
-[move it there](#go-on-with-a-session-on-another-account), since that account does not have it yet. That needs an account with a `name`. For
-one without, there is no move. Until the first message there, Claude Code refuses to resume it without `--allow-account-switch`.
-`resume.args` of the move has that.
-
-`accountOfProcess(inputs, pid)` says on which account a running Claude Code works. It is null when that cannot be told. On macOS and
-Windows it can be wrong after a link was changed, and while `~/.claude` is a link it answers only for sessions on the account that the
-link leads to now
+`accountOfProcess(inputs, pid)` says on which account a running Claude Code works. When `account` is null, `reason` says why. For `switched`,
+`recordedIn` is the account that it began on. On macOS and Windows it can be wrong after a link was changed, and while `~/.claude` is a link it
+answers only for sessions on the account that the link leads to now
 ([What is not seen](https://github.com/PeterSR/claude-code-multi-account-spec/blob/main/docs/REFERENCE.md#what-is-not-seen)).
 
 ### Put files of your own in every account
@@ -223,15 +232,15 @@ A status line gets the limits from Claude Code. Write them down, and every tool 
 
 <!-- example: limit-record -->
 ```ts
-const reached = limitFromStatusLine(JSON.parse(await text(process.stdin)), new Date()); // text is from node:stream/consumers
+const payload: unknown = JSON.parse(await text(process.stdin)); // text is from node:stream/consumers
+const reached = limitFromStatusLine(payload, new Date());
 if (reached.length > 0) { // most of the time there is none, and nothing is read
-  const { current } = await detect(inputs);
-  // with an API key, or the login of another directory, it is not the limit of this login
-  const elsewhere = inputs.env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] !== undefined;
-  if (current && !elsewhere && !current.overriddenBy?.length) {
+  const { account } = await accountOfHook(inputs, payload);
+  // not an empty list: nobody knows whose limit it is, or it is that of a key or of another login
+  if (account?.overriddenBy?.length === 0) {
     for (const limit of reached) {
-      await markLimited(inputs, current, { ...limit, updatedBy: "my-tool" });
-      console.log(current.label, "is limited until", limit.until.slice(0, 4));
+      await markLimited(inputs, account, { ...limit, updatedBy: "my-tool" });
+      console.log(account.label, "is limited until", limit.until.slice(0, 4));
     }
   }
 }
@@ -254,19 +263,24 @@ With one account that is not limited, the answer is that account.
 ```ts
 const session = "default:4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10";
 const plan = await planMove(inputs, session, "work"); // changes nothing
-if (plan.crossesOrg !== false) throw new Error("ask the user: the admins of the other organization can read it");
+if (plan.crossesOrg !== false) {
+  const to = plan.to?.name ?? plan.to?.uuid ?? "the other organization";
+  throw new Error(`ask the user: the admins of ${to} can read it then (${plan.reason})`);
+}
 const { resume } = await moveSession(inputs, session, "work"); // SESSION_LIVE: it still runs
 const account = (await selectAccounts(inputs, ["work"]))[0]!;
 spawn("claude", resume.args, { cwd: resume.cwd ?? undefined, env: applyEnv(process.env, account.launchEnv), stdio: "inherit" });
 ```
 
-The original stays where it was.
+`resume` has `--allow-account-switch` when Claude Code would refuse without it. The original stays where it was. A move needs accounts with a `name`.
+`findSession` gives the account and the id for `session`: `formatSessionRef(found.account.name, found.id)`.
 
 ## Only in TypeScript
 
 - **Everything that looks at the disk returns a promise.** `fromProcess` and `applyEnv` do not.
 - **Errors** are `MultiAccountError`, with a `code` such as `ACCOUNT_NOT_FOUND`.
 - **Tests.** `fromProcess({ home, cwd, env })` replaces parts of the inputs, so that your test does not see the accounts of the person
-  who runs it. `FakeFs` is a file system in memory.
+  who runs it. `FakeFs` is a file system in memory. For `accountOfProcess`, start a child process such as `sleep 60` with a `HOME` and a
+  `CLAUDE_CONFIG_DIR` of its own. On Linux that is enough.
 
 [MIT](LICENSE)

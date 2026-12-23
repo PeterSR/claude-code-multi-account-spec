@@ -300,12 +300,21 @@ export async function locateAmong(
     const hits: { slug: string; path: string; ms: number }[] = [];
     const folders = await foldersWith(ctx, projects, id);
     unread.push(...folders.unread);
-    if (folders.slugs.length === 0 || !(await isFolder(projects))) continue;
+    if (folders.slugs.length === 0) continue;
+    // it was there a moment ago: without links, one that is a link is passed over on purpose
+    const gone = (slug: string): void => void unread.push(P.join(projects, slug));
+    if (!(await isFolder(projects))) {
+      if (links) folders.slugs.forEach(gone);
+      continue;
+    }
     const seen = new Set<string>();
     for (const slug of links ? await foldersFirst(ctx, projects, folders.slugs) : folders.slugs) {
       try {
         const folder = P.join(projects, slug);
-        if (!(await isFolder(folder))) continue;
+        if (!(await isFolder(folder))) {
+          if (links) gone(slug);
+          continue;
+        }
         if (links) {
           const ident = identityKey(await fs.stat(folder));
           if (seen.has(ident)) continue;
@@ -315,7 +324,7 @@ export async function locateAmong(
         const st = await fs.lstat(path);
         if (st.type === "file") hits.push({ slug, path, ms: Math.floor(st.mtimeMs) });
       } catch {
-        /* it has just gone */
+        gone(slug);
       }
     }
     if (hits.length === 0) continue;

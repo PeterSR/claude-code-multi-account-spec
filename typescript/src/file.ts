@@ -40,7 +40,7 @@ export function accountOfFile(inputs: Inputs, path: string, opts: AccountOfFileO
 }
 
 /** The config directory that a file belongs to. */
-async function homeOfFile(ctx: Ctx, given: string, d: Detected): Promise<string | null> {
+export async function homeOfFile(ctx: Ctx, given: string, d: Detected): Promise<string | null> {
   const { P } = ctx;
   const path = P.normalize(given);
   const real = await ctx.key(path);
@@ -63,7 +63,7 @@ async function homeOfFile(ctx: Ctx, given: string, d: Detected): Promise<string 
 }
 
 /** The nearest directory at or above `path` that is that of an account. */
-async function accountAbove(ctx: Ctx, path: string, d: Detected): Promise<string | null> {
+export async function accountAbove(ctx: Ctx, path: string, d: Detected): Promise<string | null> {
   const keys = new Set([...d.accounts, ...d.unavailable].map((a) => a.key));
   for (let p: string | null = path; p !== null; p = ctx.P.parent(p)) {
     if (keys.has(await ctx.key(p))) return p;
