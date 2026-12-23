@@ -155,6 +155,9 @@ From three command line tools on the Go library:
 - `selectAccounts` with a name fails with `IO_ERROR` when the home directory cannot be listed, also when `~/.claude-<name>` is there and
   can be read. It could look at that path.
 - The claims of an account that cannot be read are not known, since they are stored in it. A launcher can only stop everywhere or warn.
+- Whether a conversation would reach another organization is worked out by each program. One that compares only the logins misses an
+  account whose login is replaced by an API key or a helper in its settings: the answer there is "unknown". The library could answer it.
+  `ccma pickup` has this gap, by reading.
 - `planMove` answers with an error where a tool only wants to know whether another organization may read the session.
 - `accountAt` of `~/.claude` gives the named account that the link leads to, not what plain `claude` uses, which is `default` of `detect`. The
   README should say so.
