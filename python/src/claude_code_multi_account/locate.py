@@ -20,7 +20,7 @@ from .models import SessionLocation, SessionOwner
 from .place import AccountPlace, require_place
 from .projects import folders_first, is_plain_dir, leads_to_dir, project_slug
 from .sessionref import SESSION_ID_RE
-from .sessions import live_sessions_in
+from .sessions import read_sessions, status_of
 from .timeutil import format_millis
 
 MAX_LINE_BYTES = 65536
@@ -68,12 +68,15 @@ _ORG_TYPES = ("session-owner", "credential_org")
 
 def _object(raw: bytes) -> tuple[dict[str, object] | None, bool]:
     """The object in a line, None for what is none. The second value says that the line may well be one about an
-    organization that this cannot read, since it is nested deeper than Python follows."""
+    organization that cannot be read: it is no JSON and names one, since a process that was killed can leave half a
+    line and the next one goes on in it."""
     try:
         obj = parse_json(raw, parse_int=float)  # no number is read, and an integer of thousands of digits is no error
     except ValueError as e:
-        deep = isinstance(e.__cause__, RecursionError)
-        return None, deep and any(mark in raw for mark in (b"session-owner", b"credential_org", b"\\u"))
+        marks: tuple[bytes, ...] = (b"session-owner", b"credential_org")
+        if isinstance(e.__cause__, RecursionError):  # JSON that is nested deeper than Python follows, so escapes count
+            marks += (b"\\u",)
+        return None, any(mark in raw for mark in marks)
     return (obj if isinstance(obj, dict) else None), False
 
 
@@ -146,6 +149,7 @@ class Located:
     loc: SessionLocation
     ms: int
     transcript: Transcript
+    records_unread: bool  # not every session record of the account could be read, so `status` may be too low
 
 
 def locate_in(ctx: Context, session_id: str, only: str) -> list[Located]:
@@ -162,8 +166,8 @@ def _folders_with(ctx: Context, projects: str, session_id: str) -> tuple[list[st
     it may be but that cannot be told. One look for each folder, since there can be thousands."""
 
     def lost(path: str) -> bool:
-        """A link that leads nowhere, to something that may still be there."""
-        return ctx.is_link(path) and not leads_to_dir(ctx, path) and ctx.lost_state(path) != "gone"
+        """A link that may lead to something, while a file or a link to one holds nothing."""
+        return ctx.is_link(path) and ctx.presence(path) == "unreadable"
 
     try:
         names = ctx.fs.readdir(projects)
@@ -176,7 +180,7 @@ def _folders_with(ctx: Context, projects: str, session_id: str) -> tuple[list[st
         try:
             ctx.fs.lstat(ctx.P.join(folder, session_id + ".jsonl"))
         except FsError as e:
-            if e.code != "ENOTDIR" and (e.code != "ENOENT" or lost(folder)):  # ENOTDIR: a file
+            if e.code not in ("ENOENT", "ENOTDIR") or lost(folder):
                 unread.append(folder)
         else:
             slugs.append(slug)
@@ -233,13 +237,18 @@ def locate_unread(
                 hits.append((slug, path, round(st.mtime * 1000)))
         if not hits:
             continue
-        states = {s.status for s in live_sessions_in(ctx, root) if s.session_id == session_id}
-        status = next((x for x in ("live", "unknown", "dead") if x in states), "none")
+        try:
+            records, closed_records = read_sessions(ctx, root)
+        except FsError:
+            records, records_unread = [], True
+        else:
+            records_unread = bool(closed_records)
+        status = status_of(records, session_id)
         for slug, path, ms in hits:
             t = scan_transcript(ctx, path, slug) if scan else Transcript()
             orgs = t.orgs_seen if scan else None
             loc = SessionLocation(name, home, root, slug, path, format_millis(ms) or "", t.cwd, status, t.owner, orgs)
-            rows.append(((-ms, name is None, name or "", root, slug), Located(loc, ms, t)))
+            rows.append(((-ms, name is None, name or "", root, slug), Located(loc, ms, t, records_unread)))
     rows.sort(key=lambda t: t[0])
     return [r[1] for r in rows], unread
 

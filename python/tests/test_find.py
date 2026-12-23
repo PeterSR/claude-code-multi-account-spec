@@ -195,3 +195,59 @@ def test_closed_gone_and_looping_on_disk(tmp_path: Path) -> None:
         assert outcome() == "IO_ERROR"
     finally:
         other.chmod(0o755)
+
+
+def _two_homes(**settings: Any) -> Inputs:
+    """`default` and `work` with one login and a copy each."""
+    login = json.dumps({"oauthAccount": {"accountUuid": OTHER, "organizationUuid": ORG}})
+    fs = MemoryFs(
+        {
+            "/h/.claude.json": {"type": "file", "content": login},
+            TRANSCRIPT: {"type": "file", "content": '{"cwd":"/w"}\n'},
+            "/h/.claude-work/.claude.json": {"type": "file", "content": login},
+            f"/h/.claude-work/projects/-w/{SESSION}.jsonl": {"type": "file", "content": '{"cwd":"/w"}\n'},
+            **settings,
+        },
+        platform="linux",
+        case_insensitive=False,
+        now=NOW,
+    )
+    return Inputs(env={}, cwd=None, home="/h", platform="linux", fs=fs, reserved=())
+
+
+@pytest.mark.parametrize(
+    "extra, status",
+    [
+        ({}, "none"),
+        ({"/h/.claude-work/sessions": {"type": "dir", "unlistable": True}}, "unknown"),
+        ({"/h/.claude-work/sessions/7.json": {"type": "file", "unreadable": True}}, "unknown"),
+        ({"/h/.claude-work/sessions": {"type": "file"}}, "none"),
+    ],
+)
+def test_status_is_over_every_copy(extra: dict[str, Any], status: str) -> None:
+    found = find_session(_two_homes(**extra), SESSION)
+    assert found is not None and found.account.name == "default"
+    assert (found.status, found.session.status, found.others[0].session.status) == (status, "none", "none")
+
+
+def test_the_first_home_in_the_order_of_detect_says_why() -> None:
+    """A login means both homes, and neither has the session: the path is that of `default`, whatever its name."""
+    login = f"{OTHER}.{ORG}"
+    closed = {"type": "dir", "unsearchable": True}
+    inp = _two_homes(**{"/h/.claude/projects/-x": closed, "/h/.claude-work/projects/-a": closed})
+    other = SESSION.replace("4", "5")
+    with pytest.raises(MultiAccountError) as error:
+        find_session(inp, f"{login}:{other}")
+    assert (error.value.code, error.value.path) == ("IO_ERROR", "/h/.claude/projects/-x")
+
+
+def test_sessions_sent_to_what_is_not_looked_in() -> None:
+    away = {"type": "file", "content": json.dumps({"env": {"CLAUDE_CONFIG_DIR": "/elsewhere"}})}
+    for logins in (True, False):
+        inp = _two_homes(**{"/h/.claude/settings.json": away})
+        found = find_session(inp, SESSION, logins=logins)
+        assert found is not None and found.account.name == "work"
+        assert (found.others, found.unread) == ([], ["/h/.claude/settings.json"])
+        with pytest.raises(MultiAccountError) as error:
+            find_session(inp, SESSION, last_on="/h/.claude", logins=logins)
+        assert (error.value.code, error.value.path) == ("ACCOUNT_UNAVAILABLE", "/h/.claude/settings.json")

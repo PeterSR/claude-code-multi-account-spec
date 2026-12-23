@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -129,6 +130,46 @@ def test_account_of_a_running_process(start, tmp_path: Path) -> None:  # type: i
     child.kill()
     child.wait()
     assert account_of_process(inp, child.pid) is None
+
+
+def _in_root(root: str) -> Callable[[], None]:
+    """Run in the child: a user namespace of its own, in which it may change its root directory."""
+    uid, gid = os.getuid(), os.getgid()
+
+    def enter() -> None:
+        if ctypes.CDLL(None, use_errno=True).unshare(0x10000000) != 0:  # CLONE_NEWUSER
+            raise OSError(ctypes.get_errno(), "unshare")
+        for name, text in (("setgroups", "deny"), ("uid_map", f"0 {uid} 1"), ("gid_map", f"0 {gid} 1")):
+            Path("/proc/self", name).write_text(text)
+        os.chroot(root)
+
+    return enter
+
+
+# /usr has a `bin` and libraries of its own on most systems, so a program runs there too
+@linux
+@pytest.mark.parametrize("root, known", [("/", True), ("/usr", False)])
+def test_a_process_with_another_root(root: str, known: bool, tmp_path: Path) -> None:
+    home = tmp_path.resolve()
+    (home / ".claude").mkdir()
+    (home / ".claude.json").write_text("{}")
+    inp = from_process({"HOME": str(home)})
+    try:
+        child = subprocess.Popen(["/bin/sleep", "60"], env={"HOME": str(home)}, preexec_fn=_in_root(root))
+    except (OSError, subprocess.SubprocessError) as error:
+        pytest.skip(f"no chroot here: {error}")
+    try:
+        environ, deadline = Path(f"/proc/{child.pid}/environ"), time.monotonic() + 10
+        while not environ.read_bytes():
+            assert time.monotonic() < deadline
+            time.sleep(0.001)
+        table = OsProcessTable("linux")
+        assert (table.environ(child.pid) is not None) == known
+        # without the environment there is no record to go by, so there is no answer
+        assert (account_of_process(inp, child.pid) is not None) == known
+    finally:
+        child.kill()
+        child.wait()
 
 
 @pytest.mark.parametrize("pid", [0, -1, True, "1"])

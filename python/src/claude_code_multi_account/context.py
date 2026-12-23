@@ -251,13 +251,27 @@ class Context:
         return False
 
     def _holds_drives(self, directory: str) -> bool:
-        """Whether drives are mounted right in a directory. Their mount points can be removed with them."""
+        """Whether drives are mounted right in a directory, given by its key. Their mount points can be removed with
+        them. Each of the directories for drives can be a link, such as `/mnt` to `/var/mnt`, so keys are compared."""
         if self.P.win:
             return False
-        up = self.P.parent(directory) or ""
-        if any(self.fold_eq(directory, d) for d in ("/Volumes", "/mnt", "/media")):
+
+        def is_(path: str) -> bool:
+            return self.fold_eq(directory, self.key(path))
+
+        if is_("/Volumes") or is_("/mnt") or is_("/media"):
             return True
-        return self.fold_eq(up, "/media") or self.fold_eq(up, "/run/media")  # one for each user
+        up = self.P.parent(directory) or ""
+        for users in ("/media", "/run/media"):  # these have a directory for each user
+            if self.fold_eq(up, self.key(users)):
+                return True
+            try:
+                names = self.fs.readdir(users)
+            except FsError:
+                continue
+            if any(is_(self.P.join(users, n)) for n in names):
+                return True
+        return False
 
     def can_move(self, path: str) -> bool:
         """Whether an absolute path leads over the entry `~/.claude` while that is a link, so that it can lead to

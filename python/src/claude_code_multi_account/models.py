@@ -442,10 +442,15 @@ class FoundSession:
     `session.cwd` is where `claude --resume` has to run, None when the transcript names no such directory or cannot be
     read. `others` are the other accounts with a copy, in the order in which they would be taken; their `cwd` is None,
     which means not read. `unread` are the paths that may hold a copy and cannot be read now, sorted.
+
+    `status` says whether the session runs, here or in any account of `others`: "live", else "unknown", also when the
+    records of one of them cannot be read, else "dead", else "none". Ask the user before you resume one that is live or
+    unknown. That of `session` is about this account only.
     """
 
     account: DetectedAccount
     session: SessionLocation
+    status: str
     others: list[SessionCopy]
     unread: list[str]
 

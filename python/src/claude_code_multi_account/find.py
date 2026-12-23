@@ -6,6 +6,7 @@ import os
 from dataclasses import replace
 
 from . import errors as E
+from .authvars import redirect_warnings
 from .context import Context
 from .detect import _checked_dir, _login, _still_overridden_by, account_in, detect_quick, detected, stated
 from .discover import chosen
@@ -13,7 +14,7 @@ from .errors import MultiAccountError
 from .inputs import Inputs
 from .ioerr import io_errors
 from .locate import Located, locate_unread, transcript_cwd
-from .models import Detected, DetectedAccount, FoundSession, SessionCopy
+from .models import Detected, DetectedAccount, FoundSession, SessionCopy, SpecWarning
 from .sessionref import SESSION_ID_RE, parse_session_ref
 
 
@@ -34,7 +35,21 @@ def _unseen(ctx: Context, found: Detected) -> list[str]:
 
 
 def _not_seen(session_id: str, path: str) -> MultiAccountError:
-    return MultiAccountError(E.IO_ERROR, f"session {session_id!r} was not found, and this cannot be read: {path}", path)
+    why = "this cannot be read"
+    if path.endswith("settings.json"):
+        why = "these settings send the sessions of their account elsewhere, or cannot be read"
+    return MultiAccountError(E.IO_ERROR, f"session {session_id!r} was not found, and {why}: {path}", path)
+
+
+def _sent_away(ctx: Context, account: DetectedAccount) -> SpecWarning | None:
+    """The warning of an account whose settings send its sessions elsewhere."""
+    return next(iter(redirect_warnings(ctx, account.config_dir)), None)
+
+
+def _stays_here(ctx: Context, account: DetectedAccount) -> None:
+    """An error for an account whose settings send its sessions elsewhere: `claude --resume` does not look in it."""
+    if (away := _sent_away(ctx, account)) is not None:
+        raise MultiAccountError(E.ACCOUNT_UNAVAILABLE, f"{account.label}: {away.message}", away.path)
 
 
 @io_errors
@@ -44,13 +59,15 @@ def find_session(
     """Where a session is and which account goes on with it (B4). `id` is a session id, or `<account>:<id>`, where the
     account is binding: without the session there it is `SESSION_NOT_FOUND`. For an id alone it is the account of
     `last_on`, the `config_dir` that the session last ran on when you stored it, then the one with the newest copy, and
-    of equally new ones the account of this process and then `default`.
+    of equally new ones the account of this process and then `default`. An account whose settings send its sessions
+    elsewhere is never the answer: for the account in front, or that of `last_on`, it is `ACCOUNT_UNAVAILABLE`.
 
     None when no account that `detect` lists has the session. When `last_on` cannot be read it is
     `ACCOUNT_UNAVAILABLE`, since the copies that can be may be older. A `last_on` that is gone, or does not have the
     session any more, is passed over. When the session is not found and something could not be read, it is `IO_ERROR`.
 
-    Run `claude --resume <id>` in `session.cwd`, with the `launch_env` of `account`. Only the transcript of the answer
+    When `status` is live or unknown, the session runs or may run: ask the user before anything else. Else run
+    `claude --resume <id>` in `session.cwd`, with the `launch_env` of `account`. Only the transcript of the answer
     is opened, and read until the first line that names its directory. With `logins=False`, `login` and
     `overridden_by` of the accounts are None.
     """
@@ -90,11 +107,24 @@ def find_session(
         # a path over ~/.claude that is a link says nothing about an account that has a path of its own
         moved = ctx.can_move(stored) and (account.home is not None or not ctx.can_move(account.config_dir))
         if account.state == "ok" and not moved:
+            _stays_here(ctx, account)
             last = index(replace(account, state=None))  # as in the accounts of detect
+
+    def looked_in(directory: str | None) -> bool:
+        """Whether a directory, as settings name it, is that of an account that is searched."""
+        if directory is None or not ctx.P.is_abs(directory):
+            return False
+        key = ctx.key(directory)
+        return any(
+            _sent_away(ctx, a) is None and (key == a.key or ctx.same_dir(directory, a.config_dir)) for a in accounts
+        )
 
     hits: list[tuple[int, Located]] = []
     unread: list[list[str]] = []
     for i, a in enumerate(accounts):
+        if (away := _sent_away(ctx, a)) is not None:  # a copy in it is from before the setting
+            unread.append([] if looked_in(away.target) or away.path is None else [away.path])
+            continue
         entries, closed = locate_unread(ctx, session_id, [(a.name, a.home, a.config_dir)], scan=False, links=True)
         unread.append(closed)
         if entries:
@@ -115,8 +145,12 @@ def find_session(
     has = bool(hits) and taken(hits[0][0])
     if front is not None:
         if not has:
-            if closed := _bytewise([p for i in bound for p in unread[i]]):
-                raise _not_seen(session_id, closed[0])
+            homes = sorted(set(bound))  # the order of `accounts` of detect, and then of those that are not in it
+            for i in homes:
+                _stays_here(ctx, accounts[i])
+            for i in homes:
+                if unread[i]:
+                    raise _not_seen(session_id, _bytewise(unread[i])[0])
             raise MultiAccountError(E.SESSION_NOT_FOUND, f"session {session_id!r} is not in the account {front}")
         if len(hits) > 1 and taken(hits[1][0]):
             raise MultiAccountError(E.REFERENCE_AMBIGUOUS, f"session {session_id!r} is in several homes of {front}")
@@ -139,4 +173,8 @@ def find_session(
     ]
     first = copies[0]
     cwd = transcript_cwd(ctx, first.session.transcript_path, first.session.slug)
-    return FoundSession(first.account, replace(first.session, cwd=cwd), copies[1:], everything)
+    states = {x.loc.status for _, x in hits}
+    if any(x.records_unread for _, x in hits):
+        states.add("unknown")
+    status = next((s for s in ("live", "unknown", "dead") if s in states), "none")
+    return FoundSession(first.account, replace(first.session, cwd=cwd), status, copies[1:], everything)
