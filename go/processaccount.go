@@ -27,7 +27,8 @@ const (
 	ReasonRedirected = "redirected"
 	// ReasonSeveralRecords: it has a record in several accounts, and nothing decides.
 	ReasonSeveralRecords = "several_records"
-	// ReasonSwitched: it was recorded in another account than the one that it leads to now, as after a switch of ~/.claude.
+	// ReasonSwitched: it was recorded in another account than the one that it leads to now, as after a switch of ~/.claude. For
+	// [AccountOfHook] the change of any link counts.
 	ReasonSwitched = "switched"
 	// ReasonNotCertain: its environment cannot be read, and it was recorded in another account than the one that ~/.claude
 	// leads to. It may have been started there, or ~/.claude was switched since.
@@ -127,20 +128,20 @@ type processRecord struct {
 	record  map[string]any
 }
 
-// recordsOf are the live records of a process in the accounts of d, each directory once, and whether there are some of another
+// recordsOf are the live records of a process in accounts, each directory once, and whether there are some of another
 // pid domain.
-func (w *world) recordsOf(pid int, d *Detected) (live []processRecord, foreign bool) {
+func (w *world) recordsOf(pid int, accounts []DetectedAccount) (live []processRecord, foreign bool) {
 	domain := ""
 	if w.in.Processes != nil {
 		domain = w.in.Processes.PidDomain()
 	}
-	for i, a := range d.Accounts {
+	for i, a := range accounts {
 		r, ok := w.readJSONObject(w.p.join(a.ConfigDir, "sessions", strconv.Itoa(pid)+".json"))
 		if !ok {
 			continue
 		}
 		if w.sessionStatus(pid, r) == SessionLive {
-			live = append(live, processRecord{&d.Accounts[i], r})
+			live = append(live, processRecord{&accounts[i], r})
 		} else if dom := r["pidDomain"]; dom != nil && dom != domain {
 			foreign = true
 		}
@@ -150,7 +151,7 @@ func (w *world) recordsOf(pid int, d *Detected) (live []processRecord, foreign b
 
 // processAccount decides between the records and the environment, whose account is the current one of d when it is known.
 func (w *world) processAccount(pid int, d *Detected, envKnown bool) *ProcessAccount {
-	live, foreign := w.recordsOf(pid, d)
+	live, foreign := w.recordsOf(pid, d.Accounts)
 	def := w.configHome(DefaultName)
 	path := w.env[EnvConfigDir]
 	if path == "" {

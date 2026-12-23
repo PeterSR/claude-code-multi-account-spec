@@ -62,7 +62,14 @@
         }
       ],
       "to": null,
-      "resume": null
+      "resume": {
+        "cwd": "/home/p",
+        "args": [
+          "--resume",
+          "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b",
+          "--allow-account-switch"
+        ]
+      }
     }
   }
 }

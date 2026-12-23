@@ -20,6 +20,17 @@ const (
 	TriUnknown
 )
 
+// String is true, false or unknown.
+func (t Tri) String() string {
+	switch t {
+	case TriTrue:
+		return "true"
+	case TriUnknown:
+		return "unknown"
+	}
+	return "false"
+}
+
 // MarshalJSON writes true, false or "unknown".
 func (t Tri) MarshalJSON() ([]byte, error) {
 	switch t {
@@ -63,7 +74,7 @@ func (p MovePlan) MarshalJSON() ([]byte, error) {
 	}{plain(p), nullable(p.Reason)})
 }
 
-// HopEnd is one side of a hop record. A uuid is nil when unknown.
+// HopEnd is one side of a hop record. A uuid is nil when unknown, in To also when something may have replaced the login.
 type HopEnd struct {
 	Account          string  `json:"account"`
 	SessionID        string  `json:"sessionId"`
@@ -124,7 +135,7 @@ type checkedMove struct {
 	ref    SessionRef
 	source SessionLocation
 	toRep  string
-	ident  *IdentityInfo
+	login  IdentityInfo // for the hop record
 }
 
 func (w *world) checkMove(ref, to string) (*checkedMove, error) {
@@ -143,6 +154,9 @@ func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 	to = target.name
 	if w.sameAccount(r.Account, to) {
 		return nil, newError(CodeSameAccount, "", "%q and %q are the same account", r.Account, to)
+	}
+	if err := w.staysHere(w.detected(target)); err != nil { // claude --resume would not find it
+		return nil, err
 	}
 	sv, err := w.surveyHandover(r.SessionID, w.configHome(r.Account), w.configHome(to))
 	if err != nil {
@@ -177,15 +191,23 @@ func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 	config := w.globalConfigPath(to)
 	ident := w.identityAt(config)
 	differ := loginsDiffer(source.Owner, ident)
-	orgs := w.crossing(&entries[0].transcript, source.ConfigDir, config, w.configHome(to))
+	orgs, _ := w.crossing(&entries[0].transcript, source.ConfigDir, config, w.configHome(to))
 	return &checkedMove{
 		plan: MovePlan{SourceStatus: sourceStatus, TargetStatus: targetStatus, TargetHolds: holds, LoginsDiffer: differ, CrossesOrg: orgs.Crosses,
 			Reason: orgs.Reason, From: orgs.From, To: orgs.To, Resume: resumeArgs(r.SessionID, source.Cwd, differ != TriFalse)},
 		ref:    r,
 		source: source,
 		toRep:  w.representative(to),
-		ident:  ident,
+		login:  w.recordedLogin(ident, w.configHome(to)),
 	}, nil
+}
+
+// recordedLogin is the login that a hop record names: none when something may replace it, since the content goes elsewhere then.
+func (w *world) recordedLogin(ident *IdentityInfo, configDir string) IdentityInfo {
+	if ident == nil || w.mayBeElsewhere(configDir) {
+		return IdentityInfo{}
+	}
+	return *ident
 }
 
 // loginsDiffer compares the owner of a transcript with who is signed in (B8).
@@ -293,7 +315,7 @@ func boolTri(b bool) Tri {
 
 // PlanMove describes a hop of ref ("<account>:<session-id>") to the account to without changing
 // anything (B8). Errors in order: INVALID_SESSION_REF, the account gate for the ref's account then
-// to, SAME_ACCOUNT, then every error that MoveSession would give before it writes. Only what the plan can say itself is no
+// to, SAME_ACCOUNT, CONFIG_DIR_REDIRECTED when the settings of to send its sessions elsewhere, then every error that MoveSession would give before it writes. Only what the plan can say itself is no
 // error: SESSION_LIVE is in SourceStatus and TargetStatus, SESSION_DIVERGED and SESSION_EXISTS are in TargetHolds.
 func PlanMove(in Inputs, ref, to string) (res *MovePlan, err error) {
 	defer func() { err = ioErr(err) }()
@@ -375,17 +397,14 @@ func MoveSession(in Inputs, ref, to string, opts MoveOptions) (res *MoveResult, 
 	if err != nil {
 		return nil, err
 	}
-	var fromUUID, fromOrg, toUUID, toOrg *string
+	var fromUUID, fromOrg *string
 	if o := p.source.Owner; o != nil {
 		fromUUID, fromOrg = o.AccountUUID, o.OrganizationUUID
-	}
-	if p.ident != nil {
-		toUUID, toOrg = p.ident.AccountUUID, p.ident.OrganizationUUID
 	}
 	hop := HopRecord{
 		Version: 1, Via: "switch", At: w.now.UTC().Format("2006-01-02T15:04:05Z"),
 		From: HopEnd{Account: p.source.Account, SessionID: p.ref.SessionID, AccountUUID: fromUUID, OrganizationUUID: fromOrg, Home: p.source.Home},
-		To:   HopEnd{Account: p.toRep, SessionID: p.ref.SessionID, AccountUUID: toUUID, OrganizationUUID: toOrg, Home: optStr(w.account(p.toRep).home)},
+		To:   HopEnd{Account: p.toRep, SessionID: p.ref.SessionID, AccountUUID: p.login.AccountUUID, OrganizationUUID: p.login.OrganizationUUID, Home: optStr(w.account(p.toRep).home)},
 	}
 	if err := w.writeHop(hop); err != nil {
 		return nil, err

@@ -10,7 +10,7 @@ type SessionRef struct {
 
 func checkSessionRef(account, sessionID string) error {
 	if !ValidReference(account) || !sessionIDPattern.MatchString(sessionID) {
-		return newError(CodeInvalidSessionRef, "", "invalid session reference")
+		return newError(CodeInvalidSessionRef, "", "%q is no session reference, which is <account>:<session-id>", account+":"+sessionID)
 	}
 	return nil
 }
@@ -21,7 +21,7 @@ func checkSessionRef(account, sessionID string) error {
 func ParseSessionRef(s string) (SessionRef, error) {
 	account, id, ok := strings.Cut(s, ":")
 	if !ok {
-		return SessionRef{}, newError(CodeInvalidSessionRef, "", "a session reference is <account>:<session-id>")
+		return SessionRef{}, newError(CodeInvalidSessionRef, "", "%q is no session reference, which is <account>:<session-id>", s)
 	}
 	if err := checkSessionRef(account, id); err != nil {
 		return SessionRef{}, err

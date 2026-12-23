@@ -255,7 +255,7 @@ func (w *world) searchedIn(opts LocateOptions) ([]searched, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !slices.ContainsFunc(out, func(s searched) bool { return w.sameDir(s.dir, p.configDir) || w.key(s.dir) == w.key(p.configDir) }) {
+		if !slices.ContainsFunc(out, func(s searched) bool { return w.oneDir(s.dir, p.configDir) }) {
 			out = append(out, searched{deref(p.name), p.home, p.configDir})
 		}
 	}
@@ -345,7 +345,13 @@ func (w *world) locateUnread(id string, search []searched, noScan, links bool) (
 		projects := w.p.join(a.dir, "projects")
 		slugs, closed := w.foldersWith(projects, id)
 		unread = append(unread, closed...)
-		if len(slugs) == 0 || !isFolder(projects) {
+		if len(slugs) == 0 {
+			continue
+		}
+		if !isFolder(projects) {
+			if links { // it was there a moment ago
+				unread = append(unread, projects)
+			}
 			continue
 		}
 		type hit struct {
@@ -359,7 +365,13 @@ func (w *world) locateUnread(id string, search []searched, noScan, links bool) (
 		}
 		for _, slug := range slugs {
 			folder := w.p.join(projects, slug)
-			if !isFolder(folder) || links && seen.has(w, folder) {
+			if !isFolder(folder) {
+				if links {
+					unread = append(unread, folder)
+				}
+				continue
+			}
+			if links && seen.has(w, folder) {
 				continue
 			}
 			seen.add(w, folder)

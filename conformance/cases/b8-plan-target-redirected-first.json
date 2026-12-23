@@ -1,0 +1,44 @@
+{
+  "id": "b8-plan-target-redirected-first",
+  "description": "it goes before what is wrong with the session",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-b\", \"organizationUuid\": \"org-b\"}}"
+    },
+    "/home/p/.claude-a": {
+      "type": "dir"
+    },
+    "/home/p/.claude-b/settings.json": {
+      "type": "file",
+      "content": "{\"env\": {\"CLAUDE_CONFIG_DIR\": \"/home/p/.claude-c\"}}"
+    }
+  },
+  "op": {
+    "name": "plan_move",
+    "args": {
+      "ref": "a:sess-1",
+      "to": "b"
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "CONFIG_DIR_REDIRECTED",
+      "path": "/home/p/.claude-b/settings.json",
+      "target": "/home/p/.claude-c"
+    }
+  }
+}

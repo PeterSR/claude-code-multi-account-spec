@@ -248,9 +248,9 @@ func (w *world) detectQuick() *Detected {
 
 // accountAt describes the account of dir, given what detect says.
 func (w *world) accountAt(dir string, d *Detected) DetectedAccount {
-	key := w.key(dir)
+	key, sure := w.follow(dir) // when it is not sure, another account can have the same key
 	for _, a := range d.Accounts {
-		if a.Key == key || w.sameDir(a.ConfigDir, dir) {
+		if sure && a.Key == key || w.sameDir(a.ConfigDir, dir) {
 			a.Login, a.OverriddenBy = w.loginUnlessLeftOut(a.GlobalConfig), w.stillOverriddenBy(a.ConfigDir) // d has neither
 			return a
 		}
@@ -259,14 +259,14 @@ func (w *world) accountAt(dir string, d *Detected) DetectedAccount {
 	if m := w.mapConfigDir(dir).account; m != "" {
 		return w.detected(w.account(m).representative())
 	}
-	u, aliases := w.unavailableAt(d, key)
-	def := w.key(w.configHome(DefaultName))
+	u, aliases := w.unavailableAt(d, key, sure)
+	def, sureDef := w.follow(w.configHome(DefaultName))
 	switch {
 	case u != nil && u.Name != DefaultName:
 		a := w.custom(u.ConfigDir)
 		a.Name, a.Label, a.Home, a.Kind, a.Aliases = u.Name, u.Label, u.Home, u.Kind, aliases
 		return a
-	case u != nil || key == def || w.in.CaseInsensitive && fold(key) == fold(def):
+	case u != nil || sure == sureDef && (key == def || w.in.CaseInsensitive && fold(key) == fold(def)):
 		return w.detected(w.account(DefaultName))
 	}
 	return w.custom(dir)
@@ -274,11 +274,14 @@ func (w *world) accountAt(dir string, d *Detected) DetectedAccount {
 
 // unavailableAt is what is known about a directory that cannot be looked into, with all its names. default represents
 // it only when there is no other, and a name that follows ~/.claude never does.
-func (w *world) unavailableAt(d *Detected, key string) (found *UnavailableAccount, aliases []string) {
+func (w *world) unavailableAt(d *Detected, key string, sure bool) (found *UnavailableAccount, aliases []string) {
 	aliases = []string{}
 	best := 0
 	for i, a := range d.Unavailable {
 		if a.Key != key {
+			continue
+		}
+		if _, same := w.follow(a.ConfigDir); same != sure { // a key that is not sure can be that of another one
 			continue
 		}
 		rank := 4
@@ -526,13 +529,13 @@ func (w *world) addCurrent(d *Detected) {
 		}
 		return
 	}
-	u, aliases := w.unavailableAt(d, c.Key)
+	u, aliases := w.unavailableAt(d, c.Key, true)
 	if u == nil {
-		u, aliases = w.unavailableAt(d, key)
+		u, aliases = w.unavailableAt(d, key, true)
 	}
 	// one that is not ok is not mapped to, so it is looked for under the NFC form of v, which Claude Code reads
 	if u == nil && mapped == "" {
-		if nu, na := w.unavailableAt(d, w.key(nfc(w.p.normalize(v)))); nu != nil && nu.Name != "" {
+		if nu, na := w.unavailableAt(d, w.key(nfc(w.p.normalize(v))), true); nu != nil && nu.Name != "" {
 			u, aliases = nu, na
 		}
 	}
