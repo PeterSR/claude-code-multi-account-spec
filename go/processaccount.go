@@ -21,9 +21,14 @@ type ProcessAccount struct {
 }
 
 // AccountOfProcess says which account a running Claude Code uses (B3), from the record that it keeps and, on Linux, from its
-// environment. It is nil when that cannot be told: the process is gone, the two do not agree, or ~/.claude has been switched
-// to another account since it started. It never guesses. For a process that is no Claude Code it is the account that one
-// started with the same environment would use.
+// environment. It is nil when that cannot be told: the process is gone, the two do not agree, the settings of the account send
+// its sessions elsewhere or cannot be read, or ~/.claude is a link that leads to another account than the one with the record.
+//
+// Without the environment, so on macOS and Windows, it is the account in which the process was recorded, unless ~/.claude is a link that
+// leads elsewhere now. That can be wrong when a link was changed since the process started: B3 has the list.
+//
+// OverriddenBy is what replaces the login for this process, also CLAUDE_SECURESTORAGE_CONFIG_DIR when only the process has it.
+// For a process that is no Claude Code it is the account that one started with the same environment would use.
 func AccountOfProcess(in Inputs, pid int, opts DetectOptions) (res *ProcessAccount, err error) {
 	defer func() { err = ioErr(err) }()
 	if pid < 1 || in.Processes == nil {
@@ -49,8 +54,11 @@ func AccountOfProcess(in Inputs, pid int, opts DetectOptions) (res *ProcessAccou
 	w.noLogins = opts.NoLogins
 	d, _ := w.detect()
 	account, id := w.processAccount(pid, d, env != nil)
-	if account == nil {
+	if account == nil || len(w.redirectWarnings(account.ConfigDir)) > 0 || w.settingsClosed(account.ConfigDir) {
 		return nil, nil
+	}
+	if env != nil {
+		account.OverriddenBy = w.processOverriddenBy(account.ConfigDir)
 	}
 	// another process can have got the number meanwhile
 	if after, st := in.Processes.Lookup(pid); st != ProcFound || !reflect.DeepEqual(before, after) {

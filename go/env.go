@@ -220,12 +220,33 @@ func (w *world) loginMayBeReplaced(cfg string) bool {
 	if len(w.stillOverriddenBy(cfg)) > 0 {
 		return true
 	}
+	return w.settingsClosed(cfg)
+}
+
+// settingsClosed says whether the settings.json of the config home cfg is there, or may be, and cannot be read.
+func (w *world) settingsClosed(cfg string) bool {
 	path := w.p.join(cfg, "settings.json")
 	if _, ok := w.readFile(path); ok {
 		return false
 	}
 	_, err := w.fs.Stat(path)
 	return err == nil || !isErrno(err, ENOENT, ENOTDIR)
+}
+
+// processOverriddenBy is what replaces the login in cfg for a process that runs there with this environment as it is. Other
+// than for a start with launchEnv, the credentials can be those that CLAUDE_SECURESTORAGE_CONFIG_DIR names.
+func (w *world) processOverriddenBy(cfg string) []string {
+	if w.noLogins {
+		return nil
+	}
+	moved, set := w.settingsMoveCredentials(cfg)
+	if v, has := w.env[EnvSecureStorageConfigDir]; has && !set {
+		if v == "" {
+			v = w.configHome(DefaultName)
+		}
+		moved = !w.p.isAbs(v) || w.key(v) != w.key(cfg)
+	}
+	return slices.DeleteFunc(w.overriddenBy(cfg, false), func(k string) bool { return k == EnvSecureStorageConfigDir && !moved })
 }
 
 // trimJS trims as JavaScript does (A4). [strings.TrimSpace] also takes U+0085, and leaves U+FEFF.

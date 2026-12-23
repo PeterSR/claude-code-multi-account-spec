@@ -10,12 +10,13 @@ import (
 type SessionCopy struct {
 	// Account is the account as [Detect] describes it. Its LaunchEnv starts Claude Code there.
 	Account DetectedAccount `json:"account"`
-	// Session is the newest transcript there, as [LocateSessionWith] gives it with NoScan: Cwd, Owner and OrgsSeen are nil.
+	// Session is the newest transcript there. Owner and OrgsSeen are nil, which means that they were not read. In Others so is Cwd.
 	Session SessionLocation `json:"session"`
 }
 
 // FoundSession is the result of [FindSession]: the copy to go on with, and the rest.
 type FoundSession struct {
+	// Session.Cwd is where claude --resume has to run. It is nil when the transcript names no such directory or cannot be read.
 	SessionCopy
 	// Others are the accounts that have the session too, in the order in which they would have been taken.
 	Others []SessionCopy `json:"others"`
@@ -26,6 +27,7 @@ type FoundSession struct {
 // FindSessionOptions are the options of [FindSession].
 type FindSessionOptions struct {
 	// LastOn is the ConfigDir of the account that the session last ran on, when the program stored it. Empty means not known.
+	// A relative path is INVALID_ENTRY, also with an account in front of the id.
 	LastOn string
 	// NoLogins leaves Login and OverriddenBy of the accounts nil.
 	NoLogins bool
@@ -35,11 +37,11 @@ type FindSessionOptions struct {
 // account is binding: without the session there it is SESSION_NOT_FOUND. For an id alone it is the account of LastOn, then
 // the one with the newest copy, and of equally new ones the account of this process and then default.
 //
-// It is nil when no account has the session. When LastOn cannot be read it is ACCOUNT_UNAVAILABLE, since the copies that can be
+// It is nil when no account that [Detect] lists has the session. When LastOn cannot be read it is ACCOUNT_UNAVAILABLE, since the copies that can be
 // may be older. A LastOn that is gone, or that does not have the session any more, is passed over. When the session is not
 // found and something could not be read, it is IO_ERROR.
 //
-// No transcript is opened.
+// Only the transcript of the answer is opened, and read until the first line that names its directory.
 func FindSession(in Inputs, id string, opts FindSessionOptions) (res *FoundSession, err error) {
 	defer func() { err = ioErr(err) }()
 	front := ""
@@ -142,6 +144,7 @@ func FindSession(in Inputs, id string, opts FindSessionOptions) (res *FoundSessi
 		a.Login, a.OverriddenBy = w.loginUnlessLeftOut(a.GlobalConfig), w.stillOverriddenBy(a.ConfigDir)
 	}
 	res = &FoundSession{SessionCopy: hits[0].SessionCopy, Others: []SessionCopy{}, Unread: append([]string{}, all...)}
+	res.Session.Cwd = w.transcriptCwd(res.Session.TranscriptPath, res.Session.Slug)
 	for _, h := range hits[1:] {
 		res.Others = append(res.Others, h.SessionCopy)
 	}

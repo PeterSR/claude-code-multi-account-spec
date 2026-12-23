@@ -445,20 +445,6 @@ func (w *world) stage(src, dstPath, rel string, copied, skipped *[]string) error
 	return nil
 }
 
-// readNoFollow reads a whole file opened with O_NOFOLLOW and O_NONBLOCK; a failure is IO_ERROR naming path.
-func (w *world) readNoFollow(path string) ([]byte, error) {
-	f, err := w.fs.Open(path, OpenRead|OpenNoFollow|OpenNonBlock, 0)
-	if err != nil {
-		return nil, ioPath(err, path)
-	}
-	defer f.Close()
-	b, err := io.ReadAll(f)
-	if err != nil {
-		return nil, ioPath(err, path)
-	}
-	return b, nil
-}
-
 const compareSize = 64 << 10
 
 // isPrefixFile says whether the content of one file starts that of the other. A failure is IO_ERROR naming the file.

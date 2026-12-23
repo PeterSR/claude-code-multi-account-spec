@@ -37,12 +37,13 @@ if err != nil {
 for _, account := range claude.Accounts {
 	fmt.Println(account.Label, account.ConfigDir)
 }
-for _, gone := range claude.Unavailable {
-	fmt.Println(gone.Label, "cannot be read:", gone.State)
+for _, other := range claude.Unavailable {
+	fmt.Println(other.Label, "is", other.State)
 }
 ```
 
-Show `Label` to people. `Unavailable` has accounts that are there but cannot be read, such as one on a drive that is not mounted.
+Show `Label` to people. `Unavailable` has the others: `unreadable`, such as one on a drive that is not mounted, `gone`, a link that
+is left of a deleted account, or `conflict`.
 `Complete` is false when something may be missing. Show both, or the user looks for sessions that you left out.
 
 ### Start Claude Code
@@ -118,7 +119,10 @@ directory without a name. Show `ConfigDir` then.
 | Get an account back from a path that you stored | `AccountAt` |
 | Know which account a transcript belongs to | `AccountOfFile` |
 | List sessions | `AllSessions`, `SessionsForAll` |
-| Find one session by its id | `LocateSession` |
+| Find a session by its id, and go on with it | `FindSession` |
+| See every copy of a session, with who had it | `LocateSession` |
+| Know whether another organization would get to read it | `OrganizationsFor` |
+| Know which account a running Claude Code works on | `AccountOfProcess` |
 | See how much is used | `UsageFor` |
 | Remember a limit, and pick another account | `MarkLimitedFor`, `NextFrom` |
 | Go on with a session on another account | `PlanMove`, `MoveSession` |
@@ -198,8 +202,9 @@ if err != nil {
 fmt.Println(account.Label, account.State, account.ConfigDir) // start it with account.LaunchEnv
 ```
 
-`State` is `gone` when the account was deleted, and `unreadable` when nobody can tell now, for example because a drive is not mounted.
-Pass over the first. At the second stop, and keep what you stored.
+`State` is `ok`, `gone` or `unreadable`. `gone` is normal for `default` and for an account that has not been used yet. Else the directory was
+deleted, so pass over it. `unreadable` means that nobody can tell now, for example because a drive is not mounted: stop, and keep what
+you stored.
 
 ### Go on with a session
 
@@ -217,17 +222,32 @@ if found == nil {
 	return nil
 }
 fmt.Println(found.Account.Label, len(found.Others))
+dir := found.Session.Cwd // Claude Code finds the session only from there
+if dir == nil {
+	fmt.Println("nobody knows in which directory it ran")
+	return nil
+}
+if info, err := os.Stat(*dir); err != nil || !info.IsDir() {
+	fmt.Println("its directory is not there any more:", *dir)
+	return nil
+}
 cmd := exec.Command("claude", "--resume", id)
+cmd.Dir = *dir
 cmd.Env = multiaccount.ApplyEnv(in.Platform, os.Environ(), found.Account.LaunchEnv)
 cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 return cmd.Run()
 ```
 
+When `found.Session.Status` is `live`, the session is running already. Ask before you start it a second time.
+
 To go on with it on another account, ask the user first unless `OrganizationsFor(in, found.Session, account)` has `Crosses` false: the
-admins of the other organization can read it then. `From` and `To` have the names to ask with.
+admins of the other organization can read it then. `From` and `To` have the names to ask with. Then
+[move it there](#go-on-with-a-session-on-another-account), since that account does not have it yet. That needs an account with a `Name`. For
+one without, there is no move.
 
 `AccountOfProcess(in, pid, multiaccount.DetectOptions{})` says on which account a running Claude Code works. It is nil when that cannot be
-told.
+told. On macOS and Windows it can be wrong after a link was changed
+([What is not seen](../docs/REFERENCE.md#what-is-not-seen)).
 
 ### Put files of your own in every account
 

@@ -260,3 +260,52 @@ type homeOf struct {
 func (h *homeOf) Environ(int) (map[string]string, bool) {
 	return map[string]string{"HOME": h.home}, true
 }
+
+// countingFS counts what is read of files.
+type countingFS struct {
+	FS
+	n int
+}
+
+type countingFile struct {
+	File
+	fs *countingFS
+}
+
+func (c *countingFS) Open(path string, flags OpenFlag, mode uint32) (File, error) {
+	f, err := c.FS.Open(path, flags, mode)
+	if err != nil {
+		return nil, err
+	}
+	return &countingFile{f, c}, nil
+}
+
+func (f *countingFile) Read(p []byte) (int, error) {
+	n, err := f.File.Read(p)
+	f.fs.n += n
+	return n, err
+}
+
+// The directory of a session is on one of its first lines, and the transcript can be large.
+func TestFindSessionReadsNoFurther(t *testing.T) {
+	home := resolved(t, t.TempDir())
+	folder := filepath.Join(home, ".claude", "projects", ProjectSlug(home))
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rest := strings.Repeat(`{"type":"user","message":"`+strings.Repeat("x", 1000)+"\"}\n", 2000)
+	write(t, filepath.Join(folder, "s.jsonl"), `{"cwd":"`+home+"\"}\n"+rest)
+	in, err := FromProcess()
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := &countingFS{FS: in.FS}
+	in.Home, in.Cwd, in.Env, in.FS = home, home, nil, files
+	found, err := FindSession(in, "s", FindSessionOptions{})
+	if err != nil || found == nil || deref(found.Session.Cwd) != home {
+		t.Fatalf("found %+v, %v", found, err)
+	}
+	if files.n > 128<<10 {
+		t.Errorf("%d bytes were read", files.n)
+	}
+}

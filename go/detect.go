@@ -182,8 +182,22 @@ func (w *world) stated(a DetectedAccount) *DetectedAccount {
 	return &a
 }
 
+// holdsDrives says whether drives are mounted right below a directory. Their mount points can be removed with them.
+func (w *world) holdsDrives(dir string) bool {
+	if w.p.win {
+		return false
+	}
+	up, _ := w.p.parent(dir)
+	for _, p := range []string{"/Volumes", "/mnt", "/media"} {
+		if w.samePath(dir, p) {
+			return true
+		}
+	}
+	return w.samePath(up, "/media") || w.samePath(up, "/run/media") // one for each user
+}
+
 // lostState says of a path that leads nowhere whether what it leads to is gone, or may be somewhere that cannot be looked
-// at now. It is gone only when the directory that would hold it can be listed. Links are followed as far as they lead. A
+// at now. It is gone only when the directory that would hold it can be listed and is not one for drives. Links are followed as far as they lead. A
 // loop is not gone: nobody deleted anything.
 func (w *world) lostState(path string) string {
 	if _, err := w.fs.Stat(path); !isErrno(err, ENOENT, ENOTDIR) {
@@ -194,7 +208,7 @@ func (w *world) lostState(path string) string {
 	if !ok {
 		return StateUnreadable // a drive
 	}
-	if _, err := w.fs.Lstat(at); !isErrno(err, ENOENT) {
+	if _, err := w.fs.Lstat(at); !isErrno(err, ENOENT) || w.holdsDrives(holder) {
 		return StateUnreadable
 	}
 	if _, err := w.fs.ReadDir(holder); err != nil {

@@ -1,9 +1,11 @@
 package multiaccount
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"io"
 	"slices"
 	"strings"
 )
@@ -52,53 +54,111 @@ func (l SessionLocation) MarshalJSON() ([]byte, error) {
 // SessionNone is the status of a location with no session record of its id.
 const SessionNone = "none"
 
-// scanTranscript reads a transcript once: the cwd of this project, the last owner, the organizations
-// seen, and the sessions of the first derived-from line (hasDerived says whether there is one; derived
-// is empty when its sessions is not a list, B8).
-func (w *world) scanTranscript(path, slug string) (cwd *string, owner *SessionOwner, orgs []string, derived []any, hasDerived bool, err error) {
-	data, err := w.readNoFollow(path)
+// transcript is what one scan of a transcript gives.
+type transcript struct {
+	cwd      *string       // the first of this project
+	owner    *SessionOwner // the last one
+	orgsSeen []string
+	// orgUnknown says that a line about an organization does not say which, or may not be finished. Only what compares
+	// organizations asks (B8).
+	orgUnknown bool
+	// derived are the sessions of the first derived-from line, empty when that has no list, and hasDerived whether there is
+	// such a line (B8).
+	derived    []any
+	hasDerived bool
+}
+
+// transcriptLines gives the lines of a transcript that can be read, until line returns false. It reads in pieces, and passes
+// over a line that is too long. ended is false for a last line without a newline, which may be half written. A failure is
+// IO_ERROR naming path.
+func (w *world) transcriptLines(path string, line func(text []byte, ended bool) bool) error {
+	f, err := w.fs.Open(path, OpenRead|OpenNoFollow|OpenNonBlock, 0)
 	if err != nil {
-		return nil, nil, nil, nil, false, err
+		return ioPath(err, path)
 	}
-	orgs = []string{}
-	for {
-		i := bytes.IndexByte(data, '\n')
-		if i < 0 {
-			break // what is left has no trailing newline: it may be half written
-		}
-		line := data[:i]
-		data = data[i+1:]
-		if len(line) > maxTranscriptLine {
+	defer f.Close()
+	r := bufio.NewReaderSize(f, maxTranscriptLine+1) // the longest line with its newline
+	for long := false; ; {
+		text, err := r.ReadSlice('\n')
+		switch {
+		case err == bufio.ErrBufferFull:
+			long = true
 			continue
+		case err != nil && err != io.EOF:
+			return ioPath(err, path)
 		}
-		v, ok := decodeJSON(line)
-		if !ok {
-			continue
+		ended := err == nil
+		if ended {
+			text = text[:len(text)-1]
 		}
-		obj, ok := v.(map[string]any)
-		if !ok {
-			continue
+		if !long && len(text) > 0 && !line(text, ended) || !ended {
+			return nil
 		}
-		if c, ok := obj["cwd"].(string); ok && cwd == nil && ProjectSlug(c) == slug {
-			cwd = &c
+		long = false
+	}
+}
+
+func transcriptObject(text []byte) map[string]any {
+	v, _ := decodeJSON(text)
+	obj, _ := v.(map[string]any)
+	return obj
+}
+
+// cwdOf is the first cwd in a line whose project folder is slug, nil for none.
+func cwdOf(obj map[string]any, slug string) *string {
+	if c, ok := obj["cwd"].(string); ok && ProjectSlug(c) == slug {
+		return &c
+	}
+	return nil
+}
+
+// transcriptCwd is the cwd that scanTranscript gives. It reads no further than it has to. It is nil when the transcript has none, and
+// when it cannot be read.
+func (w *world) transcriptCwd(path, slug string) (cwd *string) {
+	_ = w.transcriptLines(path, func(text []byte, ended bool) bool {
+		// only an escape can write that key in another way
+		if ended && (bytes.Contains(text, []byte(`"cwd"`)) || bytes.Contains(text, []byte(`\u`))) {
+			cwd = cwdOf(transcriptObject(text), slug)
 		}
+		return cwd == nil
+	})
+	return cwd
+}
+
+func (w *world) scanTranscript(path, slug string) (*transcript, error) {
+	t := &transcript{orgsSeen: []string{}}
+	err := w.transcriptLines(path, func(text []byte, ended bool) bool {
+		obj := transcriptObject(text)
 		kind, _ := obj["type"].(string)
-		if kind == "derived-from" && !hasDerived {
-			hasDerived = true
-			derived, _ = obj["sessions"].([]any)
+		aboutOrg := kind == "session-owner" || kind == "credential_org"
+		if !ended {
+			t.orgUnknown = t.orgUnknown || aboutOrg
+			return true
 		}
-		if kind != "session-owner" && kind != "credential_org" {
-			continue
+		if t.cwd == nil {
+			t.cwd = cwdOf(obj, slug)
+		}
+		if kind == "derived-from" && !t.hasDerived {
+			t.hasDerived = true
+			t.derived, _ = obj["sessions"].([]any)
+		}
+		if !aboutOrg {
+			return true
 		}
 		org := strField(obj, "organizationUuid")
-		if org != nil && !slices.Contains(orgs, *org) {
-			orgs = append(orgs, *org)
+		if org != nil && !slices.Contains(t.orgsSeen, *org) {
+			t.orgsSeen = append(t.orgsSeen, *org)
 		}
+		t.orgUnknown = t.orgUnknown || !loginIDRe.MatchString(deref(org))
 		if kind == "session-owner" {
-			owner = &SessionOwner{AccountUUID: strField(obj, "accountUuid"), OrganizationUUID: org}
+			t.owner = &SessionOwner{AccountUUID: strField(obj, "accountUuid"), OrganizationUUID: org}
 		}
+		return true
+	})
+	if err != nil {
+		return nil, err
 	}
-	return cwd, owner, orgs, derived, hasDerived, nil
+	return t, nil
 }
 
 // LocateSession finds a session in every account in Accounts of [Detect], or in the given ones, which can be new (B4).
@@ -205,12 +265,11 @@ func compareNames(a, b string) int {
 	return strings.Compare(a, b)
 }
 
-// located is a SessionLocation with the first derived-from sessions of its transcript (B8).
+// located is a SessionLocation with the rest of what its transcript says.
 type located struct {
-	loc        SessionLocation
-	ms         int64 // the mtime
-	derived    []any
-	hasDerived bool
+	loc SessionLocation
+	ms  int64 // the mtime
+	transcript
 }
 
 // locateIn finds a session, by a valid id, in the account of that (representative) name. It finds nothing behind a
@@ -309,10 +368,12 @@ func (w *world) locateUnread(id string, search []searched, noScan, links bool) (
 				Account: a.name, Home: optStr(a.home), ConfigDir: a.dir, Slug: h.slug, TranscriptPath: h.path, Mtime: formatMtime(h.fi.Mtime), Status: status,
 			}}
 			if !noScan {
-				l.loc.Cwd, l.loc.Owner, l.loc.OrgsSeen, l.derived, l.hasDerived, err = w.scanTranscript(h.path, h.slug)
+				t, err := w.scanTranscript(h.path, h.slug)
 				if err != nil {
 					return nil, nil, err
 				}
+				l.transcript = *t
+				l.loc.Cwd, l.loc.Owner, l.loc.OrgsSeen = t.cwd, t.owner, t.orgsSeen
 			}
 			out = append(out, l)
 		}

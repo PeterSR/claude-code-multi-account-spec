@@ -51,7 +51,7 @@ func (w *world) organizations(session SessionLocation, globalConfig, configDir s
 	if err := w.checkAbs(session.TranscriptPath); err != nil {
 		return nil, err
 	}
-	_, owner, seen, _, _, err := w.scanTranscript(session.TranscriptPath, session.Slug)
+	t, err := w.scanTranscript(session.TranscriptPath, session.Slug)
 	if err != nil {
 		return nil, err
 	}
@@ -59,17 +59,18 @@ func (w *world) organizations(session SessionLocation, globalConfig, configDir s
 	if ident := w.identityAt(globalConfig); ident != nil {
 		target = ident.OrganizationUUID
 	}
-	crosses, from, to := w.crossing(owner, seen, target, configDir)
+	crosses, from, to := w.crossing(t, target, configDir)
 	return &Organizations{Crosses: crosses, From: w.organization(from, globalConfig), To: w.organization(to, globalConfig)}, nil
 }
 
 // crossing compares the organizations that a conversation has been sent to with that of the account in configDir (B8). from
 // and to are empty when they are not known.
-func (w *world) crossing(owner *SessionOwner, seen []string, target *string, configDir string) (crosses Tri, from, to string) {
-	if owner != nil { // its organization is in seen too, unless it has none
-		seen = append([]string{deref(owner.OrganizationUUID)}, seen...)
+func (w *world) crossing(content *transcript, target *string, configDir string) (crosses Tri, from, to string) {
+	known := slices.Clone(content.orgsSeen)
+	if content.owner != nil {
+		known = append([]string{deref(content.owner.OrganizationUUID)}, known...)
 	}
-	known := slices.DeleteFunc(slices.Clone(seen), func(o string) bool { return !loginIDRe.MatchString(o) })
+	known = slices.DeleteFunc(known, func(o string) bool { return !loginIDRe.MatchString(o) })
 	if t := deref(target); loginIDRe.MatchString(t) {
 		to = t
 	}
@@ -80,7 +81,7 @@ func (w *world) crossing(owner *SessionOwner, seen []string, target *string, con
 	if to != "" && from != "" {
 		if i := slices.IndexFunc(known, func(o string) bool { return o != to }); i >= 0 {
 			crosses, from = TriTrue, known[i]
-		} else if len(known) == len(seen) {
+		} else if !content.orgUnknown {
 			crosses = TriFalse
 		}
 	}
