@@ -1,7 +1,7 @@
 // Where a session is and which account goes on with it (SPEC B4). A port of go/find.go.
 import { byteCompare } from "./bytes.js";
 import { Ctx } from "./ctx.js";
-import { chosen, Describer, redirectWarnings } from "./detect.js";
+import { chosen, Describer, redirectWarnings, staysHere } from "./detect.js";
 import { stillOverriddenBy } from "./env.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { sessionNotFound } from "./handover.js";
@@ -80,19 +80,11 @@ async function unseen(ctx: Ctx, d: Detected): Promise<UnreadPath[]> {
 const notSeen = (id: string, path: string): MultiAccountError =>
   new MultiAccountError("IO_ERROR", `session ${id} was not found, and this cannot be read: ${path}`, path);
 
-/** An error for an account whose settings send its sessions elsewhere. */
-async function staysHere(ctx: Ctx, a: DetectedAccount): Promise<void> {
-  const [away] = await redirectWarnings(ctx, a.configDir);
-  if (away) throw new MultiAccountError("CONFIG_DIR_REDIRECTED", `${a.label}: ${away.message} (${away.path})`, away.path, away.target);
-}
-
 /** Whether a directory, as settings name it, is that of an account that is searched. */
 async function lookedIn(ctx: Ctx, accounts: readonly DetectedAccount[], dir: string | undefined): Promise<boolean> {
   if (dir === undefined || !ctx.P.isAbsolute(dir)) return false;
-  const key = await ctx.key(dir);
   for (const a of accounts) {
-    if ((await redirectWarnings(ctx, a.configDir)).length > 0) continue;
-    if (key === a.key || (await ctx.sameDir(dir, a.configDir))) return true;
+    if ((await redirectWarnings(ctx, a.configDir)).length === 0 && (await ctx.oneDir(dir, a.configDir))) return true;
   }
   return false;
 }

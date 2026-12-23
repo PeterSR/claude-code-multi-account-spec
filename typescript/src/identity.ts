@@ -24,7 +24,7 @@ const str = (x: unknown): string | null => (typeof x === "string" ? x : null);
 
 /**
  * `identity(account)`: who is logged in, read from `oauthAccount` in the global config (B2).
- * A status line should pass the resolution, whose `globalConfig` is the file `claude` really uses.
+ * A status line should pass the account of `accountOfHook`, whose `globalConfig` is the file `claude` really uses.
  * No credential is read. Null when there is no data.
  */
 export function identity(inputs: Inputs, account: AccountArg): Promise<Identity | null> {

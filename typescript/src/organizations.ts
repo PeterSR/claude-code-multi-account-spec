@@ -3,6 +3,7 @@ import { Ctx } from "./ctx.js";
 import { Describer, redirectWarnings } from "./detect.js";
 import { loginMayBeReplaced } from "./env.js";
 import { guarded, MultiAccountError } from "./errors.js";
+import { allHops } from "./hops.js";
 import type { Resume } from "./hops.js";
 import { identityFor } from "./identity.js";
 import { scan } from "./locate.js";
@@ -30,7 +31,8 @@ export type OrganizationsReason = "account_unknown" | "account_login_replaced" |
 export interface Organizations {
   /**
    * Whether the user MUST be asked first. On another account than the one the session is in it is `crosses` other than
-   * `false`. On the same account it is only true when somebody has signed in to another organization there since.
+   * `false`. On the same account it is only true when somebody has signed in to another organization there since, and the
+   * session was not moved there with that login.
    */
   ask: boolean;
   /** Whether the conversation would reach an organization that does not have it: its admins can read it then. */
@@ -42,7 +44,7 @@ export interface Organizations {
   /** The organization that the account sends it to, null when nobody knows: nobody is signed in, or something may replace the login. */
   to: Organization | null;
   /**
-   * How to go on, null when the session is not in this account: take that of `moveSession` then. Use it only after the
+   * How to go on, null when this account does not look where the session is: take that of `moveSession` then. Use it only after the
    * question of `ask`, since `--allow-account-switch` in it takes away the check of Claude Code.
    */
   resume: Resume | null;
@@ -58,22 +60,17 @@ export function resumeArgs(id: string, cwd: string | null, allowSwitch: boolean)
   return { cwd, args: ["--resume", id, ...(allowSwitch ? ["--allow-account-switch"] : [])] };
 }
 
-/** Whether two paths are one config directory. */
-async function oneDir(ctx: Ctx, a: string, b: string): Promise<boolean> {
-  return (await ctx.key(a)) === (await ctx.key(b)) || ctx.sameDir(a, b);
-}
-
 /** Whether the settings of an account send its sessions to `dir`. */
 export async function leadsTo(ctx: Ctx, configDir: string, dir: string): Promise<boolean> {
   const [away] = await redirectWarnings(ctx, configDir);
-  return away?.target !== undefined && ctx.P.isAbsolute(away.target) && oneDir(ctx, away.target, dir);
+  return away?.target !== undefined && ctx.P.isAbsolute(away.target) && ctx.oneDir(away.target, dir);
 }
 
 /**
  * Whether what an account sends may go to another organization than that of its login: something replaces the login, or
  * its settings send the sessions elsewhere, and then the credentials are taken from there.
  */
-async function mayBeElsewhere(ctx: Ctx, configDir: string): Promise<boolean> {
+export async function mayBeElsewhere(ctx: Ctx, configDir: string): Promise<boolean> {
   return (await loginMayBeReplaced(ctx, configDir)) || (await redirectWarnings(ctx, configDir)).length > 0;
 }
 
@@ -95,9 +92,45 @@ function namer(ctx: Ctx, globalConfig: string): (uuid: string) => Promise<Organi
   };
 }
 
+/** The organizations that a transcript names, that of the last owner first. */
+function organizationsIn(content: Pick<Transcript, "owner" | "orgsSeen">): string[] {
+  return [...new Set([content.owner?.organizationUuid, ...content.orgsSeen].filter(isLoginId))];
+}
+
+const knownId = (x: unknown): string | null => (isLoginId(x) ? x : null);
+
+/**
+ * Whether the user agreed to what an account does with a session by moving it there (B8): the last hop record of the
+ * session into this account names the login that is used now, or none and nobody knows it now either, and the transcript
+ * names no organization that the record does not. Whatever is odd means no, since that only asks once more.
+ */
+async function agreed(
+  ctx: Ctx,
+  id: string,
+  content: Pick<Transcript, "owner" | "orgsSeen">,
+  place: { configDir: string; globalConfig: string },
+): Promise<boolean> {
+  const hops = await allHops(ctx, ctx.inputs);
+  if (hops.length === 0) return false;
+  const describer = new Describer(ctx, false);
+  const a = await describer.accountAt(place.configDir, await describer.detectQuick());
+  for (let i = hops.length - 1; i >= 0; i--) {
+    const { from, to } = hops[i] as unknown as Record<"from" | "to", Record<string, unknown>>;
+    const home = to["home"] ?? null;
+    const here = home === a.home && (a.home !== null || a.aliases.includes(to["account"] as string));
+    if (to["sessionId"] !== id || !here) continue;
+    const i2 = (await mayBeElsewhere(ctx, place.configDir)) ? null : await identityFor(ctx.inputs, place);
+    if (knownId(to["accountUuid"]) !== knownId(i2?.accountUuid) || knownId(to["organizationUuid"]) !== knownId(i2?.organizationUuid)) return false;
+    const named = [knownId(to["organizationUuid"]), knownId(from["organizationUuid"])];
+    return organizationsIn(content).every((o) => named.includes(o));
+  }
+  return false;
+}
+
 /**
  * Compares the organizations that a conversation in `sessionDir` has been sent to with that of the account in `configDir`
- * (B8): all of `Organizations` but `resume`.
+ * (B8), and says whether that is the account that the session is in. All of `Organizations` but `resume`, and without what
+ * the user agreed to.
  */
 export async function crossing(
   ctx: Ctx,
@@ -105,11 +138,11 @@ export async function crossing(
   sessionDir: string,
   globalConfig: string,
   configDir: string,
-): Promise<Omit<Organizations, "resume">> {
-  const seen = [...new Set([content.owner?.organizationUuid, ...content.orgsSeen].filter(isLoginId))];
+): Promise<{ found: Omit<Organizations, "resume">; same: boolean }> {
+  const seen = organizationsIn(content);
   const target = (await identityFor(ctx.inputs, { globalConfig }))?.organizationUuid;
   const to = isLoginId(target) ? target : null;
-  const same = (await oneDir(ctx, sessionDir, configDir)) || (await leadsTo(ctx, configDir, sessionDir));
+  const same = (await ctx.oneDir(sessionDir, configDir)) || (await leadsTo(ctx, configDir, sessionDir));
   const replaced = await mayBeElsewhere(ctx, configDir);
   const differs = (o: string): boolean => to !== null && o !== to;
   const other = seen.some(differs);
@@ -126,7 +159,7 @@ export async function crossing(
   const organization = namer(ctx, globalConfig);
   const from: Organization[] = [];
   for (const uuid of [...seen.filter(differs), ...seen.filter((o) => !differs(o))]) from.push(await organization(uuid));
-  return { ask, crosses, reason, from, to: replaced || to === null ? null : await organization(to) };
+  return { found: { ask, crosses, reason, from, to: replaced || to === null ? null : await organization(to) }, same };
 }
 
 /**
@@ -150,15 +183,18 @@ export function organizationsOf(inputs: Inputs, session: SessionLocation, accoun
       }
     }
     const content = await scan(ctx, transcriptPath, session.slug);
-    const found = await crossing(ctx, content, configDir, place.globalConfig, place.configDir);
+    const { found, same } = await crossing(ctx, content, configDir, place.globalConfig, place.configDir);
+    if (!same) return { ...found, resume: null };
+    const id = ctx.P.split(transcriptPath).parts.at(-1)?.replace(/\.jsonl$/, "") ?? "";
+    const moved = await agreed(ctx, id, content, place).catch(() => false);
+    const ask = found.ask && !moved;
     let resume: Resume | null = null;
-    // on an account whose sessions are elsewhere, `claude --resume` does not find it
-    if ((await oneDir(ctx, configDir, place.configDir)) && (await redirectWarnings(ctx, place.configDir)).length === 0) {
+    // `claude --resume` looks where the settings of the account lead, and not in its own directory then
+    if ((await redirectWarnings(ctx, place.configDir)).length === 0 || (await leadsTo(ctx, place.configDir, configDir))) {
       const differ = loginsDiffer(content.owner, await identityFor(inputs, place));
-      const id = ctx.P.split(transcriptPath).parts.at(-1)?.replace(/\.jsonl$/, "") ?? "";
-      // where nobody is asked although something is not known, the refusal of Claude Code is the question
-      resume = resumeArgs(id, content.cwd, differ !== false && (found.ask || found.reason === null));
+      // where nobody was asked although something is not known, the refusal of Claude Code is the question
+      resume = resumeArgs(id, content.cwd, differ !== false && (moved || ask || found.reason === null));
     }
-    return { ...found, resume };
+    return { ...found, ask, resume };
   });
 }

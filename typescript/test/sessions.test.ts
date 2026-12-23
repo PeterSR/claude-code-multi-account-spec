@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, readlink, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readlink, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
@@ -18,6 +18,7 @@ import {
   NodeFs,
   NodeProcessTable,
   organizationsOf,
+  parseSessionRef,
   projectSlug,
   selectAccounts,
 } from "../src/index.js";
@@ -303,6 +304,55 @@ describe("findSession and organizationsOf, what no shared case shows", () => {
     });
     const found = await findSession(inputsOf({ fs }), "s1");
     assert.deepEqual([found?.account.name, found?.unread], ["work", [{ path: folder, code: "IO_ERROR" }]]);
+  });
+
+  test("a project folder, or all of projects, that goes away between two looks may be back", async () => {
+    await transcript(join(home, ".claude"), "s1", [{}]);
+    const projects = join(home, ".claude", "projects");
+    for (const path of [projects, join(projects, projectSlug(project))]) {
+      const aside = `${path}.aside`;
+      let seen = false;
+      // which look it is does not matter: one of them is after the transcript was seen
+      for (let at = 1; at < 9 && !seen; at++) {
+        let looks = 0;
+        const real = new NodeFs();
+        const look = async (p: string): Promise<void> => {
+          if (p === path && ++looks === at) await rename(path, aside);
+        };
+        const fs: Fs = Object.assign(new NodeFs(), {
+          lstat: async (p: string) => (await look(p), real.lstat(p)),
+          stat: async (p: string) => (await look(p), real.stat(p)),
+        });
+        const outcome = await findSession(inputsOf({ fs }), "s1").then(
+          (found) => (found ? "found" : "none"),
+          (e: MultiAccountError) => `${e.code} ${e.path}`,
+        );
+        if (looks < at) break; // no look so late
+        assert.notEqual(outcome, "none", `${path} goes away at look ${at}`);
+        seen = outcome === `IO_ERROR ${path}`;
+        await rename(aside, path);
+      }
+      assert.ok(seen, `${path} is never the reason`);
+    }
+  });
+
+  test("an account whose settings lead elsewhere does not resume what is in its own directory", async () => {
+    await transcript(join(home, ".claude"), "s1", [{ cwd: project }]);
+    const found = await findSession(inputsOf(), "s1");
+    assert.ok(found);
+    const elsewhere = join(home, "s");
+    await mkdir(elsewhere);
+    await writeFile(join(home, ".claude", "settings.json"), JSON.stringify({ env: { CLAUDE_CONFIG_DIR: elsewhere } }));
+    assert.equal((await organizationsOf(inputsOf(), found.session, found.account)).resume, null);
+  });
+
+  test("a text that is no session reference is named, with the form of one", () => {
+    for (const ref of ["work", "work:a/b", ":s-1"]) {
+      assert.throws(() => parseSessionRef(ref), (e: MultiAccountError) => {
+        assert.equal(e.code, "INVALID_SESSION_REF");
+        return e.message.includes(JSON.stringify(ref)) && e.message.includes("<account>:<session-id>");
+      });
+    }
   });
 
   // the parser here has no limit of depth, so such a line is just read

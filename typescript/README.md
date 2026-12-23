@@ -90,7 +90,8 @@ null for a directory without a name.
 | Find a session by its id, and go on with it | `findSession` |
 | See every copy of a session, with who had it | `locateSession` |
 | Know whether to ask before an account goes on with it, and how to resume it | `organizationsOf` |
-| Know which account a running Claude Code works on | `accountOfProcess` |
+| Show the sessions that run, and what they are doing | `liveSessions`, with `records` |
+| Know which account one running Claude Code works on | `accountOfProcess` |
 | Know which account called your hook or status line | `accountOfHook` |
 | See how much is used | `usage` |
 | Remember a limit, and pick another account | `markLimited`, `nextFrom` |
@@ -199,7 +200,8 @@ await resume();
   [the way on](https://github.com/PeterSR/claude-code-multi-account-spec/blob/main/docs/REFERENCE.md#accounts-that-send-their-sessions-elsewhere).
 - To go on with it on another account, [move it there](#go-on-with-a-session-on-another-account).
 
-`accountOfProcess(inputs, pid)` says on which account a running Claude Code works. When `account` is null, `reason` says why. For `switched`,
+`accountOfProcess(inputs, pid)` says on which account a running Claude Code works. It looks at every account, which takes a few milliseconds, so
+do not call it for each process in a loop: `liveSessions` gives all of one account at once. When `account` is null, `reason` says why. For `switched`,
 `recordedIn` is the account that it began on. On macOS and Windows it can be wrong after a link was changed, and while `~/.claude` is a link it
 answers only for sessions on the account that the link leads to now
 ([What is not seen](https://github.com/PeterSR/claude-code-multi-account-spec/blob/main/docs/REFERENCE.md#what-is-not-seen)).
@@ -267,13 +269,14 @@ if (plan.crossesOrg !== false) {
   const to = plan.to?.name ?? plan.to?.uuid ?? "the other organization";
   throw new Error(`ask the user: the admins of ${to} can read it then (${plan.reason})`);
 }
-const { resume } = await moveSession(inputs, session, "work"); // SESSION_LIVE: it still runs
+const { resume } = await moveSession(inputs, session, "work"); // SESSION_LIVE: it still runs in one of the two
 const account = (await selectAccounts(inputs, ["work"]))[0]!;
 spawn("claude", resume.args, { cwd: resume.cwd ?? undefined, env: applyEnv(process.env, account.launchEnv), stdio: "inherit" });
 ```
 
 `resume` has `--allow-account-switch` when Claude Code would refuse without it. The original stays where it was. A move needs accounts with a `name`.
-`findSession` gives the account and the id for `session`: `formatSessionRef(found.account.name, found.id)`.
+For `session`, `formatSessionRef(found.account.name, found.id)` makes it from what `findSession` gives, when the account has a `name`. Look at
+`found.status` first: a move refuses a session that runs in one of the two accounts, and does not see one that runs in a third.
 
 ## Only in TypeScript
 

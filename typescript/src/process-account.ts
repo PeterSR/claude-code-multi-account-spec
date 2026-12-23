@@ -54,11 +54,11 @@ interface Recorded {
   record: Record<string, unknown>;
 }
 
-/** The live records of a process in the accounts of `d`, and whether there are some of another pid domain. */
-export async function recordsOf(ctx: Ctx, pid: number, d: Detected): Promise<{ live: Recorded[]; foreign: boolean }> {
+/** The live records of a process in `accounts`, and whether there are some of another pid domain. */
+export async function recordsOf(ctx: Ctx, pid: number, accounts: readonly DetectedAccount[]): Promise<{ live: Recorded[]; foreign: boolean }> {
   const live: Recorded[] = [];
   let foreign = false;
-  for (const account of d.accounts) {
+  for (const account of accounts) {
     const record = await ctx.readJson(ctx.P.join(account.configDir, "sessions", `${pid}.json`));
     if (!isObject(record)) continue;
     const domain = record["pidDomain"];
@@ -72,7 +72,7 @@ const nothing = (reason: ProcessReason): ProcessAccount => ({ account: null, ses
 
 /** Decides between the records and the environment, whose account is the current one of `d` when it is known. */
 async function decide(ctx: Ctx, pid: number, d: Detected, envKnown: boolean): Promise<ProcessAccount> {
-  const { live, foreign } = await recordsOf(ctx, pid, d);
+  const { live, foreign } = await recordsOf(ctx, pid, d.accounts);
   const def = ctx.defaultHome();
   // an account that `~/.claude` leads to can be another one tomorrow, so it takes the only record to know that it was not switched
   const moves = await ctx.canMove(ctx.env["CLAUDE_CONFIG_DIR"] || def);

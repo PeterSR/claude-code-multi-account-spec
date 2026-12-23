@@ -17,7 +17,7 @@ import type { AccountOfDirectory, Detected, DetectOptions, Inputs } from "./type
  * - `unknown_path`: the transcript belongs to no account that can be read here.
  * - `disagree`: the transcript is in another account than `CLAUDE_CONFIG_DIR` names.
  * - `several_accounts`: several accounts share the directory of the transcript, and nothing says which one runs.
- * - `switched`: `~/.claude` leads to another account than the session was recorded in.
+ * - `switched`: the session was recorded in other accounts only: `~/.claude`, or another link, leads to this one since.
  * - `redirected`: the settings of the account send its sessions elsewhere.
  */
 export type HookReason = "no_account" | "unknown_path" | "disagree" | "several_accounts" | "switched" | "redirected";
@@ -39,17 +39,14 @@ async function sessionAccount(
   const variable = ctx.env["CLAUDE_CONFIG_DIR"] ?? "";
   const def = ctx.defaultHome();
   const given = payload["transcript_path"];
-  let path: string;
   let account: AccountOfDirectory;
   let known = true;
   if (given === undefined || given === null || given === "") {
     if (!d.current) return "no_account";
     account = await describer.stated(d.current);
-    path = variable || def;
   } else {
     if (typeof given !== "string" || !ctx.P.isAbsolute(given)) return "unknown_path";
-    path = given;
-    const dir = await homeOfFile(ctx, path, d);
+    const dir = await homeOfFile(ctx, given, d);
     if (dir === null) return "unknown_path";
     account = await describer.stated(await describer.accountAt(dir, d));
     if (account.state !== "ok") return "unknown_path";
@@ -62,14 +59,14 @@ async function sessionAccount(
       // Claude Code writes the path as its config directory is given, so one inside an account is certain
       const { projectsDir, key } = account;
       const shared = d.accounts.some((b) => b.projectsDir === projectsDir && b.key !== key);
-      if (shared && (await accountAbove(ctx, ctx.P.normalize(path), d)) === null) return "several_accounts";
+      if (shared && (await accountAbove(ctx, ctx.P.normalize(given), d)) === null) return "several_accounts";
       // one that does not go over the link `~/.claude` was started with the variable, which was taken out since
       const link = await ctx.fs.lstat(def).then((st) => st.type !== "dir" && st.type !== "file", () => false);
-      known = isCurrent && (!link || (await ctx.canMove(path)));
+      known = isCurrent && (!link || (await ctx.canMove(given)));
       if (known && d.current) account = await describer.stated(d.current);
     }
   }
-  if ((await ctx.canMove(path)) && (await recordedElsewhere(ctx, payload, account, d))) return "switched";
+  if (await recordedElsewhere(ctx, payload, account, d)) return "switched";
   if ((await redirectWarnings(ctx, account.configDir)).length > 0) return "redirected";
   if (!(await ctx.hasOwnConfig(account.configDir))) {
     for (const b of d.accounts) if (await leadsTo(ctx, b.configDir, account.configDir)) return "redirected";
@@ -78,16 +75,18 @@ async function sessionAccount(
 }
 
 /**
- * Whether the session of a payload has its live records in other accounts than `a` only, as after a switch of `~/.claude`.
+ * Whether the session of a payload has its live records in other accounts than `a` only, as after a link was changed.
  * It goes by the pid of Claude Code, else by the session id.
  */
 async function recordedElsewhere(ctx: Ctx, payload: Record<string, unknown>, a: AccountOfDirectory, d: Detected): Promise<boolean> {
   const keys: string[] = [];
   const pid = ctx.env["CLAUDE_PID"] ?? "";
   const id = payload["session_id"];
-  if (/^[1-9][0-9]{0,9}$/.test(pid)) keys.push(...(await recordsOf(ctx, Number(pid), d)).live.map((r) => r.account.key));
+  // also a directory without a name, which `detect` does not list
+  const accounts = d.accounts.some((b) => b.key === a.key) ? d.accounts : [...d.accounts, a];
+  if (/^[1-9][0-9]{0,9}$/.test(pid)) keys.push(...(await recordsOf(ctx, Number(pid), accounts)).live.map((r) => r.account.key));
   else if (typeof id === "string") {
-    for (const b of d.accounts) {
+    for (const b of accounts) {
       const records = await readSessionsIn(ctx, b.configDir);
       if (records.some((s) => s.sessionId === id && s.status === "live")) keys.push(b.key);
     }

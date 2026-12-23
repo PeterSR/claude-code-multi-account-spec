@@ -208,9 +208,8 @@ async function searchedIn(ctx: Ctx, accounts: readonly AccountArg[]): Promise<Se
   for (const a of accounts) {
     if (typeof a === "string") continue;
     const p = mustPlace(a);
-    const key = await ctx.key(p.configDir);
     let have = false;
-    for (const s of out) have ||= (await ctx.sameDir(s.configDir, p.configDir)) || (await ctx.key(s.configDir)) === key;
+    for (const s of out) have ||= await ctx.oneDir(s.configDir, p.configDir);
     if (!have) out.push(p);
   }
   return out;
@@ -304,7 +303,7 @@ export async function locateAmong(
     // it was there a moment ago: without links, one that is a link is passed over on purpose
     const gone = (slug: string): void => void unread.push(P.join(projects, slug));
     if (!(await isFolder(projects))) {
-      if (links) folders.slugs.forEach(gone);
+      if (links) unread.push(projects);
       continue;
     }
     const seen = new Set<string>();

@@ -508,6 +508,12 @@ export class Ctx {
     }
   }
 
+  /** Whether two paths are one directory now. A key that is not sure proves nothing: only device and inode do then. */
+  async oneDir(a: string, b: string): Promise<boolean> {
+    const [x, y] = [await this.follow(a), await this.follow(b)];
+    return (x.sure && y.sure && x.at === y.at) || this.sameDir(a, b);
+  }
+
   /** Whether two paths are the same as texts, normalised, and folded on a case-insensitive file system. */
   samePath(a: string, b: string): boolean {
     const f = (s: string): string => (this.fs.caseInsensitive ? fold(this.P.normalize(s)) : this.P.normalize(s));
@@ -526,7 +532,7 @@ export class Ctx {
    * `key`, and whether that is sure: a target with `..` after a name is folded as text when nothing is there, and that
    * name can be a link on a drive that is not mounted.
    */
-  private async follow(dir: string): Promise<{ at: string; sure: boolean }> {
+  async follow(dir: string): Promise<{ at: string; sure: boolean }> {
     let hops = 0;
     let sure = true;
     const real = async (p: string): Promise<string> => {
