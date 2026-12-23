@@ -5,6 +5,7 @@ package multiaccount
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -160,8 +161,9 @@ func followerDuringSwitches(t *testing.T, gap bool) {
 		}
 		as, err := SelectAccounts(in, []string{"aa"}, DetectOptions{NoLogins: true})
 		var e *Error
-		if gap && asError(err, &e) && e.Code == CodeAccountUnavailable {
-			err = nil // it leads nowhere just then
+		// it leads nowhere just then; macOS can also fail to look through a link in the moment that another one is renamed over it
+		if (gap || runtime.GOOS == "darwin") && asError(err, &e) && e.Code == CodeAccountUnavailable {
+			err = nil
 		}
 		if err != nil {
 			t.Error(err)
