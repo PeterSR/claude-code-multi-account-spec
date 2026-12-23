@@ -244,7 +244,7 @@ if orgs.Ask {
 	return nil
 }
 if orgs.Resume == nil || orgs.Resume.Cwd == nil {
-	fmt.Println("nobody knows in which directory it ran")
+	fmt.Println("Claude Code would not find it from here, or nobody knows in which directory it ran")
 	return nil
 }
 cmd := exec.Command("claude", orgs.Resume.Args...)

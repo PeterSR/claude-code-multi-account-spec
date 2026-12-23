@@ -24,7 +24,7 @@ running Claude Code or your own hook works. Each works on a machine with only `~
 - **New, B4:** `findSession` says where a session is, which account goes on with it, in which directory, and whether it runs in any account
   that has it ([Finding a session to go on with](docs/REFERENCE.md#finding-a-session-to-go-on-with)).
 - **New, B8:** `organizationsOf` says whether to ask the user before an account goes on with a session, with the names to ask with, and gives the arguments to resume it
-  ([The organizations of a conversation](docs/REFERENCE.md#the-organizations-of-a-conversation)). After a move that the user agreed to it does not ask again.
+  ([The organizations of a conversation](docs/REFERENCE.md#the-organizations-of-a-conversation)). After a move that the user agreed to it does not ask again while the same login is there.
 - **New, B8:** `planMove` has `reason`, `from` and `to`, to ask with.
 - **New, B3:** `accountOfHook` says on which account the session runs that called your hook or status line. `current` of `detect` can be wrong there
   ([The account of a hook](docs/REFERENCE.md#the-account-of-a-hook)). Copy the recipes "A status line or a hook" and "React to a limit" again.

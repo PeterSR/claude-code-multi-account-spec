@@ -3089,9 +3089,11 @@ What is compared:
     program can show it.
 
 **Agreed for this account.** A tool asks before it moves a session to another organization, so a [hop record](#the-hop-record) shows that the user agreed to the login in it. The last
-record (by file name) with this session in `to` and this account counts, and no earlier one. It holds when both are so:
+record (by file name, compared as bytes) with this session in `to` and this account counts, and no earlier one. It holds when all of these are so:
 
-- `accountUuid` and `organizationUuid` in its `to` are those of the login that the account uses now. One that is not known, or does not fit the grammar, is
+- `organizationUuid` in its `to` is known. A record without one shows no agreement to any organization, also when that of the account is not known now either: it can be
+  another one than at the time.
+- `accountUuid` and `organizationUuid` in its `to` are those of the login that the account uses now. An `accountUuid` that is not known, or does not fit the grammar, is
   equal only to one that is not known either. When the login may be replaced, neither is known.
 - Every organization seen that is known is that of its `to` or its `from`. Another one shows that the session has been elsewhere since.
 
@@ -3100,6 +3102,8 @@ Whatever is in doubt asks once more. So a record that cannot be read, or a direc
 - **This account:** `home` in `to` is the id of the account. Or neither has one, and `account` in `to` is a name of the directory. So a managed account keeps it
   through a rename, and another one does not. An account without a name has no records.
 - For another account it says nothing: not for one that shares the login, and not for one whose settings lead here.
+- **Where a key or something else may replace the login**, a move is not remembered: the question comes at every resume there, as without a move. Where nobody is signed in
+  `ask` is `false` and the flag is left out, so a refusal of Claude Code is the question.
 - A record of 0.5 names the login also when a key replaced it at the time of the move. When the key is gone since, nobody is asked, though the question was not about that
   login.
 
@@ -3116,7 +3120,7 @@ The rest:
     its sessions elsewhere. It is not when they lead to `session.configDir`.
   - `cwd` is that of `locateSession`, `null` when no line has it.
   - `args` are `--resume <id>`, and `--allow-account-switch` when the `owner` and the login of the account differ or are not both known (`loginsDiffer`
-    below), and `ask` is `true`, or `reason` is `null`, or the session was agreed for this account. So a session that was moved keeps the flag that `moveSession` gave.
+    below), and `ask` is `true`, or `reason` is `null`, or the session was agreed for this account. So a session that was moved to a known login keeps the flag that `moveSession` gave.
   - **Use it only after the question of `ask`.** The flag takes away the check of Claude Code. So it is left out where something is not known and nobody is
     asked, for example when the user is signed out: if Claude Code then refuses, that refusal is the question, and a program shows it.
 

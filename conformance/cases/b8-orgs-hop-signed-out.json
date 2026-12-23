@@ -1,6 +1,6 @@
 {
   "id": "b8-orgs-hop-signed-out",
-  "description": "nobody is signed in, as at the move",
+  "description": "nobody is signed in, as at the move: a refusal is the question",
   "spec": [
     "B8 organizationsOf"
   ],
@@ -55,8 +55,7 @@
         "cwd": "/home/p",
         "args": [
           "--resume",
-          "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b",
-          "--allow-account-switch"
+          "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b"
         ]
       }
     }
