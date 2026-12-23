@@ -662,8 +662,8 @@ Turning a real `~/.claude` into a managed slot moves the user's data. Follow B7 
 - It MUST NOT move a session to an account of another organization without the user's explicit choice, also when it only cannot
   rule that out. The admins there can read it. The same goes for a new session on such an account that is told to read the
   conversation, since its content is sent there too.
-- Before a session goes on in the account that it is in, it MUST ask when another organization is signed in there than any that the
-  session is known to have gone to.
+- Before a session goes on in the account that it is in, it MUST ask when it is known which organizations the session has
+  gone to, and the one that is signed in there now is not among them.
 - It copies a session and leaves the original, and not while the session runs.
 
 ## 11. Conforming

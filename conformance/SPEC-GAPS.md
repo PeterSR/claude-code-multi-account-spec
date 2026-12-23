@@ -82,7 +82,7 @@ Section ids are those of the reference. What is left:
 - That `/mnt` and `/media` are links on image-based Fedora is known, and was only run in cases.
 - `moveSession` does not see a session that runs in a third account: it looks in the source and the target. `status` of `findSession` shows it.
 - The key of a path with `..` behind a link that leads nowhere is worked out as text, since nobody can look where the link leads. With `/data/l`
-  as a link to a drive that is away, `/data/l/../acc` counts as `/data/acc`, so `state` can say `gone` of the wrong place.
+  as a link to a drive that is away, `/data/l/../acc` counts as `/data/acc`. `state` says `unreadable` when such a text is the target of a link.
 - A half-written line about an organization is only known by its word `session-owner` or `credential_org`. One that was cut before the end of that
   word, or that became longer than 65,536 bytes with what was written after it, is not seen, and `crosses` can then be `false`.
 - An account whose settings send its sessions to a directory that is `gone` is still in `unread` of `findSession`. That nothing is there could be said.
@@ -122,6 +122,24 @@ Section ids are those of the reference. What is left:
 - When an account's `projects` is a link and its target cannot be entered, `accountOfFile` gives a `custom` account with the state `unreadable` for
   the real path of a transcript there. A program cannot find such a path by itself, so nothing is done about it.
 
+## Added in v0.6.0
+
+What was left for later:
+
+- A login that cannot be read and one that is signed out look the same in an account object: `login` is `null`. Only `markLimited` tells them apart.
+- Whether a running process follows `~/.claude`, so that a tool that switches it need not find out itself.
+- `findSession` does not look in the directory that the settings of an account name. It says where that is, and the caller asks again.
+- `detected`, an earlier result of `detect`, as an option of every call that a program makes in a loop. Only `accountOfFile` takes it.
+- On the same account, a session that went to organization A, then to B, and goes on with A signed in again is not asked about.
+
+What only a real login can show, or no case can express:
+
+- When Claude Code writes `credential_org`, and when it refuses `--resume` (BACKGROUND.md). `resume` of `organizationsOf` has the flag whenever the logins differ.
+- A transcript that vanishes or closes between two looks (`unread` of `findSession`), and a process that is replaced while it is looked at. Each library has
+  its own test.
+- An owner line that is nested deeper than the parser of the language goes. The depth differs, and at each the answer is "not known".
+- `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` was only tried with the value `1`. Any that is not empty counts here, so that `overriddenBy` is rather not known than wrong.
+
 ## Ideas for after 0.5
 
 The interface and the rules of 0.5 are fixed. These were seen and left.
@@ -139,7 +157,6 @@ The interface and the rules of 0.5 are fixed. These were seen and left.
 
 From the first dashboard that uses the TypeScript library:
 
-- The session record of one process: `sessionOfPid` gives only the id, and `liveSessions` reads every record and checks every process.
 - `locateSession` in a poll: it took 90 to 160 ms with `scan: false`. A way to stop at the first hit, or to leave out the status.
 - `locateSession` gives no account object, so a caller looks for `configDir` in what `detect` gave to start the session.
 - `accountAt` that takes an earlier result of `detect`, as `accountOfFile` does.
