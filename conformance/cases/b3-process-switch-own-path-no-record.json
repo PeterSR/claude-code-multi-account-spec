@@ -92,7 +92,10 @@
         "projectsDir": "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb/projects",
         "overriddenBy": []
       },
-      "sessionId": null
+      "sessionId": null,
+      "record": null,
+      "recordedIn": null,
+      "reason": null
     }
   }
 }

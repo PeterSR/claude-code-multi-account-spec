@@ -46,7 +46,7 @@
           "name": "work",
           "home": "h.aaaaaaaaaaaa",
           "configDir": "/Users/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa",
-          "state": "dangling",
+          "state": "unreadable",
           "hasSpecFile": false,
           "hasGlobalConfig": false,
           "aliasOf": null,

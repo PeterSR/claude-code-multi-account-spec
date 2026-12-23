@@ -38,7 +38,7 @@
           "name": "current",
           "home": null,
           "configDir": "/home/p/.claude-current",
-          "state": "dangling",
+          "state": "gone",
           "hasSpecFile": false,
           "hasGlobalConfig": false,
           "aliasOf": null,

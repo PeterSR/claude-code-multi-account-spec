@@ -45,15 +45,20 @@
   },
   "expect": {
     "result": {
+      "ask": true,
       "crosses": true,
-      "from": {
-        "uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-        "name": "One"
-      },
+      "reason": null,
+      "from": [
+        {
+          "uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "name": "One"
+        }
+      ],
       "to": {
         "uuid": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
         "name": "Three"
-      }
+      },
+      "resume": null
     }
   }
 }

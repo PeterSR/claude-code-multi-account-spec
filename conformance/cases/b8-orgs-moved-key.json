@@ -1,0 +1,65 @@
+{
+  "id": "b8-orgs-moved-key",
+  "description": "with a key nobody knows, and the refusal of Claude Code is the question",
+  "spec": [
+    "B8 organizationsOf"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {
+    "ANTHROPIC_API_KEY": "k"
+  },
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\", \"organizationName\": \"One\"}}"
+    },
+    "/home/p/.claude/projects/-home-p/0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b.jsonl": {
+      "type": "file",
+      "content": "{\"cwd\": \"/home/p\", \"type\": \"session-owner\", \"accountUuid\": \"22222222-2222-4222-8222-222222222222\", \"organizationUuid\": \"dddddddd-dddd-4ddd-8ddd-dddddddddddd\"}\n{\"type\": \"credential_org\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    }
+  },
+  "op": {
+    "name": "organizations_of",
+    "args": {
+      "ref": "default:0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b",
+      "to": "default"
+    }
+  },
+  "expect": {
+    "result": {
+      "ask": false,
+      "crosses": true,
+      "reason": "account_login_replaced",
+      "from": [
+        {
+          "uuid": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          "name": null
+        },
+        {
+          "uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "name": "One"
+        }
+      ],
+      "to": null,
+      "resume": {
+        "cwd": "/home/p",
+        "args": [
+          "--resume",
+          "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b"
+        ]
+      }
+    }
+  }
+}

@@ -51,7 +51,15 @@
           "sess-1",
           "--allow-account-switch"
         ]
-      }
+      },
+      "reason": "account_login_replaced",
+      "from": [
+        {
+          "uuid": "org-b",
+          "name": null
+        }
+      ],
+      "to": null
     }
   }
 }

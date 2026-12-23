@@ -13,6 +13,9 @@ for c in CASES.values():
     for a in x['unavailable'] if x and c['op']['name'] == 'detect' else []:
         if a['state'] == 'dangling':
             a['state'] = state_of(c, a['configDir'])
+    for a in (x or {}).get({'discover': 'accounts', 'homes': 'homes'}.get(c['op']['name']), []):  # these say it by the same rule
+        if a['state'] == 'dangling':
+            a['state'] = state_of(c, a['configDir'])
 
 WORK, PERS, DFLT = wl('.claude-work'), wl('.claude-personal'), wl('.claude')
 SID, SID2 = '0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b', '0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c'
@@ -89,6 +92,13 @@ def at(acc, when=OLD_, slug='-home-p', id=SID, status='none', sep='/', session=N
                                         'mtime': when + '.000Z', 'cwd': None, 'status': status, 'owner': None, 'orgsSeen': None, **(session or {})}}
 
 
+def coded(path, env):
+    """A path in unread, with why it is there."""
+    code = ('CONFIG_DIR_REDIRECTED' if path.endswith('settings.json') else 'IO_ERROR' if '/projects' in path else 'LISTING_FAILED' if path == wl()
+            else 'CONFIG_DIR_MISSING' if path == (env or {}).get('CLAUDE_CONFIG_DIR') else 'ACCOUNT_UNAVAILABLE')
+    return {'path': path, 'code': code}
+
+
 def find(id, desc, fs, *found, sid=SID, unread=(), expect=None, last=None, args=None, status=None, **kw):
     """found: the copies in order, the first is the one to go on with. None of them: null. status: over all of them, when it is not what theirs say."""
     a = {'id': sid, **({'lastOn': last} if last else {}), **(args or {})}
@@ -97,7 +107,7 @@ def find(id, desc, fs, *found, sid=SID, unread=(), expect=None, last=None, args=
     if found:
         full = [{**f, 'account': described(c, f['account'])} for f in found]
         theirs = {f['session']['status'] for f in full}
-        c['expect'] = ok({**full[0], 'status': status or next(x for x in ('live', 'unknown', 'dead', 'none') if x in theirs), 'others': full[1:], 'unread': sorted(unread)})
+        c['expect'] = ok({'id': sid.split(':')[-1], **full[0], 'status': status or next(x for x in ('live', 'unknown', 'dead', 'none') if x in theirs), 'others': full[1:], 'unread': [coded(p, kw.get('env')) for p in sorted(unread)]})
 
 
 TWO_X = DOCS
@@ -169,6 +179,7 @@ find('last-on-switched', 'a stored ~/.claude that is a link can have meant anoth
 find('last-on-switched-key', 'the directory of the account itself is meant', TWO_HOMES, at(H1_), at(H2_, NEW_), last=hdir(ID1))
 # lastOn that is gone or cannot be read
 STOP = lambda path: err('ACCOUNT_UNAVAILABLE', path)
+AWAY_AT = lambda dir, target: {'error': {**err('CONFIG_DIR_REDIRECTED', dir + '/settings.json')['error'], 'target': target}}  # its sessions are at target
 find('last-on-deleted', 'its account was deleted: the newest copy', BOTH_, at(W2, NEW_), at(E), last=wl('.claude-old'))
 find('last-on-renamed', 'its account has another name now', {**DEF, **plain('job', LG2), **tx(wl('.claude-job'))}, at(entry('job', LG2)), last=WORK)
 find('last-on-link-deleted', 'a link is left of it', {**BOTH_, wl('.claude-old'): L('/data/old'), '/data': D()}, at(W2, NEW_), at(E), last=wl('.claude-old'))
@@ -230,37 +241,43 @@ mine_ = lambda org: said(owner={'accountUuid': A1, 'organizationUuid': org})
 side = lambda uuid, name=None: {'uuid': uuid, 'name': name}
 
 
-def orgs(id, desc, text, crosses, from_, to, fs=None, ref='default:' + SID, target=None, expect=None, **kw):
-    """text is the transcript in ~/.claude, which is signed in to ORG1 (One), as work is to ORG2 (Two)."""
+def orgs(id, desc, text, crosses, from_, to, fs=None, ref='default:' + SID, target=None, expect=None, ask=None, reason=None, resume=None, **kw):
+    """text is the transcript in ~/.claude, which is signed in to ORG1 (One), as work is to ORG2 (Two). from_ is one or a list. Without a
+    reason it is that the login is replaced when to is None, and that the transcript does not say it for any other "unknown"."""
+    from_ = from_ if isinstance(from_, list) else [from_] if from_ else []
+    reason = reason or ('account_login_replaced' if to is None else 'session_unknown' if crosses == 'unknown' else None)
+    ask = crosses is not False if ask is None else ask
     base = {DFLT: D(), wl('.claude.json'): who(A1, ORG1, 'One'), WORK + '/.claude.json': who(A2, ORG2, 'Two')}
     mk('b8-orgs-' + id, desc, 'B8 organizationsOf', op('organizations_of', ref=ref, **(target or {'to': 'work'})),
-       expect or ok({'crosses': crosses, 'from': from_, 'to': to}), fs={**base, **tx(DFLT, text=text), **(fs or {})}, **kw)
+       expect or ok({'ask': ask, 'crosses': crosses, 'reason': reason, 'from': from_, 'to': to, 'resume': resume}), fs={**base, **tx(DFLT, text=text), **(fs or {})}, **kw)
 
 
 ONE, TWO__ = side(ORG1, 'One'), side(ORG2, 'Two')
 SELF = {'to': 'default'}
 SETS = lambda o: {WORK + '/settings.json': F(jd(o))}
-def alone(id, *a, **kw):
-    orgs(id, *a, target=SELF, **kw)
+RES = lambda flag=False, cwd=wl(): {'cwd': cwd, 'args': ['--resume', SID] + ['--allow-account-switch'] * flag}
+def alone(id, *a, ask=False, flag=False, **kw):
+    """The account that the session is in. flag: with --allow-account-switch."""
+    orgs(id, *a, target=SELF, ask=ask, **{'resume': RES(flag), **kw})
     CASES['b8-orgs-' + id]['fs'].pop(WORK + '/.claude.json')
 
 
 alone('standard', 'one account goes on with its own session', mine_(ORG1), False, ONE, ONE)
-alone('standard-new-login', 'somebody has signed in to another organization since, and no login here knows the first', mine_(ORG3), True, side(ORG3), ONE)
+alone('standard-new-login', 'somebody has signed in to another organization since, and no login here knows the first', mine_(ORG3), True, side(ORG3), ONE, ask=True, flag=True)
 alone('standard-no-name', 'a login that has no name for it', mine_(ORG1), False, side(ORG1), side(ORG1), {wl('.claude.json'): who(A1, ORG1)})
-alone('standard-signed-out', 'nobody is signed in', mine_(ORG1), 'unknown', side(ORG1), None, {wl('.claude.json'): F('{}')})
+alone('standard-signed-out', 'nobody is signed in', mine_(ORG1), 'unknown', side(ORG1), None, {wl('.claude.json'): F('{}')}, reason='account_unknown')
 alone('standard-api-key', 'an API key is used, and nobody knows its organization', mine_(ORG1), 'unknown', ONE, None, env={'ANTHROPIC_API_KEY': 'k'})
 alone('standard-no-owner', 'the transcript names no organization', said(), 'unknown', None, ONE)
 orgs('other', 'another account in another organization', mine_(ORG1), True, ONE, TWO__)
 orgs('other-same', 'another account in the same one', mine_(ORG2), False, TWO__, TWO__)
 orgs('same-person', 'the same person in another organization', mine_(ORG1), True, ONE, TWO__, {WORK + '/.claude.json': who(A1, ORG2, 'Two')})
-orgs('earlier', 'an earlier organization differs, though the last one does not', said(ORG1, owner={'accountUuid': A2, 'organizationUuid': ORG2}), True, ONE, TWO__)
-orgs('earlier-unknown-name', 'the first that differs is the one to name', said(ORG2, ORG3, ORG1), True, side(ORG3), TWO__)
-orgs('owner-first', 'the last owner goes first', said(ORG3, owner={'accountUuid': A1, 'organizationUuid': ORG1}), True, ONE, TWO__)
+orgs('earlier', 'an earlier organization differs, though the last one does not', said(ORG1, owner={'accountUuid': A2, 'organizationUuid': ORG2}), True, [ONE, TWO__], TWO__)
+orgs('earlier-unknown-name', 'the first that differs is the one to name', said(ORG2, ORG3, ORG1), True, [side(ORG3), ONE, TWO__], TWO__)
+orgs('owner-first', 'the last owner goes first', said(ORG3, owner={'accountUuid': A1, 'organizationUuid': ORG1}), True, [ONE, side(ORG3)], TWO__)
 orgs('owner-without', 'a last owner without an organization is not known, so it is not the same', said(ORG2, owner={'accountUuid': A2}), 'unknown', TWO__, TWO__)
 orgs('owner-without-differs', 'and one that differs still does', said(ORG1, owner={'accountUuid': A2}), True, ONE, TWO__)
-orgs('empty-ids', 'empty ids are not the same organization', said('', owner={'accountUuid': A1, 'organizationUuid': ''}), 'unknown', None, None, {WORK + '/.claude.json': who(A2, '', 'Two')})
-orgs('target-unknown', 'the account has no organization id', mine_(ORG1), 'unknown', ONE, None, {WORK + '/.claude.json': F(jd({'oauthAccount': {'accountUuid': A2}}))})
+orgs('empty-ids', 'empty ids are not the same organization', said('', owner={'accountUuid': A1, 'organizationUuid': ''}), 'unknown', None, None, {WORK + '/.claude.json': who(A2, '', 'Two')}, reason='account_unknown')
+orgs('target-unknown', 'the account has no organization id', mine_(ORG1), 'unknown', ONE, None, {WORK + '/.claude.json': F(jd({'oauthAccount': {'accountUuid': A2}}))}, reason='account_unknown')
 orgs('name-of-target', 'the name that the account has for it goes first', mine_(ORG2), False, side(ORG2, 'Mine'), side(ORG2, 'Mine'),
      {WORK + '/.claude.json': who(A2, ORG2, 'Mine'), wl('.claude-abc', '.claude.json'): who(A1, ORG2, 'Theirs')})
 orgs('name-blank', 'a blank name is none, so that of another login', mine_(ORG2), False, TWO__, TWO__,
@@ -290,11 +307,11 @@ orgs('unfinished-differs', 'one that differs before it still does', mine_(ORG1) 
 orgs('unfinished-alone', 'it is the only one', LAST(accountUuid=A2, organizationUuid=ORG2), 'unknown', None, TWO__)
 for i, text in (('credential-without', mine_(ORG2) + SAYS({'type': 'credential_org'})), ('unfinished', mine_(ORG2) + LAST(accountUuid=A1, organizationUuid=ORG1))):
     mk('b8-plan-crosses-' + i, 'planMove says the same, and the rest of the plan is as before', 'B8', op('plan_move', ref='default:' + SID, to='work'),
-       ok({'sourceStatus': 'none', 'targetStatus': 'none', 'targetHolds': 'none', 'loginsDiffer': True, 'crossesOrg': 'unknown',
+       ok({'sourceStatus': 'none', 'targetStatus': 'none', 'targetHolds': 'none', 'loginsDiffer': True, 'crossesOrg': 'unknown', 'reason': 'session_unknown', 'from': [side(ORG2)], 'to': side(ORG2),
            'resume': {'cwd': wl(), 'args': ['--resume', SID, '--allow-account-switch']}}),
        fs={DFLT: D(), wl('.claude.json'): who(A1, ORG1), WORK + '/.claude.json': who(A2, ORG2), **tx(DFLT, text=text)})
 mk('b8-plan-crosses-owner-without', 'planMove says the same', 'B8', op('plan_move', ref='default:' + SID, to='work'),
-   ok({'sourceStatus': 'none', 'targetStatus': 'none', 'targetHolds': 'none', 'loginsDiffer': 'unknown', 'crossesOrg': 'unknown',
+   ok({'sourceStatus': 'none', 'targetStatus': 'none', 'targetHolds': 'none', 'loginsDiffer': 'unknown', 'crossesOrg': 'unknown', 'reason': 'session_unknown', 'from': [side(ORG2)], 'to': side(ORG2),
        'resume': {'cwd': wl(), 'args': ['--resume', SID, '--allow-account-switch']}}),
    fs={DFLT: D(), wl('.claude.json'): who(A1, ORG1), WORK + '/.claude.json': who(A2, ORG2), **tx(DFLT, text=said(ORG2, owner={'accountUuid': A2}))})
 
@@ -304,14 +321,30 @@ LIVE, HOME_ = {'procStart': 'T1', 'pidDomain': 'host-1'}, {'HOME': wl()}
 record = lambda dir, sid=SID, start='T1', dom='host-1': {dir + '/sessions/7.json': F(jd({'pid': 7, 'sessionId': sid, 'procStart': start, 'pidDomain': dom}))}
 
 
+# why there is no account: the reason, the account that has the record, and its session id
+WHY = {'standard-neither': ('no_record',), 'not-there': ('no_process',), 'lookup-failed': ('unreadable',), 'reused': ('no_record',), 'other-domain': ('other_environment',),
+       'record-invalid': ('no_record',), 'pid-zero': ('no_process',), 'pid-negative': ('no_process',), 'nothing-used': ('no_record',), 'disagree': ('switched', W2, SID),
+       'two-records-no-env': ('several_records',), 'redirected': ('redirected',), 'redirected-record': ('redirected', E, SID), 'redirected-no-env': ('redirected', E, SID),
+       'redirected-to-other': ('redirected', W2, SID), 'redirected-no-logins': ('redirected', entry('default'), SID), 'settings-closed': ('unreadable', E, SID),
+       'settings-closed-no-env': ('unreadable', E, SID), 'relative': ('no_account',), 'gone': ('no_account',), 'closed': ('unreadable',), 'other-home': ('other_environment',),
+       'switch-after': ('switched', entry('personal', LG3, id=ID2), SID), 'switch-after-no-env': ('not_certain', entry('personal', LG3, id=ID2), SID),
+       'switch-no-record': ('no_record',), 'switch-two-records': ('several_records',), 'switch-by-variable': ('no_record',)}
+
+
 def proc(id, desc, fs, acc, sid=SID, env=None, entry_=LIVE, own=None, args=None, pid=7, over=None, **kw):
     """env: that of the process, None when it cannot be read. own: that of the caller."""
     table = {} if entry_ is None else {'7': {**entry_, **({} if env is None else {'env': env})}}
     mk('b3-process-' + id, desc, 'B3 accountOfProcess', op('account_of_process', pid=pid, **(args or {})), ok(None), fs=fs, processes=table, env=own, **kw)
     c = CASES['b3-process-' + id]
+    seen = {**c, 'env': env if env is not None else c['env']}
+    last = lambda a: json.loads(fs[a['key'] + '/sessions/7.json']['content']) if a['key'] + '/sessions/7.json' in fs else None
     if acc:
-        seen = {**c, 'env': env if env is not None else c['env']}
-        c['expect'] = ok({'account': {**described(seen, acc), **({} if over is None else {'overriddenBy': over})}, 'sessionId': sid})
+        rec = last(acc)
+        c['expect'] = ok({'account': {**described(seen, acc), **({} if over is None else {'overriddenBy': over})}, 'sessionId': sid,
+                          'record': rec if rec and rec['procStart'] == 'T1' and rec['pidDomain'] == 'host-1' else None, 'recordedIn': None, 'reason': None})
+    else:
+        reason, a, sid = (*WHY[id], None, None)[:3]
+        c['expect'] = ok({'account': None, 'sessionId': sid, 'record': a and last(a), 'recordedIn': a and described(seen, a), 'reason': reason})
 
 
 on = lambda dir: {**HOME_, 'CLAUDE_CONFIG_DIR': dir}
@@ -437,8 +470,8 @@ find('status-sessions-file', 'nor is there one where sessions is a file', {**DEF
 SET_ = lambda dir: dir + '/settings.json'
 S_ = entry(None, LG3, dir='/srv/s')
 AT_S = {'/srv/s/.claude.json': gconf(LG3), **tx('/srv/s')}
-find('away-standard', 'one account whose sessions are in a directory that nobody looks in', {**DEF, **AWAY(DFLT, '/srv/s'), **AT_S}, expect=err('IO_ERROR', SET_(DFLT)))
-find('away-standard-old-copy', 'a copy from before is not the answer, since claude does not look there', {**DEF, **AWAY(DFLT, '/srv/s'), **tx(DFLT)}, expect=err('IO_ERROR', SET_(DFLT)))
+find('away-standard', 'one account whose sessions are in a directory that nobody looks in', {**DEF, **AWAY(DFLT, '/srv/s'), **AT_S}, expect=AWAY_AT(DFLT, '/srv/s'))
+find('away-standard-old-copy', 'a copy from before is not the answer, since claude does not look there', {**DEF, **AWAY(DFLT, '/srv/s'), **tx(DFLT)}, expect=AWAY_AT(DFLT, '/srv/s'))
 find('away-standard-last-on', 'the directory itself as lastOn', {**DEF, **AWAY(DFLT, '/srv/s'), **AT_S, **tx(DFLT, NEW_)}, at(S_), last='/srv/s')
 find('away-standard-inside', 'or where this process runs on it', {**DEF, **AWAY(DFLT, '/srv/s'), **AT_S, **tx(DFLT, NEW_)}, at(S_), env={'CLAUDE_CONFIG_DIR': '/srv/s'})
 find('away-standard-inside-none', 'then everything was looked at', {**DEF, **AWAY(DFLT, '/srv/s'), **AT_S}, sid=SID2, env={'CLAUDE_CONFIG_DIR': '/srv/s'})
@@ -457,17 +490,17 @@ find('away-invalid', 'nor do settings count that Claude Code does not use', {**B
 find('away-settings-closed', 'and Claude Code cannot read these either', {**BOTH_, SET_(WORK): F('{}', unreadable=True)}, at(W2, NEW_), at(E))
 find('away-folder-closed', 'what cannot be read in it is not named, since nothing in it counts', {**BOTH_, **AWAY(WORK, '/srv/s'), WORK + '/projects/-q': D(unreadable=True)}, at(E), unread=[SET_(WORK)])
 find('away-no-logins', 'also without logins', {**DEF, **plain('work', LG2), **tx(WORK, NEW_), **tx(DFLT), **AWAY(WORK, '/srv/s')}, at(entry('default')), unread=[SET_(WORK)], args={'logins': False})
-find('away-last-on', 'as lastOn it stops', {**BOTH_, **AWAY(WORK, '/srv/s')}, last=WORK, expect=STOP(SET_(WORK)))
-find('away-last-on-to-other', 'also when the other directory is looked in', {**BOTH_, **AWAY(WORK, DFLT)}, last=WORK, expect=STOP(SET_(WORK)))
-find('away-last-on-without', 'also when it has no copy', {**TWO_, **tx(DFLT), **AWAY(WORK, '/srv/s')}, last=WORK, expect=STOP(SET_(WORK)))
-find('away-last-on-custom', 'also one that is not listed', {**BOTH_, **AT_S, **AWAY('/srv/s', '/srv/t')}, last='/srv/s', expect=STOP(SET_('/srv/s')))
+find('away-last-on', 'as lastOn it stops', {**BOTH_, **AWAY(WORK, '/srv/s')}, last=WORK, expect=AWAY_AT(WORK, '/srv/s'))
+find('away-last-on-to-other', 'also when the other directory is looked in', {**BOTH_, **AWAY(WORK, DFLT)}, last=WORK, expect=AWAY_AT(WORK, DFLT))
+find('away-last-on-without', 'also when it has no copy', {**TWO_, **tx(DFLT), **AWAY(WORK, '/srv/s')}, last=WORK, expect=AWAY_AT(WORK, '/srv/s'))
+find('away-last-on-custom', 'also one that is not listed', {**BOTH_, **AT_S, **AWAY('/srv/s', '/srv/t')}, last='/srv/s', expect=AWAY_AT('/srv/s', '/srv/t'))
 find('away-last-on-switched', 'a stored ~/.claude that is a link says nothing, so it does not stop', {**TWO_HOMES, **AWAY(hdir(ID1), '/srv/s')}, at(H2_, NEW_), last=DFLT, unread=[SET_(hdir(ID1))])
-find('away-front', 'and in front too', {**BOTH_, **AWAY(WORK, '/srv/s')}, sid='work:' + SID, expect=STOP(SET_(WORK)))
-find('away-front-to-other', 'wherever it leads', {**BOTH_, **AWAY(WORK, DFLT)}, sid='work:' + SID, expect=STOP(SET_(WORK)))
+find('away-front', 'and in front too', {**BOTH_, **AWAY(WORK, '/srv/s')}, sid='work:' + SID, expect=AWAY_AT(WORK, '/srv/s'))
+find('away-front-to-other', 'wherever it leads', {**BOTH_, **AWAY(WORK, DFLT)}, sid='work:' + SID, expect=AWAY_AT(WORK, DFLT))
 find('away-front-other', 'with another account in front it is only named', {**BOTH_, **AWAY(WORK, '/srv/s')}, at(E), sid='default:' + SID, unread=[SET_(WORK)])
 find('away-front-login', 'of two accounts with a login the other one', {**SAME_LOGIN, **tx(WORK), **tx(wl('.claude-job')), **AWAY(WORK, '/srv/s')}, at(entry('job', LG2)), sid=F2 + ':' + SID, unread=[SET_(WORK)])
-find('away-front-login-none', 'when that one does not have it', {**SAME_LOGIN, **tx(WORK), **AWAY(WORK, '/srv/s')}, sid=F2 + ':' + SID, expect=STOP(SET_(WORK)))
-find('away-front-login-closed', 'also when something in the other one cannot be read', {**SAME_LOGIN, **tx(WORK), **AWAY(WORK, '/srv/s'), wl('.claude-job') + '/projects': D(unlistable=True)}, sid=F2 + ':' + SID, expect=STOP(SET_(WORK)))
+find('away-front-login-none', 'when that one does not have it', {**SAME_LOGIN, **tx(WORK), **AWAY(WORK, '/srv/s')}, sid=F2 + ':' + SID, expect=AWAY_AT(WORK, '/srv/s'))
+find('away-front-login-closed', 'also when something in the other one cannot be read', {**SAME_LOGIN, **tx(WORK), **AWAY(WORK, '/srv/s'), wl('.claude-job') + '/projects': D(unlistable=True)}, sid=F2 + ':' + SID, expect=AWAY_AT(WORK, '/srv/s'))
 
 # links in place of projects and of project folders (B4)
 NOTDIR = {'/data/file': F('')}
@@ -496,6 +529,6 @@ orgs('half-in-text', 'nor does a whole line that only mentions them', mine_(ORG2
 orgs('half-no-object', 'also when it is no object', mine_(ORG2) + '"session-owner"\n["credential_org"]\n', False, TWO__, TWO__)
 orgs('late', 'what was said before the first line about an organization does not count', NEXT + mine_(ORG2), False, TWO__, TWO__)
 mk('b8-plan-crosses-half', 'planMove says the same, and the owner is still the last whole one', 'B8', op('plan_move', ref='default:' + SID, to='work'),
-   ok({'sourceStatus': 'none', 'targetStatus': 'none', 'targetHolds': 'none', 'loginsDiffer': False, 'crossesOrg': 'unknown', 'resume': {'cwd': wl(), 'args': ['--resume', SID]}}),
+   ok({'sourceStatus': 'none', 'targetStatus': 'none', 'targetHolds': 'none', 'loginsDiffer': False, 'crossesOrg': 'unknown', 'reason': 'session_unknown', 'from': [side(ORG2)], 'to': side(ORG2), 'resume': {'cwd': wl(), 'args': ['--resume', SID]}}),
    fs={DFLT: D(), wl('.claude.json'): who(A1, ORG1), WORK + '/.claude.json': who(A2, ORG2),
        **tx(DFLT, text=SAYS({'type': 'session-owner', 'accountUuid': A2, 'organizationUuid': ORG2, 'cwd': wl()}) + HALF_ + NEXT)})

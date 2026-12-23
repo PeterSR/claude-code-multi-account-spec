@@ -211,7 +211,7 @@
         {
           "name": "chain",
           "configDir": "/home/p/.claude-chain",
-          "state": "dangling",
+          "state": "unreadable",
           "hasSpecFile": false,
           "hasGlobalConfig": false,
           "aliasOf": null,

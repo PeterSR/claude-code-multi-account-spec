@@ -103,7 +103,7 @@ start('follows-claim', 'a claim belongs to the account', 'work', 'claim', GO_WOR
 start('follows-pool', 'and so does a pool', 'work', 'marker-file', GO_WORK, {**FSPEC, **marker('@team')}, cwd=CW)
 start('follows-nothing', 'nothing decides', 'work', 'default', GO_WORK, FOLLOWS, ['default'])
 start('follows-closed', 'one warning for ~/.claude and one for the account, and its spec file cannot be read', 'default', 'default', NONE, FCLOSED,
-      warnings=['ACCOUNT_UNAVAILABLE', 'ACCOUNT_UNAVAILABLE', 'LOGIN_UNKNOWN'])
+      warnings=[{'code': 'ACCOUNT_UNAVAILABLE', 'state': 'unreadable'}] * 2 + ['LOGIN_UNKNOWN'])
 mk('b6-members-follows', 'the pool has the account once', 'B6', op('pool_members', pool='team'), ok({'members': ['work']}), fs=FSPEC)
 
 
@@ -366,7 +366,7 @@ def state_of(c, path):
     if w.win and path[:2].lower() not in {k[:2].lower() for k in fs}:
         return 'unreadable'  # no such drive
     done = ''
-    parts, hops = path.rstrip(w.sep).split(w.sep), 0
+    parts, hops, dots = path.rstrip(w.sep).split(w.sep), 0, False
     while parts:
         p = done + (w.sep if done or not w.win else '') + parts[0] if parts[0] else done
         p = spelled.get(p.lower(), p)
@@ -374,11 +374,12 @@ def state_of(c, path):
         if parts[0] and not (w.win and len(p) == 2):
             if e is None and (p.lower() if spelled else p) not in there:
                 drive = w.win and len(done) == 2 and done.lower() not in there
-                return 'unreadable' if parts[1:] or drive or holds_drives(c, done) or fs.get(done, {}).get('unlistable') else 'gone'
+                return 'unreadable' if parts[1:] or drive or dots or holds_drives(c, done) or fs.get(done, {}).get('unlistable') else 'gone'
             if e and 'target' in e:
                 hops += 1
                 if hops > 40:
                     return 'unreadable'
+                dots = dots or re.search(r'(^|[\\/])(?!\.{1,2}[\\/])[^\\/]+[\\/]+(\.[\\/]+)*\.\.([\\/]|$)', e['target']) is not None  # .. after a name
                 parts, done = link_target(w, p, e['target']).split(w.sep) + parts[1:], ''
                 continue
             if e and e['type'] != 'dir':

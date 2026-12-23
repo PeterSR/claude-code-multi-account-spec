@@ -46,7 +46,10 @@
         "default"
       ],
       "warnings": [
-        "ACCOUNT_UNAVAILABLE"
+        {
+          "code": "ACCOUNT_UNAVAILABLE",
+          "state": "unreadable"
+        }
       ],
       "overriddenBy": []
     }

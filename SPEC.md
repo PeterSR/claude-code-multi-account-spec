@@ -252,6 +252,9 @@ that held its target. Otherwise it may be on a drive that is not mounted, and a 
 Right in `/Volumes`, `/mnt`, `/media`, `/media/<user>` or `/run/media/<user>`, where drives are mounted, a directory that is not there never
 counts as deleted. One of these can be a link, such as `/mnt` to `/var/mnt`. Then that holds for what it leads to.
 
+Deleted means that nothing is there now. Pass over such an account for a start or a search, and keep what was recorded about it: below a mount
+point that stays, an account looks deleted while its drive is away.
+
 ## 3. Starting Claude Code as an account
 
 *Stable*
@@ -659,6 +662,8 @@ Turning a real `~/.claude` into a managed slot moves the user's data. Follow B7 
 - It MUST NOT move a session to an account of another organization without the user's explicit choice, also when it only cannot
   rule that out. The admins there can read it. The same goes for a new session on such an account that is told to read the
   conversation, since its content is sent there too.
+- Before a session goes on in the account that it is in, it MUST ask when it is known which organizations the session has
+  gone to, and the one that is signed in there now is not among them.
 - It copies a session and leaves the original, and not while the session runs.
 
 ## 11. Conforming

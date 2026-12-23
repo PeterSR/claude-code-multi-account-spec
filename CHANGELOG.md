@@ -4,30 +4,36 @@ Ids such as A2 and B1 are sections of the [reference](docs/REFERENCE.md). In ent
 
 **v0.6.0 (draft)**
 
-Four questions that every program about sessions had to answer with code of its own. Each works on a machine with only `~/.claude`, with
-nothing to set up. Names are those of TypeScript. [PARITY.md](PARITY.md) has the others.
+For a program that handles sessions: where a session is and whether it runs, whether to ask the user before it goes on, how to resume it, and on which account a
+running Claude Code or your own hook works. Each works on a machine with only `~/.claude`, with nothing to set up. No file has changed, so tools on
+0.5 work beside it. Names are those of TypeScript. [PARITY.md](PARITY.md) has the others.
 
-**Change your code if it compares `state` with `missing` or `dangling`.**
+**Change your code if it compares `state` with `missing` or `dangling`, or copied a recipe for a status line or a limit.**
 
-- **Breaking, A2:** `state` of `accountAt` and `accountOfFile` is `gone` or `unreadable` where it was `missing`. Pass over an account that
-  is `gone`, and stop at one that is `unreadable`: it can be on a drive that is not mounted. A directory that is missing right where drives
-  are mounted, such as in `/mnt`, is always `unreadable`, also where `/mnt` or `/media` is a link
-  ([Gone, or not to be read now](docs/REFERENCE.md#gone-or-not-to-be-read-now)).
-- **Breaking, A2:** `state` in `unavailable` of `detect` is one of the same two where it was `dangling`. `list` and `homes` still say
-  `dangling`.
-- **Breaking, B8:** `crossesOrg` of `planMove` is `"unknown"` in more cases, where it was `false` or `true`. An organization id that does not fit the
-  grammar for ids, such as an empty one or one with a `_`, is not known, in the transcript and in the login. The same goes for a line in the
-  transcript about an organization that does not say which, for one at the end that is not finished with a newline, and for one that is only
-  half there. It is still `true` when a known one differs.
+- **Breaking, A2:** `state` is `gone` or `unreadable` wherever it was `missing` or `dangling`: in `accountAt`, `accountOfFile`, `detect`, `list` and `homes`. Pass over an
+  account that is `gone`, and keep what you stored about it. Stop at one that is `unreadable`: it can be on a drive that is not mounted. A directory
+  that is missing right where drives are mounted, such as in `/mnt`, is always `unreadable`
+  ([Gone, or not to be read now](docs/REFERENCE.md#gone-or-not-to-be-read-now)). The old constants are gone in Go.
+- **Breaking, B8:** `crossesOrg` of `planMove` is `"unknown"` in more cases, where it was `false` or `true`: when an organization id does not fit the
+  grammar for ids, and when a line in the transcript about an organization does not say which, or is not finished. It is still `true` when a known one
+  differs ([The organizations of a conversation](docs/REFERENCE.md#the-organizations-of-a-conversation)).
 - **New, B4:** `findSession` says where a session is, which account goes on with it, in which directory, and whether it runs in any account
   that has it ([Finding a session to go on with](docs/REFERENCE.md#finding-a-session-to-go-on-with)).
-- **New, B8:** `organizationsOf` says whether a conversation would reach another organization, and has the names to ask with
+- **New, B8:** `organizationsOf` says whether to ask the user before an account goes on with a session, with the names to ask with, and gives the arguments to resume it
   ([The organizations of a conversation](docs/REFERENCE.md#the-organizations-of-a-conversation)).
-- **New, B3:** `accountOfProcess` says on which account a running Claude Code works, or `null` when that cannot be told
+- **New, B8:** `planMove` has `reason`, `from` and `to`, to ask with.
+- **New, B3:** `accountOfHook` says on which account the session runs that called your hook or status line. `current` of `detect` can be wrong there
+  ([The account of a hook](docs/REFERENCE.md#the-account-of-a-hook)). Copy the recipes "A status line or a hook" and "React to a limit" again.
+- **New, B3:** `accountOfProcess` says on which account a running Claude Code works, or why that cannot be told
   ([The account of a process](docs/REFERENCE.md#the-account-of-a-process)).
+- **New, B1:** the warning `ACCOUNT_UNAVAILABLE` of `launchEnv` has a `state`. For `gone` there is nothing to tell the user at every start.
+- **New, B4:** `CONFIG_DIR_REDIRECTED` is also an error of `findSession`, with the directory in `target`.
+- **Fix, A4:** the message of `ACCOUNT_UNAVAILABLE` has the path.
 - **New, [SPEC.md, 2](SPEC.md#what-cannot-be-read-is-not-missing):** when a stored directory counts as deleted.
 - **New, [SPEC.md, 2](SPEC.md#references):** an account whose settings send its sessions elsewhere is not taken for a session that is asked for by
   its id, and a tool looks whether the session runs in any account that has it before it resumes it.
+- **New, [SPEC.md, 10](SPEC.md#10-what-a-tool-must-never-do):** a tool asks before a session goes on in its own account when somebody has signed in to another
+  organization there since.
 
 **v0.5.1 (draft)**
 

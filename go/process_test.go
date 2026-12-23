@@ -184,14 +184,15 @@ func TestAccountOfRealProcess(t *testing.T) {
 	}
 	in.Home, in.Cwd, in.Env = home, home, map[string]string{"HOME": home}
 	for _, c := range []struct {
-		env  []string
-		want string
+		env          []string
+		want, reason string
 	}{
-		{[]string{"HOME=" + home}, "default"},
-		{[]string{"HOME=" + home, "CLAUDE_CONFIG_DIR=" + work}, "work"},
-		{[]string{"HOME=" + home, "CLAUDE_CONFIG_DIR=" + work, "CLAUDE_CONFIG_DIR=" + home}, ""},
-		{[]string{"HOME=/"}, ""},
-		{nil, ""},
+		{[]string{"HOME=" + home}, "default", ""},
+		{[]string{"HOME=" + home, "CLAUDE_CONFIG_DIR=" + work}, "work", ""},
+		{[]string{"HOME=" + home, "CLAUDE_CONFIG_DIR=" + home}, "", ""}, // an account without a name
+		{[]string{"HOME=/"}, "", ReasonOtherEnvironment},
+		{[]string{"HOME="}, "", ReasonOtherEnvironment},
+		{nil, "", ReasonNoRecord},
 	} {
 		cmd := exec.Command("sleep", "60")
 		cmd.Env = append([]string{}, c.env...)
@@ -200,7 +201,7 @@ func TestAccountOfRealProcess(t *testing.T) {
 		}
 		// its environment can be empty for a moment after the start, and then nobody can tell
 		for wait := 0; wait < 200; wait++ {
-			if _, ok := (OSProcessTable{}).Environ(cmd.Process.Pid); ok || len(c.env) != 1 && c.want == "" {
+			if _, ok := (OSProcessTable{}).Environ(cmd.Process.Pid); ok || c.env == nil {
 				break
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -208,17 +209,18 @@ func TestAccountOfRealProcess(t *testing.T) {
 		got, err := AccountOfProcess(in, cmd.Process.Pid, DetectOptions{})
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		if name := ""; err != nil {
+		if err != nil {
 			t.Fatal(err)
-		} else if got != nil {
-			if name = got.Account.Name; name != c.want || got.SessionID != nil {
-				t.Errorf("with %v: %q", c.env, name)
-			}
-		} else if c.want != "" {
-			t.Errorf("with %v: nothing", c.env)
 		}
-		if after, err := AccountOfProcess(in, cmd.Process.Pid, DetectOptions{}); after != nil || err != nil {
-			t.Errorf("after its end: %v, %v", after, err)
+		name := ""
+		if got.Account != nil {
+			name = got.Account.Name
+		}
+		if name != c.want || got.Reason != c.reason || got.SessionID != nil || got.Record != nil {
+			t.Errorf("with %v: %q, %+v", c.env, name, got)
+		}
+		if after, err := AccountOfProcess(in, cmd.Process.Pid, DetectOptions{}); err != nil || after.Account != nil || after.Reason != ReasonNoProcess {
+			t.Errorf("after its end: %+v, %v", after, err)
 		}
 	}
 }
@@ -247,7 +249,7 @@ func TestAccountOfProcessReused(t *testing.T) {
 	}
 	in.Home, in.Cwd, in.Env = home, home, nil
 	in.Processes = &homeOf{&reusedPid{ProcessTable: OSProcessTable{}}, home}
-	if got, err := AccountOfProcess(in, 7, DetectOptions{}); got != nil || err != nil {
+	if got, err := AccountOfProcess(in, 7, DetectOptions{}); err != nil || got.Account != nil || got.Reason != ReasonNoProcess {
 		t.Errorf("another process has the number: %v, %v", got, err)
 	}
 }

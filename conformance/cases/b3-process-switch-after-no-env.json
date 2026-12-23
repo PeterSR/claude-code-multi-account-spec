@@ -63,6 +63,44 @@
     }
   },
   "expect": {
-    "result": null
+    "result": {
+      "account": null,
+      "sessionId": "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b",
+      "record": {
+        "pid": 7,
+        "sessionId": "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b",
+        "procStart": "T1",
+        "pidDomain": "host-1"
+      },
+      "recordedIn": {
+        "name": "personal",
+        "home": "h.bbbbbbbbbbbb",
+        "kind": "managed",
+        "aliases": [
+          "personal"
+        ],
+        "configDir": "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb",
+        "globalConfig": "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb/.claude.json",
+        "login": {
+          "accountUuid": "22222222-2222-4222-8222-222222222222",
+          "organizationUuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        },
+        "key": "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb",
+        "launchEnv": {
+          "set": {
+            "CLAUDE_CONFIG_DIR": "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb"
+          },
+          "unset": [
+            "CLAUDE_CODE_MULTI_ACCOUNT",
+            "CLAUDE_CODE_MULTI_ACCOUNT_SOURCE",
+            "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+          ]
+        },
+        "label": "personal",
+        "projectsDir": "/home/p/.local/share/claude-code-multi-account/homes/h.bbbbbbbbbbbb/projects",
+        "overriddenBy": []
+      },
+      "reason": "not_certain"
+    }
   }
 }

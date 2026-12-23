@@ -1,0 +1,49 @@
+{
+  "id": "a2-alias-remove-state-loop",
+  "description": "or leads into a loop",
+  "spec": [
+    "A2 Aliases"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/srv/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    },
+    "/srv/claude-code-multi-account/homes/h.aaaaaaaaaaaa": {
+      "type": "symlink",
+      "target": "/srv/claude-code-multi-account/homes/h.aaaaaaaaaaaa"
+    }
+  },
+  "op": {
+    "name": "remove_alias",
+    "args": {
+      "alias": "work"
+    }
+  },
+  "expect": {
+    "result": {
+      "home": "h.aaaaaaaaaaaa",
+      "aliases": []
+    }
+  },
+  "expectFs": {
+    "/home/p/.claude-work": null
+  }
+}

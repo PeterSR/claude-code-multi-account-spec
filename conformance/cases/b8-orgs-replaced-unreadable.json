@@ -46,12 +46,17 @@
   },
   "expect": {
     "result": {
+      "ask": true,
       "crosses": "unknown",
-      "from": {
-        "uuid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-        "name": "Two"
-      },
-      "to": null
+      "reason": "account_login_replaced",
+      "from": [
+        {
+          "uuid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+          "name": "Two"
+        }
+      ],
+      "to": null,
+      "resume": null
     }
   }
 }

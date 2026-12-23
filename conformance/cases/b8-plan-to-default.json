@@ -46,6 +46,17 @@
           "sess-1",
           "--allow-account-switch"
         ]
+      },
+      "reason": null,
+      "from": [
+        {
+          "uuid": "org-a",
+          "name": null
+        }
+      ],
+      "to": {
+        "uuid": "org-d",
+        "name": null
       }
     }
   }

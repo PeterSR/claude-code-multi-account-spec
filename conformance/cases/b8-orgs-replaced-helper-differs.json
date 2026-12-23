@@ -45,12 +45,17 @@
   },
   "expect": {
     "result": {
+      "ask": true,
       "crosses": true,
-      "from": {
-        "uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-        "name": "One"
-      },
-      "to": null
+      "reason": "account_login_replaced",
+      "from": [
+        {
+          "uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "name": "One"
+        }
+      ],
+      "to": null,
+      "resume": null
     }
   }
 }

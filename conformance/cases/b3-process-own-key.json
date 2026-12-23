@@ -86,7 +86,10 @@
           "ANTHROPIC_API_KEY"
         ]
       },
-      "sessionId": null
+      "sessionId": null,
+      "record": null,
+      "recordedIn": null,
+      "reason": null
     }
   }
 }

@@ -69,8 +69,9 @@
   },
   "expect": {
     "error": {
-      "code": "ACCOUNT_UNAVAILABLE",
-      "path": "/srv/s/settings.json"
+      "code": "CONFIG_DIR_REDIRECTED",
+      "path": "/srv/s/settings.json",
+      "target": "/srv/t"
     }
   }
 }

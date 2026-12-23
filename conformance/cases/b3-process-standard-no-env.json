@@ -69,7 +69,15 @@
         "projectsDir": "/home/p/.claude/projects",
         "overriddenBy": []
       },
-      "sessionId": "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b"
+      "sessionId": "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b",
+      "record": {
+        "pid": 7,
+        "sessionId": "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b",
+        "procStart": "T1",
+        "pidDomain": "host-1"
+      },
+      "recordedIn": null,
+      "reason": null
     }
   }
 }

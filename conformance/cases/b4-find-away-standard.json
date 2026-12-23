@@ -44,8 +44,9 @@
   },
   "expect": {
     "error": {
-      "code": "IO_ERROR",
-      "path": "/home/p/.claude/settings.json"
+      "code": "CONFIG_DIR_REDIRECTED",
+      "path": "/home/p/.claude/settings.json",
+      "target": "/srv/s"
     }
   }
 }
