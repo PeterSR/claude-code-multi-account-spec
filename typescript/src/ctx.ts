@@ -222,7 +222,7 @@ export class Ctx {
     }
     const at = await this.key(path);
     const holder = this.P.parent(at);
-    if (holder === null || this.holdsDrives(holder)) return "unreadable";
+    if (holder === null || (await this.holdsDrives(holder))) return "unreadable";
     try {
       await this.fs.lstat(at);
       return "unreadable"; // it has just come back
@@ -235,12 +235,20 @@ export class Ctx {
     );
   }
 
-  /** Whether drives are mounted right in a directory. Their mount points can be removed with them. */
-  private holdsDrives(dir: string): boolean {
+  /**
+   * Whether drives are mounted right in a directory, given by its key. Their mount points can be removed with them. Each of
+   * the directories for drives can be a link, such as `/mnt` to `/var/mnt`, so their keys are compared.
+   */
+  private async holdsDrives(dir: string): Promise<boolean> {
     if (this.inputs.platform === "win32") return false;
-    const up = this.P.parent(dir);
-    const is = (a: string, b: string): boolean => this.samePath(a, b);
-    return ["/Volumes", "/mnt", "/media"].some((p) => is(dir, p)) || (up !== null && (is(up, "/media") || is(up, "/run/media")));
+    const is = async (path: string, of: string | null = dir): Promise<boolean> => of !== null && this.samePath(of, await this.key(path));
+    for (const p of ["/Volumes", "/mnt", "/media"]) if (await is(p)) return true;
+    for (const users of ["/media", "/run/media"]) {
+      // these have a directory for each user
+      if (await is(users, this.P.parent(dir))) return true;
+      for (const name of await this.fs.readdir(users).catch(() => [])) if (await is(this.P.join(users, name))) return true;
+    }
+    return false;
   }
 
   /** Whether a path leads over the entry `~/.claude` while that is a link, so that it can lead to another account tomorrow. */

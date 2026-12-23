@@ -170,21 +170,29 @@ const found = await findSession(fromProcess(), id);
 if (found) {
   console.log(found.account.label, found.others.length);
   const dir = found.session.cwd; // Claude Code finds the session only from there
-  if (dir !== null && (await stat(dir).then((info) => info.isDirectory(), () => false))) {
+  if (found.status === "live" || found.status === "unknown") {
+    console.log("it is running already, or may be: ask the user first");
+  } else if (dir !== null && (await stat(dir).then((info) => info.isDirectory(), () => false))) {
     spawn("claude", ["--resume", id], { cwd: dir, env: applyEnv(process.env, found.account.launchEnv), stdio: "inherit" });
   } else console.log("its directory is not known or not there any more:", dir);
 } else console.log("no account has it");
 ```
 
-When `found.session.status` is `live`, the session is running already. Ask before you start it a second time.
+`found.status` is about every account that has the session. That of `found.session` is about this one only, and a session that was started
+before `~/.claude` was switched can run in another one.
+
+An account whose settings send its sessions elsewhere is never the answer
+([Accounts that send their sessions elsewhere](https://github.com/PeterSR/claude-code-multi-account-spec/blob/main/docs/REFERENCE.md#accounts-that-send-their-sessions-elsewhere)).
 
 To go on with it on another account, ask the user first unless `organizationsOf(inputs, found.session, account)` has `crosses` false: the
 admins of the other organization can read it then. `from` and `to` have the names to ask with. Then
 [move it there](#go-on-with-a-session-on-another-account), since that account does not have it yet. That needs an account with a `name`. For
-one without, there is no move.
+one without, there is no move. Until the first message there, Claude Code refuses to resume it without `--allow-account-switch`.
+`resume.args` of the move has that.
 
 `accountOfProcess(inputs, pid)` says on which account a running Claude Code works. It is null when that cannot be told. On macOS and
-Windows it can be wrong after a link was changed
+Windows it can be wrong after a link was changed, and while `~/.claude` is a link it answers only for sessions on the account that the
+link leads to now
 ([What is not seen](https://github.com/PeterSR/claude-code-multi-account-spec/blob/main/docs/REFERENCE.md#what-is-not-seen)).
 
 ### Put files of your own in every account

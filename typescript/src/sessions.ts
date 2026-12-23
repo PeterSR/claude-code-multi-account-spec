@@ -36,7 +36,7 @@ export async function readSessionsIn(ctx: Ctx, configDir: string): Promise<LiveS
 }
 
 /** The session records of a config home, and those that are there and cannot be read. */
-async function scanSessions(ctx: Ctx, configDir: string): Promise<{ sessions: LiveSession[]; unread: { pid: number; path: string }[] }> {
+export async function scanSessions(ctx: Ctx, configDir: string): Promise<{ sessions: LiveSession[]; unread: { pid: number; path: string }[] }> {
   const dir = ctx.P.join(configDir, "sessions");
   let names: string[];
   try {

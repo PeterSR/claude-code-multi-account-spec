@@ -8,7 +8,7 @@ import { guarded, MultiAccountError } from "./errors.js";
 import { isLoginId } from "./login.js";
 import { projectSlug } from "./project.js";
 import { SESSION_ID } from "./sessionref.js";
-import { readSessionsIn } from "./sessions.js";
+import { scanSessions } from "./sessions.js";
 import type { AccountArg, Detected, Inputs } from "./types.js";
 
 const MAX_LINE_BYTES = 65536;
@@ -48,7 +48,7 @@ export interface Transcript {
   cwd: string | null;
   owner: SessionOwner | null;
   orgsSeen: string[];
-  /** A line about an organization does not say which, or may not be finished. Only what compares organizations asks (B8). */
+  /** A line about an organization does not say which, may not be finished, or is broken. Only what compares organizations asks (B8). */
   orgUnknown: boolean;
   /** The `sessions` of the first `derived-from` line, `[]` when that is no list, null without such a line (B8). */
   derived: unknown[] | null;
@@ -91,27 +91,30 @@ async function transcriptLines(ctx: Ctx, path: string, line: (text: Uint8Array, 
   }
 }
 
-function transcriptObject(text: Uint8Array): Record<string, unknown> | null {
+/** The object of a line, null for other JSON, and undefined for what is not strict UTF-8 JSON. */
+function transcriptObject(text: Uint8Array): Record<string, unknown> | null | undefined {
   try {
     const value: unknown = JSON.parse(decodeUtf8(text));
     return isObject(value) ? value : null;
   } catch {
-    return null;
+    return undefined;
   }
 }
 
 /** The `cwd` of a line when its project folder is `slug`. */
-function cwdOf(obj: Record<string, unknown> | null, slug: string): string | null {
+function cwdOf(obj: Record<string, unknown> | null | undefined, slug: string): string | null {
   const c = obj?.["cwd"];
   return typeof c === "string" && projectSlug(c) === slug ? c : null;
 }
+
+const asBuffer = (bytes: Uint8Array): Buffer => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
 /** The `cwd` that `scan` gives, read no further than it has to be. Null also when the transcript cannot be read. */
 export async function transcriptCwd(ctx: Ctx, path: string, slug: string): Promise<string | null> {
   let cwd: string | null = null;
   try {
     await transcriptLines(ctx, path, (text, ended) => {
-      const bytes = Buffer.from(text.buffer, text.byteOffset, text.byteLength);
+      const bytes = asBuffer(text);
       // only an escape can write that key in another way
       if (ended && (bytes.includes('"cwd"') || bytes.includes("\\u"))) cwd = cwdOf(transcriptObject(text), slug);
       return cwd === null;
@@ -127,7 +130,12 @@ export async function scan(ctx: Ctx, path: string, slug: string): Promise<Transc
   const found: Transcript = { cwd: null, owner: null, orgsSeen: [], orgUnknown: false, derived: null };
   await transcriptLines(ctx, path, (text, ended) => {
     const obj = transcriptObject(text);
-    if (obj === null) return true;
+    if (obj === undefined) {
+      // a process that was killed can leave half a line, and the next one goes on in it
+      const bytes = asBuffer(text);
+      found.orgUnknown ||= bytes.includes("session-owner") || bytes.includes("credential_org");
+    }
+    if (!obj) return true;
     const kind = obj["type"];
     const aboutOrg = kind === "session-owner" || kind === "credential_org";
     if (!ended) {
@@ -215,6 +223,8 @@ export type ScannedLocation = SessionLocation & { account: string; orgsSeen: str
 export interface Located<L extends SessionLocation = SessionLocation> {
   loc: L;
   ms: number;
+  /** Not every session record of the account could be read, so that `status` may be too low. */
+  recordsUnread: boolean;
   orgUnknown: boolean;
   derived: unknown[] | null;
 }
@@ -309,7 +319,10 @@ export async function locateAmong(
       }
     }
     if (hits.length === 0) continue;
-    const states = new Set((await readSessionsIn(ctx, configDir)).filter((s) => s.sessionId === id).map((s) => s.status));
+    // records that cannot be read are no record for the status of an entry
+    const records = await scanSessions(ctx, configDir).catch(() => null);
+    const recordsUnread = records === null || records.unread.length > 0;
+    const states = new Set((records?.sessions ?? []).filter((s) => s.sessionId === id).map((s) => s.status));
     const status = (["live", "unknown", "dead"] as const).find((x) => states.has(x)) ?? "none";
     for (const h of hits) {
       const found = read ? await scan(ctx, h.path, h.slug) : null;
@@ -327,6 +340,7 @@ export async function locateAmong(
           orgsSeen: found?.orgsSeen ?? null,
         },
         ms: h.ms,
+        recordsUnread,
         orgUnknown: found?.orgUnknown ?? false,
         derived: found?.derived ?? null,
       });

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readlink, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
@@ -159,6 +159,30 @@ describe("accountOfProcess with a real process", linux, () => {
     assert.equal(await accountOfProcess(inputsOf({ processTable }), child.pid as number), null);
     assert.equal(looks, 2);
   });
+});
+
+// A process in a chroot has the namespaces of the caller, and its paths mean something else.
+describe("accountOfProcess with a process in a chroot", linux, () => {
+  // `/usr` has a bin and libraries of its own on most systems
+  for (const [root, want] of [
+    ["/", "default"],
+    ["/usr", null],
+  ] as const) {
+    test(`with the root ${root}`, async (t) => {
+      const args = ["--user", "--map-root-user", `--root=${root}`, "/bin/sleep", "60"];
+      const child = spawn("/usr/bin/unshare", args, { env: { HOME: home }, stdio: "ignore" });
+      children.push(child);
+      let ready = false;
+      for (let wait = 0; wait < 200 && !ready && child.exitCode === null; wait++) {
+        const proc = `/proc/${child.pid}`;
+        const [at, command] = await Promise.all([readlink(`${proc}/root`), readFile(`${proc}/comm`, "utf8")]).catch(() => ["", ""]);
+        ready = at === root && command === "sleep\n";
+        if (!ready) await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      if (!ready) return t.skip(`no program runs with the root ${root} here`);
+      assert.equal((await accountOfProcess(inputsOf(), child.pid as number))?.account.name ?? null, want);
+    });
+  }
 });
 
 describe("findSession on a real disk", () => {
