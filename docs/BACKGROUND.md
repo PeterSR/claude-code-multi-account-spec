@@ -90,7 +90,7 @@ Verified on 2.1.353 (Linux x86-64, 2026-12-20 and 2026-12-21), from the bundle a
 - Transcripts carry `session-owner` records (`accountUuid`, `organizationUuid`, `via`,
   `sessionId`) and `derived-from` records (`v: 1`, `sessions: [{type: "claude_code_session", id,
   via}]`, with `via` seen as `clear`, `compact`, `resume`, `fork`, `branch` and `subprocess`).
-- Resuming a session whose owner is another account fails unless `--allow-account-switch` (same
+- With `--print`, resuming a session whose owner is another account fails unless `--allow-account-switch` (same
   id; the owner records keep the original account and a `credential_org` record for the new
   organization is appended) or `--fork-session` (a new id owned by the new account) is given. The
   message warns that the other organization's admins may be able to read the history. Both keep
@@ -135,6 +135,18 @@ Verified on 2.1.356 (Linux x86-64, 2026-12-22), with `claude auth status` in an 
 - With `CLAUDE_CONFIG_DIR` in that `env`, the credentials are read from that directory, while the account that is shown comes from the
   global config that stayed where it was. A number, `true`, `null` or an object gives a directory with that name in the working
   directory.
+
+### 2.1.357
+
+Verified on 2.1.357 (Linux x86-64, 2026-12-23), with one session of a real login that was copied to an account with another one:
+
+- `--allow-account-switch` only works with `--print`, as `claude --help` says of 2.1.353 and 2.1.357.
+- An interactive `claude --resume <id>` shows the conversation and below it, in place of the input box, "This session belongs to another account", with
+  Exit Claude Code (preselected), Change login, and Copy to the new login and continue. The same with `--allow-account-switch` and with `--fork-session`.
+- After Copy and a second question, where Go Back is preselected, it goes on in a copy with **a new session id** beside the first file. The copy has the new login in
+  `session-owner`, the first id in `derived-from`, and a `credential_org` of both organizations. The first file stays under the old login.
+- The copy resumes without a question.
+- Exit adds a few lines to the transcript. So a file that nobody went on with can still differ from the one that it was copied from.
 
 ### A switch under a running session
 

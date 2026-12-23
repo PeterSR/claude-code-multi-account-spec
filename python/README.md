@@ -267,7 +267,7 @@ account = cc.select_accounts(inp, ["work"])[0]
 subprocess.run(["claude", *resume.args], cwd=resume.cwd, env=cc.apply_env(os.environ, account.launch_env))
 ```
 
-`resume` has `--allow-account-switch` when Claude Code would refuse without it. The original stays where it was. A move needs
+`resume` has `--allow-account-switch` when Claude Code would refuse without it. That works with `--print`; without it, Claude Code asks the user itself. The original stays where it was. A move needs
 accounts with a `name`. `find_session` gives the account and the id for `session`:
 `cc.format_session_ref(found.account.name, found.id)`. Look at `found.status` first: a move refuses a session that runs in one of
 the two accounts, and does not see one that runs in a third.

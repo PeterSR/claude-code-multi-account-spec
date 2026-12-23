@@ -2,7 +2,14 @@
 
 Ids such as A2 and B1 are sections of the [reference](docs/REFERENCE.md). In entries before v0.5.0 they mean the section of that time.
 
-**v0.6.0 (draft)**
+**Unreleased**
+
+Text only.
+
+- **B4, B8:** `--allow-account-switch` works only with `--print`. An interactive Claude Code asks the user itself and goes on in a copy with a new session id. The
+  reference says what a program does about it.
+
+**v0.6.0 (2026-12-23)**
 
 For a program that handles sessions: where a session is and whether it runs, whether to ask the user before it goes on, how to resume it, and on which account a
 running Claude Code or your own hook works. Each works on a machine with only `~/.claude`, with nothing to set up. No file has changed, so tools on
@@ -42,7 +49,7 @@ running Claude Code or your own hook works. Each works on a machine with only `~
 - **New, [SPEC.md, 10](SPEC.md#10-what-a-tool-must-never-do):** a tool asks before a session goes on in its own account when somebody has signed in to another
   organization there since.
 
-**v0.5.1 (draft)**
+**v0.5.1 (2026-12-23)**
 
 **Change your code if you copied the recipe "React to a limit".** In a session that was started with `CLAUDE_SECURESTORAGE_CONFIG_DIR` in
 its environment it recorded the limit for the wrong login.
@@ -57,7 +64,7 @@ its environment it recorded the limit for the wrong login.
 - **New, [SPEC.md, 2](SPEC.md#references):** which copy to take when a session is asked for by its id alone and several accounts have
   one, and that an account in front of the id is binding.
 
-**v0.5.0 (draft)**
+**v0.5.0 (2026-12-23)**
 
 The short way for a tool that has to work with one account and with several: `detect` for the accounts, `launchEnv` and `applyEnv` to
 start Claude Code, `allSessions` for the sessions. The [README](README.md) shows it.

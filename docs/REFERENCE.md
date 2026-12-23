@@ -2536,6 +2536,13 @@ To go on with it on another account, `organizationsOf` ([B8](#the-organizations-
 ([measured](BACKGROUND.md#hooks-the-status-line-and-who-a-session-belongs-to)), so this does not end with the first of them. So start with the
 `resume.args` of `moveSession`, and later with those of `organizationsOf`, which have the flag when it is needed.
 
+**That is so with `--print`. An interactive Claude Code asks the user itself**, whatever the arguments, and then goes on in a copy
+with a new session id ([measured](BACKGROUND.md#21357)). So:
+
+- A program that starts it in the user's terminal passes the same arguments. The user answers, and the id that was moved is not the one that goes on.
+- A program that types into an interactive Claude Code by itself must not take this question for the input box, and must not answer it for the user.
+  It stops, and tells the user to resume the session once by hand and to use the id of the copy from then on.
+
 **For an id alone**, the first of these that has the session:
 
 1. The account of `lastOn`, the `configDir` that the program stored when the session last ran.
@@ -2999,7 +3006,8 @@ It is repaired by hand, before `claude` is started again. Leftover `.claude.tmp.
 *Provisional*
 
 A hop moves a conversation from one account to another so that it continues there with its full context: B4 copies it, and `claude
---resume <id> --allow-account-switch` runs it on the new login with the same id.
+--print --resume <id> --allow-account-switch` runs it on the new login with the same id. Without `--print` Claude Code asks, and goes on under a new id
+([Finding a session to go on with](#finding-a-session-to-go-on-with)).
 
 Claude Code records lineage within one account itself (`derived-from`); a hop record adds the step between accounts, which Claude
 Code cannot see.
