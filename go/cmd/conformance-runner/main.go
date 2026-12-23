@@ -128,7 +128,11 @@ func main() {
 		if e.Path != "" {
 			path = e.Path
 		}
-		out["error"] = map[string]any{"code": e.Code, "path": path, "message": e.Message}
+		fail := map[string]any{"code": e.Code, "path": path, "message": e.Message}
+		if e.Target != "" {
+			fail["target"] = e.Target
+		}
+		out["error"] = fail
 	} else {
 		out["result"] = res
 	}
@@ -161,6 +165,7 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 		Resolve            bool                       `json:"resolve"`
 		Pid                any                        `json:"pid"`
 		LastOn             string                     `json:"lastOn"`
+		On                 json.RawMessage            `json:"on"`
 		Cwd                string                     `json:"cwd"`
 		Dir                string                     `json:"dir"`
 		Patch              any                        `json:"patch"`
@@ -405,7 +410,25 @@ func run(in ma.Inputs, opts ma.ResolveOptions, now time.Time, op string, raw jso
 	case "pool_members":
 		return ma.PoolMembers(in, a.Pool)
 	case "find_session":
-		return ma.FindSession(in, a.ID, ma.FindSessionOptions{LastOn: a.LastOn, NoLogins: list.NoLogins})
+		find := ma.FindSessionOptions{LastOn: a.LastOn, NoLogins: list.NoLogins}
+		if len(a.On) > 0 && a.On[0] == '"' {
+			if err := json.Unmarshal(a.On, &find.On); err != nil {
+				return nil, err
+			}
+		} else if len(a.On) > 0 {
+			var which struct{ Detect, At string }
+			if err := json.Unmarshal(a.On, &which); err != nil {
+				return nil, err
+			}
+			acc, err := detected(in, which.Detect, which.At)
+			if err != nil {
+				return nil, err
+			}
+			find.OnAccount = acc
+		}
+		return ma.FindSession(in, a.ID, find)
+	case "account_of_hook":
+		return ma.AccountOfHook(in, a.Payload, list)
 	case "account_of_process":
 		return ma.AccountOfProcess(in, pidOf(a.Pid), list)
 	case "session_of_pid":

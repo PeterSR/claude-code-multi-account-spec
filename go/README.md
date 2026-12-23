@@ -42,8 +42,8 @@ for _, other := range claude.Unavailable {
 }
 ```
 
-Show `Label` to people. `Unavailable` has the others: `unreadable`, such as one on a drive that is not mounted, `gone`, a link that
-is left of a deleted account, or `conflict`.
+Show `Label` to people. `Unavailable` has the others: `unreadable`, such as one on a drive that is not mounted, `gone`, mostly a link that
+is left of a deleted account, or `conflict`. Pass over one that is `gone`.
 `Complete` is false when something may be missing. Show both, or the user looks for sessions that you left out.
 
 ### Start Claude Code
@@ -63,7 +63,7 @@ return cmd.Run()
 ```
 
 Show `launch.Warnings` to the user. One can say, for example, that an account could not be read and may
-have claimed this directory.
+have claimed this directory. Leave out those whose `State` is `gone`.
 
 As the account that the user chose:
 
@@ -121,8 +121,9 @@ directory without a name. Show `ConfigDir` then.
 | List sessions | `AllSessions`, `SessionsForAll` |
 | Find a session by its id, and go on with it | `FindSession` |
 | See every copy of a session, with who had it | `LocateSession` |
-| Know whether another organization would get to read it | `OrganizationsFor` |
+| Know whether to ask before an account goes on with it, and how to resume it | `OrganizationsFor` |
 | Know which account a running Claude Code works on | `AccountOfProcess` |
+| Know which account called your hook or status line | `AccountOfHook` |
 | See how much is used | `UsageFor` |
 | Remember a limit, and pick another account | `MarkLimitedFor`, `NextFrom` |
 | Go on with a session on another account | `PlanMove`, `MoveSession` |
@@ -165,14 +166,21 @@ limit, so do not add them up.
 
 <!-- example: status-line -->
 ```go
-claude, err := multiaccount.Detect(in, multiaccount.DetectOptions{NoLogins: true})
+var payload any
+if err := json.NewDecoder(os.Stdin).Decode(&payload); err != nil {
+	return err
+}
+hook, err := multiaccount.AccountOfHook(in, payload, multiaccount.DetectOptions{NoLogins: true})
 if err != nil {
 	return err
 }
-if claude.Current != nil {
-	fmt.Println(claude.Current.Label)
+if hook.Account != nil {
+	fmt.Println(hook.Account.Label)
 }
 ```
+
+`Account` is nil when it cannot be told, and `Reason` says why. Do not use `Current` of `Detect` there: Claude Code can take the
+variable for the account out of the environment of a hook.
 
 `NoLogins` skips the files that say who is signed in. Use it for whatever runs often. `Login` and `OverriddenBy` are nil then.
 
@@ -202,8 +210,8 @@ if err != nil {
 fmt.Println(account.Label, account.State, account.ConfigDir) // start it with account.LaunchEnv
 ```
 
-`State` is `ok`, `gone` or `unreadable`. `gone` is normal for `default` and for an account that has not been used yet. Else the directory was
-deleted, so pass over it. `unreadable` means that nobody can tell now, for example because a drive is not mounted: stop, and keep what
+`State` is `ok`, `gone` or `unreadable`. `gone` means that nothing is there now, which is normal for `default` and for an account that has not been
+used yet. Pass over it, and keep what you stored. `unreadable` means that nobody can tell now, for example because a drive is not mounted: stop, and keep what
 you stored.
 
 ### Go on with a session
@@ -226,37 +234,37 @@ if found.Status == multiaccount.SessionLive || found.Status == multiaccount.Sess
 	fmt.Println("it is running already, or may be: ask the user first")
 	return nil
 }
-dir := found.Session.Cwd // Claude Code finds the session only from there
-if dir == nil {
+orgs, err := multiaccount.OrganizationsFor(in, found.Session, found.Account)
+if err != nil {
+	return err
+}
+if orgs.Ask {
+	fmt.Println("another organization is signed in there now: ask the user first", orgs.From, orgs.To)
+	return nil
+}
+if orgs.Resume.Cwd == nil {
 	fmt.Println("nobody knows in which directory it ran")
 	return nil
 }
-if info, err := os.Stat(*dir); err != nil || !info.IsDir() {
-	fmt.Println("its directory is not there any more:", *dir)
-	return nil
-}
-cmd := exec.Command("claude", "--resume", id)
-cmd.Dir = *dir
+cmd := exec.Command("claude", orgs.Resume.Args...)
+cmd.Dir = *orgs.Resume.Cwd // Claude Code finds the session only from there
 cmd.Env = multiaccount.ApplyEnv(in.Platform, os.Environ(), found.Account.LaunchEnv)
 cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 return cmd.Run()
 ```
 
-`found.Status` is about every account that has the session. That of `found.Session` is about this one only, and a session that was started
-before `~/.claude` was switched can run in another one.
+- When the user has agreed, go on with the same `orgs.Resume`.
+- `found.Status` is about every account that has the session. That of `found.Session` is about this one only, and a session that was started
+  before `~/.claude` was switched can run in another one.
+- When the user chose the account, give it as `On` or `OnAccount`. Then no other one is taken.
+- The error `CONFIG_DIR_REDIRECTED` means that the settings of an account keep its sessions in another directory. `Target` of the error says where, and
+  the reference has [the way on](../docs/REFERENCE.md#accounts-that-send-their-sessions-elsewhere).
+- To go on with it on another account, [move it there](#go-on-with-a-session-on-another-account).
 
-An account whose settings send its sessions elsewhere is never the answer
-([Accounts that send their sessions elsewhere](../docs/REFERENCE.md#accounts-that-send-their-sessions-elsewhere)).
-
-To go on with it on another account, ask the user first unless `OrganizationsFor(in, found.Session, account)` has `Crosses` false: the
-admins of the other organization can read it then. `From` and `To` have the names to ask with. Then
-[move it there](#go-on-with-a-session-on-another-account), since that account does not have it yet. That needs an account with a `Name`. For
-one without, there is no move. Until the first message there, Claude Code refuses to resume it without `--allow-account-switch`. `Resume.Args` of
-the move has that.
-
-`AccountOfProcess(in, pid, multiaccount.DetectOptions{})` says on which account a running Claude Code works. It is nil when that cannot be
-told. On macOS and Windows it can be wrong after a link was changed, and while `~/.claude` is a link it answers only for sessions on the account
-that the link leads to now ([What is not seen](../docs/REFERENCE.md#what-is-not-seen)).
+`AccountOfProcess(in, pid, multiaccount.DetectOptions{})` says on which account a running Claude Code works. When `Account` is nil, `Reason` says
+why. For `ReasonSwitched`, `RecordedIn` is the account that it began on. On macOS and Windows it can be wrong after a link was changed, and
+while `~/.claude` is a link it answers only for sessions on the account that the link leads to now
+([What is not seen](../docs/REFERENCE.md#what-is-not-seen)).
 
 ### Put files of your own in every account
 
@@ -302,20 +310,19 @@ limits := multiaccount.LimitFromStatusLine(payload, time.Now())
 if len(limits) == 0 {
 	return nil // the usual case, and nothing was read
 }
-claude, err := multiaccount.Detect(in, multiaccount.DetectOptions{})
+hook, err := multiaccount.AccountOfHook(in, payload, multiaccount.DetectOptions{})
 if err != nil {
 	return err
 }
-_, elsewhere := in.Env["CLAUDE_SECURESTORAGE_CONFIG_DIR"]
-if claude.Current == nil || elsewhere || len(claude.Current.OverriddenBy) > 0 {
-	return nil // an API key or the login of another directory was used, so it is not the limit of this login
+if hook.Account == nil || hook.Account.OverriddenBy == nil || len(hook.Account.OverriddenBy) > 0 {
+	return nil // nobody knows whose limit it is, or it is that of a key or of another login
 }
 for _, limit := range limits {
 	limit.UpdatedBy = "my-tool"
-	if _, err := multiaccount.MarkLimitedFor(in, claude.Current, limit); err != nil {
+	if _, err := multiaccount.MarkLimitedFor(in, hook.Account, limit); err != nil {
 		return err
 	}
-	fmt.Println(claude.Current.Label, "is limited until", limit.Until.Year())
+	fmt.Println(hook.Account.Label, "is limited until", limit.Until.Year())
 }
 ```
 
@@ -354,7 +361,7 @@ if err != nil {
 	return err
 }
 if plan.CrossesOrg != multiaccount.TriFalse {
-	return errors.New("ask the user: the admins of the other organization can read it")
+	return fmt.Errorf("ask the user: the admins of %v can read it then (%s)", plan.To, plan.Reason)
 }
 moved, err := multiaccount.MoveSession(in, session, "work", multiaccount.MoveOptions{})
 if err != nil {
@@ -373,7 +380,8 @@ cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 return cmd.Run()
 ```
 
-The original stays where it was.
+`Resume` has `--allow-account-switch` when Claude Code would refuse without it. The original stays where it was. A move needs accounts with a `Name`.
+`FindSession` gives the account and the id for `session`: `multiaccount.FormatSessionRef(found.Account.Name, found.ID)`.
 
 ## Only in Go
 
@@ -381,6 +389,7 @@ The original stays where it was.
 - **Two functions instead of one.** `Usage(in, "work")` takes a name, and `UsageFor(in, account)` an account from `Detect`. Prefer the
   second. It also works for an account without a name.
 - **Tests.** `Inputs` is a plain struct. Take that of `FromProcess` and replace `Home`, `Cwd` and `Env`, and your test does not see
-  the accounts of the person who runs it.
+  the accounts of the person who runs it. For `AccountOfProcess`, start a child process such as `sleep 60` with a `HOME` and a
+  `CLAUDE_CONFIG_DIR` of its own. On Linux that is enough.
 
 [MIT](LICENSE)

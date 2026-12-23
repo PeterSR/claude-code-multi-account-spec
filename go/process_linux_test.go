@@ -44,8 +44,33 @@ func TestAccountOfProcessInChroot(t *testing.T) {
 		if !ready {
 			t.Skip("a program does not run in ", root)
 		}
-		if err != nil || (got != nil) != want {
-			t.Errorf("with the root %s: %v, %v", root, got, err)
+		if err != nil || (got.Account != nil) != want || !want && got.Reason != ReasonNoRecord {
+			t.Errorf("with the root %s: %+v, %v", root, got, err)
+		}
+	}
+}
+
+// A process can have a variable twice, and nobody knows which one it goes by.
+func TestAccountOfProcessWithAVariableTwice(t *testing.T) {
+	in := machine(t, ".claude.json", "{}", ".claude-work/.claude.json", "{}")
+	in.Processes = OSProcessTable{}
+	work := "CLAUDE_CONFIG_DIR=" + filepath.Join(in.Home, ".claude-work")
+	for second, want := range map[string]string{work: "", "CLAUDE_CONFIG_DIR=" + in.Home: ReasonNoRecord} {
+		p, err := os.StartProcess("/bin/sleep", []string{"sleep", "60"}, &os.ProcAttr{Env: []string{"HOME=" + in.Home, work, second}}) // exec.Command would drop one
+		if err != nil {
+			t.Fatal(err)
+		}
+		for wait := 0; wait < 200; wait++ {
+			if b, _ := os.ReadFile("/proc/" + fmtInt(p.Pid) + "/environ"); len(b) > 0 {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		got, err := AccountOfProcess(in, p.Pid, DetectOptions{})
+		_ = p.Kill()
+		_, _ = p.Wait()
+		if err != nil || got.Reason != want || (got.Account != nil) != (want == "") {
+			t.Errorf("with %s: %+v, %v", second, got, err)
 		}
 	}
 }

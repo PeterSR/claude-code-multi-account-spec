@@ -364,7 +364,9 @@ func (w *world) locateUnread(id string, search []searched, noScan, links bool) (
 			}
 			seen.add(w, folder)
 			path := w.p.join(folder, id+".jsonl")
-			if fi, err := w.fs.Lstat(path); err == nil && fi.Type == TypeFile {
+			if fi, err := w.fs.Lstat(path); err != nil { // it was there a moment ago
+				unread = append(unread, folder)
+			} else if fi.Type == TypeFile {
 				hits = append(hits, hit{slug, path, fi})
 			}
 		}

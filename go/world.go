@@ -15,15 +15,19 @@ import (
 
 // Account states of a discovered entry.
 const (
-	StateOK         = "ok"
-	StateDangling   = "dangling"
+	StateOK = "ok"
+	// StateUnreadable is a directory that cannot be looked into, or that may be on a drive that is not mounted.
 	StateUnreadable = "unreadable"
-	// StateGone is a directory that is not there, while the one that would hold it can be listed. Only [AccountAt],
-	// [AccountOfFile] and Unavailable of [Detect] give it, and they never give StateDangling.
+	// StateGone is a directory that is not there now, while the one that would hold it can be listed. Pass over it for a start or
+	// a search, and keep what was recorded about it.
 	StateGone = "gone"
 	// StateConflict is a name that means two different directories (macOS, A2).
 	StateConflict = "conflict"
 )
+
+// stateDangling is a link, or an alias file, that leads nowhere. The rules are about that, and what is reported is gone or
+// unreadable (see shownState).
+const stateDangling = "dangling"
 
 // DefaultName is the account that lives at $HOME/.claude.
 const DefaultName = "default"

@@ -74,7 +74,7 @@ func TestReadmeExamples(t *testing.T) {
 				for name, value := range want.Env[machine] {
 					cmd.Env = append(cmd.Env, name+"="+fill(value))
 				}
-				cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(want.Stdin), &stdout, &stderr
+				cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(fill(string(want.Stdin))), &stdout, &stderr
 				err := cmd.Run()
 				if code, ok := expected.(string); ok {
 					if err == nil || !strings.HasPrefix(stderr.String(), code+":") {
