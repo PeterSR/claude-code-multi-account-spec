@@ -59,6 +59,7 @@
   },
   "expect": {
     "result": {
+      "id": "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b",
       "account": {
         "name": "default",
         "home": null,
@@ -102,7 +103,10 @@
       "status": "none",
       "others": [],
       "unread": [
-        "/home/p/.claude-work/settings.json"
+        {
+          "path": "/home/p/.claude-work/settings.json",
+          "code": "CONFIG_DIR_REDIRECTED"
+        }
       ]
     }
   }

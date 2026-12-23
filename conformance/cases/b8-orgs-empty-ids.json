@@ -41,9 +41,12 @@
   },
   "expect": {
     "result": {
+      "ask": true,
       "crosses": "unknown",
-      "from": null,
-      "to": null
+      "reason": "account_unknown",
+      "from": [],
+      "to": null,
+      "resume": null
     }
   }
 }

@@ -46,6 +46,12 @@
           "sess-1",
           "--allow-account-switch"
         ]
+      },
+      "reason": "session_unknown",
+      "from": [],
+      "to": {
+        "uuid": "org-b",
+        "name": null
       }
     }
   }

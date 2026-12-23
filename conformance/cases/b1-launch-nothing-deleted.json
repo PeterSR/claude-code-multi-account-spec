@@ -1,0 +1,60 @@
+{
+  "id": "b1-launch-nothing-deleted",
+  "description": "the warning says that it is gone, so that a program can pass over it",
+  "spec": [
+    "B1 launchEnv"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p/proj",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude": {
+      "type": "dir"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude-work": {
+      "type": "symlink",
+      "target": "/data/work"
+    },
+    "/data": {
+      "type": "dir"
+    },
+    "/home/p/proj": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "launch_env",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "set": {},
+      "unset": [
+        "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+      ],
+      "account": "default",
+      "source": "default",
+      "candidates": [
+        "default"
+      ],
+      "warnings": [
+        {
+          "code": "ACCOUNT_UNAVAILABLE",
+          "state": "gone"
+        }
+      ],
+      "overriddenBy": []
+    }
+  }
+}

@@ -41,12 +41,15 @@
   },
   "expect": {
     "result": {
+      "ask": true,
       "crosses": "unknown",
-      "from": null,
+      "reason": "session_unknown",
+      "from": [],
       "to": {
         "uuid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
         "name": "Two"
-      }
+      },
+      "resume": null
     }
   }
 }

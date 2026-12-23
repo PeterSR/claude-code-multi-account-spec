@@ -44,7 +44,7 @@
         {
           "name": "work",
           "configDir": "C:\\Users\\p\\.claude-work",
-          "state": "dangling",
+          "state": "unreadable",
           "hasSpecFile": false,
           "hasGlobalConfig": false,
           "aliasOf": null,

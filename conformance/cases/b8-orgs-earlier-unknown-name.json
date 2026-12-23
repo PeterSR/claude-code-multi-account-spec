@@ -41,15 +41,28 @@
   },
   "expect": {
     "result": {
+      "ask": true,
       "crosses": true,
-      "from": {
-        "uuid": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-        "name": null
-      },
+      "reason": null,
+      "from": [
+        {
+          "uuid": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          "name": null
+        },
+        {
+          "uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "name": "One"
+        },
+        {
+          "uuid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+          "name": "Two"
+        }
+      ],
       "to": {
         "uuid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
         "name": "Two"
-      }
+      },
+      "resume": null
     }
   }
 }

@@ -108,7 +108,7 @@
           ],
           "login": null,
           "expectedLogin": null,
-          "state": "dangling"
+          "state": "unreadable"
         },
         {
           "id": null,

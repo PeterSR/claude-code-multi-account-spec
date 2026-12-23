@@ -45,7 +45,15 @@
           "sess-1",
           "--allow-account-switch"
         ]
-      }
+      },
+      "reason": "account_unknown",
+      "from": [
+        {
+          "uuid": "org-a",
+          "name": null
+        }
+      ],
+      "to": null
     }
   }
 }

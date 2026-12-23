@@ -74,6 +74,12 @@
           "sess-1",
           "--allow-account-switch"
         ]
+      },
+      "reason": "session_unknown",
+      "from": [],
+      "to": {
+        "uuid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        "name": null
       }
     }
   }

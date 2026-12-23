@@ -31,7 +31,7 @@
           "name": "default",
           "home": null,
           "configDir": "/home/p/.claude",
-          "state": "dangling",
+          "state": "unreadable",
           "hasSpecFile": false,
           "hasGlobalConfig": false,
           "aliasOf": null,

@@ -1,0 +1,49 @@
+{
+  "id": "a2-homes-state-default-drive",
+  "description": "and not when it is a link to a drive that is away",
+  "spec": [
+    "A2 Homes"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"11111111-1111-4111-8111-111111111111\", \"organizationUuid\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}}"
+    },
+    "/home/p/.claude": {
+      "type": "symlink",
+      "target": "/mnt/usb/claude"
+    }
+  },
+  "op": {
+    "name": "homes",
+    "args": {}
+  },
+  "expect": {
+    "result": {
+      "homes": [
+        {
+          "id": null,
+          "kind": "default",
+          "name": "default",
+          "configDir": "/home/p/.claude",
+          "aliases": [
+            "default"
+          ],
+          "login": null,
+          "expectedLogin": null,
+          "state": "unreadable"
+        }
+      ]
+    }
+  }
+}
