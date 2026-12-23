@@ -1,0 +1,34 @@
+{
+  "id": "b3-process-nothing-used",
+  "description": "where Claude Code has not been used",
+  "spec": [
+    "B3 accountOfProcess"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "processes": {
+    "7": {
+      "procStart": "T1",
+      "pidDomain": "host-1"
+    }
+  },
+  "op": {
+    "name": "account_of_process",
+    "args": {
+      "pid": 7
+    }
+  },
+  "expect": {
+    "result": null
+  }
+}

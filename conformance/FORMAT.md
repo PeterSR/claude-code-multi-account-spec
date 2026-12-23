@@ -1,6 +1,6 @@
 # Conformance format
 
-[SPEC.md](../SPEC.md) and [docs/REFERENCE.md](../docs/REFERENCE.md) (draft v0.5.1) are the authority. SPEC.md is the contract between tools,
+[SPEC.md](../SPEC.md) and [docs/REFERENCE.md](../docs/REFERENCE.md) (draft v0.6.0) are the authority. SPEC.md is the contract between tools,
 and where the two disagree it is right. Section ids such as A2 and B1 are those of the reference. This file fixes the harness details they
 leave to the suite (case syntax, fake filesystem, runner protocol, exact result shapes) so that
 three libraries (Go, TypeScript, Python) can be held to byte-identical behaviour. Anything still
@@ -108,9 +108,10 @@ null = use `spec/reserved.json`; else a list of names that replaces it for this 
   `credential_locations` when `env.USER` is unset, default none).
 - `now`: RFC 3339 UTC, whole seconds. The fixed clock. The clock never advances.
 - `processes`: process table, pid (decimal string) to `{"pidDomain": "<string>", "procStart": "<string>"?,
-  "procStartFt": "<string>"?, "lookupError": true?}`. A pid absent from the table does not exist
+  "procStartFt": "<string>"?, "lookupError": true?, "env": {..}?}`. A pid absent from the table does not exist
   (a definite "no such process"); an entry with `lookupError: true` models a lookup that failed (error
-  or timeout) and has no start markers. `callerPidDomain` is the
+  or timeout) and has no start markers. `env` is the environment that the process was started with; without it that cannot be
+  read. `callerPidDomain` is the
   caller's own domain.
 - `op.args`: per-op, section 5.
 
@@ -542,7 +543,7 @@ Error `path` for `INVALID_NAME` and `RESERVED_NAME` is null.
 Account: {"name": str|null, "label": str, "home": str|null, "kind": "managed"|"plain"|"default"|"custom", "aliases": [str...],
           "configDir": str, "projectsDir": str, "globalConfig": str, "login": null|{"accountUuid", "organizationUuid"},
           "launchEnv": {"set": {..}, "unset": [..]}, "overriddenBy": [str...]|null, "key": str}
-Unavailable: {"name", "label", "home", "kind", "configDir", "state": "dangling"|"unreadable"|"conflict", "key"}
+Unavailable: {"name", "label", "home", "kind", "configDir", "state": "gone"|"unreadable"|"conflict", "key"}
 ```
 
 `label` is `name`, or without one `normalize(configDir)` with `home` at its start written as `~` (compared with `fold` when
@@ -558,7 +559,10 @@ found the error is `CLAUDE_NOT_FOUND` (path = `join(home, ".claude")`). With one
 of them, in the order above). Then `~/.claude` in `unavailable` and a directory of `CLAUDE_CONFIG_DIR` in `unavailable` count as found
 only when `lstat` of the path succeeds.
 
-**`account_at`** args `{dir, logins?}` (default true). REFERENCE.md A2. The result is an `Account` as above with one more field, `"state": "ok"|"unreadable"|"missing"`, that of `configDir`.
+**`account_at`** args `{dir, logins?}` (default true). REFERENCE.md A2. The result is an `Account` as above with one more field, `"state": "ok"|"gone"|"unreadable"`, that of `configDir`.
+For `p = configDir`, and `k = config_dir_key(p)`: `ok` when `stat(p)` gives a directory that can be looked into, `gone` when it gives
+anything else that is no directory, `gone` when it fails with ENOENT or ENOTDIR while `readdir` of the parent of `k` succeeds and
+`lstat(k)` fails with ENOENT, and else `unreadable`. In `unavailable` of `detect` an entry whose link leads nowhere has the state of the same rule.
 `INVALID_ENTRY` (path null) when `dir` is not absolute.
 
 **`account_of_file`** args `{path, logins?, detected?}` (`logins` default true, `detected` default false). REFERENCE.md A2. Result `{"account": Account|null}`, with
@@ -993,6 +997,17 @@ passed over. Then its entries, those that are dirs by `lstat` first, then the ot
 of the entries already read (not those of `projects`). In each of these
 dirs, `lstat` of every `<id>.jsonl` with a valid id: a regular file is an entry, a failure other than ENOENT goes into `unread`.
 
+**`find_session`** args `{id, lastOn?, logins?}` (`logins` default true). REFERENCE.md B4. Result null, or `{"account": Account, "session": Entry,
+"others": [{"account", "session"}...], "unread": [str...]}`, with `Account` as in `detect` and `Entry` as `locate_session` with `scan` false
+gives it. `INVALID_ENTRY` (path null) when `lastOn` is not absolute. `unread` has, sorted bytewise and once each: the paths of the
+warnings `LISTING_FAILED` and `CONFIG_DIR_MISSING` of `detect` (the latter not when the state of that directory is `gone`), `configDir` of the entries of
+`unavailable` that are not `gone`, `<configDir>/projects` when `readdir` of it fails with anything but ENOENT and ENOTDIR, and
+`<configDir>/projects/<slug>` when `lstat` of `<slug>/<id>.jsonl` in it does. A link in place of one of the last two that leads nowhere
+is in it unless the rule for `state` of `account_at` says `gone`. `REFERENCE_AMBIGUOUS` and `SESSION_NOT_FOUND` have path null.
+
+**`account_of_process`** args `{pid, logins?}` (default true). REFERENCE.md B3. Result null or `{"account": Account, "sessionId": str|null}`.
+The environment of the process is `processes[pid].env`.
+
 **`plan_move`** args `{ref, to}`. Read only (no `fs` dump). `ref` is a string `<account>:<session-id>`. Checks in order:
 `INVALID_SESSION_REF` (as `parse_session_ref`); the account gate for the ref's account, then for `to`; `SAME_ACCOUNT`
 (as `handover_session`, step 3); `IO_ERROR` and `DESTINATION_BLOCKED` of its steps 3a and 3b; `SESSION_NOT_FOUND` when `locate_session` has no entry for the id whose `account` is the
@@ -1015,12 +1030,22 @@ representative of the ref's account (the ref may name any member of an alias gro
   `IO_ERROR`. `prefix` means a fast-forward would replace the copy, liveness aside.
 - `loginsDiffer`: `"unknown"` when the source `owner` is not a known login (`login` above) or `login(to)` is null; else
   `true` when either id differs and `false` when both are equal.
-- `crossesOrg`: `orgs` is the source entry's `orgsSeen` plus its `owner.organizationUuid` when that is a string. `"unknown"` when
-  `identity(to).organizationUuid` is null or `orgs` is empty; else `true` when any of `orgs` differs from it; else `"unknown"` when
-  `overriddenBy` of `to`, as the account object of `detect` has it, is not empty, or `settings.json` in the config home of `to` is there
-  (`stat` fails other than with ENOENT or ENOTDIR, or succeeds) and cannot be read, or when `CONFIG_DIR_REDIRECTED` applies to `to`; else `false`.
+- `crossesOrg`: `crosses` of `organizations_of` below for the source entry and `to`.
 - `resume`: `{"cwd": <entry cwd or null>, "args": ["--resume", <id>]}` with `"--allow-account-switch"` appended unless
   `loginsDiffer` is `false`.
+
+**`organizations_of`** args `{ref, to}`, or `{ref, detect}` or `{ref, at}` for an account object (section 5, as for the ops that take
+`name`). REFERENCE.md B8. The runner calls `find_session` with `id` = `ref` and without logins, and gives its `session` to the library
+with the account. Result `{"crosses": true|false|"unknown", "from": Org|null, "to": Org|null}`, `Org`: `{"uuid": str, "name": str|null}`.
+With `seen` = `owner.organizationUuid` when there is an `owner` (null counts as an entry that is not known), then `orgsSeen`; `known` =
+those of `seen` that match `^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`; `t` = `identity(account).organizationUuid` when it matches; and `replaced`
+when `overriddenBy` of the account, as the account object of `detect` has it, is not empty, or `settings.json` in its `configDir` is
+there (`stat` fails other than with ENOENT or ENOTDIR, or succeeds) and cannot be read, or `CONFIG_DIR_REDIRECTED` applies to it:
+`crosses` is `"unknown"` when `t` is null or `known` is empty; else `true` when any of `known` differs from `t`; else `"unknown"` when
+`replaced` or `known` is shorter than `seen`; else `false`. `from` is the first of `known` that differs from `t` when `crosses` is `true`,
+else the first of `known`. `to` is `t`, and null when `replaced`. `name` is the first `organizationName` that is not blank among the
+identities with that `organizationUuid`, of the account, then `current`, `default` and `accounts` of `detect`. The transcript is read
+again: `IO_ERROR` (path = the transcript) when that fails.
 
 **`move_session`** args `{ref, to, force?}`. Write op. The checks of `plan_move` in the same order, then (a clock is needed: the time is
 read here) `handover_session(id, <ref account>, to, {fastForward: true, force})` with all its errors (`SESSION_LIVE`,

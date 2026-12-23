@@ -108,7 +108,7 @@
         "label": "~/projects/-foo/.claude-old",
         "projectsDir": "/home/p/projects/-foo/.claude-old/projects",
         "overriddenBy": [],
-        "state": "missing"
+        "state": "unreadable"
       }
     }
   }

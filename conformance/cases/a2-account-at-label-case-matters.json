@@ -49,7 +49,7 @@
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },
-      "state": "missing",
+      "state": "unreadable",
       "label": "/home/P/cc",
       "projectsDir": "/home/P/cc/projects",
       "overriddenBy": []

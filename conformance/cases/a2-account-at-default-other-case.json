@@ -44,7 +44,7 @@
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },
-      "state": "missing",
+      "state": "gone",
       "label": "default",
       "projectsDir": "/Users/p/.claude/projects",
       "overriddenBy": []

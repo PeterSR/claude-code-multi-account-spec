@@ -49,7 +49,7 @@
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },
-      "state": "missing",
+      "state": "gone",
       "label": "~/.claude-gone",
       "projectsDir": "/home/p/.claude-gone/projects",
       "overriddenBy": []

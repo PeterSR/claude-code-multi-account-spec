@@ -130,7 +130,7 @@
           "kind": "plain",
           "configDir": "/home/p/.claude-current",
           "key": "/home/p/.claude",
-          "state": "dangling",
+          "state": "gone",
           "label": "current"
         }
       ],

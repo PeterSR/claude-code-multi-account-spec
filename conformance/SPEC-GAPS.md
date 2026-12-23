@@ -1,6 +1,6 @@
 # Open spec gaps
 
-Gaps from earlier suites are resolved and folded into [SPEC.md](../SPEC.md) and [docs/REFERENCE.md](../docs/REFERENCE.md) (draft v0.5.1).
+Gaps from earlier suites are resolved and folded into [SPEC.md](../SPEC.md) and [docs/REFERENCE.md](../docs/REFERENCE.md) (draft v0.6.0).
 Section ids are those of the reference. What is left:
 
 ## Owner calls
@@ -73,6 +73,13 @@ Section ids are those of the reference. What is left:
     `"1"` are not).
 21. `moveSession` needs a clock and reads it before copying, so a missing clock leaves nothing behind.
 
+## Added in v0.6.0
+
+- What the library reads of the environment of a real process (`/proc/<pid>/environ`, the namespaces) is not expressible in a case, and neither is a
+  number that another process gets during the call. Each library needs its own tests.
+- A switch of `~/.claude` under a running session was measured on Linux with made-up logins only ([BACKGROUND.md](../docs/BACKGROUND.md#a-switch-under-a-running-session)).
+- `state` through a drive letter that is not there, or a mapped network drive, has only run in cases, not on Windows.
+
 ## Added in v0.5.0
 
 - Not run on Windows or macOS yet: `configDirKey` through a junction (`go/osfs_windows_test.go`), and the stored spelling of a path on
@@ -126,7 +133,6 @@ The interface and the rules of 0.5 are fixed. These were seen and left.
 From the first dashboard that uses the TypeScript library:
 
 - The session record of one process: `sessionOfPid` gives only the id, and `liveSessions` reads every record and checks every process.
-- The account that a running process is on. Now a caller reads `CLAUDE_CONFIG_DIR` of the process itself.
 - `locateSession` in a poll: it took 90 to 160 ms with `scan: false`. A way to stop at the first hit, or to leave out the status.
 - `locateSession` gives no account object, so a caller looks for `configDir` in what `detect` gave to start the session.
 - `accountAt` that takes an earlier result of `detect`, as `accountOfFile` does.

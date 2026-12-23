@@ -98,7 +98,7 @@
           "kind": "plain",
           "configDir": "/home/p/.claude-work",
           "key": "/home/p/.claude-work",
-          "state": "dangling",
+          "state": "unreadable",
           "label": "work"
         }
       ],

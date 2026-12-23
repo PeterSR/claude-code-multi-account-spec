@@ -1,6 +1,6 @@
 # Claude Code multi account spec: the contract
 
-Draft v0.5.1.
+Draft v0.6.0.
 
 Claude Code keeps a login, its sessions and its settings in one directory, `~/.claude`. The environment variable
 `CLAUDE_CONFIG_DIR` points it at another one, so a person with two logins has two directories. Claude Code does not name them,
@@ -220,7 +220,8 @@ alone.
 The account in front is binding: when it does not have the session, that is an error. For an id alone, several accounts can have a
 copy. Unless the user chooses, a tool SHOULD take:
 
-1. The account that the session last ran on, when the tool knows it. When that cannot be read, stop and say so.
+1. The account that the session last ran on, when the tool knows it. When that cannot be read, stop and say so. When it was deleted,
+   go on with 2.
 2. Else the account with the newest copy.
 3. When several copies are equally new, of their accounts the one of the tool itself, then `default`, then any.
 
@@ -241,6 +242,9 @@ at the first start.
 The home directory, `homes` or `aliases` can be there and not be listable. A link on the way to it can lead nowhere, as with a
 drive that is not mounted. A list is then not complete, and says so. A tool that does not find an account says that it could not
 look, and not that the account does not exist. A reference by login is an error, since it could fit an account that was not seen.
+
+A stored directory that is not there was deleted only when the directory that held it can be listed. When it is a link, that is the one
+that held its target. Otherwise it may be on a drive that is not mounted, and a tool stops and does not take another account in its place.
 
 ## 3. Starting Claude Code as an account
 

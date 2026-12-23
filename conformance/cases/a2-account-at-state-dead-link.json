@@ -53,7 +53,7 @@
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },
-      "state": "missing",
+      "state": "unreadable",
       "label": "/srv/l",
       "projectsDir": "/mnt/gone/projects",
       "overriddenBy": []

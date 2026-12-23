@@ -71,7 +71,7 @@
           "kind": "default",
           "configDir": "/home/p/.claude",
           "key": "/home/p/.claude",
-          "state": "dangling",
+          "state": "unreadable",
           "label": "default"
         },
         {
@@ -80,7 +80,7 @@
           "kind": "plain",
           "configDir": "/home/p/.claude-current",
           "key": "/home/p/.claude-current",
-          "state": "dangling",
+          "state": "unreadable",
           "label": "current"
         }
       ],

@@ -47,6 +47,11 @@
       "one": "ACCOUNT_NOT_FOUND",
       "two": ["claude on {home}/.claude-work"]
     },
+    "resume": {
+      "none": ["no account has it"],
+      "one": ["default 0", "claude --resume 4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10 on default"],
+      "two": ["default 0", "claude --resume 4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10 on default"]
+    },
     "sessions": {
       "none": [],
       "one": ["default 4f1c2b9e-0d7a-4c55-9a51-6c2f6f0f3b10 1"],

@@ -55,7 +55,7 @@
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },
-      "state": "missing",
+      "state": "unreadable",
       "label": "work",
       "projectsDir": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa/projects",
       "overriddenBy": []

@@ -102,7 +102,7 @@
           "kind": "plain",
           "configDir": "/home/p/.claude-work",
           "key": "/srv/f/x",
-          "state": "dangling",
+          "state": "unreadable",
           "label": "work"
         }
       ],

@@ -1,4 +1,4 @@
-# Reference of the libraries (draft v0.5.1)
+# Reference of the libraries (draft v0.6.0)
 
 This is the exact behaviour of the Go, TypeScript and Python libraries: the operations, their options, results, errors and
 warnings, and what they do in rare cases.
@@ -32,11 +32,11 @@ does not repeat all of it. Where the two disagree, SPEC.md is right.
 
 | You want to know or do | Operations |
 |---|---|
-| Which accounts are here, and which one am I on | [`detect`](#detect), [`list`](#list), [`homes`](#homes), [`selectAccounts`](#accounts-to-look-in), [`accountAt`](#the-account-of-a-directory), [`accountOfFile`](#the-account-of-a-file), [`resolveReference`](#references) |
+| Which accounts are here, and which one am I on | [`detect`](#detect), [`list`](#list), [`homes`](#homes), [`selectAccounts`](#accounts-to-look-in), [`accountAt`](#the-account-of-a-directory), [`accountOfFile`](#the-account-of-a-file), [`accountOfProcess`](#the-account-of-a-process), [`resolveReference`](#references) |
 | Which account applies, and how to start it | [`resolve`](#a4-addressing), [`launchEnv`](#how-to-start-claude-code), [`applyEnv`](#applying-a-change), [`env`](#the-change-for-an-account), [`credentialLocations`](#credential-locations) |
 | Who is signed in, and what is used | [`login`](#login), [`identity`](#identity), [`usage`](#usage), [`publishUsage`](#publishing-a-report), [`credentials`](#credentials), [`confirmLogin`](#a3-the-accounts-spec-file) |
 | Limits and pools | [`available`](#operations), [`availableAt`](#operations), [`limits`](#operations), [`markLimited`](#operations), [`clearLimited`](#operations), [`limitFromUsage`](#where-entries-come-from), [`limitFromStatusLine`](#where-entries-come-from), [`pick`](#b6-pools-and-ordered-candidates), [`next`](#b6-pools-and-ordered-candidates), [`poolMembers`](#b6-pools-and-ordered-candidates), [`pickFrom`](#b6-pools-and-ordered-candidates), [`nextFrom`](#b6-pools-and-ordered-candidates) |
-| Sessions | [`sessionsFor`](#sessions-of-a-project), [`sessionsForAll`](#listing-sessions), [`allSessions`](#listing-sessions), [`locateSession`](#locating-a-session), [`liveSessions`](#b3-live-sessions), [`sessionOfPid`](#the-session-of-a-process), [`handoverSession`](#b4-session-handover), [`planMove`](#planning-a-move), [`moveSession`](#moving-a-session), [`hopsOf`](#reading-the-records), [`ancestors`](#ancestors), [`parseSessionRef`](#a6-session-references), [`formatSessionRef`](#a6-session-references), [`projectSlug`](#project-slug) |
+| Sessions | [`findSession`](#finding-a-session-to-go-on-with), [`organizationsOf`](#the-organizations-of-a-conversation), [`sessionsFor`](#sessions-of-a-project), [`sessionsForAll`](#listing-sessions), [`allSessions`](#listing-sessions), [`locateSession`](#locating-a-session), [`liveSessions`](#b3-live-sessions), [`sessionOfPid`](#the-session-of-a-process), [`handoverSession`](#b4-session-handover), [`planMove`](#planning-a-move), [`moveSession`](#moving-a-session), [`hopsOf`](#reading-the-records), [`ancestors`](#ancestors), [`parseSessionRef`](#a6-session-references), [`formatSessionRef`](#a6-session-references), [`projectSlug`](#project-slug) |
 | Changing accounts | [`create`](#create), [`addAlias`](#aliases), [`renameAlias`](#aliases), [`removeAlias`](#aliases), [`specFile`](#reading-and-editing-the-spec-file), [`updateSpecFile`](#reading-and-editing-the-spec-file), [`claim`](#reading-and-editing-the-spec-file), [`unclaim`](#reading-and-editing-the-spec-file), [`slot`](#state-of-the-slot), [`adopt`](#adopt), [`activate`](#activate) |
 | Paths and keys | [`canonicalPath`](#canonical-path), [`configDirKey`](#keys), [`osDirs`](#os-directories) |
 
@@ -49,7 +49,7 @@ does not repeat all of it. Where the two disagree, SPEC.md is right.
   [Managed homes](#managed-homes), [Names](#names), [References](#references), [What cannot be listed](#what-cannot-be-listed),
   [Canonical path](#canonical-path), [Discovery](#discovery), [Which accounts are listed](#which-accounts-are-listed),
   [List](#list), [Homes](#homes), [Detect](#detect), [The account of a directory](#the-account-of-a-directory),
-  [The account of a file](#the-account-of-a-file), [Keys](#keys), [Create](#create), [Aliases](#aliases),
+  [Gone, or not to be read now](#gone-or-not-to-be-read-now), [The account of a file](#the-account-of-a-file), [Keys](#keys), [Create](#create), [Aliases](#aliases),
   [Relocation](#relocation), [A name that follows `~/.claude`](#a-name-that-follows-claude)
 - [A3. The account's spec file](#a3-the-accounts-spec-file):
   [Reading and editing the spec file](#reading-and-editing-the-spec-file), [File safety rules](#file-safety-rules)
@@ -66,12 +66,14 @@ does not repeat all of it. Where the two disagree, SPEC.md is right.
 - [B2. Logins, identity and usage](#b2-logins-identity-and-usage): [Login](#login), [Identity](#identity), [Usage](#usage),
   [What a status line gives](#what-a-status-line-gives), [Credentials](#credentials)
 - [B3. Live sessions](#b3-live-sessions): [Status](#status), [Before something is changed](#before-something-is-changed),
-  [The session of a process](#the-session-of-a-process), [Limits of this](#limits-of-this)
+  [The session of a process](#the-session-of-a-process), [The account of a process](#the-account-of-a-process),
+  [Limits of this](#limits-of-this)
 - [B4. Session handover](#b4-session-handover): [The checks](#the-checks), [What cannot be looked at](#what-cannot-be-looked-at),
   [One folder under two names](#one-folder-under-two-names), [The copy](#the-copy), [The swap](#the-swap),
   [What `kept` says](#what-kept-says), [What somebody else writes meanwhile](#what-somebody-else-writes-meanwhile),
   [Fast-forward](#fast-forward), [Project slug](#project-slug), [Sessions of a project](#sessions-of-a-project),
-  [Locating a session](#locating-a-session), [Listing sessions](#listing-sessions)
+  [Finding a session to go on with](#finding-a-session-to-go-on-with), [Locating a session](#locating-a-session),
+  [Listing sessions](#listing-sessions)
 - [B5. Availability state](#b5-availability-state): [The limits file](#the-limits-file), [Operations](#operations),
   [Where entries come from](#where-entries-come-from)
 - [B6. Pools and ordered candidates](#b6-pools-and-ordered-candidates)
@@ -79,7 +81,8 @@ does not repeat all of it. Where the two disagree, SPEC.md is right.
   [What `adopt` and `activate` share](#what-adopt-and-activate-share), [Adopt](#adopt), [Activate](#activate),
   [A slot that a kill has left halfway](#a-slot-that-a-kill-has-left-halfway),
   [While the slot is managed](#while-the-slot-is-managed)
-- [B8. Hops between accounts](#b8-hops-between-accounts): [Planning a move](#planning-a-move),
+- [B8. Hops between accounts](#b8-hops-between-accounts):
+  [The organizations of a conversation](#the-organizations-of-a-conversation), [Planning a move](#planning-a-move),
   [Moving a session](#moving-a-session), [The hop record](#the-hop-record), [Reading the records](#reading-the-records),
   [Ancestors](#ancestors)
 - [B9. Sharing between accounts](#b9-sharing-between-accounts)
@@ -132,7 +135,7 @@ tools never look at the kind:
 | Capability | `managed` | `plain` | `default` | `custom` |
 |---|---|---|---|---|
 | Find | Yes | Yes | Yes | No, it has to be given ([Setups of your own](#setups-of-your-own)) |
-| Find a session by its id (B4) | Yes | Yes | Yes | When `detect` lists it, or with the account object |
+| Find a session by its id (B4) | Yes | Yes | Yes | When `detect` lists it, with the account object, or as `lastOn` |
 | Read sessions, launch | Yes | Yes | Yes | Yes, with the account object |
 | Login, usage, limits (kept per login, B5) | Yes | Yes | Yes | Yes, with the account object |
 | Claims, markers, pools (the spec file is made when first needed) | Yes | Yes | Yes | No: `INVALID_NAME`, and `MARKER_INVALID` for a path in a marker |
@@ -580,7 +583,7 @@ It returns `{accounts, current, default, unavailable, complete, warnings}`.
 
 1. those of `selectAccounts` (B1), in its order;
 2. managed homes without a name, by id, each directory once ([Homes](#homes)). They are left when somebody deletes the link.
-   `name` is the id. Those that are `dangling` or `unreadable` are in `unavailable`;
+   `name` is the id. Those that cannot be looked into are in `unavailable`;
 3. `~/.claude-default`, and directories `~/.claude-<x>` where `<x>` does not match the name grammar but does once its upper case
    letters are folded, such as `~/.claude-clientA`: those with evidence, all sorted bytewise together. They are `custom`: they
    claim nothing and are in no pool;
@@ -695,6 +698,10 @@ It has what cannot be looked into, as `{name, label, home, kind, configDir, stat
 order of `list()`; managed homes without a name; directories like `~/.claude-clientA`; and the directory in `CLAUDE_CONFIG_DIR`,
 which is then `current` but not in `accounts`.
 
+- `state` is `gone` or `unreadable`, as [below](#gone-or-not-to-be-read-now), or `conflict` ([Managed homes](#managed-homes)). A
+  link that `list` gives as `dangling` is one of the first two here.
+- `gone` is a link to a deleted directory. A program passes over it, and can tell the user that the link is left.
+
 `unavailable` is about entries, so a directory can be in it and in `accounts`.
 
 An example: `~/.claude` is missing, `~/.claude.json` is there, and `~/.claude-clientA` is a link to `~/.claude`. `default` is in
@@ -785,11 +792,11 @@ own settings.
 | Any other, also one that is missing | `custom`: `configDir` is the path as given, and `launchEnv` sets `CLAUDE_CONFIG_DIR` to it |
 
 - The object has one more field, `state`.
-  - It is about the directory: `ok`, `unreadable`, or `missing` (nothing there, a file, or a link that leads nowhere).
-  - `missing` is normal for `default` and for a new account.
+  - It is about the directory: `ok`, `gone` or `unreadable`, as [below](#gone-or-not-to-be-read-now).
+  - `gone` is normal for `default` and for a new account.
   - For `custom` it means that Claude Code would start signed out in a new directory.
-  - No other operation gives it: in `accounts` of `detect` it would say `ok`, except for a `default` that has only its global
-    config.
+  - Only `accountOfFile` gives it too: in `accounts` of `detect` it would say `ok`, except for a `default` that has only its
+    global config.
 - `launchEnv` therefore never sets `CLAUDE_CONFIG_DIR` to `~/.claude`, unless this process itself has it set to that.
 - `accountAt` of `~/.claude` gives the account that is active.
   - Its login is not always the one plain `claude` uses.
@@ -800,6 +807,35 @@ own settings.
   - There is no other error of its own.
   - When the home directory cannot be listed, a named account can come out as `custom`, which starts the same directory.
 - With `logins: false`, `login` and `overriddenBy` are `null` and not read.
+
+### Gone, or not to be read now
+
+A deleted account can be passed over. One on a drive that is not mounted should stop the program, or it goes on with another
+login. `state` of `accountAt`, `accountOfFile` and `unavailable` of `detect` tells the two apart. The first row that matches
+decides:
+
+| The directory | `state` |
+|---|---|
+| It is a directory and can be looked into ([Discovery](#discovery)) | `ok` |
+| It is a directory and cannot be looked into, or looking at it fails with anything but `ENOENT` and `ENOTDIR`. A loop of links is such a failure | `unreadable` |
+| It is a file or anything else that is no directory, or a link to one | `gone` |
+| Nothing is there, and the directory that would hold it can be listed | `gone` |
+| Any other: that directory is missing, closed, or no directory | `unreadable` |
+
+- "The directory that would hold it" is the parent of the [key](#keys). So links are followed as far as they lead, and for a link
+  that leads nowhere it is the one that held its target, not the one with the link.
+- `gone` is only said when it was seen that nothing is there. Everything else is `unreadable`, since a wrong `gone` makes a program
+  go on with another account.
+- **A mount point that is empty** looks like a directory from which somebody deleted the account, so an account below it is
+  `gone`. One that is the mount point itself is `ok`, and nobody is signed in there. A program that has recorded who was signed in
+  can tell: when it finds nobody, or somebody else, it asks the user and does not go on.
+
+| Example | `state` |
+|---|---|
+| `~/.claude-old`, and nothing is there | `gone` |
+| `~/.claude-old` is a link to `/data/old`, which was deleted, and `/data` can be listed | `gone` |
+| `~/.claude-work` is a link to `/mnt/usb/claude/work`, and `/mnt/usb/claude` is not there | `unreadable` |
+| `~/.claude-work` has mode 0000 | `unreadable` |
 
 ### The account of a file
 
@@ -1006,7 +1042,7 @@ Details:
   other link.
 - A managed home whose only name follows `~/.claude` has the name `default` while it is there.
 - When `~/.claude` is a loop, nothing can be started on it, and `accountAt` of any other link into the loop is a `custom`
-  directory that is `missing`.
+  directory that is `unreadable`.
 - The names in the result of `addAlias`, `renameAlias` and `removeAlias` are those of the home, without these and without
   `default`.
 - A hop record (B8) that has such a name from before this rule is left as it is, and no longer matches a session.
@@ -1561,7 +1597,7 @@ Errors carry `code`, a human `message` and, where relevant, `path`.
 | `INVALID_NAME` | error | none | Not a reference, or not a name where only a name will do, or `default` where only a named account is allowed (B7) |
 | `RESERVED_NAME` | error on create, warning on discovery and resolve | none | A2 |
 | `ACCOUNT_NOT_FOUND` | error | The marker file for a marker binding, the claimed directory for a claim. Else `$HOME/.claude-<name>` for a name, the directory in the homes directory for a home id, none for a login or an account object without a directory | Env or binding names an undiscovered account, or a pool of which no member can be used (B1 `launchEnv`) |
-| `ACCOUNT_UNAVAILABLE` | error, warning from `launchEnv` | The account entry. For a home id, where its aliases lead, or its entry in the homes directory | Account entry, or for a home id without a name its entry in the homes directory, is dangling or unreadable. As a warning also for `conflict`: its claims could not be read (B1) |
+| `ACCOUNT_UNAVAILABLE` | error, warning from `launchEnv` | The account entry. For a home id, where its aliases lead, or its entry in the homes directory | Account entry, or for a home id without a name its entry in the homes directory, is dangling or unreadable. As a warning also for `conflict`: its claims could not be read (B1). `findSession`: `lastOn` cannot be read (B4), with the path that cannot |
 | `CLAUDE_NOT_FOUND` | error | `~/.claude` | `detect`: Claude Code has not been used here (A2) |
 | `CWD_UNAVAILABLE` | error or warning | none | The working directory is gone or cannot be looked at. An error when more than one account could apply (step 2) |
 | `ACCOUNT_EXISTS` | error | the entry or alias file that has the name | `create` or `adopt` on an existing entry, `addAlias` or `renameAlias` to a name in use |
@@ -1586,7 +1622,7 @@ Errors carry `code`, a human `message` and, where relevant, `path`.
 | `SESSION_DIVERGED` | error | the destination transcript | B4 `fastForward` |
 | `INVALID_SESSION_REF` | error | none | A6 |
 | `STATE_FILE_INVALID` | error | the state file; the global config when that cannot be read, so the login is not known | B5 |
-| `INVALID_ENTRY` | error | none. For a `cwd` the value as given | B5, A3. Also a path that is not absolute: `configDirKey`, `accountAt`, `accountOfFile` (A2), and the `cwd` of `sessionsFor` and `sessionsForAll` (B4) |
+| `INVALID_ENTRY` | error | none. For a `cwd` the value as given | B5, A3. Also a path that is not absolute: `configDirKey`, `accountAt`, `accountOfFile` (A2), `lastOn` of `findSession` and the `cwd` of `sessionsFor` and `sessionsForAll` (B4), and the transcript of `organizationsOf` (B8) |
 | `SLOT_UNSUPPORTED` | error | none | B7 |
 | `SLOT_STATE` | error | none, `~/.claude` for an alias operation | B7, A2 |
 | `SLOT_CONFLICT` | error | `~/.claude/.claude.json` | B7 |
@@ -1768,10 +1804,10 @@ run "claude" with applyEnv(env, change)
 
 ### Accounts as arguments
 
-An account from `detect`, `selectAccounts`, `accountAt` or `accountOfFile`, or a resolution (the result of `resolve()`), can be
+An account from `detect`, `selectAccounts`, `accountAt`, `accountOfFile`, `findSession` or `accountOfProcess`, or a resolution (the result of `resolve()`), can be
 given in place of a reference to the operations that read or write the data of one account: `login`, `identity`, `usage`,
 `credentials`, `limits`, `available`, `availableAt`, `markLimited`, `clearLimited`, `liveSessions`, `sessionOfPid`, `sessionsFor`,
-`credentialLocations`, and in the list of `locateSession`.
+`credentialLocations`, `organizationsOf`, and in the list of `locateSession`.
 
 - They then use its `configDir` and `globalConfig`, with no lookup and no gate.
 - A name would lead to another global config with `CLAUDE_CONFIG_DIR=$HOME/.claude`, and a custom directory has no name.
@@ -2047,10 +2083,59 @@ non-empty string `sessionId`, or a pid below 1).
   exits, so a launcher that knows its child's pid can follow the child's current conversation instead of guessing from transcript
   times.
 
+### The account of a process
+
+`accountOfProcess(pid, {logins})` says on which account a running Claude Code works. It returns `{account, sessionId}`, or `null`
+when that cannot be told. It never guesses, and has no errors of its own.
+
+- With one account in `~/.claude`, it is `default` for every Claude Code of the user.
+- There are two sources: the **record** `sessions/<pid>.json`, looked for in every account of `detect`, and on Linux the
+  **environment** that the process was started with.
+- A record counts only when its status is `live` ([Status](#status)). So one of an older process with the same number, of another
+  pid domain, or without a start marker is no record here, and neither is one that cannot be read.
+- `sessionId` is the one in the record, `null` when there is none or it does not fit the grammar. It is what the process last
+  wrote ([Limits of this](#limits-of-this)).
+
+The first row that matches decides:
+
+| The process | Result |
+|---|---|
+| `pid` is below 1, there is no such process, or looking for it fails | `null` |
+| The environment is known and its `HOME` is another directory than that of the caller | `null` |
+| The environment is known, and `current` of `detect` in it is `null` or its `state` ([above](#gone-or-not-to-be-read-now)) is not `ok` | `null` |
+| The environment is known, and there are records, none of them in that account | `null`: the two do not agree |
+| The environment is known, it **uses `~/.claude` as a link**, and there is no record, or records in several accounts | `null` |
+| The environment is known | `account` is `current` of `detect` in that environment |
+| It is not known, and there is no record, or there are several | `null` |
+| It is not known, `~/.claude` is a link, and the record is in another account than the one that it leads to | `null` |
+| It is not known | `account` is the entry of `detect` with the record |
+
+- The environment is not known on other systems than Linux, and when it cannot be read, has no `HOME`, or has a variable twice
+  with two values. Neither is that of a process in another mount or pid namespace, such as a container, since its paths are not
+  those of the caller.
+- `detect` in that environment is `detect` with all variables of the process and the home directory of the caller. So
+  `overriddenBy` says what replaces the login of that process, such as an API key that only it has.
+- It "uses `~/.claude` as a link" when that entry is a link and the path goes over it: `CLAUDE_CONFIG_DIR` is not set, or its
+  value leads over that entry, however it is spelled.
+- **Why `null` after a switch.** A Claude Code that was started as plain `claude` follows `~/.claude` with its next message, and
+  so do its transcript and its login, but its record stays where it was
+  ([measured](BACKGROUND.md#a-switch-under-a-running-session)). Part of the conversation is in one account and part in the
+  other. A tool that needs an answer asks the user.
+- A process that has just started has no record yet. In that case try again after a moment.
+- **One case is not seen:** `~/.claude` was a link, was made a directory again while the session ran, and the environment cannot be read. The
+  answer is then the account of the record.
+- Any pid is taken. For a program that is no Claude Code, the answer is the account that Claude Code would use in its environment.
+  With a `sessionId` it is a Claude Code.
+- The start marker is read once more at the end, and when it has changed, the result is `null`: another process has the number.
+
 ### Limits of this
 
 Claude Code does not register every process: teammate agents, some child sessions and parked spare processes write no record, and
 a gated storage backend may keep records outside `sessions/`.
+
+After a switch of `~/.claude`, the record of a Claude Code that was started as plain `claude` stays in the account that was there.
+It is not written again while `~/.claude` leads elsewhere, also when the conversation changes, and it is left behind when Claude Code
+exits. So the session is not `live` in the account that it now writes to, and the `sessionId` in the record can be an old one.
 
 So B3 is best effort: it can prove that a session is live, not that none is.
 
@@ -2279,6 +2364,73 @@ UTC with three fractional digits, ties broken by id bytewise.
   listed. When there is no such folder, or it cannot be read, the list is empty.
 - For a directory that was moved and left a link behind, the sessions from before the move are under the folder name of the old
   path. Claude Code looks under the new one, and so does this. `allSessions` has them.
+
+### Finding a session to go on with
+
+`findSession(id, {lastOn, logins})` says where a session is and which account goes on with it. It returns
+`{account, session, others, unread}`, or `null` when no account has it.
+
+- `id` is a session id, or `<account>:<session id>` (A6).
+- `account` is an object of `detect` (A2), so its `launchEnv` starts it. With `logins: false`, `login` and `overriddenBy` are
+  `null` and not read.
+- `session` is the entry that `locateSession` gives with `scan: false` for the newest transcript in that account. **No transcript is
+  opened**, so `cwd`, `owner` and `orgsSeen` are `null`.
+- `others` has `{account, session}` for each other account with a copy, in the order in which they would be taken.
+- `unread` has the paths that may hold a copy and cannot be read now, sorted bytewise, each once.
+
+```
+found = findSession(id, {lastOn: stored.configDir})
+if found is null: say that no account has it
+if organizationsOf(found.session, target).crosses is not false: ask          # only for another account
+run "claude --resume <id>" with applyEnv(env, found.account.launchEnv)
+```
+
+**For an id alone**, the first of these that has the session:
+
+1. The account of `lastOn`, the `configDir` that the program stored when the session last ran.
+2. The one with the newest transcript, by `mtime` in milliseconds.
+3. Of equally new ones: that of `current` of `detect`, then that of `default`, then in the order of `locateSession`.
+
+What `lastOn` leads to is found as by `accountAt`:
+
+| `lastOn` | |
+|---|---|
+| Is not absolute | `INVALID_ENTRY` |
+| `unreadable` ([A2](#gone-or-not-to-be-read-now)) | `ACCOUNT_UNAVAILABLE` (path: its `configDir`). The copies that can be read may be older |
+| `gone` | Passed over |
+| Goes over the entry `~/.claude` while that is a link, and the account is managed or has a path that does not | Passed over. The link can lead to another account than it did when the path was stored |
+| Has the session | It is taken, also when another copy is newer. `others` shows that one |
+| Does not have it, and something in it cannot be read | `ACCOUNT_UNAVAILABLE` (path: that) |
+| Does not have it | Passed over |
+
+- The directory of `lastOn` need not be one that `detect` lists.
+- **A date says when a file was written, not what is in it.** A copy that somebody made by hand can have a newer date and older
+  content. And when `~/.claude` was switched under a running session, two accounts have a part each, and the newer one only has what was
+  said after the switch ([measured](BACKGROUND.md#a-switch-under-a-running-session)). Nothing shows that but `others`, so a program
+  that knows `lastOn` should give it, and one that has a user to ask can show `others`.
+
+**With an account in front** that account is binding, `lastOn` is not looked at, and the others only appear in `others`.
+
+- It has to pass the account gate, and need not be one that is listed. A login means the account that has the session.
+- `REFERENCE_AMBIGUOUS` when several accounts with that login have it.
+- When it does not have the session: `IO_ERROR` (path: the first) when something in it cannot be read, else `SESSION_NOT_FOUND`.
+
+**What cannot be read.** In `unread` are:
+
+- the paths of the warnings `LISTING_FAILED` and `CONFIG_DIR_MISSING` of `detect`, and the `configDir` of each entry in
+  `unavailable`;
+- a `projects` that cannot be listed, and a project folder in which the transcript cannot be looked for;
+- links instead of one of these that lead nowhere.
+
+What is `gone` by the [rule of A2](#gone-or-not-to-be-read-now) is not in it, since nothing is there. So a link that is left of a
+deleted account does no harm. When no account has the session and `unread` would not be empty, the result is not `null` but
+`IO_ERROR` (path: the first of them): the session may be there.
+
+Errors, in this order: `INVALID_SESSION_REF` for an `id` with a `:`, `INVALID_SESSION_ID` for another, `INVALID_ENTRY`, those of the
+account in front or of `lastOn`, and `IO_ERROR`. A machine where Claude Code has not been used gives `null`.
+
+As in `locateSession`, links to `projects` and to project folders are followed, a folder that two accounts share counts for both, and
+the sessions of an account whose settings send them elsewhere are not found ([A1](#an-account-that-sends-its-sessions-elsewhere)).
 
 ### Locating a session
 
@@ -2663,6 +2815,50 @@ Moving a conversation to another organization lets that organization's admins re
 - A conforming tool MUST have the user's explicit choice before it acts on a plan whose `crossesOrg` is not `false`.
 - This spec does not store that choice.
 
+### The organizations of a conversation
+
+`organizationsOf(session, account)` says whether a conversation would reach another organization when `account` goes on with it, or
+reads it. It returns `{crosses, from, to}`.
+
+- `session` is an entry of `findSession` or `locateSession`. Its transcript is read now, whatever the entry says, since a stale
+  answer could be a wrong `false`. One that cannot be read is `IO_ERROR` (path: the transcript), and a `transcriptPath` that is not
+  absolute is `INVALID_ENTRY`.
+- `account` is a reference or an account object ([B1](#accounts-as-arguments)), so also an account without a name.
+
+What is compared:
+
+- **The organizations seen** are that of `owner` and those in `orgsSeen` (B4), in this order.
+- **That of the account** is `organizationUuid` of its `identity` (B2).
+- One that does not fit the grammar for ids of a login ([SPEC.md, 1](../SPEC.md#1-terms)) is not known.
+- **The login may be replaced** when what is looked at shows one of these, and then nobody knows where the content goes:
+  - `overriddenBy` of the account, as the account object of `detect` has it (A2), is not empty;
+  - its `settings.json` sets `CLAUDE_CONFIG_DIR` to another directory (`CONFIG_DIR_REDIRECTED`, A1), since the credentials are then
+    read from there;
+  - that `settings.json` is there and cannot be read. One that Claude Code does not use (A4) replaces nothing.
+
+  Looked at are the environment and the settings of the account. The settings of a project and managed settings are not, though they
+  can replace the login too.
+
+`crosses` is decided by the first row that matches:
+
+| | `crosses` |
+|---|---|
+| That of the account is not known, or none of those seen is | `"unknown"` |
+| One of those seen that is known differs from that of the account | `true` |
+| The login may be replaced, or one of those seen is not known | `"unknown"` |
+| Else | `false` |
+
+- `from` is the first of those seen that is known and differs from that of the account, else the first that is known, else `null`.
+  So when `crosses` is `true`, `from` and `to` are never the same.
+- `to` is that of the account. It is `null` when it is not known and when the login may be replaced, so that a program does not name
+  an organization that the content may not go to.
+- Each is `{uuid, name}`. `name` is the `organizationName` in the `identity` of an account on this machine with that organization:
+  first that of `account`, then those of `current`, `default` and `accounts` of `detect`. It is `null` when none has one that is not
+  [blank](#reading-settingsjson). Show the `uuid` then.
+- **Unless `crosses` is `false`, a tool MUST ask the user** before the account goes on ([SPEC.md, 10](../SPEC.md#10-what-a-tool-must-never-do)).
+- With one account it is `false` as long as the same organization is signed in. It is `true` when somebody has signed in to another
+  one since.
+
 ### Planning a move
 
 - `planMove(ref, to)` describes a hop without changing anything. `ref` is parsed (A6), then the account gate for its account and
@@ -2695,17 +2891,7 @@ Result:
   under a slug where the source has none, or no transcript at all but other files.
 - `loginsDiffer`: whether the source `owner` and `login(to)` (B2) are different logins: `true` or `false`, or `"unknown"` when
   `login(to)` is `null` or `owner` is not a known login. The same person in another organization is a different login.
-- `crossesOrg`: `true` when any organization in the source's `orgsSeen`, or `owner`, differs from `identity(to).organizationUuid`;
-  `"unknown"` when the target's is `null` or the source shows none; otherwise `false`. It is never `false` when what is looked at
-  shows that the login of `to` may be replaced, since nobody knows which organization the content goes to then. It is `"unknown"`
-  when:
-  - `overriddenBy` of `to`, as the account object of `detect` has it (A2), is not empty;
-  - the `settings.json` of `to` sets `CLAUDE_CONFIG_DIR` to another directory (`CONFIG_DIR_REDIRECTED`, A1), since the credentials
-    are then read from there;
-  - that `settings.json` is there and cannot be read. One that Claude Code does not use (A4) replaces nothing.
-
-  Looked at are the environment and the settings of the account. The settings of a project and managed settings are not, though
-  they can replace the login too.
+- `crossesOrg`: `crosses` of [`organizationsOf`](#the-organizations-of-a-conversation) for the source and `to`.
 - `resume`: `{cwd, args}`, the entry's `cwd` and `["--resume", <id>]`, followed by `"--allow-account-switch"` unless
   `loginsDiffer` is `false` (so also when it is `"unknown"`: Claude Code refuses without the flag, and the flag is harmless when
   the logins are equal).

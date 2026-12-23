@@ -1,0 +1,28 @@
+{
+  "id": "b4-find-standard-nothing",
+  "description": "before Claude Code has been used at all",
+  "spec": [
+    "B4 findSession"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {},
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    }
+  },
+  "op": {
+    "name": "find_session",
+    "args": {
+      "id": "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b"
+    }
+  },
+  "expect": {
+    "result": null
+  }
+}

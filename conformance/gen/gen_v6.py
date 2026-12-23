@@ -1,4 +1,6 @@
 """Names that follow ~/.claude, and what a program that shows many accounts needs (spec v0.5)."""
+import ntpath
+import posixpath
 from gen_lib import *
 from gen_v4 import *
 from gen_v5 import *
@@ -330,26 +332,30 @@ DEFAULTS = {
 
 
 def state_of(c, path):
-    """The state of a directory for accountAt."""
+    """The state of a directory for accountAt: ok, gone or unreadable (A2 "Gone, or not to be read now")."""
     w, fs = W(c['platform']), c['fs']
     spelled = {k.lower(): k for k in fs} if c['caseInsensitive'] else {}
+    there = {k[:i] for k in fs for i in [*(i for i, x in enumerate(k) if x == w.sep), len(k)]}  # with the parents that fs implies
+    there = {k.lower() for k in there} if spelled else there
+    path = ntpath.normpath(path) if w.win else posixpath.normpath(path)
     done = ''
-    parts, hops = path.replace('//', '/').rstrip(w.sep).split(w.sep), 0
+    parts, hops = path.rstrip(w.sep).split(w.sep), 0
     while parts:
         p = done + (w.sep if done or not w.win else '') + parts[0] if parts[0] else done
         p = spelled.get(p.lower(), p)
         e = fs.get(p)
         if parts[0] and not (w.win and len(p) == 2):
-            if e is None and not any(k.startswith(p + w.sep) for k in fs):
-                return 'missing'
+            if e is None and (p.lower() if spelled else p) not in there:
+                drive = w.win and len(done) == 2 and done.lower() not in there
+                return 'unreadable' if parts[1:] or drive or fs.get(done, {}).get('unlistable') else 'gone'
             if e and 'target' in e:
                 hops += 1
                 if hops > 40:
-                    return 'missing'
+                    return 'unreadable'
                 parts, done = link_target(w, p, e['target']).split(w.sep) + parts[1:], ''
                 continue
             if e and e['type'] != 'dir':
-                return 'missing'
+                return 'unreadable' if parts[1:] else 'gone'
             if e and (e.get('unreadable') or e.get('unsearchable')):
                 return 'unreadable'
         done, parts = p, parts[1:]
@@ -362,6 +368,9 @@ for c in CASES.values():
         continue
     if n == 'detect':
         x['default'] = DEFAULTS[c['id']] if c['id'] in DEFAULTS else without_variable(c)
+        for a in x['unavailable']:
+            if a['state'] == 'dangling':
+                a['state'] = state_of(c, a['configDir'])
     elif n == 'account_at':
         c['expect'] = ok({**x, 'state': state_of(c, x['configDir'])})
     elif n == 'locate_session':

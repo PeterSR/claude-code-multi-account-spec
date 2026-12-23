@@ -50,9 +50,10 @@ OPS = {
     'activate': {'name', 'force', 'exemptPids'},
     'detect': {'logins'}, 'launch_env': set(), 'apply_env': {'env', 'change'}, 'config_dir_key': {'dir'}, 'account_at': {'dir', 'logins'},
     'account_of_file': {'path', 'logins', 'detected'}, 'all_sessions': set(),
+    'find_session': {'id', 'lastOn', 'logins'}, 'organizations_of': {'ref', 'to'}, 'account_of_process': {'pid', 'logins'},
 }
 # these also take an account in place of a name: detect ('current' or a key) or at (a directory for accountAt)
-TAKES_ACCOUNT = {'login', 'identity', 'usage', 'credentials', 'limits', 'available', 'available_at', 'mark_limited', 'clear_limited', 'live_sessions', 'sessions_for', 'session_of_pid', 'credential_locations'}
+TAKES_ACCOUNT = {'login', 'identity', 'usage', 'credentials', 'limits', 'available', 'available_at', 'mark_limited', 'clear_limited', 'live_sessions', 'sessions_for', 'session_of_pid', 'credential_locations', 'organizations_of'}
 OP_REQUIRED = {
     'canonical_path': {'name'}, 'map_config_dir': {'value'}, 'parse_marker': {'path'}, 'create': {'name'},
     'env': {'name'}, 'credential_locations': {'name'}, 'credentials': {'name'}, 'pick_from': {'candidates'}, 'next_from': {'candidates', 'current'},
@@ -67,6 +68,7 @@ OP_REQUIRED = {
     'limit_from_usage': {'usage'}, 'select_accounts': set(), 'publish_usage': {'login', 'report'}, 'resolve_reference': {'ref'},
     'add_alias': {'ref', 'alias'}, 'rename_alias': {'alias', 'to'}, 'remove_alias': {'alias'}, 'confirm_login': {'ref'},
     'apply_env': {'env', 'change'}, 'config_dir_key': {'dir'}, 'account_at': {'dir'}, 'account_of_file': {'path'}, 'all_sessions': set(),
+    'find_session': {'id'}, 'organizations_of': {'ref'}, 'account_of_process': {'pid'},
 }
 WRITE_OPS = {'add_alias', 'rename_alias', 'remove_alias', 'confirm_login', 'create', 'publish_usage', 'move_session', 'handover_session', 'mark_limited', 'clear_limited', 'adopt', 'activate', 'update_spec_file', 'claim', 'unclaim'}
 OPTIONS_KEYS = {'trustRepoMarkers', 'ignoreHookEnv', 'ceilingDirs', 'canCreateSymlinks', 'userName'}
@@ -172,8 +174,8 @@ def check_case(path, problems):
     if 'callerPidDomain' in c and not isinstance(c['callerPidDomain'], str):
         bad('callerPidDomain must be a string')
     for pid, pr in c.get('processes', {}).items():
-        if not (pid.isdigit() and isinstance(pr, dict) and 'pidDomain' in pr and set(pr) <= {'procStart', 'procStartFt', 'pidDomain', 'lookupError'}):
-            bad('processes entries must be pid -> {pidDomain, procStart?, procStartFt?, lookupError?}')
+        if not (pid.isdigit() and isinstance(pr, dict) and 'pidDomain' in pr and set(pr) <= {'procStart', 'procStartFt', 'pidDomain', 'lookupError', 'env'}):
+            bad('processes entries must be pid -> {pidDomain, procStart?, procStartFt?, lookupError?, env?}')
 
     # filesystem
     fs = c['fs']

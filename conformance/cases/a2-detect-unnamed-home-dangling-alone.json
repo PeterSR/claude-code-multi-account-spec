@@ -35,7 +35,7 @@
           "kind": "managed",
           "configDir": "/home/p/.local/share/claude-code-multi-account/homes/h.aaaaaaaaaaaa",
           "key": "/mnt/h",
-          "state": "dangling",
+          "state": "unreadable",
           "label": "h.aaaaaaaaaaaa"
         }
       ],

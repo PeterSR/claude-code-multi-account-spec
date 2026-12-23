@@ -75,7 +75,7 @@
           "kind": "plain",
           "configDir": "/home/p/.claude-again",
           "key": "/home/p/.claude",
-          "state": "dangling",
+          "state": "gone",
           "label": "again"
         },
         {
@@ -84,7 +84,7 @@
           "kind": "plain",
           "configDir": "/home/p/.claude-current",
           "key": "/home/p/.claude",
-          "state": "dangling",
+          "state": "gone",
           "label": "current"
         }
       ],

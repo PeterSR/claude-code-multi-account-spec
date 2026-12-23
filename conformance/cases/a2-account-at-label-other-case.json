@@ -46,7 +46,7 @@
           "CLAUDE_SECURESTORAGE_CONFIG_DIR"
         ]
       },
-      "state": "missing",
+      "state": "gone",
       "label": "~\\cc",
       "projectsDir": "C:\\Users\\p\\cc\\projects",
       "overriddenBy": []

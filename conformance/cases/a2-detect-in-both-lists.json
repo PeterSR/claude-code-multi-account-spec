@@ -95,7 +95,7 @@
           "kind": "custom",
           "configDir": "/home/p/.claude-clientA",
           "key": "/home/p/.claude",
-          "state": "dangling",
+          "state": "gone",
           "label": "~/.claude-clientA"
         }
       ],
