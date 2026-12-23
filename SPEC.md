@@ -218,11 +218,11 @@ A session in an account is written `<reference>:<session id>`, such as `work:4f1
 alone.
 
 The account in front is binding: when it does not have the session, that is an error. For an id alone, several accounts can have a
-copy. Unless the user chooses, a tool SHOULD take the first of these that has one:
+copy. Unless the user chooses, a tool SHOULD take:
 
 1. The account that the session last ran on, when the tool knows it. When that cannot be read, stop and say so.
-2. The account with the newest copy.
-3. Of equally new ones the account of the tool itself, then `default`.
+2. Else the account with the newest copy.
+3. When several copies are equally new, of their accounts the one of the tool itself, then `default`, then any.
 
 ### Making an account
 

@@ -744,6 +744,12 @@ for i, text, desc, crosses in (
         ('credentials-own', jd({'env': {'CLAUDE_SECURESTORAGE_CONFIG_DIR': cfgdir('b')}}), 'the settings of the target name its own credentials: false', False),
         ('settings-not-parsed', 'not json', 'a settings.json that Claude Code does not use: false', False)):
     fp('b8-plan-crosses-%s' % i, desc, {**SAME_ORG, SETB: F(text)}, plan_of(crosses=crosses))
+# with CONFIG_DIR_REDIRECTED the credentials are read from the other directory
+ELSEWHERE = F(jd({'env': {'CLAUDE_CONFIG_DIR': cfgdir('c')}}))
+fp('b8-plan-crosses-redirected', 'the settings of the target send its sessions elsewhere: unknown', {**SAME_ORG, SETB: ELSEWHERE}, plan_of(crosses='unknown'))
+fp('b8-plan-crosses-redirected-own', 'the settings of the target name its own directory: false',
+   {**SAME_ORG, SETB: F(jd({'env': {'CLAUDE_CONFIG_DIR': cfgdir('b')}}))}, plan_of(crosses=False))
+fp('b8-plan-crosses-true-redirected', 'true stays true when the sessions are elsewhere', {**SRC, **TGT, SETB: ELSEWHERE}, plan_of())
 fp('b8-plan-crosses-settings-unreadable', 'the settings of the target cannot be read, so what replaces its login is not known: unknown',
    {**SAME_ORG, SETB: {**F('{}'), 'unreadable': True}}, plan_of(crosses='unknown'))
 fp('b8-plan-crosses-variable', 'a variable that launchEnv leaves replaces the login: unknown', SAME_ORG, plan_of(crosses='unknown'),

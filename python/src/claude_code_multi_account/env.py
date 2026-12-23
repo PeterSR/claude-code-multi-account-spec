@@ -126,7 +126,6 @@ def login_may_be_replaced(ctx: Context, config_dir: str) -> bool:
     return True
 
 
-
 @io_errors
 def env(inp: Inputs, name: str, clear_auth_overrides: bool = False) -> EnvDelta:
     """Delta to launch `name`: what to set, what to unset, and what still overrides the login.

@@ -185,8 +185,9 @@ func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 			}
 		}
 	}
-	// the content goes to the organization of whatever replaces the login, which nobody knows
-	if crosses == TriFalse && w.loginMayBeReplaced(w.configHome(to)) {
+	// the content goes to the organization of whatever replaces the login, which nobody knows;
+	// settings that send the sessions elsewhere take the credentials from there
+	if crosses == TriFalse && (w.loginMayBeReplaced(w.configHome(to)) || len(w.redirectWarnings(w.configHome(to))) > 0) {
 		crosses = TriUnknown
 	}
 	args := []string{"--resume", r.SessionID}

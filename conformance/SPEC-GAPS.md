@@ -1,6 +1,6 @@
 # Open spec gaps
 
-Gaps from earlier suites are resolved and folded into [SPEC.md](../SPEC.md) and [docs/REFERENCE.md](../docs/REFERENCE.md) (draft v0.5.0).
+Gaps from earlier suites are resolved and folded into [SPEC.md](../SPEC.md) and [docs/REFERENCE.md](../docs/REFERENCE.md) (draft v0.5.1).
 Section ids are those of the reference. What is left:
 
 ## Owner calls

@@ -2696,10 +2696,16 @@ Result:
 - `loginsDiffer`: whether the source `owner` and `login(to)` (B2) are different logins: `true` or `false`, or `"unknown"` when
   `login(to)` is `null` or `owner` is not a known login. The same person in another organization is a different login.
 - `crossesOrg`: `true` when any organization in the source's `orgsSeen`, or `owner`, differs from `identity(to).organizationUuid`;
-  `"unknown"` when the target's is `null` or the source shows none; otherwise `false`. It is never `false` when the login of `to` may
-  be replaced, since nobody knows which organization the content goes to then: it is `"unknown"` when `overriddenBy` of `to`, as the
-  account object of `detect` has it (A2), is not empty, and when the `settings.json` of `to` is there and cannot be read. A
-  `settings.json` that Claude Code does not use (A4) replaces nothing.
+  `"unknown"` when the target's is `null` or the source shows none; otherwise `false`. It is never `false` when what is looked at
+  shows that the login of `to` may be replaced, since nobody knows which organization the content goes to then. It is `"unknown"`
+  when:
+  - `overriddenBy` of `to`, as the account object of `detect` has it (A2), is not empty;
+  - the `settings.json` of `to` sets `CLAUDE_CONFIG_DIR` to another directory (`CONFIG_DIR_REDIRECTED`, A1), since the credentials
+    are then read from there;
+  - that `settings.json` is there and cannot be read. One that Claude Code does not use (A4) replaces nothing.
+
+  Looked at are the environment and the settings of the account. The settings of a project and managed settings are not, though
+  they can replace the login too.
 - `resume`: `{cwd, args}`, the entry's `cwd` and `["--resume", <id>]`, followed by `"--allow-account-switch"` unless
   `loginsDiffer` is `false` (so also when it is `"unknown"`: Claude Code refuses without the flag, and the flag is harmless when
   the logins are equal).

@@ -1018,7 +1018,7 @@ representative of the ref's account (the ref may name any member of an alias gro
 - `crossesOrg`: `orgs` is the source entry's `orgsSeen` plus its `owner.organizationUuid` when that is a string. `"unknown"` when
   `identity(to).organizationUuid` is null or `orgs` is empty; else `true` when any of `orgs` differs from it; else `"unknown"` when
   `overriddenBy` of `to`, as the account object of `detect` has it, is not empty, or `settings.json` in the config home of `to` is there
-  (`stat` fails other than with ENOENT or ENOTDIR, or succeeds) and cannot be read; else `false`.
+  (`stat` fails other than with ENOENT or ENOTDIR, or succeeds) and cannot be read, or when `CONFIG_DIR_REDIRECTED` applies to `to`; else `false`.
 - `resume`: `{"cwd": <entry cwd or null>, "args": ["--resume", <id>]}` with `"--allow-account-switch"` appended unless
   `loginsDiffer` is `false`.
 
