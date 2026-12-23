@@ -156,6 +156,11 @@ From three command line tools on the Go library:
   can be read. It could look at that path.
 - The claims of an account that cannot be read are not known, since they are stored in it. A launcher can only stop everywhere or warn.
 - `planMove` answers with an error where a tool only wants to know whether another organization may read the session.
+- `accountAt` of `~/.claude` gives the named account that the link leads to, not what plain `claude` uses, which is `default` of `detect`. The
+  README should say so.
+- The warning of a listing that failed does not say whether the home directory or the managed homes are meant, only by its path.
+- `login` has no email address and no plan, so a program that shows them reads the global config itself.
+- Go allows one version of a module in a program. Libraries on this one have to release before the programs that use both.
 - Transcripts of subagents and sizes in `allSessions`, and a change of the environment as a line for a shell.
 
 **The rest:**
