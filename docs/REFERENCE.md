@@ -2458,10 +2458,10 @@ run "claude --resume <id>" in found.session.cwd with applyEnv(env, found.account
 To go on with it on another account, `organizationsOf` ([B8](#the-organizations-of-a-conversation)) says whether to ask first, and
 `moveSession` takes it there.
 
-**After a move, the first start needs `--allow-account-switch`.** The transcript still names the old login as its `owner` until the first
-message on the new account, and Claude Code refuses a plain `--resume` until then. It changes nothing when it refuses. So start with the
-`resume.args` of `moveSession`, which have the flag when it is needed. A program that finds such a session later adds the flag
-after the user agreed to go on with it on this account.
+**After a move, a start needs `--allow-account-switch`.** The transcript names the old login as its `owner`, and Claude Code then refuses a plain
+`--resume`. It changes nothing when it refuses. The `owner` can stay the old one after messages on the new account too
+([measured](BACKGROUND.md#hooks-the-status-line-and-who-a-session-belongs-to)), so this does not end with the first of them. So start with the
+`resume.args` of `moveSession`, and later with those of `organizationsOf`, which have the flag when it is needed.
 
 **For an id alone**, the first of these that has the session:
 

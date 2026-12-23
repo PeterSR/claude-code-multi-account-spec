@@ -94,7 +94,8 @@ Verified on 2.1.353 (Linux x86-64, 2026-12-20 and 2026-12-21), from the bundle a
   id; the owner records keep the original account and a `credential_org` record for the new
   organization is appended) or `--fork-session` (a new id owned by the new account) is given. The
   message warns that the other organization's admins may be able to read the history. Both keep
-  the full context; the source files are not touched.
+  the full context; the source files are not touched. This was seen with real logins. With made-up ones
+  it does not happen ([below](#hooks-the-status-line-and-who-a-session-belongs-to)), so when exactly it refuses is not known.
 - A linked `CLAUDE.md`, `skills/<name>`, `agents/` and `commands/` load when the link target is
   inside the home directory (checked at project level); a target in the system temp directory
   does not.
@@ -169,6 +170,54 @@ each with a part.
 token that is refreshed during a switch does. Remote sessions and macOS, where the login is in the keychain, were not tried either.
 `accountOfProcess` does not know of any of these. It answers for them as for any other process, and on macOS by the record alone
 ([What is not seen](REFERENCE.md#what-is-not-seen)).
+
+### Hooks, the status line and who a session belongs to
+
+Measured on 2.1.357 (Linux x86-64, 2026-12-23), for `accountOfHook` (B3), `organizationsOf` (B8) and `findSession` (B4).
+
+**Method.** As for the switch above: an empty home directory in a sandbox without a network, a stand-in for the API on the same machine, made-up
+logins and keys, and no variable of the caller. The stand-in was reached in two ways: by `ANTHROPIC_BASE_URL`, and as `api.anthropic.com` itself, with a
+certificate that only the sandbox trusts. It gave the headers for limits and for the organization, and a profile. Hooks for `SessionStart`,
+`UserPromptSubmit`, `Stop` and `SessionEnd` and a status line wrote down their payload and environment. Sessions ran with `-p` and interactively.
+
+**What a hook and a status line get**
+
+- `transcript_path` is the config home **as text**, then `/projects/<folder>/<session id>.jsonl`. Without `CLAUDE_CONFIG_DIR` it begins with
+  `~/.claude`, written out, also when that is a link. With it, it begins with the value as it was given, also when that is a link.
+- After a switch of `~/.claude` under the session it stays the same, before and after the next message. So the path says where the session writes
+  now, and not where its last answer came from. `/clear` changes only the id.
+- `rate_limits` is only in the payload of the status line, only with a login, and only after the first answer. With `ANTHROPIC_API_KEY` or an
+  `apiKeyHelper` it is absent. **Directly after a switch it still has the limits of the account before**, until the next answer.
+- They have the environment that Claude Code was started with, plus `CLAUDECODE`, `CLAUDE_PID` (the pid of Claude Code), `CLAUDE_CODE_SESSION_ID` and
+  `CLAUDE_PROJECT_DIR`, plus the `env` of the settings. `CLAUDE_CONFIG_DIR`, `CLAUDE_SECURESTORAGE_CONFIG_DIR` and keys are among them. An
+  `apiKeyHelper` is not visible there.
+- With `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, `CLAUDE_CONFIG_DIR`, `CLAUDE_SECURESTORAGE_CONFIG_DIR` and the keys are taken out. `CLAUDE_PID`
+  and `CLAUDE_CODE_USE_BEDROCK` stay.
+
+**`CLAUDE_CONFIG_DIR` in the `env` of `~/.claude/settings.json`**
+
+- `claude --resume <id>` finds a session in the directory that the settings name, and not one that is still in `~/.claude`. The credentials are read in
+  that directory, and the global config stays `~/.claude.json`.
+- Hooks and the status line have the variable and a `transcript_path` in that directory. Those that run are the ones in the `settings.json` of
+  **that** directory. With none there, those of `~/.claude` did not run.
+
+**What a transcript says about who it belongs to**
+
+| Session | Lines |
+|---|---|
+| Begun with a login | `session-owner` with its account and organization |
+| Then resumed in the same directory, signed in to another account, or as the same person in another organization, and back again | The first `session-owner` is written again now and then, always with the first login, also after messages under another. Nothing names the other |
+| Begun with a key, a token, `apiKeyHelper` or Bedrock | Neither `session-owner` nor `credential_org` |
+| Begun with a key, resumed with a login | `session-owner` with that login, as if all of it had gone there |
+| Begun with a login, resumed with a key | Nothing about the key |
+
+So the last line about an organization does not say where the session last went, and no line at all says that a key was used.
+
+**Not measured, since it needs a real login.** No `credential_org` was written in any of these runs, and a plain `--resume` was never refused, on
+2.1.357 and with `-p` on 2.1.353. The texts of the refusal are in the program, so it is probably switched on by the servers. It is therefore not
+known whether `credential_org` is written again when a session returns to an earlier organization, and whether the refusal ends once
+messages were sent under the new login. The rules take the safe side: only the set of organizations seen is used on the same account and not
+their order (B8), and the flag for the refusal is given whenever the two logins differ, however late.
 
 ### Known caveats, not relied on
 
