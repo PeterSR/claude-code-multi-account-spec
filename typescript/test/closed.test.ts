@@ -348,12 +348,12 @@ describe("in memory", () => {
 });
 
 describe("a name that follows ~/.claude while the link is gone", { skip: !posix }, () => {
-  test("is dangling, in no aliases, and gives the env of default", async () => {
+  test("is gone, in no aliases, and gives the env of default", async () => {
     const inp = await machine({ ".claude-work/.claude.json": "{}", ".claude": "->.claude-work", ".claude-aa": "->.claude" });
     await rm(join(inp.home, ".claude"));
     const d = await detect(inp);
     assert.ok(d.accounts.every((a) => a.name !== "aa" && !a.aliases.includes("aa")));
-    assert.equal((await list(inp)).accounts.find((a) => a.name === "aa")?.state, "dangling");
+    assert.equal((await list(inp)).accounts.find((a) => a.name === "aa")?.state, "gone");
     await fails(selectAccounts(inp, ["aa"]), "ACCOUNT_UNAVAILABLE", join(inp.home, ".claude-aa"));
     assert.deepEqual(await env(inp, "aa"), await env(inp, "default"));
     await assert.rejects(renameAlias(inp, "aa", "bb"), { code: "HOME_NOT_MANAGED" });

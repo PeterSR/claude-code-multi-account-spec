@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync, readlinkSync, realpathSync, symlinkSync, unlinkSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, readlink, stat } from "node:fs/promises";
 import { homedir, hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import { NodeFs } from "./node-fs.js";
@@ -17,6 +17,31 @@ export function parseProcStat(stat: string): string | null {
   // `rest` starts at field 3 (state), so field 22 is index 19.
   const start = rest[19];
   return start === undefined || start === "" ? null : start;
+}
+
+/**
+ * Whether a process has the root directory of this one. The text of the link is not enough: from inside a chroot, that of
+ * a process outside of it is the same.
+ */
+async function sameRoot(pid: number): Promise<boolean> {
+  const [own, its] = ["/proc/self/root", `/proc/${pid}/root`];
+  if ((await readlink(own)) !== (await readlink(its))) return false;
+  const [a, b] = [await stat(`${own}/`, { bigint: true }), await stat(`${its}/`, { bigint: true })];
+  return a.dev === b.dev && a.ino === b.ino;
+}
+
+/** The variables of a `/proc/<pid>/environ`, null when there is none or one of them has two values. */
+export function parseEnviron(data: string): Env | null {
+  const env = new Map<string, string>();
+  for (const entry of data.split("\0")) {
+    const at = entry.indexOf("=");
+    if (at < 1) continue;
+    const [name, value] = [entry.slice(0, at), entry.slice(at + 1)];
+    if ((env.get(name) ?? value) !== value) return null;
+    env.set(name, value);
+  }
+  // `fromEntries` makes a property of every name, also of `__proto__`
+  return env.size > 0 ? Object.fromEntries(env) : null;
 }
 
 interface PidDomainIo {
@@ -70,6 +95,23 @@ function run(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promise<{ out
  * PowerShell; the format was read from Claude Code's code and not run on Windows).
  */
 export class NodeProcessTable implements ProcessTable {
+  /**
+   * On Linux only. A process in another mount or pid namespace, or with another root directory, is not read, nor is one of
+   * another user. A variable that is there twice with two values makes the whole unknown.
+   */
+  async environ(pid: number): Promise<Env | null> {
+    if (process.platform !== "linux") return null;
+    try {
+      for (const ns of ["mnt", "pid"]) {
+        if ((await readlink(`/proc/${pid}/ns/${ns}`)) !== (await readlink(`/proc/self/ns/${ns}`))) return null;
+      }
+      if (!(await sameRoot(pid))) return null;
+      return parseEnviron(await readFile(`/proc/${pid}/environ`, "utf8"));
+    } catch {
+      return null;
+    }
+  }
+
   async lookup(pid: number): Promise<ProcessInfo | null> {
     if (process.platform === "linux") {
       try {

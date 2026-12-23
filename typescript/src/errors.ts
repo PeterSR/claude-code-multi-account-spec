@@ -36,18 +36,24 @@ export type ErrorCode =
   | "LOGIN_MISMATCH"
   | "LOGIN_UNKNOWN"
   | "LOCK_BUSY"
-  | "IO_ERROR";
+  | "IO_ERROR"
+  /** Only given by `findSession`. The sessions of the account are in `target` of the error. */
+  | "CONFIG_DIR_REDIRECTED";
 
 /** The one error type of the library: a spec code, a human message and, where relevant, a path. */
 export class MultiAccountError extends Error {
   readonly code: ErrorCode;
   readonly path: string | null;
 
-  constructor(code: ErrorCode, message?: string, path: string | null = null) {
+  /** Where the sessions of the account are, for `CONFIG_DIR_REDIRECTED`: the value in its settings, when that is a string. */
+  readonly target?: string;
+
+  constructor(code: ErrorCode, message?: string, path: string | null = null, target?: string) {
     super(message ?? code);
     this.name = "MultiAccountError";
     this.code = code;
     this.path = path;
+    if (target !== undefined) this.target = target;
   }
 }
 
@@ -78,6 +84,8 @@ export interface Warning {
   path?: string;
   /** Where the sessions of the account are, for `CONFIG_DIR_REDIRECTED`: the value in its settings. */
   target?: string;
+  /** That of the account, for `ACCOUNT_UNAVAILABLE`. For `gone` a program need not stop. */
+  state?: "gone" | "unreadable" | "conflict";
 }
 
 /** The order of every `warnings` list (A4): those without a path first, as found, then by path and code. */

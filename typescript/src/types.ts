@@ -26,6 +26,11 @@ export interface ProcessInfo {
 /** The process table seam (B3). Returns null when the pid does not exist. */
 export interface ProcessTable {
   lookup(pid: number): Promise<ProcessInfo | null>;
+  /**
+   * The environment that a process was started with, for `accountOfProcess`. Null when it cannot be read, and also when
+   * the process sees other files than the caller, as in a container: its paths mean something else then.
+   */
+  environ?(pid: number): Promise<Env | null>;
 }
 
 /**
@@ -71,8 +76,16 @@ export interface ResolveOptions {
   ceilingDirs?: readonly string[];
 }
 
-/** `conflict` is a name that means two different directories (macOS, A2). */
-export type AccountState = "ok" | "dangling" | "unreadable" | "conflict";
+/** The state of an account entry: that of its directory, or `conflict`, a name that means two different directories (macOS, A2). */
+export type AccountState = DirectoryState | "conflict";
+
+/**
+ * About a directory (A2). `gone` means that nothing is there now, while the directory that would hold it can be listed,
+ * or that something else than a directory has its place. `unreadable` means that nobody can tell now: it cannot be looked
+ * into, or it may be on a drive that is not mounted. Pass over an account that is gone, for a start or a search, and keep
+ * what you have recorded about it. Stop at one that is unreadable.
+ */
+export type DirectoryState = "ok" | "gone" | "unreadable";
 
 /** One account as reported by `list`. */
 export interface Account {
@@ -208,18 +221,19 @@ export interface DetectedAccount {
  */
 export type AccountOfDirectory = DetectedAccount & {
   /**
-   * About the directory: `missing` is nothing there, a file, or a link that leads nowhere. That is normal for `default`
-   * and for a new account. For `custom` it means that Claude Code would start signed out in a new directory.
+   * About the directory. `gone` is normal for `default` and for a new account. For `custom` it means that Claude Code
+   * would start signed out in a new directory.
    */
-  state: "ok" | "unreadable" | "missing";
+  state: DirectoryState;
 };
 
 /** A `DetectedAccount` that has a name, which every one of `selectAccounts` has. */
 export type NamedAccount = DetectedAccount & { name: string };
 
 /**
- * A directory or link that is there but cannot be looked into, for example because its drive is not mounted. A program
- * that deletes data about accounts it no longer finds has to keep that of these.
+ * A directory or link that is there but cannot be looked into, for example because its drive is not mounted, or a link
+ * that is left of a deleted directory (`gone`). A program that deletes data about accounts it no longer finds has to keep
+ * that of the others.
  */
 export interface UnavailableAccount {
   /** Null when `kind` is `custom`. */
@@ -229,7 +243,7 @@ export interface UnavailableAccount {
   home: string | null;
   kind: AccountKind;
   configDir: string;
-  state: Exclude<AccountState, "ok">;
+  state: Exclude<DirectoryState, "ok"> | "conflict";
   key: string;
 }
 

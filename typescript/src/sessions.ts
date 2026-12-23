@@ -36,7 +36,7 @@ export async function readSessionsIn(ctx: Ctx, configDir: string): Promise<LiveS
 }
 
 /** The session records of a config home, and those that are there and cannot be read. */
-async function scanSessions(ctx: Ctx, configDir: string): Promise<{ sessions: LiveSession[]; unread: { pid: number; path: string }[] }> {
+export async function scanSessions(ctx: Ctx, configDir: string): Promise<{ sessions: LiveSession[]; unread: { pid: number; path: string }[] }> {
   const dir = ctx.P.join(configDir, "sessions");
   let names: string[];
   try {
@@ -57,24 +57,25 @@ async function scanSessions(ctx: Ctx, configDir: string): Promise<{ sessions: Li
       if (d === undefined && (await unreadable(ctx, path))) unread.push({ pid, path });
       continue;
     }
-    const domain = d["pidDomain"];
-    let status: SessionStatus;
-    if (domain !== undefined && domain !== null && domain !== ctx.inputs.pidDomain) {
-      status = "unknown";
-    } else {
-      const proc = (await ctx.inputs.processTable?.lookup(pid)) ?? null;
-      const ft = d["procStartFt"];
-      const ps = d["procStart"];
-      if (proc === null) status = "dead";
-      else if (proc.lookupError) status = "unknown";
-      else if (typeof ft === "string" && ft !== "") status = proc.procStartFt === ft ? "live" : "dead";
-      else if (typeof ps === "string") status = proc.procStart === ps ? "live" : "dead";
-      else status = "unknown";
-    }
+    const status = await recordStatus(ctx, pid, d);
     const sid = d["sessionId"];
     out.push({ pid, sessionId: typeof sid === "string" ? sid : null, status, record: d });
   }
   return { sessions: out.sort((a, b) => a.pid - b.pid), unread };
+}
+
+/** The status of the record that the process `pid` has left (B3). */
+export async function recordStatus(ctx: Ctx, pid: number, record: Record<string, unknown>): Promise<SessionStatus> {
+  const domain = record["pidDomain"];
+  if (domain !== undefined && domain !== null && domain !== ctx.inputs.pidDomain) return "unknown";
+  const proc = (await ctx.inputs.processTable?.lookup(pid)) ?? null;
+  const ft = record["procStartFt"];
+  const ps = record["procStart"];
+  if (proc === null) return "dead";
+  if (proc.lookupError) return "unknown";
+  if (typeof ft === "string" && ft !== "") return proc.procStartFt === ft ? "live" : "dead";
+  if (typeof ps === "string") return proc.procStart === ps ? "live" : "dead";
+  return "unknown";
 }
 
 /** Whether a file is there and cannot be opened or read. */

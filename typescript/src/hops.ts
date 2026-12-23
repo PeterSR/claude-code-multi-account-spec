@@ -2,18 +2,18 @@ import type { FsStat } from "./fs.js";
 import { mkdirState } from "./atomic.js";
 import { byteCompare, decodeUtf8, encodeUtf8 } from "./bytes.js";
 import { Ctx, isObject, MAX_JSON_BYTES, validHomeId } from "./ctx.js";
+import { Describer, staysHere } from "./detect.js";
 import type { Entry } from "./ctx.js";
-import { redirectWarnings } from "./detect.js";
-import { loginMayBeReplaced } from "./env.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { fsCode } from "./fs.js";
 import { canReplace, fastForwardState, handoverSession, looksAt, sessionNotFound, sourceBlocked, surveyHandover, targetBlocked, transcriptPaths, unpaired } from "./handover.js";
 import type { TargetHolds } from "./handover.js";
 import { statusFor } from "./sessions.js";
-import { identity } from "./identity.js";
-import { loginOf, sameLogin } from "./login.js";
+import { identityFor } from "./identity.js";
 import { locateIn } from "./locate.js";
 import type { LocatedSession, ScannedLocation } from "./locate.js";
+import { crossing, loginsDiffer, mayBeElsewhere, resumeArgs } from "./organizations.js";
+import type { Organizations } from "./organizations.js";
 import { osDirs } from "./osdirs.js";
 import { parseSessionRef, SESSION_ID } from "./sessionref.js";
 import type { SessionRef } from "./sessionref.js";
@@ -31,7 +31,11 @@ export interface MovePlan {
   targetStatus: "live" | "unknown" | "dead" | "none";
   targetHolds: TargetHolds;
   loginsDiffer: boolean | "unknown";
-  crossesOrg: boolean | "unknown";
+  crossesOrg: Organizations["crosses"];
+  /** `reason`, `from` and `to` are those of {@link Organizations}, to ask the user with. */
+  reason: Organizations["reason"];
+  from: Organizations["from"];
+  to: Organizations["to"];
   resume: Resume;
 }
 
@@ -45,7 +49,7 @@ export interface HopEnd {
   home?: string;
 }
 
-/** A hop record as written (B8). The property order is the key order of the file. */
+/** A hop record as written (B8). In `to` the ids are also null when something may replace that login. The property order is the key order of the file. */
 export interface HopRecord {
   version: 1;
   via: "switch";
@@ -155,8 +159,10 @@ interface Planned {
 
 async function checkMove(ctx: Ctx, inputs: Inputs, ref: string, to: string): Promise<Planned> {
   const { account, sessionId } = await homeOfSession(ctx, parseSessionRef(ref), true);
-  to = (await ctx.gate(to)).name;
+  const target = await ctx.gate(to);
+  to = target.name;
   if (await ctx.sameAccount(account, to)) throw new MultiAccountError("SAME_ACCOUNT", `${account} and ${to} are the same account`);
+  await staysHere(ctx, await new Describer(ctx, false).detected(target)); // `claude --resume` would not find it
   const sv = await surveyHandover(ctx, sessionId, account, to); // IO_ERROR as in a handover, before "not found"
   await sourceBlocked(ctx, sessionId, account, sv.src.root, await looksAt(ctx, transcriptPaths(ctx, sv.src, sessionId)), to, sv.dst.root);
   const entries = await locateIn(ctx, sessionId, await representative(ctx, account));
@@ -168,35 +174,29 @@ async function checkMove(ctx: Ctx, inputs: Inputs, ref: string, to: string): Pro
   if (holds === "prefix") await canReplace(ctx, sv.dst);
   const sourceStatus = await statusFor(ctx, await ctx.configHome(account), sessionId);
   const targetStatus = await statusFor(ctx, await ctx.configHome(to), sessionId);
-  const ident = await identity(inputs, to);
-  const [fromLogin, toLogin] = [loginOf(source.owner), loginOf(ident)];
-  const loginsDiffer: boolean | "unknown" = fromLogin && toLogin ? !sameLogin(fromLogin, toLogin) : "unknown";
-  const orgs = [...source.orgsSeen];
-  if (source.owner?.organizationUuid != null) orgs.push(source.owner.organizationUuid);
-  const toOrg = ident?.organizationUuid ?? null;
-  let crossesOrg: boolean | "unknown" = toOrg === null || orgs.length === 0 ? "unknown" : orgs.some((o) => o !== toOrg);
-  // the content goes to the organization of whatever replaces the login, which nobody knows;
-  // settings that send the sessions elsewhere take the credentials from there
-  if (crossesOrg === false) {
-    const dir = await ctx.configHome(to);
-    if ((await loginMayBeReplaced(ctx, dir)) || (await redirectWarnings(ctx, dir)).length > 0) crossesOrg = "unknown";
-  }
-  const args = ["--resume", sessionId];
-  if (loginsDiffer !== false) args.push("--allow-account-switch");
+  const globalConfig = await ctx.globalConfigPath(to);
+  const ident = await identityFor(inputs, { globalConfig });
+  const differ = loginsDiffer(source.owner, ident);
+  const content = { ...source, orgUnknown: first.orgUnknown };
+  const toDir = await ctx.configHome(to);
+  const { crosses: crossesOrg, reason, from, to: toOrg } = (await crossing(ctx, content, source.configDir, globalConfig, toDir)).found;
+  // nobody knows where the content goes when something may replace the login, so the hop record names none
+  const recorded = (await mayBeElsewhere(ctx, toDir)) ? null : ident;
+  const resume = resumeArgs(sessionId, source.cwd, differ !== false);
   return {
-    plan: { sourceStatus, targetStatus, targetHolds: holds, loginsDiffer, crossesOrg, resume: { cwd: source.cwd, args } },
+    plan: { sourceStatus, targetStatus, targetHolds: holds, loginsDiffer: differ, crossesOrg, reason, from, to: toOrg, resume },
     account,
     sessionId,
     source,
     toRep: await representative(ctx, to),
-    ident,
+    ident: recorded,
   };
 }
 
 /**
  * `planMove(ref, to)`: describes a hop of `ref` (`<account>:<session-id>`) to the account `to` without changing
  * anything (B8). Errors in order: `INVALID_SESSION_REF`, the account gate for the ref's account then `to`,
- * `SAME_ACCOUNT`, then every error that `moveSession` would give before it writes. Only what the plan can say itself is
+ * `SAME_ACCOUNT`, `CONFIG_DIR_REDIRECTED` when the settings of `to` send its sessions elsewhere, then every error that `moveSession` would give before it writes. Only what the plan can say itself is
  * no error: `SESSION_LIVE` is in `sourceStatus` and `targetStatus`, `SESSION_DIVERGED` and `SESSION_EXISTS` in
  * `targetHolds`.
  */
@@ -272,7 +272,7 @@ const homeKey = (home: string | null): { home?: string } => (home === null ? {} 
 const isEnd = (x: unknown): boolean => isObject(x) && typeof x["account"] === "string" && typeof x["sessionId"] === "string";
 
 /** Every valid hop record with `file` added, sorted by file name bytewise. */
-async function allHops(ctx: Ctx, inputs: Inputs): Promise<StoredHop[]> {
+export async function allHops(ctx: Ctx, inputs: Inputs): Promise<StoredHop[]> {
   const dir = ctx.P.join(osDirs(inputs).state, "hops");
   let names: string[];
   try {

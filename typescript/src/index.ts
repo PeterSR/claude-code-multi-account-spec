@@ -9,6 +9,7 @@
  * - start it on an account that the user has chosen: the `launchEnv` of the account that `selectAccounts` gives for its
  *   name. Not `env`, which takes any name, so that a mistyped one starts Claude Code signed out in a new directory;
  * - find the sessions of a project in every account: `sessionsForAll`. All sessions: `allSessions`;
+ * - go on with a session of which only the id is known: `findSession`;
  * - tell which account a transcript belongs to, for a program with an index of its own: `accountOfFile`.
  *
  * Show an account by its `label`, and check its `overriddenBy` before saying that its login is used. The other operations
@@ -54,6 +55,14 @@
 export { canonicalPath, list } from "./accounts.js";
 export { accountAt, configDirKey, detect, selectAccounts } from "./detect.js";
 export { accountOfFile } from "./file.js";
+export { findSession } from "./find.js";
+export type { FindSessionOptions, FoundSession, SessionCopy, UnreadPath } from "./find.js";
+export { organizationsOf } from "./organizations.js";
+export type { Organization, Organizations, OrganizationsReason } from "./organizations.js";
+export { accountOfProcess } from "./process-account.js";
+export type { ProcessAccount, ProcessReason } from "./process-account.js";
+export { accountOfHook } from "./hook.js";
+export type { HookAccount, HookReason } from "./hook.js";
 export type { AccountOfFileOptions } from "./file.js";
 export { applyEnv, launchEnv } from "./launch.js";
 export { create } from "./create.js";

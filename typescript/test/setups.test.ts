@@ -400,7 +400,7 @@ describe("keys", () => {
     const key = (await detect(inputs(home))).accounts[0]!.key;
     await rm(join(home, "drive"), { recursive: true });
     const d = await detect(inputs(home));
-    assert.deepEqual(d.unavailable.map((a) => [a.state, a.key]), [["dangling", key]]);
+    assert.deepEqual(d.unavailable.map((a) => [a.state, a.key]), [["gone", key]]);
   });
 });
 

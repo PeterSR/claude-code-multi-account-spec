@@ -10,9 +10,12 @@ export interface SessionRef {
   sessionId: string;
 }
 
+const invalid = (given: unknown): MultiAccountError =>
+  new MultiAccountError("INVALID_SESSION_REF", `${JSON.stringify(given)} is no session reference, which is <account>:<session-id>`);
+
 function check(account: unknown, sessionId: unknown): void {
   if (typeof account !== "string" || typeof sessionId !== "string" || !validReference(account) || !SESSION_ID.test(sessionId)) {
-    throw new MultiAccountError("INVALID_SESSION_REF", "invalid session reference");
+    throw invalid(`${String(account)}:${String(sessionId)}`);
   }
 }
 
@@ -22,7 +25,7 @@ function check(account: unknown, sessionId: unknown): void {
  * `INVALID_SESSION_REF`. Nothing is trimmed or case folded. Pure.
  */
 export function parseSessionRef(s: string): SessionRef {
-  if (typeof s !== "string" || !s.includes(":")) throw new MultiAccountError("INVALID_SESSION_REF", "a session reference is <account>:<session-id>");
+  if (typeof s !== "string" || !s.includes(":")) throw invalid(s);
   const i = s.indexOf(":");
   const [account, sessionId] = [s.slice(0, i), s.slice(i + 1)];
   check(account, sessionId);

@@ -11,7 +11,7 @@ import { pathOps } from "./paths.js";
 import type { PathOps } from "./paths.js";
 import { slotState } from "./slot.js";
 import { RESERVED_NAMES } from "./reserved-data.js";
-import type { AccountKind, AccountState, Clock, Env, Inputs, Login } from "./types.js";
+import type { AccountKind, AccountState, Clock, DirectoryState, Env, Inputs, Login } from "./types.js";
 
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const HOME_ID_RE = /^h\.[0-9a-f]{12}$/;
@@ -53,12 +53,18 @@ export function reservedNames(): readonly string[] {
   return RESERVED_NAMES;
 }
 
+/**
+ * `dangling` is a link, or an alias file, that leads nowhere. The rules are about that, and what is reported is `gone` or
+ * `unreadable` (`Ctx.shownState`).
+ */
+export type EntryState = "ok" | "dangling" | "unreadable" | "conflict";
+
 /** One account directory found by discovery, plus the facts every operation needs. */
 export interface Entry {
   name: string;
   /** Config dir: canonical path, `$HOME/.claude` for default, the path of a managed home. */
   dir: string;
-  state: AccountState;
+  state: EntryState;
   /** Id of a managed home. */
   home: string | null;
   /** The alias is a file (macOS). */
@@ -190,7 +196,7 @@ export class Ctx {
   }
 
   /** The state of an entry that exists, and whether it leads to a directory (A2 Discovery). */
-  async entryState(path: string): Promise<{ state: AccountState; isDir: boolean }> {
+  async entryState(path: string): Promise<{ state: EntryState; isDir: boolean }> {
     let type;
     try {
       type = (await this.fs.stat(path)).type;
@@ -200,6 +206,82 @@ export class Ctx {
     }
     if (type !== "dir") return { state: "ok", isDir: false };
     return { state: (await this.closed(path)) ? "unreadable" : "ok", isDir: true };
+  }
+
+  /** The state of a directory that may or may not be there (A2 Gone, or not to be read now). */
+  async directoryState(path: string): Promise<DirectoryState> {
+    const { state, isDir } = await this.entryState(path);
+    if (state === "dangling" || (state === "ok" && !isDir)) return this.lostState(path);
+    return state === "ok" ? "ok" : "unreadable";
+  }
+
+  /** The state of an entry as it is reported. */
+  async shownState(e: Entry): Promise<AccountState> {
+    return e.state === "dangling" ? this.lostState(e.dir) : e.state;
+  }
+
+  /**
+   * Of a path that leads to no directory: whether what it leads to is gone, or may be somewhere that cannot be looked
+   * at now. With nothing there it is gone only when the directory that would hold it can be listed and is not one for
+   * drives. Links are followed as far as they lead. A loop is not gone: nobody deleted anything. Nor is it gone when a
+   * link on the way has `..` after a name in its target: where that leads depends on a directory that is not there.
+   */
+  async lostState(path: string): Promise<"gone" | "unreadable"> {
+    try {
+      return (await this.fs.stat(path)).type === "dir" ? "unreadable" : "gone";
+    } catch (e) {
+      if (!isAbsent(e)) return "unreadable";
+    }
+    const { at, sure } = await this.follow(path);
+    const holder = this.P.parent(at);
+    if (!sure || holder === null || (await this.holdsDrives(holder))) return "unreadable";
+    try {
+      await this.fs.lstat(at);
+      return "unreadable"; // it has just come back
+    } catch (e) {
+      if (fsCode(e) !== "ENOENT") return "unreadable";
+    }
+    return this.fs.readdir(holder).then(
+      () => "gone" as const,
+      () => "unreadable" as const,
+    );
+  }
+
+  /**
+   * Whether drives are mounted right in a directory, given by its key. Their mount points can be removed with them. Each of
+   * the directories for drives can be a link, such as `/mnt` to `/var/mnt`, so their keys are compared.
+   */
+  private async holdsDrives(dir: string): Promise<boolean> {
+    if (this.inputs.platform === "win32") return false;
+    const is = async (path: string, of: string | null = dir): Promise<boolean> => of !== null && this.samePath(of, await this.key(path));
+    for (const p of ["/Volumes", "/mnt", "/media"]) if (await is(p)) return true;
+    for (const users of ["/media", "/run/media"]) {
+      // these have a directory for each user
+      if (await is(users, this.P.parent(dir))) return true;
+      for (const name of await this.fs.readdir(users).catch(() => [])) if (await is(this.P.join(users, name))) return true;
+    }
+    return false;
+  }
+
+  /** Whether a path leads over the entry `~/.claude` while that is a link, so that it can lead to another account tomorrow. */
+  async canMove(path: string): Promise<boolean> {
+    let def: FsStat;
+    try {
+      def = await this.fs.lstat(this.P.join(this.home, ".claude"));
+    } catch {
+      return false;
+    }
+    if (!isLink(def.type)) return false;
+    const ident = identityKey(def);
+    for (let p: string | null = this.P.normalize(path); p !== null; p = this.P.parent(p)) {
+      try {
+        const st = await this.fs.lstat(p);
+        if (identityKey(st) === ident || (isLink(st.type) && (await this.arrivesAt(p, ident)))) return true;
+      } catch {
+        /* nothing to see at this level */
+      }
+    }
+    return false;
   }
 
   /** Whether a directory cannot be looked into: looking for a file in it fails, and not because it is missing. */
@@ -228,7 +310,7 @@ export class Ctx {
   }
 
   /** `entryState` of a managed home, which has to be a directory. */
-  async dirState(dir: string): Promise<AccountState> {
+  async dirState(dir: string): Promise<EntryState> {
     const { state, isDir } = await this.entryState(dir);
     return !isDir && state === "ok" ? "dangling" : state;
   }
@@ -426,6 +508,12 @@ export class Ctx {
     }
   }
 
+  /** Whether two paths are one directory now. A key that is not sure proves nothing: only device and inode do then. */
+  async oneDir(a: string, b: string): Promise<boolean> {
+    const [x, y] = [await this.follow(a), await this.follow(b)];
+    return (x.sure && y.sure && x.at === y.at) || this.sameDir(a, b);
+  }
+
   /** Whether two paths are the same as texts, normalised, and folded on a case-insensitive file system. */
   samePath(a: string, b: string): boolean {
     const f = (s: string): string => (this.fs.caseInsensitive ? fold(this.P.normalize(s)) : this.P.normalize(s));
@@ -437,7 +525,16 @@ export class Ctx {
    * not there now keeps its key.
    */
   async key(dir: string): Promise<string> {
+    return (await this.follow(dir)).at;
+  }
+
+  /**
+   * `key`, and whether that is sure: a target with `..` after a name is folded as text when nothing is there, and that
+   * name can be a link on a drive that is not mounted.
+   */
+  async follow(dir: string): Promise<{ at: string; sure: boolean }> {
     let hops = 0;
+    let sure = true;
     const real = async (p: string): Promise<string> => {
       let failure: string | undefined;
       try {
@@ -453,16 +550,27 @@ export class Ctx {
         const t = await this.fs.readlink(q).catch(() => null);
         if (t !== null) {
           hops++;
+          sure &&= !this.goesUpAfterName(t);
           return real(this.P.isAbsolute(t) ? this.P.normalize(t) : this.P.join(up, t));
         }
       }
       return q;
     };
-    return real(this.P.normalize(dir));
+    return { at: await real(this.P.normalize(dir)), sure };
+  }
+
+  /** Whether a path goes up again after it went into a directory. */
+  private goesUpAfterName(path: string): boolean {
+    let named = false;
+    for (const c of path.split(this.inputs.platform === "win32" ? /[\\/]+/ : /\/+/)) {
+      if (c === ".." && named) return true;
+      named ||= c !== "" && c !== ".." && c !== ".";
+    }
+    return false;
   }
 
   /** A new entry, before groups are known. */
-  private newEntry(name: string, dir: string, state: AccountState, home: string | null = null): Entry {
+  private newEntry(name: string, dir: string, state: EntryState, home: string | null = null): Entry {
     return { name, dir, state, home, file: false, ident: null, aliasOf: null, group: null, rep: null };
   }
 
@@ -885,14 +993,14 @@ export class Ctx {
     if (have?.state === "ok") return have;
     for (const a of (await this.accounts()).entries) {
       if (a.home !== id || a.name === "default") continue;
-      if (a.state !== "ok") throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `home ${id} is ${a.state}`, a.dir);
+      if (a.state !== "ok") throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `home ${id} is ${await this.shownState(a)}: ${a.dir}`, a.dir);
       return a.rep ?? a;
     }
     const dir = this.P.join(this.homesDir(), id);
     const { state, isDir } = await this.entryState(dir);
     if (state === "ok" && isDir) return this.extra(id, dir);
     if (state === "unreadable" || (state === "dangling" && (await this.isLinkAt(dir)))) {
-      throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `home ${id} is ${state}`, dir);
+      throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `home ${id} is ${await this.directoryState(dir)}: ${dir}`, dir);
     }
     await this.requireListed(this.accountDirs());
     throw new MultiAccountError("ACCOUNT_NOT_FOUND", `home ${id} not found`, bindPath ?? dir);
@@ -906,7 +1014,7 @@ export class Ctx {
     if (!a) await this.requireListed(this.nameDirs());
     if (!a) throw new MultiAccountError("ACCOUNT_NOT_FOUND", `account not found: ${name}`, bindPath ?? p);
     if (a.state === "conflict") throw new MultiAccountError("ALIAS_CONFLICT", `${name} is both an alias and another entry in the home directory`, p);
-    if (a.state !== "ok") throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `account is ${a.state}: ${name}`, p);
+    if (a.state !== "ok") throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `account ${name} is ${await this.shownState(a)}: ${p}`, p);
     return a;
   }
 

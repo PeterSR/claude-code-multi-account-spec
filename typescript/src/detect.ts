@@ -214,7 +214,8 @@ export class Describer {
     let seen = false;
     const isThere = (p: string): Promise<boolean> => ctx.fs.lstat(p).then(() => true, () => false);
     const cannot = async (e: Entry, kind: UnavailableAccount["kind"], name: string | null): Promise<void> => {
-      const state = e.state as UnavailableAccount["state"];
+      // never `ok`: what is dangling is not there
+      const state = (await ctx.shownState(e)) as UnavailableAccount["state"];
       unavailable.push({ name, label: this.label(name, e.dir), home: e.home, kind, configDir: e.dir, state, key: await ctx.key(e.dir) });
       seen ||= e.name !== "default" || (await isThere(e.dir));
     };
@@ -287,11 +288,11 @@ export class Describer {
       if (mapped === null) Object.assign(c, { name: a.name, home: a.home, kind: a.kind, aliases: [...a.aliases] });
       return c;
     }
-    let u = await unavailableAt(ctx, unavailable, c.key);
-    if (!u.found) u = await unavailableAt(ctx, unavailable, key);
+    let u = await unavailableAt(ctx, unavailable, c.key, true);
+    if (!u.found) u = await unavailableAt(ctx, unavailable, key, true);
     // one that is not ok is not mapped to, so it is looked for under the NFC form of v, which Claude Code reads
     if (!u.found && mapped === null) {
-      const nfc = await unavailableAt(ctx, unavailable, await ctx.key(ctx.P.normalize(v).normalize("NFC")));
+      const nfc = await unavailableAt(ctx, unavailable, await ctx.key(ctx.P.normalize(v).normalize("NFC")), true);
       if (nfc.found && nfc.found.name !== null) u = nfc;
     }
     if (u.found) {
@@ -324,16 +325,15 @@ export class Describer {
 
   /** Fills in the state of the directory. */
   async stated(account: DetectedAccount): Promise<AccountOfDirectory> {
-    const { state, isDir } = await this.ctx.entryState(account.configDir);
-    return { ...account, state: state === "unreadable" ? state : state === "ok" && isDir ? "ok" : "missing" };
+    return { ...account, state: await this.ctx.directoryState(account.configDir) };
   }
 
   /** The account of a directory (A2 `accountAt`), given what `detect` says. */
   async accountAt(dir: string, d: Detected): Promise<DetectedAccount> {
     const { ctx } = this;
-    const key = await ctx.key(dir);
+    const { at: key, sure } = await ctx.follow(dir); // when it is not sure, another account can have the same key
     for (const a of d.accounts) {
-      if (a.key === key || (await ctx.sameDir(a.configDir, dir))) {
+      if ((sure && a.key === key) || (await ctx.sameDir(a.configDir, dir))) {
         // `d` can have been made with or without these
         return { ...a, login: await this.loginUnlessLeftOut(a.globalConfig), overriddenBy: await this.stillOverriddenBy(a.configDir) };
       }
@@ -344,12 +344,12 @@ export class Describer {
       const e = (await ctx.entry(m)) as Entry;
       return this.detected(e.rep ?? e);
     }
-    const { found: u, aliases } = await unavailableAt(ctx, d.unavailable, key);
-    const def = await ctx.key(ctx.defaultHome());
+    const { found: u, aliases } = await unavailableAt(ctx, d.unavailable, key, sure);
+    const { at: def, sure: sureDef } = await ctx.follow(ctx.defaultHome());
     if (u && u.name !== "default") {
       return { ...(await this.custom(u.configDir)), name: u.name, label: u.label, home: u.home, kind: u.kind, aliases };
     }
-    if (u || key === def || (ctx.fs.caseInsensitive && fold(key) === fold(def))) {
+    if (u || (sure === sureDef && (key === def || (ctx.fs.caseInsensitive && fold(key) === fold(def))))) {
       return this.detected((await ctx.entry("default")) as Entry);
     }
     return this.custom(dir);
@@ -364,12 +364,14 @@ async function unavailableAt(
   ctx: Ctx,
   list: readonly UnavailableAccount[],
   key: string,
+  sure: boolean,
 ): Promise<{ found: UnavailableAccount | undefined; aliases: string[] }> {
   let found: UnavailableAccount | undefined;
   let best = 0;
   const aliases: string[] = [];
   for (const a of list) {
-    if (a.key !== key) continue;
+    // a key that is not sure can be that of another one
+    if (a.key !== key || (await ctx.follow(a.configDir)).sure !== sure) continue;
     // a name that follows ~/.claude never describes the directory, and one in conflict means two
     let rank = 4;
     if (a.name !== null && (await ctx.follower(a.name))) rank = 0;
@@ -402,6 +404,12 @@ export async function redirectWarnings(ctx: Ctx, configDir: string): Promise<War
       ...(typeof value === "string" ? { target: value } : {}),
     },
   ];
+}
+
+/** An error for an account whose settings send its sessions elsewhere. */
+export async function staysHere(ctx: Ctx, a: DetectedAccount): Promise<void> {
+  const [away] = await redirectWarnings(ctx, a.configDir);
+  if (away) throw new MultiAccountError("CONFIG_DIR_REDIRECTED", `${a.label}: ${away.message} (${away.path})`, away.path, away.target);
 }
 
 /**
@@ -469,7 +477,7 @@ export async function chosen(ctx: Ctx, refs: readonly string[]): Promise<Entry[]
   for (const ref of refs) {
     for (const e of await ctx.lookup(ref, null, shown)) {
       // only default gets this far
-      if (e.state !== "ok") throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `account ${e.name} is ${e.state}`, e.dir);
+      if (e.state !== "ok") throw new MultiAccountError("ACCOUNT_UNAVAILABLE", `account ${e.name} is ${await ctx.shownState(e)}: ${e.dir}`, e.dir);
       out.add(e.rep ?? e);
     }
   }

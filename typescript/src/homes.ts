@@ -8,7 +8,7 @@ import { fsCode, isAbsent, isLink } from "./fs.js";
 import { loginAt, loginOf, sameLogin } from "./login.js";
 import { settingsReplaceLogin } from "./env.js";
 import { mergeSpec, specLock } from "./spec-file.js";
-import type { AccountKind, Inputs, Login } from "./types.js";
+import type { AccountKind, AccountState, Inputs, Login } from "./types.js";
 
 /** The result of `resolveReference`: every entry of `homes` is a reference to one home, its name or else its id. */
 export interface ResolvedReference {
@@ -30,7 +30,7 @@ export interface Home {
   login: Login | null;
   /** The login recorded with `confirmLogin`. */
   expectedLogin: Login | null;
-  state: Entry["state"];
+  state: AccountState;
 }
 
 /** Options of `addAlias` and `removeAlias`. They matter on macOS only. */
@@ -86,7 +86,7 @@ export function homes(inputs: Inputs): Promise<Home[]> {
         aliases: ctx.aliasesOf(e),
         login: ok ? await loginAt(ctx, gc) : null,
         expectedLogin: ok ? await expectedLogin(ctx, e) : null,
-        state: e.state,
+        state: await ctx.shownState(e),
       };
     };
     const out: Home[] = [];
