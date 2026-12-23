@@ -1,0 +1,54 @@
+{
+  "id": "b8-plan-crosses-variable",
+  "description": "a variable that launchEnv leaves replaces the login: unknown",
+  "spec": [
+    "B8"
+  ],
+  "platform": "linux",
+  "caseInsensitive": false,
+  "home": "/home/p",
+  "cwd": "/home/p",
+  "env": {
+    "ANTHROPIC_API_KEY": "k"
+  },
+  "options": {},
+  "now": "2026-10-06T12:00:00Z",
+  "fs": {
+    "/home/p": {
+      "type": "dir"
+    },
+    "/home/p/.claude-a/projects/-home-p-proj/sess-1.jsonl": {
+      "type": "file",
+      "content": "{\"type\": \"user\", \"cwd\": \"/home/p/proj\"}\n{\"type\": \"session-owner\", \"accountUuid\": \"acc-a\", \"organizationUuid\": \"org-b\"}\n",
+      "mtime": "2026-10-01T10:00:00Z"
+    },
+    "/home/p/.claude-b/.claude.json": {
+      "type": "file",
+      "content": "{\"oauthAccount\": {\"accountUuid\": \"acc-b\", \"organizationUuid\": \"org-b\"}}"
+    }
+  },
+  "op": {
+    "name": "plan_move",
+    "args": {
+      "ref": "a:sess-1",
+      "to": "b"
+    }
+  },
+  "expect": {
+    "result": {
+      "sourceStatus": "none",
+      "targetStatus": "none",
+      "targetHolds": "none",
+      "loginsDiffer": true,
+      "crossesOrg": "unknown",
+      "resume": {
+        "cwd": "/home/p/proj",
+        "args": [
+          "--resume",
+          "sess-1",
+          "--allow-account-switch"
+        ]
+      }
+    }
+  }
+}

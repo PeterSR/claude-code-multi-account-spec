@@ -1016,7 +1016,9 @@ representative of the ref's account (the ref may name any member of an alias gro
 - `loginsDiffer`: `"unknown"` when the source `owner` is not a known login (`login` above) or `login(to)` is null; else
   `true` when either id differs and `false` when both are equal.
 - `crossesOrg`: `orgs` is the source entry's `orgsSeen` plus its `owner.organizationUuid` when that is a string. `"unknown"` when
-  `identity(to).organizationUuid` is null or `orgs` is empty; else `true` when any of `orgs` differs from it, else `false`.
+  `identity(to).organizationUuid` is null or `orgs` is empty; else `true` when any of `orgs` differs from it; else `"unknown"` when
+  `overriddenBy` of `to`, as the account object of `detect` has it, is not empty, or `settings.json` in the config home of `to` is there
+  (`stat` fails other than with ENOENT or ENOTDIR, or succeeds) and cannot be read; else `false`.
 - `resume`: `{"cwd": <entry cwd or null>, "args": ["--resume", <id>]}` with `"--allow-account-switch"` appended unless
   `loginsDiffer` is `false`.
 

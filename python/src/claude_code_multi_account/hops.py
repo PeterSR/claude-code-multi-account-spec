@@ -9,6 +9,7 @@ from typing import Any
 from . import errors as E
 from .statedir import mkdir_state
 from .context import Context, Entry
+from .env import login_may_be_replaced
 from .errors import MultiAccountError
 from .fs import FsError
 from .handover import (
@@ -133,6 +134,9 @@ def _plan(ctx: Context, inp: Inputs, ref: str, to: str) -> tuple[MovePlan, Sessi
         orgs.append(source.owner.organization_uuid)
     to_org = ident.organization_uuid if ident is not None else None
     crosses: bool | str = "unknown" if to_org is None or not orgs else any(o != to_org for o in orgs)
+    # the content goes to the organization of whatever replaces the login, which nobody knows
+    if crosses is False and login_may_be_replaced(ctx, dst):
+        crosses = "unknown"
     args = ["--resume", r.session_id]
     if differ is not False:
         args.append("--allow-account-switch")

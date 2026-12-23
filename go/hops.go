@@ -185,6 +185,10 @@ func (w *world) checkMove(ref, to string) (*checkedMove, error) {
 			}
 		}
 	}
+	// the content goes to the organization of whatever replaces the login, which nobody knows
+	if crosses == TriFalse && w.loginMayBeReplaced(w.configHome(to)) {
+		crosses = TriUnknown
+	}
 	args := []string{"--resume", r.SessionID}
 	if differ != TriFalse {
 		args = append(args, "--allow-account-switch")

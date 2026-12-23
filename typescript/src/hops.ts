@@ -3,6 +3,7 @@ import { mkdirState } from "./atomic.js";
 import { byteCompare, decodeUtf8, encodeUtf8 } from "./bytes.js";
 import { Ctx, isObject, MAX_JSON_BYTES, validHomeId } from "./ctx.js";
 import type { Entry } from "./ctx.js";
+import { loginMayBeReplaced } from "./env.js";
 import { guarded, MultiAccountError } from "./errors.js";
 import { fsCode } from "./fs.js";
 import { canReplace, fastForwardState, handoverSession, looksAt, sessionNotFound, sourceBlocked, surveyHandover, targetBlocked, transcriptPaths, unpaired } from "./handover.js";
@@ -172,7 +173,9 @@ async function checkMove(ctx: Ctx, inputs: Inputs, ref: string, to: string): Pro
   const orgs = [...source.orgsSeen];
   if (source.owner?.organizationUuid != null) orgs.push(source.owner.organizationUuid);
   const toOrg = ident?.organizationUuid ?? null;
-  const crossesOrg: boolean | "unknown" = toOrg === null || orgs.length === 0 ? "unknown" : orgs.some((o) => o !== toOrg);
+  let crossesOrg: boolean | "unknown" = toOrg === null || orgs.length === 0 ? "unknown" : orgs.some((o) => o !== toOrg);
+  // the content goes to the organization of whatever replaces the login, which nobody knows
+  if (crossesOrg === false && (await loginMayBeReplaced(ctx, await ctx.configHome(to)))) crossesOrg = "unknown";
   const args = ["--resume", sessionId];
   if (loginsDiffer !== false) args.push("--allow-account-switch");
   return {

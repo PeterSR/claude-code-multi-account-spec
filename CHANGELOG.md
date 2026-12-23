@@ -7,7 +7,11 @@ Ids such as A2 and B1 are sections of the [reference](docs/REFERENCE.md). In ent
 **Change your code if you copied the recipe "React to a limit".** In a session that was started with `CLAUDE_SECURESTORAGE_CONFIG_DIR` in
 its environment it recorded the limit for the wrong login. The recipe now records nothing then. Look at the
 [TypeScript](typescript/README.md#react-to-a-limit), [Python](python/README.md#react-to-a-limit) or
-[Go](go/README.md#react-to-a-limit) README. The libraries themselves are as in 0.5.0.
+[Go](go/README.md#react-to-a-limit) README.
+
+**`planMove` asks more often.** `crossesOrg` is no longer `false` when the login of the target may be replaced, for example by an API key
+in the environment or in its settings, since nobody knows then which organization reads the conversation. It is `"unknown"`, so a tool
+that did as told now asks the user ([Planning a move](docs/REFERENCE.md#planning-a-move)). The libraries are otherwise as in 0.5.0.
 
 - [SPEC.md, 10](SPEC.md#10-what-a-tool-must-never-do): the rule about another organization is also for a new session that is told to
   read a conversation, and not only for one that is moved.

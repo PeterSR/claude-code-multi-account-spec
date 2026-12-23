@@ -3,6 +3,7 @@ import { byteCompare } from "./bytes.js";
 import { Ctx, isObject } from "./ctx.js";
 import { mustPlace } from "./place.js";
 import { guarded } from "./errors.js";
+import { fsCode } from "./fs.js";
 import type { AccountArg, CredentialLocation, EnvOptions, EnvResult, Inputs, LaunchEnv } from "./types.js";
 
 /** Variables that replace the login and that `clearAuthOverrides` unsets. */
@@ -167,6 +168,22 @@ async function settingsMoveCredentials(ctx: Ctx, configDir: string | null): Prom
 export async function stillOverriddenBy(ctx: Ctx, configDir: string | null): Promise<string[]> {
   const moved = (await settingsMoveCredentials(ctx, configDir)) === true;
   return (await overriddenBy(ctx, configDir)).filter((k) => k !== "CLAUDE_SECURESTORAGE_CONFIG_DIR" || moved);
+}
+
+/**
+ * Whether an account that is started with its `launchEnv` may use something else than the login in `configDir`:
+ * something overrides it, or `settings.json` is there and cannot be read, so that nobody can tell.
+ */
+export async function loginMayBeReplaced(ctx: Ctx, configDir: string): Promise<boolean> {
+  if ((await stillOverriddenBy(ctx, configDir)).length > 0) return true;
+  const path = ctx.P.join(configDir, "settings.json");
+  try {
+    if ((await ctx.fs.stat(path)).type !== "file") return true;
+    await ctx.readJsonBytes(path);
+    return false;
+  } catch (e) {
+    return !["ENOENT", "ENOTDIR"].includes(fsCode(e) ?? "");
+  }
 }
 
 /**

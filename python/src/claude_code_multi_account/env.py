@@ -13,6 +13,7 @@ from .authvars import (
     settings_move_credentials,
     settings_text,
 )
+from .fs import FsError
 from .context import Context
 from .homes import name_for
 from .inputs import Inputs
@@ -108,6 +109,22 @@ def still_overridden_by(ctx: Context, config_dir: str | None) -> list[str]:
     `CLAUDE_SECURESTORAGE_CONFIG_DIR`, but not where the settings have it."""
     moved = settings_move_credentials(ctx, config_dir)[0]
     return [k for k in overridden_by(ctx, config_dir) if k != MOVES_CREDENTIALS or moved]
+
+
+def login_may_be_replaced(ctx: Context, config_dir: str) -> bool:
+    """Whether an account that is started with its `launch_env` may use something else than the login in
+    `config_dir`: something overrides it, or `settings.json` is there and cannot be read, so that nobody can tell."""
+    if still_overridden_by(ctx, config_dir):
+        return True
+    path = ctx.P.join(config_dir, "settings.json")
+    if ctx.read_regular(path) is not None:
+        return False
+    try:
+        ctx.fs.stat(path)
+    except FsError as e:
+        return e.code not in ("ENOENT", "ENOTDIR")
+    return True
+
 
 
 @io_errors

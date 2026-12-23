@@ -214,6 +214,20 @@ func (w *world) settingsMoveCredentials(cfg string) (moved, set bool) {
 	return !w.p.isAbs(to) || w.key(to) != w.key(cfg), true
 }
 
+// loginMayBeReplaced says whether an account that is started with its launchEnv may use something else than the
+// login in cfg: something overrides it, or settings.json is there and cannot be read, so that nobody can tell.
+func (w *world) loginMayBeReplaced(cfg string) bool {
+	if len(w.stillOverriddenBy(cfg)) > 0 {
+		return true
+	}
+	path := w.p.join(cfg, "settings.json")
+	if _, ok := w.readFile(path); ok {
+		return false
+	}
+	_, err := w.fs.Stat(path)
+	return err == nil || !isErrno(err, ENOENT, ENOTDIR)
+}
+
 // trimJS trims as JavaScript does (A4). [strings.TrimSpace] also takes U+0085, and leaves U+FEFF.
 func trimJS(s string) string {
 	return strings.TrimFunc(s, func(r rune) bool { return r == 0xFEFF || r != 0x85 && unicode.IsSpace(r) })
