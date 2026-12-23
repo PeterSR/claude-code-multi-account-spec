@@ -100,12 +100,25 @@ def _crosses(*lines: str) -> object:
     return organizations_of(inp, found.session, found.account).crosses
 
 
-def test_an_organization_that_cannot_be_read_is_never_false() -> None:
+def test_an_organization_that_cannot_be_read_is_never_false(monkeypatch: pytest.MonkeyPatch) -> None:
     same = json.dumps({"type": "session-owner", "organizationUuid": ORG}) + "\n"
     assert _crosses(same) is False
     deep = "[" * 30000 + "]" * 30000
-    assert _crosses(same, '{"type":"credential_org","x":%s,"organizationUuid":"%s"}\n' % (deep, OTHER)) == "unknown"
-    assert _crosses(same, '{"type":"user","x":%s}\n' % deep) is False
+    about, other = '{"type":"credential_org","x":%s,"organizationUuid":"%s"}\n' % (deep, OTHER), '{"type":"user","x":%s}\n' % deep
+    # how deep Python follows differs with its version and the size of the stack
+    assert _crosses(same, about) in ("unknown", True)
+    assert _crosses(same, other) is False
+    loads = json.loads
+
+    def shallow(text: str, **options: Any) -> Any:
+        if "[" * 1000 in text:
+            raise RecursionError
+        return loads(text, **options)
+
+    with monkeypatch.context() as m:
+        m.setattr(json, "loads", shallow)
+        assert _crosses(same, about) == "unknown"
+        assert _crosses(same, other) is False
     digits = "1" * 5000
     assert _crosses(same, '{"type":"credential_org","n":%s,"organizationUuid":"%s"}\n' % (digits, OTHER)) is True
     assert _crosses(same, '{"type":"credential_org","organizationUuid":"\\ud800"}\n') == "unknown"

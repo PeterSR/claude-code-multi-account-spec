@@ -36,7 +36,8 @@ def test_parse_environ() -> None:
     assert parse_proc_environ(b"A=1\0A=1\0") == {"A": "1"}
     assert parse_proc_environ(b"A=1\0A=2\0") is None
     assert parse_proc_environ(b"") is None
-    assert parse_proc_environ(b"A=\xff\0") == {"A": os.fsdecode(b"\xff")}
+    if sys.platform != "win32":  # only Linux has such a file, and Windows cannot decode this
+        assert parse_proc_environ(b"A=\xff\0") == {"A": os.fsdecode(b"\xff")}
 
 
 @pytest.fixture
